@@ -21,6 +21,11 @@ Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type/
 SIL Open Font License 1.1, below.
 
 
+Surface scans (the grain of every megastructure's stone, plate, paint, rust, moss, rock and salt)
+ambientCG, https://ambientcg.com/ : Concrete034, Concrete042A, Metal041B, Rust009, Moss002, Rock035, Plaster003
+CC0 1.0 Universal (public domain dedication), https://creativecommons.org/publicdomain/zero/1.0/
+Reworked: colour removed, large scale filtered out, repacked; see assets/surface/.
+
 ================================================================
 MIT License
 ================================================================
