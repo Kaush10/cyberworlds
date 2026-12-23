@@ -65,6 +65,17 @@ const arrival = () =>
     check('title: opens on the live world', title.phase === 'title');
     const frame = await measureFrame(page, 'title');
     check('title: the frame is a real picture', frame.spread > 0.05 && frame.colours > 60, `spread ${frame.spread.toFixed(3)}, ${frame.colours} colours`);
+    // A light set that changes between passes sends every lit material back through program selection each frame.
+    const churn = await page.evaluate(async () => {
+      const { renderer, scene } = window.__cyberworlds.app.stage;
+      let lit = null;
+      scene.traverse((o) => (lit ??= o.material?.isMeshStandardMaterial ? o.material : null));
+      const version = () => renderer.properties.get(lit).lightsStateVersion;
+      const before = version();
+      for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+      return version() - before;
+    });
+    check('render: lit materials keep their programs from frame to frame', churn === 0, `light set changed ${churn} times in 10 frames`);
 
     await page.getByRole('button', { name: /begin journey/i }).click();
     await page.waitForFunction(() => window.__cyberworlds.read().phase === 'playing', null, { timeout: 8000 });

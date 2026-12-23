@@ -95,6 +95,8 @@ export class Stage {
     this.shared.uSceneColor.value = this.opaque.texture;
     this.shared.uSceneDepth.value = this.opaque.depthTexture;
     this.camera.layers.enableAll();
+    // Present in every pass, so the light set never changes between passes and lit materials keep their programs.
+    this.sun.layers.enableAll();
     this.sun.castShadow = profile.shadow > 0;
     this.sun.shadow.mapSize.setScalar(Math.max(profile.shadow, 1));
     this.sun.shadow.camera.far = SHADOW_REACH;
