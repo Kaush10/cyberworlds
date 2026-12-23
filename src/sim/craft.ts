@@ -65,13 +65,13 @@ const SUSPENSION = 62;
 const FLARE = 1.75;
 const HULL_REACH = 3;
 /** 1/seconds: how briskly the hull may close on stone. */
-const CUSHION = 6;
-/** Seconds ahead the hull feels for an edge it is about to ride over. */
-const EDGE_LOOKAHEAD = 0.18;
-/** Faces steeper than `from` (by normal height) are walls the hull is cushioned from; gentler than `to`, slopes it rides up. */
-const WALL_SLOPE = { from: 0.2, to: 0.45 };
-/** Seconds ahead the hull feels for a wall that the stone it rides would otherwise hide. */
-const WALL_LOOKAHEAD = 0.12;
+const CUSHION = 4.5;
+/** Metres of stone the hull hops without breaking its stride. Anything taller in its path is a wall. */
+const HOP = 0.6;
+/** The upward normal of the hull's touch on a ledge of that height. */
+const LEDGE = 1 - HOP / HULL_RADIUS;
+/** Metres above the keel the hull feels along its path, clear of the top it rides. */
+const FEELER = 0.15;
 /** The foil lifts off the water below it. Past this height only warm air climbs. */
 const FOIL_CEILING = { fade: 48, end: 92 };
 /** Response of the eased commands, 1/s. A released turn unwinds more gently than it bites, so the hull rolls out of it. */
@@ -80,6 +80,7 @@ const EASE = { steer: 20, drive: 6, climb: 5.5, yaw: 12, unwind: 6, roll: 12 };
 const hit = newHit();
 const high = newHit();
 const far = newHit();
+const wall = newHit();
 const lean = spring(0);
 const dodge = { turn: 0, boxed: 0 };
 const ground = { rise: 0, riseAhead: 0, slope: 0, list: 0 };
@@ -141,7 +142,7 @@ export function stepCraft(c: Craft, intent: Intent, world: Surroundings, dt: num
   c.x += c.vx * dt;
   c.y += c.vy * dt;
   c.z += c.vz * dt;
-  slideAlongStone(c, world);
+  slideAlongStone(c, world, dt);
 
   // The hull leans for the turn it is being asked for, so the lean leads the heading into a turn, and rolls out with
   // the heading as the turn unwinds.
@@ -321,67 +322,73 @@ function stepSpeed(c: Craft, flow: FlowSample, diving: number, fx: number, fz: n
 
 /**
  * The hull may close on a stone face no faster than it could stop in 1/CUSHION seconds, so even a strike the
- * pilot steers into becomes a firm shove that starts from nothing instead of a one-frame jolt. A hull riding a
- * stone top is nearest the top, which would hide a wall rising beside or ahead of it until contact, so the hull
- * also feels from a little above its keel and a moment along its way, and answers whichever face presses harder.
- * Rounded edges and slopes about to meet the hull lift it over them as they come, instead of kicking it up on contact.
+ * pilot steers into becomes a firm shove that starts from nothing instead of a one-frame jolt. The stone nearest a
+ * hull is often the top it rides, which hides a wall or a flight of steps ahead, so the hull also feels along its path.
  */
 function cushionStone(c: Craft, world: Surroundings, dt: number): void {
-  let press = pressOf(c, world.stone(c.x, c.y + KEEL, c.z, HULL_RADIUS + 14, hit), 0);
-  let face = hit;
-  const raised = pressOf(c, world.stone(c.x, c.y + KEEL + 1.6, c.z, HULL_RADIUS + 14, high), 0);
-  if (raised > press) {
-    press = raised;
-    face = high;
-  }
-  const t = WALL_LOOKAHEAD;
-  const ahead = pressOf(c, world.stone(c.x + c.vx * t, c.y + KEEL + 1.6, c.z + c.vz * t, HULL_RADIUS + 14, far), t);
-  if (ahead > press) {
-    press = ahead;
-    face = far;
-  }
-  if (press > 0) {
-    const before = Math.hypot(c.vx, c.vz);
-    const shed = (press * (1 - Math.exp(-30 * dt))) / Math.hypot(face.nx, face.nz);
-    c.vx += face.nx * shed;
-    c.vz += face.nz * shed;
-    keepPace(c, before);
-  }
-  const e = EDGE_LOOKAHEAD;
-  world.stone(c.x + c.vx * e, c.y + KEEL + c.vy * e, c.z + c.vz * e, HULL_RADIUS + 1, hit);
-  const sloped = smoothstep(WALL_SLOPE.from, WALL_SLOPE.to, hit.ny) * (1 - smoothstep(0.75, 0.88, hit.ny));
-  const sinking = Math.max(HULL_RADIUS - hit.distance, 0) / e;
-  if (sloped > 0 && sinking > 0) c.vy += Math.max(sinking * hit.ny - c.vy, 0) * sloped * (1 - Math.exp(-12 * dt));
+  const press = pressAhead(c, world);
+  if (press === 0) return;
+  const before = Math.hypot(c.vx, c.vz);
+  const flat = Math.hypot(wall.nx, wall.nz);
+  const closing = (c.vx * wall.nx + c.vz * wall.nz) / (flat * before);
+  const shed = (press * (1 - Math.exp(-30 * dt))) / flat;
+  c.vx += wall.nx * shed;
+  c.vz += wall.nz * shed;
+  keepPace(c, before, 1 - closing * closing);
 }
 
 /**
- * How much faster than the cushion allows the hull is closing on this face. Tops and overhangs are ridden or ducked
- * under. A face found from `lead` seconds ahead is that much nearer than it is to the hull itself.
+ * How much faster than the cushion allows the hull is closing on the stone in its path that presses hardest, left in
+ * `wall`. Tops and overhangs are ridden or ducked under, and a low ledge is hopped.
  */
-function pressOf(c: Craft, h: Hit, lead: number): number {
-  const approach = -(c.vx * h.nx + c.vz * h.nz);
-  const closing = approach / Math.max(Math.hypot(h.nx, h.nz), 1e-6);
-  const excess = closing - CUSHION * Math.max(h.distance + approach * lead - HULL_RADIUS, 0);
-  return Math.max(excess, 0) * (1 - smoothstep(WALL_SLOPE.from, WALL_SLOPE.to, Math.abs(h.ny)));
+function pressAhead(c: Craft, world: Surroundings): number {
+  const speed = Math.hypot(c.vx, c.vz);
+  const reach = speed / CUSHION + HULL_RADIUS;
+  let press = 0;
+  for (let along = 0; along < reach; along += Math.max(far.distance - HULL_RADIUS, 0.25)) {
+    const t = along / speed;
+    world.stone(c.x + c.vx * t, c.y + KEEL + FEELER, c.z + c.vz * t, HULL_RADIUS + reach, far);
+    // Felt from above the keel, a ledge is met a little later than the hull itself will meet it, and seems flatter.
+    const ny = far.ny - FEELER / HULL_RADIUS;
+    if (far.distance > HULL_RADIUS || Math.abs(ny) > LEDGE) continue;
+    const closing = -(c.vx * far.nx + c.vz * far.nz) / Math.hypot(far.nx, far.nz);
+    const late = halfWidth(ny) - halfWidth(far.ny);
+    const excess = closing - CUSHION * Math.max((closing / speed) * along - late, 0);
+    if (excess <= press) continue;
+    press = excess;
+    Object.assign(wall, far);
+  }
+  return press;
 }
 
-/** Speed lost against stone comes back along it in proportion to how glancing the touch was. */
-function keepPace(c: Craft, before: number): void {
+/** Metres from the hull's middle out to where its round belly has this upward normal. */
+const halfWidth = (ny: number): number => HULL_RADIUS * Math.sqrt(1 - clamp(ny, 0, 1) ** 2);
+
+/** Speed lost against stone comes back along it as far as the touch was `glancing`: 0 head on, 1 along the face. */
+function keepPace(c: Craft, before: number, glancing: number): void {
   const after = Math.hypot(c.vx, c.vz);
   if (after < 1) return;
-  const keep = 1 + ((before - after) / before) * 0.85;
+  const keep = 1 + (before / after - 1) * 0.85 * glancing;
   c.vx *= keep;
   c.vz *= keep;
 }
 
-/** Resolves stone after the move, a few passes so inner corners hold. Glancing contact keeps its speed. */
-function slideAlongStone(c: Craft, world: Surroundings): void {
-  const before = Math.hypot(c.vx, c.vz);
+/**
+ * Resolves stone after the move, a few passes so inner corners hold. Glancing contact keeps its speed. A ledge low
+ * enough to hop lifts the hull over it in a breath, taking nothing from its way, instead of flinging it up.
+ */
+function slideAlongStone(c: Craft, world: Surroundings, dt: number): void {
+  const { vx, vz } = c;
   let touched = false;
   for (let i = 0; i < 4; i++) {
     world.stone(c.x, c.y + KEEL, c.z, HULL_RADIUS + 1, hit);
     const depth = HULL_RADIUS - hit.distance;
     if (depth <= 0) break;
+    if (hit.ny > LEDGE) {
+      c.y += depth * (1 - Math.exp(-16 * dt));
+      c.vy = Math.max(c.vy, 0);
+      break;
+    }
     c.x += hit.nx * depth;
     c.y += hit.ny * depth;
     c.z += hit.nz * depth;
@@ -392,5 +399,8 @@ function slideAlongStone(c: Craft, world: Surroundings): void {
     c.vz -= hit.nz * into;
     touched = true;
   }
-  if (touched) keepPace(c, before);
+  if (!touched) return;
+  const before = Math.hypot(vx, vz);
+  const along = (c.vx * vx + c.vz * vz) / Math.max(before * Math.hypot(c.vx, c.vz), 1e-6);
+  keepPace(c, before, along * along);
 }

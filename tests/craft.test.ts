@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HULL_RADIUS } from '../src/sim/craft';
+import { glassMeridian } from '../src/realms/glass-meridian';
 import { Game, STEP } from '../src/sim/game';
 import { newHit, type Solid } from '../src/sim/solids';
 import type { Structure } from '../src/realms/types';
@@ -138,6 +139,28 @@ describe('stone', () => {
     pilot.fly(8, { throttle: 1 });
     expect(speedOf(pilot.game)).toBeGreaterThan(30);
     expect(pilot.game.craft.x).toBeLessThan(12.5);
+  });
+
+  it('meets the steps of a relay as a wall, not a ramp that throws it into the bowl above', () => {
+    let hardest = 0;
+    for (const { at } of [glassMeridian.relays[0]!, glassMeridian.relays[2]!]) {
+      for (let k = 0; k < 24; k++) {
+        const yaw = (k / 12) * Math.PI;
+        const aside = ((k % 7) - 3) * 3;
+        const game = new Game({
+          ...glassMeridian,
+          spawn: { x: at.x + Math.sin(yaw) * 34 + Math.cos(yaw) * aside, z: at.z + Math.cos(yaw) * 34 - Math.sin(yaw) * aside, yaw },
+        });
+        Object.assign(game.craft, { y: at.y + 1.1, vx: -Math.sin(yaw) * 40, vz: -Math.cos(yaw) * 40 });
+        game.phase = 'playing';
+        let climb = 0;
+        new Pilot(game).fly(2, { throttle: 1 }, ({ craft }) => {
+          hardest = Math.max(hardest, Math.abs(craft.vy - climb));
+          climb = craft.vy;
+        });
+      }
+    }
+    expect(hardest).toBeLessThan(9);
   });
 });
 
