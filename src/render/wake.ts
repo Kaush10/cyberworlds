@@ -38,6 +38,9 @@ const FOAM_LIFE = 6;
 const FROTH_LIFE = 0.9;
 /** Half the beam, in metres: the churned track starts as wide as the hull. */
 const BEAM = 1.15;
+/** How the hull presses on the water: radius in metres, and metres per step squared at 30 m/s. Leaves a trough about half a metre deep. */
+const DRAUGHT_RADIUS = 1.3;
+const DRAUGHT_PUSH = 0.0024;
 
 export interface Wake extends Piece {
   /** Slope x, slope z, aerated foam 0..1, fresh froth 0..1. Sample at (xz - origin.xy) / origin.z + 0.5. */
@@ -238,7 +241,7 @@ export function createWake(ctx: RenderContext): Wake {
       // Spread over the steps the hull spends above each texel, so the track is equally white at any speed.
       const moved = Math.hypot(bx - ax, bz - az);
       const churn = (skim * smoothstep(2, 12, speed) * Math.max(moved, 0.01)) / (BEAM * Math.sqrt(Math.PI));
-      u.uHullShape!.value.set(2 / TEXEL, 0.006 * drive, 0.85 * churn, 1.4 * churn);
+      u.uHullShape!.value.set(DRAUGHT_RADIUS / TEXEL, DRAUGHT_PUSH * drive, 0.85 * churn, 1.4 * churn);
       u.uTravel!.value = (u.uTravel!.value + moved) % 4096;
       u.uSplash!.value = i === 0 ? splash : 0;
       if (pulse.w >= 0) {

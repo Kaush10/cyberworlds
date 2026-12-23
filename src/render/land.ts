@@ -82,7 +82,6 @@ function landMaterial(ctx: RenderContext): MeshStandardMaterial {
       .replace('#include <color_fragment>', 'Ground cw = paintGround(vWorld, normalize(vUp), vPaint);\ndiffuseColor.rgb = cw.albedo;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = cw.roughness;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(cw.bump, 0.0)).xyz);')
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= 1.0 + cw.caustic;')
       .replace('#include <fog_fragment>', 'gl_FragColor.rgb = throughAir(gl_FragColor.rgb, cameraPosition, vWorld);');
   };
   return material;
@@ -94,7 +93,6 @@ struct Ground {
   vec3 albedo;
   float roughness;
   vec3 bump;
-  float caustic;
 };
 
 /** Slope of an asymmetric ripple across its crests, faded out before it can alias. */
@@ -122,19 +120,8 @@ float cellEdge(vec2 p, float t) {
   return d2 - d1;
 }
 
-/** Sunlight focused by the swell into a bright moving net. Averages out to a soft glow where it would alias. */
-float caustics(vec2 xz) {
-  vec2 p = xz / 1.15;
-  float blur = smoothstep(0.08, 0.3, fwidth(p.x));
-  if (blur >= 1.0) return 0.12;
-  float a = cellEdge(p + vec2(uTime * 0.11, 0.0), uTime * 0.9);
-  float b = cellEdge(p * 1.31 + vec2(5.2, uTime * -0.09), uTime * 0.7 + 2.0);
-  float net = smoothstep(0.12, 0.0, a) * 0.6 + smoothstep(0.1, 0.0, b) * 0.4;
-  return mix(net, 0.12, blur);
-}
-
 Ground paintGround(vec3 p, vec3 n, vec3 paint) {
-  Ground g = Ground(vec3(0.0), 1.0, vec3(0.0), 0.0);
+  Ground g = Ground(vec3(0.0), 1.0, vec3(0.0));
   float wake = smoothstep(0.0, 1.0, uAwaken);
   vec2 xz = p.xz;
   float h = p.y;
@@ -172,7 +159,7 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
     ground = mix(ground, vec3(0.2, 0.16, 0.11), wrack * 0.65);
   }
 
-  // Seabed: bright sand, seagrass meadows at middle depths, coral-tinted rock on the reefs, caustics.
+  // Seabed: bright sand, seagrass meadows at middle depths, coral-tinted rock on the reefs.
   float depth = max(-h, 0.0);
   float under = smoothstep(-0.1, -0.7, h);
   float seagrass = 0.0;
@@ -188,7 +175,6 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
     }
     ground = mix(ground, bed, under);
     roughness = mix(roughness, 0.85, under);
-    if (depth > 0.15 && far < 1.0) g.caustic = caustics(xz) * 2.2 * smoothstep(0.15, 1.2, depth) * exp(-depth / 7.0) * (1.0 - far);
   }
 
   // Meadow: grass and bracken on the heights. Deep in a meadow the ground is the shaded floor between blades.
