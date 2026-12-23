@@ -1,17 +1,23 @@
 import type { Gate, Stream } from '../sim/flow';
 import { vec } from '../sim/math';
-import { placeSolid, type Placement, type Solid } from '../sim/solids';
-import archSolids from './colliders/r1-observatory-arch.json';
-import astrolabeSolids from './colliders/r1-sunken-astrolabe.json';
-import bridgeSolids from './colliders/r1-wayfinder-bridge.json';
-import gateSolids from './colliders/meridian-gate.json';
-import spireSolids from './colliders/r1-thermal-spire.json';
+import { movingColliders, placeColliders, type Colliders, type Placement } from '../sim/solids';
+import arch from './colliders/r1-observatory-arch.json';
+import astrolabe from './colliders/r1-sunken-astrolabe.json';
+import bridge from './colliders/r1-wayfinder-bridge.json';
+import gate from './colliders/meridian-gate.json';
+import obelisks from './colliders/r1-tide-obelisks.json';
+import spireStone from './colliders/r1-thermal-spire.json';
+import { cliffSolids } from './cliffs';
 import { RELAY_CORE } from './relay';
 import { shore, type Islet, type Stack } from './terrain';
 import type { RealmDefinition, Structure } from './types';
 
 const at = (x: number, z: number, y = 0, yaw = 0, scale = 1): Placement => ({ x, y, z, yaw, scale });
-const solids = (list: unknown, where: Placement): Solid[] => (list as Solid[]).map((s) => placeSolid(s, where));
+/** A sculpted structure's stone, still and moving, where it stands. */
+const stone = (colliders: unknown, where: Placement) => {
+  const moving = movingColliders(colliders as Colliders, where);
+  return { solids: placeColliders(colliders as Colliders, where), ...(moving && { moving }) };
+};
 
 const ARCH = at(0, 560);
 const CROWN = at(0, 560, 214);
@@ -100,20 +106,12 @@ const CONDUITS: readonly Placement[] = [at(330, -40, -0.6, 0.4, 0.34), at(560, 2
 
 const obelisk = (id: string, node: 'a' | 'b' | 'c', x: number, z: number, yaw: number, wakes: Gate = 0): Structure => {
   const where = at(x, z, 0, yaw);
-  const [height, radius] = { a: [78, 7.4], b: [56, 5.8], c: [39.2, 4.9] }[node] as [number, number];
-  return {
-    id,
-    model: 'r1-tide-obelisks',
-    node: `obelisk_${node}`,
-    at: where,
-    solids: [placeSolid({ kind: 'capsule', a: [0, -14, 0], b: [0, height - radius, 0], r: radius }, where)],
-    wakes,
-  };
+  return { id, model: 'r1-tide-obelisks', node: `obelisk_${node}`, at: where, solids: placeColliders(obelisks as unknown as Colliders, where, `obelisk_${node}`), wakes };
 };
 
 const spire = (id: string, x: number, z: number, scale: number, wakes: Gate): Structure => {
   const where = at(x, z, 0, id.length, scale);
-  return { id, model: 'r1-thermal-spire', at: where, solids: solids(spireSolids, where), wakes };
+  return { id, model: 'r1-thermal-spire', at: where, ...stone(spireStone, where), wakes };
 };
 
 export const glassMeridian: RealmDefinition = {
@@ -153,18 +151,18 @@ export const glassMeridian: RealmDefinition = {
   },
   sun: vec(-0.672, 0.292, -0.68),
   structures: [
-    { id: 'arch', model: 'r1-observatory-arch', at: ARCH, solids: solids(archSolids, ARCH), wakes: 2 },
+    { id: 'arch', model: 'r1-observatory-arch', at: ARCH, ...stone(arch, ARCH), wakes: 2 },
     {
       id: 'astrolabe',
       model: 'r1-sunken-astrolabe',
       at: at(0, 0),
-      solids: solids(astrolabeSolids, at(0, 0)),
+      ...stone(astrolabe, at(0, 0)),
       wakes: 0,
       clip: 'awaken',
       clipSeconds: 14,
     },
-    { id: 'bridge', model: 'r1-wayfinder-bridge', at: CHORD_BRIDGE(), solids: solids(bridgeSolids, CHORD_BRIDGE()), wakes: 1 },
-    { id: 'gate', model: 'meridian-gate', at: GATE, solids: solids(gateSolids, GATE), wakes: 'all', clip: 'open', clipSeconds: 9 },
+    { id: 'bridge', model: 'r1-wayfinder-bridge', at: CHORD_BRIDGE(), ...stone(bridge, CHORD_BRIDGE()), wakes: 1 },
+    { id: 'gate', model: 'meridian-gate', at: GATE, ...stone(gate, GATE), wakes: 'all', clip: 'open', clipSeconds: 9 },
     obelisk('tide-1', 'b', -92, 418, 0.3),
     obelisk('tide-2', 'c', -196, 452, 1.2),
     obelisk('tide-3', 'a', -232, 282, 0.7),
@@ -181,6 +179,10 @@ export const glassMeridian: RealmDefinition = {
     spire('spire-north', -330, -250, 1.1, 1),
     spire('spire-east', 250, -300, 0.9, 1),
   ],
+  cliffs: cliffSolids(TERRAIN.ground, [
+    ...ISLETS.map((i) => ({ x: i.x, z: i.z, reach: i.radius * 1.3 })),
+    ...STACKS.map((s) => ({ x: s.x, z: s.z, reach: s.radius * 1.8 + 4 })),
+  ]),
   relays: [
     {
       id: 'tide',

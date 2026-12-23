@@ -117,6 +117,18 @@ def frame(theta):
     return Vector((math.cos(theta), math.sin(theta), 0)), Vector((-math.sin(theta), math.cos(theta), 0))
 
 
+def collide_band(R, inner, outer, half, mover, count=2):
+    """A flat ring from radius `inner` to `outer` and `half` thick, as `count` tori laid side by side."""
+    step = (outer - inner - 2 * half) / (count - 1)
+    for k in range(count):
+        cw.collide_ring((0, 0, 0), UP, round(inner + half + k * step, 3), half, mover=mover)
+
+
+def collide_radial(theta, r0, r1, ra, rb, mover, z=0.0):
+    """A round cone along the radius at angle theta, from r0 (radius ra) to r1 (radius rb)."""
+    cw.collide_cone(tuple(polar(theta, r0, z)), tuple(polar(theta, r1, z)), ra, rb, mover=mover)
+
+
 def radial_lathe(profile, mat, theta, r, z=0.0, segments=16, inward=False):
     """A lathe whose axis points radially (outward, or inward) from radius r at angle theta."""
     obj = cw.lathe(profile, mat, segments=segments)
@@ -198,6 +210,14 @@ def throne(parts, theta, r_base, thick):
         cw.place(p, rot=(90, 0, 0))  # outline v -> -Y, thickness -> Z
         cw.place(p, at=tuple(polar(theta, r_base)), rot=(0, 0, math.degrees(theta) + 90))
     parts += pieces
+    # the plate in steps along its outline, then the shackle
+    rad, tan = frame(theta)
+    for (v0, w0), (v1, w1) in zip(prof, prof[1:] + [(19.0, 1.0)]):
+        hw = max(w0, w1) + 0.2
+        c = rad * (r_base + (v0 + v1) / 2)
+        size = tan * (2 * hw) + rad * (v1 - v0)
+        cw.collide_box(tuple(c), (abs(size.x), abs(size.y), thick + 0.7), yaw=0.0, mover="spin_limb")
+    cw.collide_ring(tuple(rad * (r_base + 21.0)), tuple(tan), 3.4, 1.0, mover="spin_limb")
 
 
 def build_limb(rng):
@@ -221,6 +241,11 @@ def build_limb(rng):
         acc.frame_box("brass", polar(th, R - w * 0.98), rad, tan, UP, 0.55, 0.8, t * 0.32)
     parts += acc.build("limbstuds")
     throne(parts, math.radians(90), R + w - 1.5, 4.4)
+    collide_band(R, R - w - 0.4, R + w + 0.4, t, "spin_limb", count=3)
+    for th in (0.0, math.pi):
+        collide_radial(th, R + w + 0.4, R + w + 5.4, 4.4, 2.8, "spin_limb")
+    for th_deg, size in ((23, 1.5), (131, 1.5), (203, 1.8), (292, 1.5)):
+        collide_radial(math.radians(th_deg), R + w + 1.0, R + w + 1.0, size * 1.3, size * 1.3, "spin_limb")
     return parts
 
 
@@ -298,6 +323,24 @@ def build_rete(rng):
     for deg, length, width, hook in ((58, 3.4, 1.1, 0.7), (128, 3.0, 1.0, -0.6), (196, 3.5, 1.1, 0.8), (301, 3.1, 1.0, -0.7)):
         pointer(parts, acc, math.radians(deg), 70.8, length, width, hook, 1.4, inward=True)
     parts += acc.build("rete")
+    collide_band(R, R - w - 0.3, R + w + 0.3, t, "spin_rete")
+    cw.collide_ring((0, 0, 0), UP, 72.0, 1.5, mover="spin_rete")
+    for k in (-1, 1):
+        cw.collide_ring((ox, oy, 0), UP, ecl_r + 0.75 * k, 1.55, mover="spin_rete")
+    for k in range(28):
+        th0 = TAU * (k + 0.37 * (k % 3)) / 28
+        bend = math.radians(4.5) * (1 if k % 2 else -1)
+        joints = [polar(th0 + bend * (3 * s * s - 2 * s**3) + bend * 0.6 * math.sin(math.pi * s), 72.6 + 12.4 * s) for s in (0.0, 0.5, 1.0)]
+        for a, b in zip(joints, joints[1:]):
+            cw.collide_capsule(tuple(a), tuple(b), 0.9, mover="spin_rete")
+    for deg, length, width, hook in stars:
+        th = math.radians(deg)
+        rad, tan = frame(th)
+        base = polar(th, R + w - 0.5 + 0.15 * length) + tan * (hook * 0.15**2.6)
+        tip = polar(th, R + w - 0.5 + 1.06 * length + 0.4) + tan * hook
+        cw.collide_cone(tuple(base), tuple(tip), width * 0.9, 0.8 + 0.06 * length, mover="spin_rete")
+    for deg in (58, 128, 196, 301):
+        collide_radial(math.radians(deg), 70.0, 68.4, 1.1, 0.8, "spin_rete")
     return parts
 
 
@@ -330,6 +373,15 @@ def build_core(rng):
     for th in (math.pi / 2, 3 * math.pi / 2):
         parts.append(radial_lathe([(0, -1.0), (2.8, -1.0), (2.8, 0.6), (3.3, 0.9), (3.3, 1.8), (2.0, 2.3), (1.6, 3.9), (2.1, 4.2),
                                    (2.1, 4.8), (0.5, 5.8), (0, 6.0)], "bronze", th, R - w + 0.6, 0, 14, inward=True))
+        collide_radial(th, R - w - 0.4, R - w - 4.0, 3.2, 1.9, "spin_core")
+    collide_band(R, R - w * 0.9 - 0.2, R + w + 0.9, t + 0.2, "spin_core")
+    for k in range(24):
+        th = TAU * k / 24
+        rad, tan = frame(th)
+        big = k % 6 == 0
+        reach = 4.6 if big else 2.4
+        size = rad * reach + tan * (3.8 if big else 2.6)
+        cw.collide_box(tuple(polar(th, R + w + reach / 2)), (abs(size.x), abs(size.y), t * (1.9 if big else 1.4)), mover="spin_core")
     return parts
 
 
@@ -350,6 +402,8 @@ def build_heart(rng):
     faces = [tuple(p.vertices) for p in data.polygons]
     bpy.data.meshes.remove(data)
     parts.append(cw.mesh(verts, faces, "crystal", "sun"))
+    sun = max(v.length for v in verts)
+    cw.collide_capsule((0, 0, 0), (0, 0, 0), sun - 0.6, mover="heart")
     count = 22
     for i in range(count):
         zf = 1 - 2 * (i + 0.5) / count
@@ -360,17 +414,23 @@ def build_heart(rng):
         ray = cw.crystal(rng.uniform(1.8, 2.8), length, sides=5, name="ray")
         ray.data.transform(Matrix.Translation(d * 5.0) @ UP.rotation_difference(d).to_matrix().to_4x4())
         parts.append(ray)
+        width = ray_width(ray, d)
+        cw.collide_cone(tuple(d * (5.0 + 0.35 * length)), tuple(d * (5.0 + 0.8 * length)), width, width * 0.55, mover="heart")
     R = 29.0
     meridian = full_loop([(1.0, 0.0), (1.0, 0.5), (0.6, 0.85), (-0.6, 0.85), (-1.0, 0.5), (-1.0, 0.0)])
     for k in range(3):
         m = cw.ring(R, meridian, "bronze", segments=80, name="meridian")
         parts.append(cw.place(m, rot=(90, 0, 60 * k + 15)))
+        phi = math.radians(60 * k + 15)
+        cw.collide_ring((0, 0, 0), (math.sin(phi), -math.cos(phi), 0), R, 1.2, mover="heart")
     eq = full_loop([(1.9, 0.0), (1.9, 0.25), (2.1, 0.35), (2.1, 0.9), (1.7, 1.3), (-1.4, 1.3), (-1.9, 0.9), (-2.0, 0.0)])
     parts.append(cw.ring(R + 0.5, eq, "bronze", segments=96, name="equator"))
     parts.append(cw.ring(R + 0.5 + 1.95, [(0.12, -0.18), (0.12, 0.18), (-0.12, 0.18), (-0.12, -0.18)], "glow", segments=96, name="eqglow"))
     for zz in (-19.0, 19.0):
         rr = math.sqrt(R * R - zz * zz)
         parts.append(cw.place(cw.ring(rr, rect(0.8, 0.6, 0.3), "brass", segments=64, name="tropic"), at=(0, 0, zz)))
+        cw.collide_ring((0, 0, zz), UP, rr, 1.0, mover="heart")
+    collide_band(R + 0.5, R - 1.8, R + 2.5, 1.3, "heart")
     acc = Acc()
     for k in range(48):
         th = TAU * k / 48
@@ -385,7 +445,14 @@ def build_heart(rng):
             cw.place(fin, scale=(1, 1, -1))
         parts.append(fin)
         parts.append(cw.place(cw.crystal(1.1, 3.4, sides=6, name="finialjewel"), at=(0, 0, s * 30.2), rot=(0 if s > 0 else 180, 0, 0)))
+        cw.collide_ring((0, 0, s * 27.6), UP, 4.4, 2.2, mover="heart")
+        cw.collide_cone((0, 0, s * 29.6), (0, 0, s * 33.6), 2.6, 1.0, mover="heart")
     return parts
+
+
+def ray_width(ray, d):
+    """The widest a crystal ray stands off its own axis."""
+    return max((v.co - d * v.co.dot(d)).length for v in ray.data.vertices)
 
 
 # ---------------------------------------------------------------- base
@@ -610,6 +677,11 @@ def weed_line(base, tilt, lean_dir, radius, z, thick, ruin, arc=1.0):
     return on_shaft(mat, base, tilt, lean_dir)
 
 
+def bell_drums(top, radius):
+    """A capital's bronze bell, flaring from the shaft at `top`, as two drums along the shaft: (from, to, radius)."""
+    return [((0, 0, top), (0, 0, top + 1.6), radius * 1.1), ((0, 0, top + 1.6), (0, 0, top + 3.9), radius * 1.6)]
+
+
 def lodged_capital(frame, top, radius, ruin):
     """The head of a neighbour thrown down and tipped across a low stump: a drum of its shaft still under the bronze
     bell, and a corner of its abacus broken away."""
@@ -624,7 +696,10 @@ def lodged_capital(frame, top, radius, ruin):
     lay = frame @ Matrix.Translation((0.8, 0.0, top - 1.6)) @ turned(0, 72, ruin.uniform(0, 360))
     for p in (bell, abacus, neck):
         p.data.transform(lay)
-    return [bell, abacus, neck], (lay @ Vector((0, 0, -3.2)), lay @ Vector((0, 0, 5.3)), radius * 1.7)
+    solids = [("drum", lay @ Vector((0, 0, -3.2)), lay @ Vector((0, 0, 0.0)), radius)]
+    solids += [("drum", lay @ Vector(a), lay @ Vector(b), r) for a, b, r in bell_drums(0.0, radius)]
+    solids.append(("tilted", lay @ Vector((0, 0, 4.6)), (radius * 3.6, radius * 3.6, 1.4), lay))
+    return [bell, abacus, neck], solids
 
 
 def weather(parts, colliders, ruin, az, base, top, tilt, lean_dir, radius=4.2):
@@ -641,11 +716,11 @@ def weather(parts, colliders, ruin, az, base, top, tilt, lean_dir, radius=4.2):
         lay = frame @ turned(0, 0, ruin.uniform(0, 360)) @ Matrix.Translation((1.6, 0.0, top - 0.9)) @ tip
         loose.data.transform(lay)
         parts.append(loose)
-        colliders.append(("capsule", lay @ Vector((0, 0, 0)), lay @ Vector((0, 0, 5.2)), radius))
+        colliders.append(("drum", lay @ Vector((0, 0, 0)), lay @ Vector((0, 0, 5.2)), radius))
     if az == LODGED_CAPITAL:
-        pieces, solid = lodged_capital(frame, top, radius, ruin)
+        pieces, solids = lodged_capital(frame, top, radius, ruin)
         parts += pieces
-        colliders.append(("capsule", *solid))
+        colliders += solids
 
 
 SLIPPED_DRUM, LODGED_CAPITAL = 238, 212  # azimuths of the stumps that carry them
@@ -699,8 +774,8 @@ def build_base(rng, colliders):
         fa.strip("bronze", polar(th, OUTER + 1.0, DIAL_Z + 0.05), polar(th, 110.0, DIAL_Z + 0.05), 0.55, 0.7)
     scale_face(fa)
     # the dial's hidden underside, now heaved into view: basalt ribs with bronze straps
-    for k in range(5):
-        th = F_UP[0] + (k + 0.5) * (F_UP[1] - F_UP[0]) / 5
+    ribs = [F_UP[0] + (k + 0.5) * (F_UP[1] - F_UP[0]) / 5 for k in range(5)]
+    for th in ribs:
         fa.strip("basalt", polar(th, OUTER + 3.0, SEABED - 2.4), polar(th, 139.0, SEABED - 2.4), 3.2, 3.4)
         for rr in (106.0, 122.0, 134.0):
             rad, tan = frame(th)
@@ -713,12 +788,26 @@ def build_base(rng, colliders):
     for part in fa.build("fragment"):
         part.data.transform(lift)
         parts.append(part)
+    # the heaved slab in its own frame: the plate, the rim wall along its outer edge, and the ribs beneath
     mid = sum(F_UP) / 2
-    to_local = Matrix.Rotation(-mid, 4, "Z")
-    above = [to_local @ v.co for v in frag.data.vertices if v.co.z > -3.0]
-    lo = Vector([min(v[i] for v in above) for i in range(3)])
-    hi = Vector([max(v[i] for v in above) for i in range(3)])
-    colliders.append(("box", Matrix.Rotation(mid, 4, "Z") @ ((lo + hi) / 2), hi - lo, math.degrees(mid)))
+    slab = lift @ Matrix.Rotation(mid, 4, "Z")
+    to_slab = Matrix.Rotation(-mid, 4, "Z") @ lift.inverted()  # the slab's mesh is already lifted
+    plate, rim = [], []
+    for v in frag.data.vertices:
+        p = to_slab @ v.co
+        (rim if p.z > DIAL_Z + 0.6 else plate).append(p)
+    # in strips across the sector, so the curve of the dial and the bitten ends are followed
+    for points in (plate, rim):
+        y_lo, y_hi = min(p.y for p in points), max(p.y for p in points)
+        for k in range(9):
+            y0, y1 = y_lo + (y_hi - y_lo) * k / 9, y_lo + (y_hi - y_lo) * (k + 1) / 9
+            strip = [p for p in points if y0 - (y_hi - y_lo) / 12 <= p.y <= y1 + (y_hi - y_lo) / 12]
+            lo = Vector([min(p[i] for p in strip) for i in range(3)])
+            hi = Vector([max(p[i] for p in strip) for i in range(3)])
+            lo.y, hi.y = max(lo.y, y0), min(hi.y, y1)
+            colliders.append(("tilted", slab @ ((lo + hi) / 2), tuple(hi - lo), slab))
+    for th in ribs:
+        colliders.append(("tilted", lift @ polar(th, OUTER + 23.0, SEABED - 2.4), (40.0, 3.2, 3.4), lift @ Matrix.Rotation(th, 4, "Z")))
     # slumped fragment
     hinge2 = Matrix.Translation(polar(sum(F_DOWN) / 2, OUTER, DIAL_Z)) @ Matrix.Rotation(sum(F_DOWN) / 2, 4, "Z")
     sink = hinge2 @ Matrix.Rotation(math.radians(12), 4, "Y") @ Matrix.Rotation(math.radians(4), 4, "X") @ hinge2.inverted()
@@ -749,7 +838,13 @@ def build_base(rng, colliders):
         top = pillar_top(base, height * (broken or 1.0) + (6.0 if cap else 0.0), tilt, lean)
         tops[az] = top
         if top.z > -1.0:
-            colliders.append(("capsule", base, top, 4.6))
+            colliders.append(("drum", base, pillar_top(base, height * (broken or 1.0), tilt, lean), 4.4))
+        if cap:
+            shaft = shaft_frame(base, tilt, lean)
+            colliders += [("drum", shaft @ Vector(a), shaft @ Vector(b), r) for a, b, r in bell_drums(height, 4.2)]
+            colliders.append(("tilted", shaft @ Vector((0, 0, height + 4.6)), (15.2, 15.2, 1.4), shaft))
+            for side in (-1, 1):
+                colliders.append(("tilted", shaft @ Vector((0, side * 4.6, height + 6.8)), (12.6, 2.94, 3.4), shaft))
     # a sagging arc of the bronze horizon ring, still resting on one leaning capital, its far end in the water
     a_top = tops[181] + Vector((0, 0, -0.6))
     th_a = math.atan2(a_top.y, a_top.x)
@@ -848,9 +943,12 @@ for kind, *args in colliders:
     if kind == "capsule":
         a, b, r = args
         cw.collide_capsule(tuple(a), tuple(b), r)
+    elif kind == "drum":
+        a, b, r = args
+        cw.collide_drum(tuple((a + b) / 2), tuple(b - a), r, (b - a).length / 2)
     else:
-        c, size, yaw = args
-        cw.collide_box(tuple(c), tuple(size), yaw=yaw)
+        c, size, turn = args
+        cw.collide_box(tuple(c), tuple(size), rotation=turn)
 
 # Every moving part hangs from one `rise` node, so all of them share one centre at every instant. Their extents
 # are disjoint spherical shells about that centre (heart < 35 m, core 45-59, rete 67-105, limb 113-145), so no

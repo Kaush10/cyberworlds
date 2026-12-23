@@ -2,7 +2,7 @@ import type { RealmScore } from '../audio/contract';
 import type { Bounds, Gate, Stream, Thermal } from '../sim/flow';
 import type { Vec3 } from '../sim/math';
 import type { Ground, SeaDefinition } from '../sim/sea';
-import type { Placement, Solid } from '../sim/solids';
+import type { Moving, Placement, Solid } from '../sim/solids';
 import type { Terrain } from './terrain';
 
 export type RealmId =
@@ -21,7 +21,10 @@ export interface Structure {
   at: Placement;
   /** Only this node of the model, for files that hold several pieces. */
   node?: string;
+  /** Stone that stays put, in world space. */
   solids: readonly Solid[];
+  /** Stone that rides the clip, posed as the structure wakes. */
+  moving?: Moving;
   wakes: Gate;
   clip?: string;
   clipSeconds?: number;
@@ -105,6 +108,8 @@ export interface RealmDefinition {
   /** Unit vector toward the sun. */
   sun: Vec3;
   structures: readonly Structure[];
+  /** Stone for the sheer faces of the land itself, which the hull cannot ride up. */
+  cliffs: readonly Solid[];
   relays: readonly RelayDefinition[];
   gate: GateDefinition;
   streams: readonly Stream[];

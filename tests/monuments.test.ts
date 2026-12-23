@@ -78,7 +78,10 @@ describe('monuments', () => {
     const awake = { awake: true, conduits: [] };
     const game = new Game(glassMeridian, { progress: { relays: [awake, awake, awake], crossed: false }, craft: { x: 0, y: 1, z: 0, yaw: 0 } });
     const { scene, monuments } = raise(game);
-    for (let i = 0; i < 30; i++) monuments.update({ dt: 0.1 } as RenderFrame);
+    for (let i = 0; i < 30; i++) {
+      game.world.step(game.craft, game.craft, 0.1, () => {});
+      monuments.update({ dt: 0.1 } as RenderFrame);
+    }
     const door = relayDoors(scene)[0]!;
     const turning = door.getObjectByName('relay_door_turning')!;
     expect(door.position.y).toBeCloseTo(10, 2);

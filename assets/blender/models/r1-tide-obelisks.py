@@ -20,6 +20,7 @@ from mathutils import Vector  # noqa: E402
 TAU = cw.TAU
 SEABED = -14.0
 PLINTH_TOP = -5.0
+HULL_REACH = 6.5  # how high a hull riding the swell touches stone
 CROWN_SPIKE = 6.8  # how far the broken crown's spikes can rise above the break
 UP = Vector((0, 0, 1))
 PER_FACE = 4
@@ -422,6 +423,47 @@ def build(name, height, base, twist, broken, seed, band_heights, slit_range):
     return parts, ob
 
 
+def colliders(ob, name):
+    """The node's stone in its own space: the plinth steps as laid, the worn top course, the shaft in slices square
+    to its twist and as wide as its section there, collars and bands, the pyramidion in two courses and the sighting
+    ring, whose eye a skiff can thread; a broken shaft ends in its crown of spikes."""
+    w = ob.w0
+    for i, (z0, z1, half) in enumerate([(SEABED - 1.0, -10.4, 2.1 * w), (-10.4, -7.6, 1.78 * w), (-7.6, PLINTH_TOP + 0.4, 1.5 * w)]):
+        cw.collide_box((0, 0, (z0 + z1) / 2), (2 * half, 2 * half, z1 - z0), yaw=4.0 * i, node=name)
+    cw.collide_box((0, 0, 0.0), (2.1 * w, 2.7 * w, 1.6), yaw=math.degrees(ob.twist(0.0)), node=name)
+    top = ob.neck + (CROWN_SPIKE * 0.5 if ob.broken else 0.0)
+    zs = spaced(PLINTH_TOP + 0.4, 6.0, 1.6)[:-1] + spaced(6.0, top, 6.0)
+    courses = []  # (z0, z1, width, depth, yaw) from the foot up
+    for z0, z1 in zip(zs, zs[1:]):
+        samples = [z0 + (z1 - z0) * k / 6 for k in range(7)]
+        hw = sum(ob.hw(min(z, ob.neck)) for z in samples) / len(samples)
+        grow = max([0.42 for z in samples if -0.9 <= z <= 0.9], default=0.0)
+        courses.append((z0, z1, 2 * hw * (AX + BULGE) + 2 * grow, 2 * hw * (AY + 0.6 * BULGE) + 2 * grow, math.degrees(ob.twist((z0 + z1) / 2))))
+    z = ob.neck - 0.2
+    apex = ob.h - 1.1 * w
+    if not ob.broken:
+        for z0, z1, k in ((z - 1.6, z + ob.cap_h * 0.42, 0.78), (z + ob.cap_h * 0.42, apex, 0.3)):
+            hw = ob.hw(ob.neck) * k
+            courses.append((z0, z1, 2 * hw * (AX + BULGE) + 0.6, 2 * hw * (AY + 0.6 * BULGE) + 0.6, math.degrees(ob.twist(z))))
+    # Within a floating hull's reach each course holds the turned corners of the course above, so no face there looks
+    # down at the water and a hull meets only walls and tops, never an overhang to be pressed under. Higher up the
+    # courses stand as laid.
+    for i in reversed(range(len(courses) - 1)):
+        if courses[i + 1][0] > HULL_REACH:
+            continue
+        z0, z1, sx, sy, yaw = courses[i]
+        ux, uy, turn = courses[i + 1][2], courses[i + 1][3], math.radians(courses[i + 1][4] - yaw)
+        c, s = abs(math.cos(turn)), abs(math.sin(turn))
+        courses[i] = (z0, z1, max(sx, ux * c + uy * s), max(sy, ux * s + uy * c), yaw)
+    for z0, z1, sx, sy, yaw in courses:
+        cw.collide_box((0, 0, (z0 + z1) / 2), (sx, sy, z1 - z0), yaw=yaw, node=name)
+    if ob.broken:
+        return
+    rad = 0.85 * w
+    a = ob.twist(z)
+    cw.collide_ring((0, 0, apex + rad * 0.92), (math.cos(a), math.sin(a), 0), rad, math.hypot(0.09 * w + 0.18, 0.07 * w + 0.12), node=name)
+
+
 cw.reset(seed=11)
 SPECS = [
     ("obelisk_a", 78.0, 5.4, 84.0, False, 3, [14.0], (24.0, 52.0)),
@@ -432,6 +474,7 @@ nodes = []
 for spec in SPECS:
     parts, ob = build(*spec)
     node = cw.join(parts, spec[0])
+    colliders(ob, spec[0])
     cw.finish([node], max_edge=8.0, ao_distance=14.0, floor=None)
     node.hide_render = True  # all three share the origin: keep each out of the others' occlusion bake
     nodes.append(node)

@@ -227,6 +227,7 @@ def feather_ctrl(primary, t_split, stand, back, course):
 
 
 TERRACE_TOP = 3.15
+BROKEN_CORNER = [((11, 9, 2.6), (127, 49, -1.2), (9, -16, 24), 0.4), ((7, 6, 2.4), (133, 40, -1.6), (-12, 20, -8), 0.3)]
 
 
 SNAP = (1, 0.74, V((136.0, -22.0, 1.2)), V((0.28, -0.96, -0.07)))
@@ -275,7 +276,7 @@ def fell(feather, pieces):
     move = Matrix.Translation(rest) @ Matrix.Rotation(math.radians(-24), 4, heading.normalized()) @ turn @ Matrix.Translation(-root)
     for obj in pieces:
         obj.data.transform(move)
-    feather.fallen = (move @ root, move @ feather.curve.point(0.9), round(feather.thick(t_break) / 2 * 0.9, 2))
+    feather.fallen = (move @ root, move @ tip, round(feather.thick(t_break) / 2 * 0.9, 2), 0.9)
     return pieces
 
 
@@ -363,8 +364,12 @@ def bearing_yoke(primary):
 # ---------------------------------------------------------------- foot, terraces, stairs, lanterns
 
 
+LANTERNS = []  # (base, height) of every lantern post, for its collider
+
+
 def lantern(at, height=5.5):
     x, y, z = at
+    LANTERNS.append((V(at), height))
     post = cw.lathe([(0, 0), (0.55, 0), (0.32, 0.8), (0.24, height), (0, height)], "bronze", 6, name="lantern_post")
     cage = cw.lathe([(0, height), (0.75, height), (0.55, height + 0.35), (0.55, height + 1.5), (0.85, height + 1.7), (0, height + 2.5)], "bronze", 6, name="lantern_cage")
     flame = cw.crystal(0.42, 1.2, "glow", sides=6, waist=0.5, jitter=0.0, name="lantern_flame")
@@ -396,9 +401,13 @@ def slab(size, centre, mat="alabaster", bevel=0.5, tilt=(0, 0, 0)):
     return cw.place(obj, at=centre, rot=tilt)
 
 
+STAIRS = []  # (first step, last step) of every flight cantilevered from a blade, for its collider
+
+
 def blade_stair(blade, a, b, face=-1, rise=0.5):
     """A cantilevered flight climbing a broad face from world (x, z) `a` to `b`."""
     parts = []
+    centres = []
     steps = max(2, int(abs(b[1] - a[1]) / rise))
     for i in range(steps):
         k = (i + 0.5) / steps
@@ -409,6 +418,8 @@ def blade_stair(blade, a, b, face=-1, rise=0.5):
         y = face * face_level(max(-1, min(1, u))) * blade.depth(t) / 2
         run = abs(b[0] - a[0]) / steps + 0.25
         parts.append(cw.box((run, 2.6, 0.55), "alabaster", at=(x, y + face * 1.0, z), name="climb"))
+        centres.append(V((x, y + face * 1.0, z)))
+    STAIRS.append((centres[0], centres[-1]))
     return parts
 
 
@@ -419,8 +430,8 @@ def wing_foot(primary):
     parts.append(slab((56, 108, 3.2), (100, 0, -1.05), "alabaster", 0.5))
     parts.append(slab((44, 84, 2.6), (102, 0, 1.85), "alabaster", 0.4))
     parts.append(slab((44.6, 84.6, 0.5), (102, 0, 0.7), "bronze", 0.15))
-    parts.append(slab((11, 9, 2.6), (127, 49, -1.2), "alabaster", 0.4, (9, -16, 24)))
-    parts.append(slab((7, 6, 2.4), (133, 40, -1.6), "alabaster", 0.3, (-12, 20, -8)))
+    for size, centre, tilt, bevel in BROKEN_CORNER:
+        parts.append(slab(size, centre, "alabaster", bevel, tilt))
     parts += stair(123.4, 128.2, -14, 14, TERRACE_TOP, 5, rise=0.52, axis="x")
     # processional terraces before and behind the rings, with stairs into the water
     for sy in (-1, 1):
@@ -758,8 +769,8 @@ def causeway():
                 cw.place(p, rot=tilt)
                 cw.place(p, at=(x, y, -sunk))
             parts += [wall, coping]
+            standing.append(((x, y, -sunk), tilt))
             if not sunk:
-                standing.append((x, y))
                 if i % 2 == 0:
                     parts += lantern((x, y + seg / 2 - 0.4, 2.3), 4.6)
     for sx in (-1, 1):
@@ -798,20 +809,55 @@ def flip(p, side):
     return V((p[0] * side, p[1], p[2]))
 
 
-def collide_blade(blade, t0, t1, steps, side):
-    """Capsules along a blade, three abreast where it is deeper than it is thick."""
+# The blade section as three nested boxes, (half across, half through) as fractions of thick and depth.
+SECTION_BOXES = ((1.04, 0.5), (0.9, 0.82), (0.3, 1.0))
+BLADE_STEP = 8.0
+
+
+def collide_tilted(centre, size, turn, side):
+    """A box in the frame `turn`, mirrored onto the left wing when `side` is -1."""
+    mirror = Matrix.Diagonal((side, 1, 1))
+    cw.collide_box(tuple(mirror @ V(centre)), tuple(size), rotation=mirror @ turn.to_3x3())
+
+
+def collide_blade(blade, t0, t1, side):
+    """Boxes along a blade in its own frame, step by step, so its lean, taper and flared foot are all followed."""
+    steps = max(1, round((t1 - t0) * blade.curve.length / BLADE_STEP))
     for k in range(steps):
         ta, tb = t0 + (t1 - t0) * k / steps, t0 + (t1 - t0) * (k + 1) / steps
-        tm = (ta + tb) / 2
-        r = blade.thick(tm) / 2 * 0.92
-        spread = max(0.0, blade.depth(tm) / 2 * 0.85 - r)
-        offsets = (0.0,) if spread < 1.5 else (-spread, 0.0, spread)
-        for oy in offsets:
-            a, b = blade.curve.point(ta) + V((0, oy, 0)), blade.curve.point(tb) + V((0, oy, 0))
-            cw.collide_capsule(flip(a, side), flip(b, side), round(r, 2))
+        _, tan, across, up = blade.curve.frame((ta + tb) / 2)
+        turn = Matrix((tan, across, up)).transposed()
+        for hu, hv in SECTION_BOXES:
+            local = []
+            for t in (ta, (ta + tb) / 2, tb):
+                p = blade.curve.point(t)
+                for su in (-1, 1):
+                    for sv in (-1, 1):
+                        local.append(turn.transposed() @ (p + across * (su * hu * blade.thick(t) / 2) + up * (sv * hv * blade.depth(t) / 2)))
+            lo = V([min(q[i] for q in local) for i in range(3)])
+            hi = V([max(q[i] for q in local) for i in range(3)])
+            collide_tilted(turn @ ((lo + hi) / 2), hi - lo, turn, side)
 
 
-def colliders(wings, standing):
+def collide_keeper(at, yaw, broken):
+    """Robe, shoulders and hood; a whole keeper also holds up its staff and lantern hoop."""
+    outward = 1 if at[0] > 0 else -1
+    turn = Matrix.Rotation(math.radians(yaw), 3, "Z")
+
+    def place(p):
+        return tuple(turn @ V((p[0] * outward, p[1], p[2])) + V(at))
+
+    cw.collide_cone(place((0, 0, -1.0)), place((0, 0.3, 15.0)), 6.3, 4.4)
+    if broken:
+        return
+    cw.collide_capsule(place((0, 0.3, 15.0)), place((0, 0.4, 21.0)), 4.8)
+    cw.collide_capsule(place((-5.0, 0.4, 25.0)), place((5.0, 0.4, 25.0)), 2.4)
+    cw.collide_capsule(place((0, 1.0, 28.0)), place((0, 3.6, 37.4)), 3.0)
+    cw.collide_capsule(place(STAFF + V((0, 0, 24.0))), place(STAFF + V((0, 0, 41.4))), 0.7)
+    cw.collide_ring(place(STAFF + V((0, 0, 43.7))), tuple(turn @ V((0, 1, 0))), 2.3, 0.55)
+
+
+def colliders(wings, parapets):
     """`wings` pairs each side (+1 right, -1 left) with the blades built for it on the +X side."""
     for side, blades in wings:
         primary = blades[0]
@@ -820,38 +866,60 @@ def colliders(wings, standing):
         def box(c, s):
             cw.collide_box((side * c[0], c[1], c[2]), s)
 
-        box((100, 0, -0.95), (54, 104, 3.0))
+        box((99.5, 0, -0.95), (61, 116, 3.0))
         box((102, 0, 1.85), (42, 80, 2.6))
         for sy in (-1, 1):
             box((50.5, sy * 42, -0.75), (45, 34, 2.6))
-        z = -2.0
-        while z < CZ - 4:
-            t0, t1 = primary.t_at_height(z), primary.t_at_height(z + 12)
-            tm = (t0 + t1) / 2
-            p = primary.curve.point(tm)
-            box((p.x, 0, z + 6), (primary.thick(tm) * 0.95, primary.depth(tm) * 0.92, 12))
-            z += 12
         rim = RINGS["outer"][0] + RINGS["outer"][1] + RIM
         face_x = primary.at(t_bearing, 0.93, 0).x
         box(((face_x + rim + 2.0) / 2, 0, CZ), (face_x - rim + 0.6, 22, 20))
-        collide_blade(primary, t_bearing, 0.985, 9, side)
+        for sy in (-1, 1):
+            box((rim + 1.4, sy * 7.4, CZ), (8.8, 2.4, 14.2))
+        for size, centre, tilt, _ in BROKEN_CORNER:
+            collide_tilted(centre, size, cw_turn(tilt), side)
+        collide_blade(primary, primary.t_at_height(-2.0), 0.985, side)
         for feather in blades[1:]:
-            collide_blade(feather, 0.18, feather.t_end, 4, side)
+            collide_blade(feather, 0.18, feather.t_end, side)
             if feather.fallen:
-                a, b, r = feather.fallen
-                cw.collide_capsule(flip(a, side), flip(b, side), r)
-    cw.collide_capsule((0, -2.0, SUN_Z), (0, 2.0, SUN_Z), SUN_R + 2.0)
-    cw.collide_capsule((0, 0, SUN_Z - SUN_R - 2.0), (0, 0, SUN_Z - SUN_R - 11.0), 1.4)
-    for key in ("outer", "mid", "inner"):
+                a, b, ra, rb = feather.fallen
+                cw.collide_cone(flip(a, side), flip(b, side), ra, rb)
+    # the sun disc: its rim, its plate, its rays and the plumb beneath
+    cw.collide_drum((0, 0, SUN_Z), (0, 1, 0), SUN_R + 2.2, 3.5)
+    cw.collide_capsule((0, -3.2, SUN_Z), (0, 3.2, SUN_Z), 2.6)
+    for k in range(-4, 5):
+        length, width = (8.5, 4.0, 7.0, 3.6, 5.6)[abs(k)], 2.3 if k % 2 == 0 else 1.4
+        ray = V((-math.sin(math.radians(15 * k)), 0, math.cos(math.radians(15 * k))))
+        centre = V((0, 0, SUN_Z))
+        cw.collide_cone(tuple(centre + ray * (SUN_R + 1.6 + 0.6 * width)), tuple(centre + ray * (SUN_R + 1.2 + length)), width * 0.75, 0.4)
+    cw.collide_capsule((0, 0, SUN_Z - SUN_R - 2.0), (0, 0, SUN_Z - SUN_R - 14.5), 1.4)
+    # Each ring in its own turning frame: one torus round enough to take in the corners of its squared section, and
+    # pushed outward on the toothed middle ring.
+    for key, shift in (("outer", 0.0), ("mid", 0.4), ("inner", 0.0)):
         r_in, w, d = RINGS[key][:3]
-        cw.collide_ring((0, 0, CZ), (0, 1, 0), r_in + w / 2, round(max(w, d) / 2 * 0.92, 2), mover=f"spin_ring_{key}")
-    for (x, y), _, broken in KEEPERS:
-        cw.collide_capsule((x, y, -2.0), (x, y, 12.0 if broken else 30.0), 5.6)
-    for x, y in standing:
-        cw.collide_box((x, y, 0.15), (3.0, 14.0, 4.3))
+        half = (w + RIM) / 2
+        cw.collide_ring((0, 0, 0), (0, 0, 1), round(r_in + half + shift, 3), round(math.hypot(half, d / 2) * 0.82, 2), mover=f"spin_ring_{key}")
+    for (x, y), yaw, broken in KEEPERS:
+        collide_keeper((x, y, 0.0), yaw, broken)
+    lying = Matrix.Translation((-64.0, -128.0, -1.6)) @ cw_turn((8, 96, 40))
+    cw.collide_cone(tuple(lying @ V((0, 0.3, BREAK_Z - 22.0))), tuple(lying @ V((0, 0.4, 1.0))), 4.4, 5.4)
+    cw.collide_cone(tuple(lying @ V((0, 0.4, 3.0))), tuple(lying @ V((0, 2.6, 12.5))), 3.8, 1.6)
+    for centre, tilt in parapets:
+        collide_tilted(V(centre) + cw_turn(tilt) @ V((0, 0, 0.26)), (3.0, 13.9, 4.13), cw_turn(tilt), 1)
     cw.collide_box((32.5, CAUSEWAY[1], 6.0), (6.5, 6.5, 18.0))
-    for (x, y, z), _ in DRUMS:
-        cw.collide_capsule((x, y, z), (x, y, z + 0.1), 4.6)
+    fallen = Matrix.Translation((-40.0, CAUSEWAY[1] + 4.0, -1.8)) @ cw_turn((0, 78, 18))
+    collide_tilted(fallen @ V((0, 0, 6.3)), (6.6, 6.6, 18.6), fallen, 1)
+    for a, b in STAIRS:
+        cw.collide_capsule(tuple(a), tuple(b), 1.3)
+    for base, height in LANTERNS:
+        cw.collide_capsule(tuple(base + V((0, 0, 0.4))), tuple(base + V((0, 0, height + 1.6))), 0.85)
+    for (x, y, z), rot in DRUMS:
+        cw.collide_drum((x, y, z), tuple(cw_turn(rot) @ V((0, 0, 1))), 5.2, 2.3)
+
+
+def cw_turn(rot):
+    """The turn `cw.place` gives for `rot` in degrees, as a 4x4 matrix."""
+    return (Matrix.Rotation(math.radians(rot[2]), 4, "Z") @ Matrix.Rotation(math.radians(rot[1]), 4, "Y")
+            @ Matrix.Rotation(math.radians(rot[0]), 4, "X"))
 
 
 # ---------------------------------------------------------------- assemble
@@ -860,9 +928,15 @@ def colliders(wings, standing):
 def main():
     cw.reset(seed=3)
     right, right_blades = build_wing()
+    first_left, first_stair = len(LANTERNS), len(STAIRS)
     left, left_blades = build_wing(snapped=True)
     for p in left:
         cw.place(p, scale=(-1, 1, 1))
+    for i in range(first_left, len(LANTERNS)):
+        base, height = LANTERNS[i]
+        LANTERNS[i] = (V((-base.x, base.y, base.z)), height)
+    for i in range(first_stair, len(STAIRS)):
+        STAIRS[i] = tuple(V((-p.x, p.y, p.z)) for p in STAIRS[i])
     body_parts = right + left
     body_parts += build_crown()
     for (x, y), yaw, broken in KEEPERS:

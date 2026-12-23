@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cwlib as cw  # noqa: E402
 import numpy as np  # noqa: E402
-from mathutils import Matrix, Vector  # noqa: E402
+from mathutils import Euler, Matrix, Vector  # noqa: E402
 
 TAU = cw.TAU
 UP = Vector((0, 0, 1))
@@ -494,6 +494,7 @@ def sea_gate(rng, broken):
             cut_b = 1.0 + 0.62 * bite + rng.uniform(-0.6, 0.6)
             notch = (rng.uniform(0.3, 0.75), rng.uniform(0.3, 0.75))
         lo, hi = (chopped(bastion_corners(z), corner, cut_a, cut_b, notch) if bite else bastion_corners(z) for z in (z0, z1))
+        GATE_COURSES[broken].append((z0, z1, (cut_a, cut_b, notch) if bite else None))
         n = densify(lo, 5.5)
         lo, hi = subdivide(lo, n), subdivide(hi, n)
         parts.append(plan_loft([(offset_poly(lo, -0.14), z0), (lo, z0 + 0.14), (hi, z1 - 0.14), (offset_poly(hi, -0.14), z1)], "alabaster", "upcourse"))
@@ -525,6 +526,7 @@ def sea_gate(rng, broken):
             continue
         mid = p + t * (tp + length / 2)
         face = Face(mid.x, mid.y, math.atan2(-t.x, t.y))
+        GATE_PARAPETS[broken].append((face.at(0.85, 0.0, 0.0), math.atan2(t.y, t.x), length))
         face_box(acc, "alabaster_dark", face, -0.4, 1.3, 0.0, length / 2, DECK_Z - 1.5, DECK_Z)
         face_box(acc, "alabaster", face, 0.4, 1.2, 0.0, length / 2, DECK_Z, DECK_Z + 1.25)
         face_box(acc, "alabaster_dark", face, 0.3, 1.3, 0.0, length / 2 + 0.05, DECK_Z + 1.25, DECK_Z + 1.55)
@@ -630,8 +632,10 @@ def sea_gate(rng, broken):
     for k in range(5):
         s = rng.uniform(1.4, 3.0)
         blk = cw.box((s * 1.5, s, s * 0.8), "alabaster", bevel_width=0.15 * s, segments=1)
-        cw.place(blk, rot=(rng.uniform(-25, 25), rng.uniform(-25, 25), rng.uniform(0, 180)))
+        turn = (rng.uniform(-25, 25), rng.uniform(-25, 25), rng.uniform(0, 180))
+        cw.place(blk, rot=turn)
         parts.append(cw.place(blk, at=(c[0] + rng.uniform(0.5, 5.0), c[1] + broken * rng.uniform(0.5, 5.0), rng.uniform(-1.6, 0.2))))
+        record_rubble([blk], turn, END, east=broken < 0, placed=False)
     parts += acc.build("gate")
     return parts
 
@@ -884,11 +888,14 @@ def lamp(acc, x, v):
     acc.turned("bronze", to_world((0, v, 0), x), [(0.75, 68.4), (0.62, 68.75), (0.12, 69.4), (0.05, 70.3)], sides=10, caps=True)
 
 
+def lamp_stations(a, b):
+    return [x for x in (k * LAMP_STEP + LAMP_STEP / 2 for k in range(-20, 20)) if min(a, b) + 2 < x < max(a, b) - 2]
+
+
 def balustrade(acc, a, b, v, lamps=True):
     """Curb-borne turned balusters between lamp pedestals along the curve from station a to b."""
     n = int(abs(b - a) / 1.6)
-    lamp_at = [k * LAMP_STEP + LAMP_STEP / 2 for k in range(-20, 20)]
-    lamp_at = [x for x in lamp_at if min(a, b) + 2 < x < max(a, b) - 2] if lamps else []
+    lamp_at = lamp_stations(a, b) if lamps else []
     for x in lamp_at:
         lamp(acc, x, v)
     for i in range(n + 1):
@@ -1052,10 +1059,12 @@ def crane(parts, a):
     # back stays to the deck, and a counterweighted back jib
     for s in (-1, 1):
         bar(at(0, vm, top), at(9.5, vm + s * 2.8, DECK_Z + 0.6), 0.18)
+        record_chain([at(0, vm, top), at(9.5, vm + s * 2.8, DECK_Z + 0.6)], 0.4, False)
     tail = at(7.0, vm, DECK_Z + 12.0)
     bar(at(0.7, vm, DECK_Z + 11.0), tail, 0.25)
     bar(at(0, vm, top), tail, 0.1, "bronze")
     a.box("bronze", tail - Vector((0, 0, 2.2)), (3.0, 2.6, 3.6), yaw=heading(xm))
+    record_chain([at(0.7, vm, DECK_Z + 11.0), tail - Vector((0, 0, 1.4))], 1.6, False)
     # the jib: a tapering triangular lattice rising toward the gap
     root = Vector((-0.9, vm, DECK_Z + 7.5))
     tip = Vector(CRANE_TIP) - Vector((xm, 0, 0))
@@ -1076,10 +1085,14 @@ def crane(parts, a):
         bar(row[0], row[1], 0.07)
     bar(at(0, vm, top), lows[n][2], 0.1, "bronze")
     bar(at(0, vm, top), lows[n // 2][2], 0.1, "bronze")
+    record_chain([at(0, vm, top), lows[n][2]], 0.4, False)
+    record_chain([at(0, vm, top), lows[n // 2][2]], 0.4, False)
     # the hoist: a chain from the tip to a spreader, four short chains to the slings round the stones it still holds
     hook = at(tip.x, tip.y, KEYSTONE_Z + 6.6)
     link_chain(a, [lows[n][0].lerp(lows[n][1], 0.5), hook], 1.1)
     a.box("bronze", hook, (1.0, 9.0, 0.5), yaw=heading(xm))
+    record_chain([lows[n][0].lerp(lows[n][1], 0.5), hook], 0.8, False)
+    record_chain([hook - Vector((0, 0, 1.6)) + Matrix.Rotation(heading(xm), 3, "Z") @ Vector((0, s * 3.4, 0)) for s in (-1, 1)], 1.9, False)
     stones, sling = hung_voussoirs()
     for s in (-1, 1):
         for end in (sling[0], sling[-1]):
@@ -1087,6 +1100,7 @@ def crane(parts, a):
     for piece in stones:
         cw.place(piece, rot=(2.0, -3.0, 4.0))
         parts.append(cw.place(piece, at=tuple(at(tip.x, tip.y, KEYSTONE_Z)), rot=(0, 0, math.degrees(heading(xm)))))
+    record_rubble(stones, (2.0, -3.0, 4.0), xm, False)
 
 
 SLING_V = 4.8
@@ -1141,6 +1155,8 @@ def lantern(a, x_tip, v):
             a.tube("bronze", [p - Vector((0, 0, 0.9)), p + Vector((0, 0, 0.9))], 0.07, sides=4)
     a.box("bronze", c - Vector((0, 0, 0.95)), (1.4, 1.4, 0.2), yaw=heading(arm_end))
     a.box("bronze", c + Vector((0, 0, 1.25)), (1.6, 1.6, 0.7), yaw=heading(arm_end), taper=0.25)
+    record_chain([at(x_post, DECK_Z + 0.2), at(x_post, DECK_Z + 6.8), at(arm_end, DECK_Z + 6.8)], 0.6, True)
+    record_chain([c - Vector((0, 0, 0.9)), c + Vector((0, 0, 1.2))], 1.0, True)
 
 
 def torn_end(parts, rng, east, jag, arch_end):
@@ -1163,8 +1179,10 @@ def torn_end(parts, rng, east, jag, arch_end):
             # a plate of the paving still hanging from its crack
             length = rng.uniform(2.6, 5.5)
             piece = cw.box((length, w * rng.uniform(0.6, 0.95), 1.1), "alabaster", at=(-length / 2, 0, -0.55), bevel_width=0.2, segments=1)
-            drooped(piece, rng.uniform(14, 48), rng.uniform(-8, 8))
+            pitch, roll = rng.uniform(14, 48), rng.uniform(-8, 8)
+            drooped(piece, pitch, roll)
             local.append(put(cw.place(piece, at=(0, vm + rng.uniform(-0.3, 0.3), 62.0)), x_end))
+            record_rubble([piece], (roll, -pitch, 0.0), x_end, east)
         if abs(vm) > 5:
             s = 1 if vm > 0 else -1
             xm = (x_end + DECK_START) / 2
@@ -1201,17 +1219,22 @@ def torn_end(parts, rng, east, jag, arch_end):
             fall = droop * max(0.0, (f - 0.6) / 0.4) ** 2
             path.append(to_world((0, v, RIB_Z - fall), x))
         local.append(cw.sweep(IBEAM, path, "bronze", name="rib"))
+        record_chain(path[::3], 1.1, east)
         tips.append(path[-1])
         if i == snapped:
             length = rng.uniform(7.0, 10.0)
             hang = cw.sweep(IBEAM, [Vector((-length * f, 0, 0)) for f in (0.0, 0.5, 1.0)], "bronze", name="snappedrib")
-            drooped(hang, rng.uniform(55, 75), rng.uniform(-10, 10))
+            pitch, roll = rng.uniform(55, 75), rng.uniform(-10, 10)
+            drooped(hang, pitch, roll)
             local.append(put(cw.place(hang, at=(0, v, RIB_Z)), reach))
+            record_rubble([hang], (roll, -pitch, 0.0), reach, east)
     cross = [to_world((0, v, RIB_Z - 1.9), TEAR + 4.5) for v in (-6.6, 0.0, 6.6)]
     local.append(cw.sweep(IBEAM, cross, "bronze", name="crossrib"))
+    record_chain(cross, 1.1, east)
     p0 = to_world((0, -6.6, RIB_Z - 1.9), TEAR + 0.8)
     p1 = to_world((-2.5, rng.uniform(1.0, 5.0), RIB_Z - rng.uniform(7.0, 10.0)), TEAR + 0.8)
     local.append(cw.sweep(IBEAM, [p0.lerp(p1, f) for f in (0.0, 0.5, 1.0)], "bronze", name="hangingcross"))
+    record_chain([p0, p1], 1.1, east)
     # a cable sagging between the outer rib tips, and rods hanging from the ribs and the slab edge
     ca, cb = tips[0], tips[3]
     sag = rng.uniform(4.0, 7.0)
@@ -1235,13 +1258,19 @@ def torn_end(parts, rng, east, jag, arch_end):
         v = rng.uniform(-16.0, 16.0)
         sz = rng.uniform(3.0, 8.0)
         blk = cw.box((sz, sz * rng.uniform(0.6, 1.0), sz * rng.uniform(0.5, 0.8)), "alabaster", bevel_width=0.2 * sz, segments=1)
-        cw.place(blk, rot=(rng.uniform(-35, 35), rng.uniform(-35, 35), rng.uniform(0, 360)))
+        turn = (rng.uniform(-35, 35), rng.uniform(-35, 35), rng.uniform(0, 360))
+        cw.place(blk, rot=turn)
         local.append(put(cw.place(blk, at=(0, v, rng.uniform(-6.0, 1.5))), x))
+        record_rubble([blk], turn, x, east)
     for k in range(2):
         arc = [Vector((ARCH_R * math.cos(t), 0, ARCH_R * math.sin(t) - ARCH_R)) for t in (math.pi / 2 + 0.08, math.pi / 2, math.pi / 2 - 0.08)]
         vou = cw.sweep(RING_SEC, arc, "alabaster", up=(0, 1, 0), name="voussoir")
-        cw.place(vou, rot=(rng.uniform(-70, 70), rng.uniform(-30, 30), rng.uniform(0, 360)))
-        local.append(put(cw.place(vou, at=(0, rng.uniform(-13.0, 13.0), rng.uniform(-3.0, -0.5))), rng.uniform(TEAR - 4.0, TEAR + 12.0)))
+        turn = (rng.uniform(-70, 70), rng.uniform(-30, 30), rng.uniform(0, 360))
+        cw.place(vou, rot=turn)
+        cw.place(vou, at=(0, rng.uniform(-13.0, 13.0), rng.uniform(-3.0, -0.5)))
+        x = rng.uniform(TEAR - 4.0, TEAR + 12.0)
+        local.append(put(vou, x))
+        record_rubble([vou], turn, x, east)
     local += a.build("torn")
     parts += local
 
@@ -1372,52 +1401,247 @@ def armillary():
 
 # ---------------------------------------------------------------- colliders
 
+# Filled while the model is built: each sea gate's upper courses and parapet runs (keyed by its broken corner), where
+# each lost arch breaks off (keyed by east), and the fallen masonry: (centre, size, turn, east) before the west mirror.
+GATE_COURSES = {-1: [], 1: []}
+GATE_PARAPETS = {-1: [], 1: []}
+BREAKS = {}
+RUBBLE = []
+CHAINS = []
 
-def collide_local(x, u, v, z0, z1, half_u, half_v, sign=1):
-    """A box in the station frame at x (mirrored by `sign`), spanning z0..z1."""
+
+def record_chain(points, radius, east):
+    """Keep capsules from point to point along a bronze member (bridge frame, before the west mirror)."""
+    CHAINS.extend((Vector(a), Vector(b), radius, east) for a, b in zip(points, points[1:]))
+
+
+def record_rubble(objs, turn, x, east, placed=True):
+    """Keep the box, turned as the pieces are, that holds fallen pieces; `placed` once they stand at station x."""
+    rot = Matrix.Rotation(heading(x), 3, "Z") @ Euler([math.radians(a) for a in turn]).to_matrix()
+    frame = rot if placed else Matrix.Rotation(-heading(x), 3, "Z") @ rot
+    local = frame.transposed()
+    pts = [local @ v.co for obj in objs for v in obj.data.vertices]
+    lo = Vector([min(p[i] for p in pts) for i in range(3)])
+    hi = Vector([max(p[i] for p in pts) for i in range(3)])
+    centre = frame @ ((lo + hi) / 2)
+    RUBBLE.append((centre if placed else to_world(centre, x), hi - lo, rot, east))
+
+
+def collide_local(x, u, v, z0, z1, half_u, half_v, sign=1, turn=0.0):
+    """A box in the station frame at x (mirrored by `sign`), spanning z0..z1, turned `turn` radians in that frame."""
     xs = sign * x
     c = to_world((sign * u, v, (z0 + z1) / 2), xs)
-    cw.collide_box(tuple(c), (2 * half_u, 2 * half_v, z1 - z0), yaw=math.degrees(heading(xs)))
+    cw.collide_box(tuple(c), (2 * half_u, 2 * half_v, z1 - z0), yaw=math.degrees(heading(xs) + sign * turn))
+
+
+def collide_turned(centre, size, rot, sign):
+    """A box at a bridge-frame centre, turned by `rot`, mirrored by `sign`."""
+    if sign < 0:
+        rot = Matrix.Diagonal((-1.0, 1.0, 1.0)) @ rot
+    cw.collide_box(tuple(collide_point(centre, sign)), size, rotation=rot)
 
 
 def collide_point(p, sign):
     return Vector((sign * p.x, p.y, p.z))
 
 
-def colliders():
-    """Boxes per side: each pier below the arch crowns and its starling at the tide, the sea gate's bastion,
-    cutwaters, frontispiece, buttresses and stair, the gate piers, the spandrel and deck per span with its top at the
-    walk, a straight box per balustrade run (widened by the curve's sagitta, offset toward the centre of curvature)
-    and the scaffold under the torn end; capsules for the west crane and the keystone it holds. The arch openings
-    stay clear."""
+def collide_plan(poly, x, z0, z1, sign, strips):
+    """A plan polygon [(u, v)] in the station frame at x, from z0 to z1, as `strips` boxes across u, each as wide in v
+    as the polygon is at the strip's middle."""
+    u0, u1 = min(p[0] for p in poly), max(p[0] for p in poly)
+    w = (u1 - u0) / strips
+    for k in range(strips):
+        um = u0 + w * (k + 0.5)
+        vs = [va + (vb - va) * (um - ua) / (ub - ua) for (ua, va), (ub, vb) in zip(poly, poly[1:] + poly[:1])
+              if ua != ub and min(ua, ub) <= um <= max(ua, ub)]
+        collide_local(x, um, (min(vs) + max(vs)) / 2, z0, z1, w / 2, (max(vs) - min(vs)) / 2, sign)
+
+
+def collide_pier(x, sign):
+    """Starling and shaft by their cutwater plans, the buttress fins in two set-backs and the refuges at the deck."""
+    collide_plan(cutwater_plan(PIER_HALF + 1.6, 9.0, 8.0), x, SEABED, 4.45, sign, 6)
+    collide_plan(cutwater_plan(PIER_HALF, 9.0, 4.0), x, 4.45, SPRING + 0.6, sign, 4)
+    for s in (-1, 1):
+        for z0, z1, d in ((SPRING - 1.0, 30.0, 4.7), (30.0, GALLERY_TOP, 3.1)):
+            collide_local(x, 0.0, s * (6.0 + WALL + d) / 2, z0, z1, 3.2, (WALL + d - 6.0) / 2, sign)
+        collide_local(x, 0.0, s * 10.2, 58.0, 63.9, 3.6, 2.2, sign)
+
+
+def half_open(z):
+    """Half-width of an arch opening at height z, from the span middle; nothing above the crown."""
+    return max(0.0, math.sqrt(max(0.0, ARCH_R**2 - (z - SPRING) ** 2)) - ARCH_D)
+
+
+def span_bands(top, cuts=()):
+    """Heights splitting springing..`top` into bands short enough that an edge set at the middle of the opening's
+    width over the band stays within 0.9 m of the intrados; split also at `cuts`."""
+    zs = [SPRING]
+    while zs[-1] < CROWN - 1e-6:
+        z0 = z1 = zs[-1]
+        while z1 < CROWN - 1e-6:
+            z = min(z1 + 0.1, CROWN)
+            um = (half_open(z0) + half_open(z)) / 2
+            if max(abs(math.hypot(um + ARCH_D, h - SPRING) - ARCH_R) for h in (z0, z)) > 0.9 and z1 > z0:
+                break
+            z1 = z
+        zs.append(z1)
+    zs = sorted(set(zs + [z for z in cuts if SPRING < z < top] + [top]))
+    return list(zip(zs, zs[1:]))
+
+
+def collide_span(x1, x2, sign, broken=None):
+    """An arch ring and its spandrel as horizontal bands, each from just over the opening to the pier centreline: up to
+    the crown, or for a lost arch up to the string course, following its torn edge."""
+    a, b = station(sign * x1)[0], station(sign * x2)[0]
+    yaw = math.degrees(math.atan2(b.y - a.y, b.x - a.x))
+    half = (x2 - x1) / 2
+
+    def box(u0, u1, z0, z1):
+        c = span_world(((u0 + u1) / 2, 0.0, (z0 + z1) / 2), sign * x1, sign * x2)
+        cw.collide_box(tuple(c), (u1 - u0, 2 * WALL + 1.0, z1 - z0), yaw=yaw)
+
+    if broken is None:
+        for z0, z1 in span_bands(CROWN):
+            u = (half_open(z0) + half_open(z1)) / 2
+            box(u, half, z0, z1)
+            box(-half, -u, z0, z1)
+        c = span_world((0.0, 0.0, CROWN + 1.4), sign * x1, sign * x2)
+        cw.collide_box(tuple(c), (2.8, 18.2, 4.2), yaw=yaw)
+        return
+    cut, jag = broken
+    end_z = jag[-1][1]
+    for z0, z1 in span_bands(STRING_Z, [end_z + k * (STRING_Z - end_z) / 3 for k in range(3)]):
+        zm = (z0 + z1) / 2
+        box(max((half_open(z0) + half_open(z1)) / 2, cut if zm < end_z else interp_u(jag, zm)), half, z0, z1)
+
+
+def collide_sea_gate(sign, broken):
+    """The battered bastion in bands by its plan, its upper courses as they broke, the parapet runs, the frontispiece
+    with its cap, portal, niches and balcony, the buttresses by their set-offs, the water stair and the gate over the
+    walkway, its head kept clear up to where the pointed opening narrows below a hull."""
+    for z0, z1 in ((SEABED, 12.0), (12.0, 26.0), (26.0, 44.0)):
+        collide_plan(bastion_corners((max(z0, 0.0) + z1) / 2), END, z0, z1, sign, 6)
+    corner = 1 if broken > 0 else 0
+    courses = GATE_COURSES[broken]
+    for pair in (courses[k:k + 2] for k in range(0, len(courses), 2)):
+        z0, z1 = pair[0][0], pair[-1][1]
+        poly = bastion_corners((z0 + z1) / 2)
+        bites = [c[2] for c in pair if c[2]]
+        if bites:
+            cut_a, cut_b = (sum(b[i] for b in bites) / len(bites) for i in range(2))
+            notch = tuple(sum(b[2][i] for b in bites) / len(bites) for i in range(2))
+            poly = chopped(poly, corner, cut_a, cut_b, notch)
+        collide_plan(poly, END, z0, z1, sign, 6)
+    for c, turn, length in GATE_PARAPETS[broken]:
+        collide_local(END, c.x, c.y, DECK_Z - 1.5, DECK_Z + 1.55, length / 2, 0.45, sign, turn)
+    for u0, u1, half, z0, z1 in ((9.0, FRONT, FRONT_HALF, SEABED, FRONT_TOP - 0.2), (9.0, FRONT + 0.8, FRONT_HALF + 0.5, FRONT_TOP - 0.2, 48.0),
+                                 (9.0, 12.0, FRONT_HALF + 0.5, 48.0, FRONT_TOP + 2.4), (FRONT, FRONT + 1.5, 3.1, DOOR_Z, DOOR_Z + 7.5),
+                                 (FRONT, FRONT + 2.0, 6.9, 20.8, 28.9), (FRONT, FRONT + 3.0, 3.85, 30.6, 33.4), (FRONT - 0.5, FRONT + 3.6, 2.6, SEABED, DOOR_Z)):
+        collide_local(END, (u0 + u1) / 2, 0.0, z0, z1, (u1 - u0) / 2, half, sign)
+    for s in (-1, 1):
+        for z0, z1, d in ((SEABED, 14.3, 5.45), (14.3, 28.3, 3.25), (28.3, 41.0, 1.4), (41.0, 45.0, -0.2)):
+            w = 1.75 - 0.4 * max(0.0, z0 + z1) / 90.0
+            collide_local(END, (9.0 + FRONT + d) / 2, s * BUTTRESS_V, z0, z1, (FRONT + d - 9.0) / 2, w, sign)
+    # the water stair, a slab under its treads and cheeks from the landing down into the sea
+    land, slope = FRONT + 3.6, math.atan2(0.24, 0.42)
+    top = Vector((land - 0.2, 0.0, DOOR_Z + 1.3))
+    run = Vector((math.cos(slope), 0.0, -math.sin(slope))) * ((DOOR_Z + 3.3) / math.sin(slope))
+    tilt = Matrix.Rotation(slope, 3, "Y")
+    centre = top + run / 2 - tilt @ Vector((0.0, 0.0, 1.5))
+    collide_turned(to_world(centre, END), (run.length, 3.8, 3.0), Matrix.Rotation(heading(END), 3, "Z") @ tilt, sign)
+    height = 11.0 if sign > 0 else 9.0
+    top_z = DECK_Z + height + 3.9
+    for s in (-1, 1):
+        collide_local(END, 0.0, s * 6.8, DECK_Z, top_z, 4.4, 2.5, sign)
+    collide_local(END, 0.0, 0.0, DECK_Z + height + 1.5, top_z, 4.5, 4.3, sign)
+
+
+def collide_kiosk(x, s):
+    """A domed kiosk on a refuge: its piers are too close for a hull to pass between, so one box and the dome."""
+    collide_local(x, 0.0, s * 10.0, 62.5, 68.1, 2.6, 2.6)
+    cw.collide_cone(tuple(to_world((0, s * 10.0, 68.1), x)), tuple(to_world((0, s * 10.0, 72.8), x)), 2.5, 0.35)
+
+
+def collide_tower(crown_z):
+    """The beacon tower: chamfered shaft and its four fins, corbelled gallery, open lantern, roof, spire and jewel, and
+    the armillary: its equator ring is round, so the spin moves nothing; its tilted rings ride the spin."""
+    def at(u, v, z):
+        return tuple(to_world((u, v, z), END))
+
+    z0, z1 = DECK_Z + 14.0, 98.0
+    cw.collide_drum(at(0, 0, z0 - 0.45), (0, 0, 1), 9.8, 1.05)
+    cw.collide_drum(at(0, 0, z0 + 3.55), (0, 0, 1), 8.7, 2.95)
+    cw.collide_cone(at(0, 0, z0 + 8.0), at(0, 0, z1), 7.85, 5.8)
+    for k in range(4):
+        a = k * math.pi / 2 + math.pi / 4
+        c, s = math.cos(a), math.sin(a)
+        cw.collide_cone(at(c * 10.1, s * 10.1, z0), at(c * 6.5, s * 6.5, z1 - 3.0), 1.5, 0.5)
+    cw.collide_drum(at(0, 0, z1 + 1.6), (0, 0, 1), 8.5, 1.8)
+    cw.collide_drum(at(0, 0, z1 + 5.4), (0, 0, 1), 5.0, 3.4)
+    for z, r in ((z1 + 8.7, 5.4), (z1 + 10.0, 3.9), (z1 + 11.2, 2.4), (z1 + 12.4, 1.1)):
+        cw.collide_drum(at(0, 0, z), (0, 0, 1), r, 0.7)
+    cw.collide_cone(at(0, 0, z1 + 12.8), at(0, 0, crown_z + 7.0), 1.0, 0.2)
+    cw.collide_capsule(at(0, 0, crown_z - 1.5), at(0, 0, crown_z + 1.5), 1.5)
+    cw.collide_ring(at(0, 0, crown_z), (0, 0, 1), 7.7, 0.9)
+    for tilt, yaw, radius, r in ((64, 0, 6.6, 0.55), (-64, 90, 5.8, 0.55), (23, 45, 4.6, 0.45)):
+        axis = Matrix.Rotation(math.radians(yaw), 3, "Z") @ Matrix.Rotation(math.radians(tilt), 3, "X") @ Vector((0, 0, 1))
+        cw.collide_ring((0, 0, 0), tuple(axis), radius, r, mover="spin_beacon")
+
+
+def gate_pavilion_colliders():
+    """The -X terminal's pavilion over its gate: the block and the dome in two courses."""
+    top = DECK_Z + 12.0
+
+    def at(z):
+        return tuple(to_world((0, 0, z), -END))
+
+    collide_local(-END, 0.0, 0.0, top + 0.9, top + 3.9, 4.5, 4.5)
+    cw.collide_cone(at(top + 3.8), at(top + 8.0), 4.3, 2.6)
+    cw.collide_cone(at(top + 8.0), at(top + 11.5), 2.6, 0.3)
+
+
+def colliders(crown_z):
+    """Every structure from the shapes that built it: piers and sea gates by their plans, each arch's ring and spandrel
+    in bands that follow the intrados, the deck as a wall and a slab per run, balustrades, lamps and kiosks, the tower,
+    the fallen masonry, the scaffold under each torn end and the west crane with the keystone it holds. Every opening a
+    skiff fits through stays clear."""
     sag = 68.0**2 / (8 * PLAN_R)
     for sign, east in ((1, True), (-1, False)):
+        cut = BREAKS[east][0]
         for x in PIERS:
-            collide_local(x, 0.0, 0.0, SEABED, CROWN, 7.5, 12.8, sign)
-            collide_local(x, 0.0, 0.0, SEABED, 4.6, 7.6, 16.8, sign)
-        collide_local(END, 2.45, 0.0, SEABED, DECK_Z + 1.6, 11.45, 12.4, sign)
-        collide_local(END, 2.0, 0.0, SEABED, DECK_Z, 4.0, 17.4, sign)
-        collide_local(END, FRONT + 2.9, 0.0, SEABED, 15.2, 2.9, BUTTRESS_V + 1.75, sign)
-        collide_local(END, FRONT + 1.75, 0.0, 15.2, 29.2, 1.75, BUTTRESS_V + 1.6, sign)
-        collide_local(END, FRONT + 6.0, 0.0, SEABED, DOOR_Z + 2.0, 6.0, 2.6, sign)
-        gate_top = DECK_Z + (11.0 if sign > 0 else 9.0) + 3.9
-        for s in (-1, 1):
-            collide_local(END, 0.0, s * 6.8, DECK_Z, gate_top, 4.4, 2.5, sign)
-        runs = ((DECK_START, PIERS[0]), (PIERS[0], PIERS[1]), (PIERS[1], END - 9.0))
-        for i, (a, b) in enumerate(runs):
-            z0 = 52.0 if i == 0 else CROWN
-            a0 = TEAR + 1.0 if i == 0 else a
-            collide_local((a0 + b) / 2, 0.0, 0.0, z0, DECK_Z, (b - a0) / 2, 8.3, sign)
+            collide_pier(x, sign)
+        collide_span(PIERS[0], PIERS[1], sign)
+        collide_span(PIERS[1], END, sign)
+        collide_span(0.0, PIERS[0], sign, BREAKS[east])
+        collide_sea_gate(sign, -1 if east else 1)
+        for a, b, wall_from, wall_z in ((TEAR + 1.0, PIERS[0], PIERS[0] / 2 + cut - 1.5, STRING_Z), (PIERS[0], PIERS[1], PIERS[0], CROWN),
+                                        (PIERS[1], END - 9.0, PIERS[1], CROWN)):
+            for z0, z1, half in ((wall_z, STRING_Z + 0.6, WALL + 0.6), (STRING_Z + 0.6, 58.3, GALLERY + 0.1)):
+                collide_local((wall_from + b) / 2, 0.0, 0.0, z0, z1, (b - wall_from) / 2, half, sign)
+            collide_local((a + b) / 2, 0.0, 0.0, 58.3, DECK_Z, (b - a) / 2, 8.3, sign)
+        for a, b in ((DECK_START, PIERS[0]), (PIERS[0], PIERS[1]), (PIERS[1], END - 9.0)):
             for s in (-1, 1):
                 collide_local((a + b) / 2, 0.0, s * 7.5 + sag / 2, DECK_Z, 63.85, (b - a) / 2, 0.55 + sag / 2, sign)
-        collide_local(sum(SCAFFOLD) / 2, 0.0, 0.0, SCAFFOLD_FOOT[east] - 2.6, 52.0, (SCAFFOLD[1] - SCAFFOLD[0]) / 2 + 0.6, 7.0, sign)
+        for x in lamp_stations(DECK_START, END - 9.0):
+            for s in (-1, 1):
+                cw.collide_capsule(*(tuple(collide_point(to_world((0, s * 7.5, z), x), sign)) for z in (63.6, 69.6)), 0.8)
+        low = min(z for z in (54.0, 49.4, 44.8, 40.2, 35.6, 31.0) if z >= SCAFFOLD_FOOT[east] - 0.1)
+        collide_local(sum(SCAFFOLD) / 2, 0.0, 0.0, low - 1.6, RIB_Z - 0.6, (SCAFFOLD[1] - SCAFFOLD[0]) / 2 + 0.6, 6.9, sign)
+    for centre, size, rot, east in RUBBLE:
+        collide_turned(centre, size, rot, 1 if east else -1)
+    for x, s in ((PIERS[1], 1), (-PIERS[1], -1), (-PIERS[0], 1)):
+        collide_kiosk(x, s)
+    gate_pavilion_colliders()
+    collide_tower(crown_z)
     xm, vm = CRANE
     mast = to_world((0, vm, DECK_Z), xm)
     tip = Vector(CRANE_TIP)
     tip = to_world((tip.x - xm, tip.y, tip.z), xm)
-    for a, b, r in ((mast, mast + Vector((0, 0, 16.0)), 1.6), (to_world((-0.9, vm, DECK_Z + 7.5), xm), tip, 1.3),
-                    (to_world((CRANE_TIP[0] - xm, vm - 5.5, KEYSTONE_Z + 1.5), xm), to_world((CRANE_TIP[0] - xm, vm + 5.5, KEYSTONE_Z + 1.5), xm), 3.6)):
+    for a, b, r in ((mast, mast + Vector((0, 0, 16.0)), 1.6), (to_world((-0.9, vm, DECK_Z + 7.5), xm), tip, 1.3)):
         cw.collide_capsule(tuple(collide_point(a, -1)), tuple(collide_point(b, -1)), r)
+    for a, b, r, east in CHAINS:
+        sign = 1 if east else -1
+        cw.collide_capsule(tuple(collide_point(a, sign)), tuple(collide_point(b, sign)), r)
 
 
 def stain_tide(obj):
@@ -1454,6 +1678,7 @@ def broken_half(rng, east):
     parts = []
     x_break = 46.0 + rng.uniform(-1.5, 1.5)
     jag, arch_end = span(parts, 0.0, PIERS[0], broken_from=x_break - PIERS[0] / 2, rng=rng)
+    BREAKS[east] = (x_break - PIERS[0] / 2, jag)
     torn_end(parts, rng, east, jag, arch_end)
     return parts, x_break
 
@@ -1484,7 +1709,6 @@ beacon.hide_render = False
 beacon.location = crown_at
 cw.spin(beacon, 0.25)
 cw.socket("beacon", tuple(crown_at))
-colliders()
-cw.collide_capsule(tuple(to_world((0.0, 0.0, 80.0), END)), tuple(crown_at - Vector((0, 0, 1.3))), 8.8)
+colliders(crown_z)
 print(f"INFO tower crown z={crown_z:.1f} at {tuple(round(c, 1) for c in crown_at)}; arch breaks at x={break_r:.1f}, {-break_l:.1f}")
 cw.export("r1-wayfinder-bridge")
