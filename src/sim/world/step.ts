@@ -158,6 +158,7 @@ function blocked<S>(world: World<S>, state: WorldState): void {
   b.engage.value = 0;
   v.mode = 'lift';
   delete v.run;
+  delete v.ride;
 }
 
 /** Where a point of a part stands in the world now. */

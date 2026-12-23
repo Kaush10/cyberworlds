@@ -59,8 +59,14 @@ export interface RunLine {
   width: number;
   /** At its end the Voyager steps off onto the surface there and stops, instead of flying on. */
   stop?: boolean;
-  /** At each point, the way out from the surface the line is laid on: the Voyager rides with its belly the other way. */
+  /** At each point, the way out from the stone the line is laid on. A line that has it is a ride: the hands carve it. */
   up?: Vec3[];
+  /** At each point of a ride, how far the hands may swing the Voyager to either side, metres. */
+  sway?: number[];
+  /** At each point of a ride, one over the metres to what it swings round: 0 on a face, more under a beam. */
+  hub?: number[];
+  /** The place a ride is best seen against, in the part's space: the eye keeps it beyond the Voyager while it hangs. */
+  sight?: Vec3;
 }
 
 export type JobId = string;

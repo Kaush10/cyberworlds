@@ -421,8 +421,8 @@ function runSteep(v: Voyager, t: Tuning, onRail: number, dt: number): void {
   const along = v.runDir ? (v.runPace ?? speed) * sense : v.vx * rail.tx + v.vy * rail.ty + v.vz * rail.tz;
   const up = rail.ty * sense;
   const slow = rail.pace < 1;
-  // Toward a line's stopping end it brakes hard, so it steps off at a walk.
-  const aim = slow ? t.cruise * Math.max(rail.pace, 0.6) : clamp(t.run - 25 * up, t.cruise * 1.5, t.run * 1.15);
+  // Toward a line's stopping end it slows with the way left, so it glides in and steps off at a walk.
+  const aim = slow ? Math.max(t.run * rail.pace, t.cruise * 0.6) : clamp(t.run - 25 * up, t.cruise * 1.5, t.run * 1.15);
   const pace = damp(Math.max(Math.abs(along), slow ? 0 : t.cruise), aim, slow ? 5 : 2, dt);
   const ex = rail.px! - v.x;
   const ey = rail.py! - v.y;

@@ -3,8 +3,9 @@ import { FEELS } from '../tunings';
 import { newVoyager as newBody, RIDE, stepVoyager as stepBodyPhysics, TAP, type RailHit, type Tuning, type VoyagerEvent, type World as BodyWorld } from '../voyager';
 import type { Frame } from './frame';
 import { lineLength, lineNear, nearestOnLine } from './lines';
-import { add, apply, clamp, dist, dot, len, POSE0, qConj, qMul, qRot, scale, sub, unapply, v3, type Pose, type Vec3 } from './space';
+import { add, apply, clamp, cross, dist, dot, len, norm, POSE0, qAxis, qConj, qMul, qRot, scale, sub, unapply, v3, type Pose, type Vec3 } from './space';
 import type { RunLine, WorldPlan, WorldState } from './types';
+import { followRide, newRide, RIDE_RUN, steerRide, swung } from './ride';
 import type { Hands, Mode, VoyagerState } from './voyager';
 
 /**
@@ -17,6 +18,8 @@ const VOID_ABOVE = 3500;
 const SEED_FALL = 75;
 const WINGS_AT = 1500;
 const SOLID_REACH = 40;
+/** m/s a leap pushes off from a ride. */
+const LEAP_OFF = 14;
 
 export interface BodyCtx {
   plan: WorldPlan;
@@ -67,7 +70,12 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
         const n = nearestOnLine(line, pose, at);
         if (n.gap >= reach) continue;
         const across = speed > 5 ? 1 - Math.abs(dot(n.dir, vel)) / speed : 0;
-        const score = n.gap + 8 * across - (line.id === current ? 3 : 0);
+        // A ride is met along it. Crossed, it is only stone: nobody is snatched up a rib for passing its foot.
+        if (line.up && line.id !== current && across > 0.45) continue;
+        const ride = line.id === state.voyager.ride?.line ? state.voyager.ride : undefined;
+        // Until its last metres a ride lets no other line take the Voyager, however near its swing brings one.
+        const held = line.id === current ? (ride && (ride.sense > 0 ? lineLength(line) - n.s : n.s) > 5 ? 40 : 3) : 0;
+        const score = n.gap + 8 * across - held;
         if (score >= best) continue;
         best = score;
         out.distance = n.gap;
@@ -79,10 +87,18 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
         out.py = n.point.y;
         out.pz = n.point.z;
         out.exact = true;
-        out.pace = line.stop ? clamp((lineLength(line) - n.s) / 80, 0.1, 1) : 1;
+        // Only going toward its end: leaving it, a line that stops is a run like any other.
+        out.pace = line.stop && dot(n.dir, vel) >= 0 ? clamp((lineLength(line) - n.s) / 95, 0.1, 1) : 1;
         out.inner = line.width / 2 + 1.5;
         out.outer = reach;
         ctx.nearest = line;
+        if (!ride) continue;
+        // Carved to one side, the ride is held there as exactly as in the middle.
+        const { off } = swung(line, pose, n.s, ride.sense, ride.swing);
+        out.px += off.x;
+        out.py += off.y;
+        out.pz += off.z;
+        out.distance = Math.hypot(out.px - x, out.py - y, out.pz - z);
       }
       return out;
     },
@@ -102,6 +118,7 @@ export function newVoyager(plan: WorldPlan): VoyagerState {
     touch: { medium: at.y > VOID_ABOVE ? 'void' : mode === 'skim' ? 'water' : 'air' },
     slit: 0.35,
     signal: { pulse: false, carrier: null, held: 0, last: false },
+    lie: { fwd: v3(-Math.sin(yaw), 0, -Math.cos(yaw)), up: v3(0, 1, 0) },
     since: 0,
   };
 }
@@ -118,6 +135,7 @@ export function placeVoyager(v: VoyagerState, at: Vec3, mode: Exclude<Mode, 'see
   v.mode = b.mode;
   delete v.on;
   delete v.run;
+  delete v.ride;
   delete v.seat;
 }
 
@@ -170,12 +188,23 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
 
   const pressLeap = hands.leap && !b.last.leap;
   const events: VoyagerEvent[] = [];
-  stepBodyPhysics(b, hands, bodyWorld(ctx), TUNING, dt, (e) => events.push(e));
+  const riding = v.ride && ctx.lines.get(v.ride.line);
+  if (v.ride && riding) steerRide(v.ride, riding, hands.steer, dt);
+  const tuning = v.ride ? { ...TUNING, run: RIDE_RUN + v.ride.quick } : TUNING;
+  stepBodyPhysics(b, hands, bodyWorld(ctx), tuning, dt, (e) => events.push(e));
   for (const e of events) {
     if (e.kind === 'pulse') v.signal.pulse = true;
     if (e.kind === 'touch' || e.kind === 'plunge') state.events.push({ kind: 'landed', medium: b.touching });
   }
   v.signal.carrier = b.signal.carrier;
+
+  // A leap from a ride pushes off from the stone, whichever way up it is: off a wall outward, off a beam down into the air.
+  if (v.ride && pressLeap && b.mode === 'lift') {
+    const out = scale(v.ride.up, LEAP_OFF);
+    b.vx = v.vel.x + out.x;
+    b.vy = v.vel.y + out.y;
+    b.vz = v.vel.z + out.z;
+  }
 
   // The seat: slow, close, on the structure it belongs to, and it lies in it. A leap lets it go.
   if (v.mode === 'seat') {
@@ -223,6 +252,12 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
   const line = b.mode === 'run' ? ctx.nearest : undefined;
   if (line) v.run = { line: line.id, part: line.part };
   else delete v.run;
+  if (line?.up) {
+    const pose = poseOf(state, line.part);
+    if (v.ride?.line !== line.id) v.ride = newRide(line, pose, nearestOnLine(line, pose, v.at).s, v.vel);
+    followRide(v.ride!, line, pose, v.at, dt);
+  } else delete v.ride;
+  lie(v, dt);
   let part: string | undefined = line?.part;
   if (!part) {
     const under = ctx.frame.floor(v.at, 0.5, RIDE + 3);
@@ -239,6 +274,25 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
   } else delete v.on;
   const medium = v.at.y > VOID_ABOVE ? 'void' : b.touching;
   v.touch = medium === 'structure' && part ? { medium, part } : medium === 'structure' ? { medium: 'air' } : { medium };
+}
+
+/** How the body lies: as its ride holds it, or by its own heading, nose and bank, and never a jump between the two. */
+function lie(v: VoyagerState, dt: number): void {
+  const b = v.body;
+  let { fwd, up } = v.ride ?? v.lie;
+  if (!v.ride) {
+    const q = qMul(qAxis(v3(0, 1, 0), v.yaw), qMul(qAxis(v3(1, 0, 0), b.pitch.value), qAxis(v3(0, 0, 1), b.roll.value)));
+    fwd = qRot(q, v3(0, 0, -1));
+    up = qRot(q, v3(0, 1, 0));
+  }
+  // A new heading is taken at once but for the turn out of a ride, which rolls round over half a second.
+  const apart = 1 - dot(v.lie.up, up);
+  const k = v.ride ? 1 - Math.exp(-20 * dt) : apart > 0.02 ? 1 - Math.exp(-5 * dt) : 1;
+  const nf = add(scale(v.lie.fwd, 1 - k), scale(fwd, k));
+  const nu = add(scale(v.lie.up, 1 - k), scale(up, k));
+  // Exactly upside down there is no shorter way round: it rolls to its right.
+  v.lie.up = len(nu) > 0.05 ? norm(nu) : norm(add(nu, scale(cross(v.lie.fwd, up), 0.2)));
+  v.lie.fwd = len(nf) > 0.05 ? norm(nf) : fwd;
 }
 
 function yawOfPose(pose: Pose): number {

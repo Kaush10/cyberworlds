@@ -1,6 +1,6 @@
 import { add, DEG, rng, scale, v3, type Vec3 } from '../../sim/world/space';
 import type { Ear, Link, Part, Place, RunLine, Solid, WorldPlan } from '../../sim/world/types';
-import { BAY, bayPoint, baySolids, beamEnd, LANDING_X, QUAY, ribLines, ROUTE_RIB, uOfX } from './bay';
+import { BAY, bayPoint, baySolids, beamEnd, LANDING_X, QUAY, ribLines, ROUTE_RIB, uOfX, type Way } from './bay';
 import { innerHalf, MULLIONS, onRing, RING, ringOf, rowAt, TEAR, tearEnd, TILT_NOW } from './ring';
 
 export { LEAN_AFTER, LEAN_NOW, levelAt, MULLIONS, onRing, RING, ringOf, ROW_PITCH, TILT_AFTER, TILT_NOW } from './ring';
@@ -215,9 +215,25 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   // The bay of ribs, and the way up the route's rib: over, along its beam, then up through the tear onto the station.
   const bay = baySolids();
   const e = ringOf(beamEnd(ROUTE_RIB));
-  const swing = [v3(e.x, 612, -5.5), v3(e.x + 1, 619, -3.5), v3(e.x + 2, 625, 1), v3(e.x + 5, 628.5, 7), v3(e.x + 11, 628, 12), v3(e.x + 19, 624.5, 12.5), v3(e.x + 28, 621, 10.5), v3(STATION.x0 + 1, 618.5, 8), top(STATION.x0 + 6), top(STATION.x0 + 12)];
-  const swingUp = [v3(0, 0, -1), v3(0, -0.3, -1), v3(0, -1, -0.4), v3(0, -0.8, 0.6), v3(0.2, 0, 1), v3(0.3, 0.3, 1), v3(0.2, 0.5, 1), v3(0, 0.64, 0.77), v3(0, 0.64, 0.77), v3(0, 0.64, 0.77)];
-  const ribs = ribLines('bay', ROUTE_RIB, swing.map((p) => onRing(p.x, p.y, p.z)), swingUp.map((d) => norm3(onRing(d.x, d.y, d.z))));
+  // Off the beam's end it is thrown out through the tear, climbs the open sky in one wide turn to the left, over the hole and
+  // the lit bay below it, and comes round from the west down onto the station. Each: place, and the way out of its back.
+  const swoop: [Vec3, Vec3][] = [
+    [v3(e.x, 622, -4), v3(-0.35, 0, -1)],
+    [v3(e.x - 2, 642, 4), v3(-1, 0, -0.5)],
+    [v3(e.x - 9, 660, 16), v3(-1, -0.3, 0.35)],
+    [v3(e.x - 23, 671, 29), v3(-0.7, -0.7, 0.8)],
+    [v3(e.x - 41, 669, 38), v3(-0.1, -0.9, 0.9)],
+    [v3(e.x - 55, 655, 41), v3(0.5, -0.5, 1)],
+    [v3(e.x - 58, 637, 36), v3(0.6, 0, 1)],
+    [v3(e.x - 48, 623, 26), v3(0.4, 0.5, 1)],
+    [v3(e.x - 30, 617, 16), v3(0.1, 0.65, 0.8)],
+    [v3(STATION.x0 - 6, 616.6, 10), v3(0, 0.64, 0.77)],
+  ];
+  const level = v3(0, 0.6428, 0.766);
+  const tail: Way[] = [...swoop, [top(STATION.x0 + 8), level] as const, [top(STATION.x0 + 16), level] as const].map(([p, up]) => {
+    return { at: onRing(p.x, p.y, p.z), up: norm3(onRing(up.x, up.y, up.z)), sway: 0, hub: 0 };
+  });
+  const ribs = ribLines('bay', ROUTE_RIB, tail);
   lines.push(...ribs);
   parts.push({ id: 'bay', solids: bay });
   links.push({ a: 'bay', b: 'ring', metres: 20 });

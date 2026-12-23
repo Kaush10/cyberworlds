@@ -1,4 +1,4 @@
-import { add, apply, clamp, dist, nearestOnSegment, norm, scale, sub, unapply, v3, type Pose, type Vec3 } from './space';
+import { add, apply, clamp, dist, nearestOnSegment, norm, qRot, scale, sub, unapply, v3, type Pose, type Vec3 } from './space';
 import type { RunLine } from './types';
 
 /** Run lines in the world: where along them a point lies, and what direction they run there, on their moving part. */
@@ -76,3 +76,17 @@ export function nearestOnLine(line: RunLine, pose: Pose, at: Vec3): { s: number;
 
 export const lineLength = (line: RunLine): number => path(line).total;
 
+/** How a ride is held at `s`: the way out from the stone (in the world, given a pose), the metres it may swing, its hub. */
+export function rideAt(line: RunLine, pose: Pose | undefined, s: number): { up: Vec3; sway: number; hub: number } {
+  const p = path(line);
+  const c = clamp(s, 0, p.total);
+  let i = 1;
+  while (i < p.pts.length - 1 && p.lengths[i]! < c) i++;
+  const seg = p.lengths[i]! - p.lengths[i - 1]!;
+  const t = seg > 0 ? (c - p.lengths[i - 1]!) / seg : 0;
+  const mix = (list: number[] | undefined) => (list ? list[i - 1]! + (list[i]! - list[i - 1]!) * t : 0);
+  const a = line.up?.[i - 1] ?? v3(0, 1, 0);
+  const b = line.up?.[i] ?? a;
+  const up = norm(v3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t));
+  return { up: pose ? qRot(pose.q, up) : up, sway: mix(line.sway), hub: mix(line.hub) };
+}

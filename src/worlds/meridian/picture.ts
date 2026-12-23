@@ -1,4 +1,5 @@
 import { SPEED } from '../../sim/signal/reach';
+import { QUICK } from '../../sim/world/ride';
 import { apply, POSE0, type Pose, type Vec3 } from '../../sim/world/space';
 import type { Medium, Sound } from '../../sim/world/types';
 import { lampAt, LAMP_COUNT } from './plan';
@@ -13,7 +14,22 @@ export interface MeridianPicture {
   time: number;
   /** World pose of every part that stands (fallen parts follow their free bodies; gone parts are absent). */
   parts: Map<string, Pose>;
-  voyager: { at: Vec3; yaw: number; mode: string; touching: Medium; carrier: boolean; run?: string };
+  voyager: {
+    at: Vec3;
+    yaw: number;
+    /** How it lies: the way it faces and the way out of its back. True upside down under a beam; use it, not yaw. */
+    lie: { fwd: Vec3; up: Vec3 };
+    mode: string;
+    touching: Medium;
+    carrier: boolean;
+    run?: string;
+    /** On a ride: where in its swing (-1 left .. 1 right), and how much faster than idle hands would go (0..1). */
+    ride?: { swing: number; quick: number };
+  };
+  /** The bay's ribs from the west: woken by a ride or not, and how strongly each still rings, 1 as it is struck. */
+  ribs: { woken: boolean; ringing: number }[];
+  /** Seconds since the water held in the leaning glass came down all at once, if it has. */
+  curtain?: number;
   /** The lamps on the north face, lit or dark, in world space. */
   lamps: { at: Vec3; lit: boolean }[];
   /** Every ear: where it is, whether a wave lit it in the last second, whether a carrier holds it, latched. */
@@ -41,7 +57,9 @@ export function picture(world: MeridianWorld, state: MeridianState): MeridianPic
   return {
     time: state.time,
     parts,
-    voyager: { at: v.at, yaw: v.yaw, mode: v.mode, touching: v.touch.medium, carrier: v.signal.carrier !== null, ...(v.run ? { run: v.run.line } : {}) },
+    voyager: { at: v.at, yaw: v.yaw, lie: v.lie, mode: v.mode, touching: v.touch.medium, carrier: v.signal.carrier !== null, ...(v.run ? { run: v.run.line } : {}), ...(v.ride ? { ride: { swing: v.ride.swing, quick: v.ride.quick / QUICK.most } } : {}) },
+    ribs: s.ribs.map((rang, i) => ({ woken: state.story.beats.has(`rib-${i}`), ringing: Math.exp(-(state.time - rang) / 2.5) })),
+    ...(s.curtain !== undefined ? { curtain: state.time - s.curtain } : {}),
     lamps: Array.from({ length: LAMP_COUNT }, (_, i) => ({ at: apply(ring, lampAt(i)), lit: i >= LAMP_COUNT - s.lampsLit })),
     ears: world.plan.ears.map((e) => {
       const st = state.ears.get(e.id);

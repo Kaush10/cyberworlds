@@ -2,7 +2,7 @@ import { apply, clamp, DEG, dist, lerpV, POSE0, qRot, smooth, unapply, v3, type 
 import { loosen, say, sound } from '../../sim/world/step';
 import type { Story, WorldEvent, WorldPlan, WorldState } from '../../sim/world/types';
 import type { Hands } from '../../sim/world/voyager';
-import { bayPoint, LANDING_X, QUAY, TIERS, uOfX } from './bay';
+import { bayPoint, LANDING_X, QUAY, RIB_NOTES, ribHead, RIBS, TIERS, uOfX } from './bay';
 import { BAY_ROWS, GIMBAL, JAM, lampAt, LAMP_COUNT, LEAN_AFTER, LIT_NOW, SET_ANGLE, TILT_AFTER, TILT_NOW, type SlatInfo } from './plan';
 
 /** How near upright a let-go blade must be to drop into its detent. */
@@ -42,6 +42,10 @@ export interface MeridianScene {
   swell?: { born: number; height: number; speed: number };
   /** When the ages of rain in the leaning glass came down at once, as it passed 40 degrees. */
   curtain?: number;
+  /** When each rib last rang under the Voyager, or never. The beats keep which have. */
+  ribs: number[];
+  /** The rib it is on now, once it has rung, so it rings once a ride. */
+  ringing?: string | undefined;
   people: Person[];
   keeper: { theta: number; dir: 1 | -1; paused: number; blink: number; passed: number };
   /** The ring's tilt before wobbles, and the wobble from the drive. */
@@ -131,6 +135,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       pinion: 0,
       lensSet: 0,
       rimFlash: -Infinity,
+      ribs: RIBS.map(() => -Infinity),
       people: PEOPLE_HOMES.map((home, id) => ({ id, at: { ...home }, home, yaw: (id * 1.7) % (2 * Math.PI), pose: 'stand' as Pose })),
       keeper: { theta: 101 * DEG, dir: 1, paused: 0, blink: -Infinity, passed: 0 },
       tilt: TILT_NOW,
@@ -203,6 +208,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       }
       for (let i = 0; i < 3; i++) if (!state.free.has(`hanging-${i}`)) state.angles.set(`hanging-${i}`, 90 * DEG + Math.sin(now * 0.15 + i * 2) * 4 * DEG);
 
+      ribs(state);
       keeper(plan, state, dt);
       people(state, dt);
       restart(state, dt);
@@ -303,6 +309,22 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       }
       default:
     }
+  }
+
+  /** Going over a rib's head sets it ringing. A rib that has rung once stays woken, and sings again when the ring lifts. */
+  function ribs(state: WorldState<MeridianScene>): void {
+    const s = state.scene;
+    const ride = state.voyager.ride;
+    if (!ride) s.ringing = undefined;
+    if (!ride?.line.startsWith('rib-') || ride.up.y > -0.5 || s.ringing === ride.line) return;
+    s.ringing = ride.line;
+    beat(state, ride.line);
+    ring(state, Number(ride.line.slice(4)));
+  }
+
+  function ring(state: WorldState<MeridianScene>, i: number): void {
+    state.scene.ribs[i] = state.time;
+    sound(state, 'rib', ribHead(i), RIB_NOTES[i], 1);
   }
 
   function keeper(plan: WorldPlan, state: WorldState<MeridianScene>, dt: number): void {
@@ -417,6 +439,10 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       state.gone.add('walkway');
       sound(state, 'tear', v3(1400, 12, -30), 200, 0.8);
     }
+    // The weight comes off the bay from the east: each rib the Voyager woke sings as it is let go.
+    RIBS.forEach((_, i) => {
+      if (rc >= 33 + (RIBS.length - 1 - i) * 0.7 && state.story.beats.has(`rib-${i}`) && once(`rib-${i}-freed`)) ring(state, i);
+    });
     if (rc >= 35 && !s.swell) s.swell = { born: state.time, height: 1.5, speed: 12 };
     if (s.tilt > -40 * DEG && once('curtain')) {
       s.curtain = state.time;

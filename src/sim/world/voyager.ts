@@ -1,4 +1,5 @@
 import type { Hands as BodyHands, Voyager } from '../voyager';
+import type { Ride } from './ride';
 import type { Pose, Vec3 } from './space';
 import type { Medium, PartId } from './types';
 
@@ -28,6 +29,10 @@ export interface VoyagerState {
   on?: { part: PartId; local: Vec3; pose: Pose };
   /** The line it runs, while running. */
   run?: { line: string; part: PartId };
+  /** How it rides, while the line it runs is one that can be carved. */
+  ride?: Ride;
+  /** How it lies in the world, eased: the way its slit faces, and the way out of its back. */
+  lie: { fwd: Vec3; up: Vec3 };
   seat?: string;
   /** The warm slit of light, 0..1, brighter while it speaks. */
   slit: number;

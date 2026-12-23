@@ -1,0 +1,234 @@
+import { Follow, type Framing, type Glance } from '../follow';
+import { clamp, spring, stepSpring } from '../math';
+import { smootherstep } from '../view';
+import type { World as BodyWorld } from '../voyager';
+import { newHit } from '../solids';
+import { along, lineLength, rideAt } from './lines';
+import { add, apply, cross, dot, len, norm, POSE0, qAxis, qRot, scale, sub, v3, type Quat, type Vec3 } from './space';
+import type { RunLine, WorldState } from './types';
+
+/** What to draw from: where the eye is, what it looks at, which way is up in the frame, and the lens in degrees. */
+export interface Eye {
+  position: Vec3;
+  look: Vec3;
+  up: Vec3;
+  fov: number;
+}
+
+/** One way of holding a ride: where the eye is from the Voyager, where it gazes, which way is up in the frame, the lens. */
+interface Hold {
+  from: Vec3;
+  gaze: Vec3;
+  up: Vec3;
+  fov: number;
+}
+
+/**
+ * A ride is held three ways, each eased into the next. On a face, low behind the Voyager with the stone for a floor, so
+ * the curl comes over the top of the frame and the whole bay rolls round with it. Hanging from a beam, out to the side,
+ * level, looking past it and down at what the ride is seen against. Thrown clear of the stone, over it, looking
+ * down on what it left.
+ */
+const FACE = { back: 15, out: 5.5, ahead: 30, lean: 1, fov: 66 };
+const HANG = { aside: 19, back: 5, below: 2.5, down: 0.26, onward: 0.3, fov: 68 };
+const FREE = { aside: 21, back: 7, over: 8, down: 0.62, bank: 0.25, fov: 72 };
+/** Most the gaze may leave the Voyager, as a share of half the lens: it is never out of the frame, nor at its edge. */
+const KEEPS = 0.6;
+/** Metres ahead on the line that the frame reads what is coming. */
+const FORESEES = 26;
+/**
+ * 1/s: how fast the ride takes the eye, and gives it back; how the frame rolls after the Voyager; how its place does;
+ * how one hold of a ride gives way to the next.
+ */
+const TAKES = 3.2;
+const GIVES = 1.9;
+const ROLLS = 3.6;
+const MOVES = 7;
+const CHANGES = 2.3;
+/** Seconds the hand's own look is kept on a ride, and its reach, radians. */
+const HAND_HOLDS = 1.5;
+const CLEAR = 1.4;
+
+/** The eye on the Voyager in any world: the chase over water, air and floors, and its own way of holding a ride. */
+export class WorldEye {
+  readonly view: Eye = { position: v3(), look: v3(), up: v3(0, 1, 0), fov: 58 };
+  private readonly follow: Follow;
+  /** 0 the chase .. 1 the ride. */
+  private readonly riding = spring(0);
+  private readonly hanging = spring(0);
+  private readonly thrown = spring(0);
+  private readonly quick = spring(0);
+  /** What the last ride was to be seen against. */
+  private sight?: Vec3;
+  private up = v3(0, 1, 0);
+  private fwd = v3(0, 0, -1);
+  private gaze = v3(0, 0, -1);
+  private eye = v3();
+  private hand = { yaw: 0, pitch: 0, idle: 9 };
+  private readonly hit = newHit();
+
+  constructor(state: WorldState, framing: Framing, cruise: number, run: number) {
+    this.follow = new Follow(state.voyager.body, framing, cruise, run);
+    this.eye = { ...state.voyager.at };
+    this.place();
+  }
+
+  step(state: WorldState, lines: ReadonlyMap<string, RunLine>, world: BodyWorld, glance: Glance, dt: number): void {
+    const v = state.voyager;
+    this.follow.step(v.body, world, v.ride ? { yaw: 0, pitch: 0 } : glance, dt);
+    const ride = v.ride;
+    const line = ride && lines.get(ride.line);
+    stepSpring(this.riding, ride ? 1 : 0, ride ? TAKES : GIVES, dt);
+    if (this.riding.value < 0.002 && !ride) {
+      this.up = v3(0, 1, 0);
+      this.fwd = { ...v.lie.fwd };
+      this.gaze = { ...v.lie.fwd };
+      this.eye = { ...this.follow.view.position };
+      this.place();
+      return;
+    }
+
+    // The way ahead, read off the line itself, so the frame turns into the curl before the Voyager does.
+    let way = v.lie.fwd;
+    let out = v.lie.up;
+    let hang = 0;
+    let free = 0;
+    let sight = this.sight;
+    if (ride && line) {
+      const pose = state.poses.get(line.part) ?? POSE0;
+      const total = lineLength(line);
+      const there = clamp(ride.s + FORESEES * ride.sense, 0, total);
+      const to = sub(along(line, pose, there).at, along(line, pose, ride.s).at);
+      if (len(to) > 6) way = norm(add(scale(norm(to), 0.75), scale(ride.fwd, 0.25)));
+      out = ride.up;
+      const next = rideAt(line, pose, there);
+      if (next.hub > 0.02) hang = 1;
+      else if (next.sway < 0.5 && ride.s > 80) free = 1;
+      if (line.sight) this.sight = sight = apply(pose, line.sight);
+    }
+    stepSpring(this.hanging, hang, CHANGES, dt);
+    stepSpring(this.thrown, free, CHANGES, dt);
+    this.fwd = turn(this.fwd, ride ? ride.fwd : v.lie.fwd, 6, dt);
+    this.gaze = turn(this.gaze, way, 5, dt);
+    this.up = turn(this.up, out, ROLLS, dt);
+
+    // Out from the stone, square to the way it goes.
+    const at = v.at;
+    const u = norm(sub(this.up, scale(this.fwd, dot(this.up, this.fwd))));
+    const face: Hold = {
+      from: add(scale(this.fwd, -FACE.back), scale(u, FACE.out)),
+      gaze: norm(add(add(scale(this.gaze, FACE.ahead), scale(this.fwd, FACE.back)), scale(u, FACE.lean - FACE.out))),
+      up: u,
+      fov: FACE.fov,
+    };
+    const seen = sight ? norm(v3(sight.x - at.x, 0, sight.z - at.z)) : v3(this.fwd.x, 0, this.fwd.z);
+    const ahead = norm(v3(this.fwd.x, 0, this.fwd.z));
+    const aside: Hold = {
+      from: add(add(scale(seen, -HANG.aside), scale(this.fwd, -HANG.back)), v3(0, -HANG.below, 0)),
+      gaze: norm(add(add(seen, scale(ahead, HANG.onward)), v3(0, -HANG.down, 0))),
+      up: v3(0, 1, 0),
+      fov: HANG.fov,
+    };
+    const clear: Hold = {
+      from: add(add(scale(seen, -FREE.aside), scale(this.fwd, -FREE.back)), v3(0, FREE.over, 0)),
+      gaze: norm(add(seen, v3(0, -FREE.down, 0))),
+      up: norm(add(v3(0, 1, 0), scale(u, FREE.bank))),
+      fov: FREE.fov,
+    };
+    const h = smootherstep(clamp(this.hanging.value, 0, 1));
+    const f = smootherstep(clamp(this.thrown.value, 0, 1));
+    const held = blend(blend(face, aside, h), clear, f);
+
+    // It keeps the Voyager's own speed, and only its place about the Voyager is eased.
+    const carried = add(this.eye, scale(v.vel, dt));
+    this.eye = add(carried, scale(sub(add(at, held.from), carried), 1 - Math.exp(-MOVES * dt)));
+    world.solid(this.eye.x, this.eye.y, this.eye.z, this.hit);
+    if (this.hit.distance < CLEAR) this.eye = add(this.eye, scale(v3(this.hit.nx, this.hit.ny, this.hit.nz), CLEAR - this.hit.distance));
+
+    // The hand looks about, within the frame the ride holds, and lets it go again.
+    const moved = Math.abs(glance.yaw) + Math.abs(glance.pitch) > 1e-5;
+    this.hand.idle = moved ? 0 : this.hand.idle + dt;
+    this.hand.yaw = clamp(this.hand.yaw + (ride ? glance.yaw : 0), -2.6, 2.6);
+    this.hand.pitch = clamp(this.hand.pitch + (ride ? glance.pitch : 0), -1, 1);
+    if (this.hand.idle > HAND_HOLDS || !ride) {
+      this.hand.yaw *= Math.exp(-2.5 * dt);
+      this.hand.pitch *= Math.exp(-2.5 * dt);
+    }
+    stepSpring(this.quick, ride ? clamp(ride.quick / 22, 0, 1) : 0, 2, dt);
+    const to = sub(at, this.eye);
+    const most = (KEEPS * held.fov * Math.PI) / 360;
+    const strays = Math.acos(clamp(dot(norm(to), held.gaze), -1, 1));
+    if (strays > most) held.gaze = norm(qRot(qAxis(cross(held.gaze, to), strays - most), held.gaze));
+    this.place(held.gaze, held.up, held.fov + 7 * this.quick.value);
+  }
+
+  private place(gaze?: Vec3, up = this.up, fov = 0): void {
+    const f = this.follow.view;
+    const w = gaze ? smootherstep(clamp(this.riding.value, 0, 1)) : 0;
+    if (!gaze || w === 0) {
+      Object.assign(this.view, { position: { ...f.position }, look: { ...f.look }, up: v3(0, 1, 0), fov: f.fov });
+      return;
+    }
+    const right = norm(cross(gaze, up));
+    const seen = qRot(qAxis(up, this.hand.yaw), qRot(qAxis(right, this.hand.pitch), gaze));
+    const chase: Hold = { from: f.position, gaze: norm(sub(f.look, f.position)), up: v3(0, 1, 0), fov: f.fov };
+    const v = blend(chase, { from: this.eye, gaze: norm(seen), up, fov }, w);
+    this.view.position = v.from;
+    this.view.look = add(v.from, scale(v.gaze, 60));
+    this.view.up = v.up;
+    this.view.fov = v.fov;
+  }
+}
+
+/** Mixes two holds. Gaze and up turn together as one frame, so the picture rolls round and never folds through itself. */
+function blend(a: Hold, b: Hold, w: number): Hold {
+  if (w <= 0) return a;
+  if (w >= 1) return b;
+  const q = slerp(frameOf(a.gaze, a.up), frameOf(b.gaze, b.up), w);
+  return { from: add(scale(a.from, 1 - w), scale(b.from, w)), gaze: qRot(q, v3(0, 0, -1)), up: qRot(q, v3(0, 1, 0)), fov: a.fov + (b.fov - a.fov) * w };
+}
+
+/** The turn that takes looking north with the sky up to looking along `gaze` with `up` up. */
+function frameOf(gaze: Vec3, up: Vec3): Quat {
+  const z = scale(gaze, -1);
+  const x = norm(cross(up, z));
+  const y = cross(z, x);
+  const t = x.x + y.y + z.z;
+  if (t > 0) {
+    const s = 0.5 / Math.sqrt(t + 1);
+    return { w: 0.25 / s, x: (y.z - z.y) * s, y: (z.x - x.z) * s, z: (x.y - y.x) * s };
+  }
+  if (x.x > y.y && x.x > z.z) {
+    const s = 2 * Math.sqrt(1 + x.x - y.y - z.z);
+    return { w: (y.z - z.y) / s, x: 0.25 * s, y: (y.x + x.y) / s, z: (z.x + x.z) / s };
+  }
+  if (y.y > z.z) {
+    const s = 2 * Math.sqrt(1 + y.y - x.x - z.z);
+    return { w: (z.x - x.z) / s, x: (y.x + x.y) / s, y: 0.25 * s, z: (z.y + y.z) / s };
+  }
+  const s = 2 * Math.sqrt(1 + z.z - x.x - y.y);
+  return { w: (x.y - y.x) / s, x: (z.x + x.z) / s, y: (z.y + y.z) / s, z: 0.25 * s };
+}
+
+function slerp(a: Quat, b: Quat, t: number): Quat {
+  let c = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+  const sign = c < 0 ? -1 : 1;
+  c *= sign;
+  const angle = Math.acos(Math.min(1, c));
+  const k = Math.sin(angle);
+  const p = k < 1e-4 ? 1 - t : Math.sin((1 - t) * angle) / k;
+  const q = (k < 1e-4 ? t : Math.sin(t * angle) / k) * sign;
+  const m = { x: a.x * p + b.x * q, y: a.y * p + b.y * q, z: a.z * p + b.z * q, w: a.w * p + b.w * q };
+  const n = Math.hypot(m.x, m.y, m.z, m.w);
+  return { x: m.x / n, y: m.y / n, z: m.z / n, w: m.w / n };
+}
+
+/** Turns one direction toward another at a rate, never through zero: from straight opposite it goes round. */
+function turn(from: Vec3, to: Vec3, rate: number, dt: number): Vec3 {
+  const c = clamp(dot(from, to), -1, 1);
+  const angle = Math.acos(c);
+  if (angle < 1e-5) return to;
+  let axis = cross(from, to);
+  if (len(axis) < 1e-4) axis = Math.abs(from.y) < 0.9 ? v3(0, 1, 0) : v3(1, 0, 0);
+  return norm(qRot(qAxis(norm(axis), angle * (1 - Math.exp(-rate * dt))), from));
+}
