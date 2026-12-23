@@ -1,10 +1,25 @@
-import { BufferAttribute, BufferGeometry, Sphere, Vector3 } from 'three';
 import type { Paint, Terrain } from '../realms/terrain';
 import { clamp } from '../sim/math';
 
 const ROOT = 8192;
 const DEPTH = 13;
 const PLAYABLE = 1450;
+/** Quadtree level of a tile: 128 m squares, each culled on its own. Cells coarser than this are tiles by themselves. */
+const TILE_LEVEL = 6;
+
+/**
+ * The landscape as plain arrays, ready to cross from a worker. Each tile has its own vertices, so tiles can be
+ * drawn or skipped independently; a vertex on a tile border is computed identically on both sides, so no seam opens.
+ */
+export interface LandTiles {
+  positions: Float32Array;
+  normals: Float32Array;
+  paint: Uint8Array;
+  /** Indices local to each tile's first vertex. */
+  index: Uint32Array;
+  /** Per tile: first vertex, vertex count, first index, index count. */
+  tiles: Uint32Array;
+}
 
 /** Packs a quadtree node: level, then column and row at that level. */
 const key = (level: number, i: number, j: number) => level * 2 ** 28 + i * 2 ** 14 + j;
@@ -15,7 +30,7 @@ const key = (level: number, i: number, j: number) => level * 2 ** 28 + i * 2 ** 
  * lagoon floor and the far mainland stay coarse. Neighbours differ by at most one level, and a cell beside
  * a finer one fans from its centre to the shared edge midpoints, so no cracks open.
  */
-export function buildLandMesh(terrain: Terrain): BufferGeometry {
+export function buildLandTiles(terrain: Terrain): LandTiles {
   const heights = new Map<number, number>();
   const height = (x: number, z: number) => {
     const k = Math.round((x + ROOT / 2) * 2) * 32768 + Math.round((z + ROOT / 2) * 2);
@@ -118,78 +133,104 @@ function balance(internal: Set<number>, leaves: Set<number>): void {
   }
 }
 
-function emit(terrain: Terrain, internal: Set<number>, leaves: Set<number>, height: (x: number, z: number) => number): BufferGeometry {
-  const index = new Map<number, number>();
+function emit(terrain: Terrain, internal: Set<number>, leaves: Set<number>, height: (x: number, z: number) => number): LandTiles {
+  const byTile = new Map<number, number[]>();
+  for (const k of leaves) {
+    const level = Math.floor(k / 2 ** 28);
+    const up = Math.max(0, level - TILE_LEVEL);
+    const tile = up > 0 ? key(TILE_LEVEL, (Math.floor(k / 2 ** 14) % 2 ** 14) >> up, (k % 2 ** 14) >> up) : k;
+    let list = byTile.get(tile);
+    if (!list) byTile.set(tile, (list = []));
+    list.push(k);
+  }
+
   const positions: number[] = [];
   const normals: number[] = [];
   const paints: number[] = [];
   const triangles: number[] = [];
+  const tiles: number[] = [];
   const paint: Paint = { stone: 0, rock: 0, dune: 0 };
-  const vertex = (x: number, z: number) => {
-    const k = Math.round((x + ROOT / 2) * 2) * 32768 + Math.round((z + ROOT / 2) * 2);
-    let v = index.get(k);
-    if (v !== undefined) return v;
-    v = positions.length / 3;
-    index.set(k, v);
-    const h = height(x, z);
-    positions.push(x, h, z);
-    // Forward differences over a short span: the surface's own slope, independent of the triangle size.
-    const e = 0.3 + Math.max(0, Math.hypot(x, z) - PLAYABLE) * 0.012;
-    const dx = terrain.ground(x + e, z) - h;
-    const dz = terrain.ground(x, z + e) - h;
-    const length = Math.hypot(dx, e, dz);
-    normals.push(-dx / length, e / length, -dz / length);
-    terrain.paint(x, z, paint);
-    paints.push(Math.round(paint.stone * 255), Math.round(paint.rock * 255), Math.round(paint.dune * 255));
-    return v;
-  };
-
-  for (const k of leaves) {
-    const level = Math.floor(k / 2 ** 28);
-    const i = Math.floor(k / 2 ** 14) % 2 ** 14;
-    const j = k % 2 ** 14;
-    const size = cellSize(level);
-    const x0 = i * size - ROOT / 2;
-    const z0 = j * size - ROOT / 2;
-    const x1 = x0 + size;
-    const z1 = z0 + size;
-    const xm = x0 + size / 2;
-    const zm = z0 + size / 2;
-    const finer = (di: number, dj: number) => internal.has(key(level, i + di, j + dj));
-    const west = finer(-1, 0);
-    const north = finer(0, 1);
-    const east = finer(1, 0);
-    const south = finer(0, -1);
-    if (!west && !north && !east && !south) {
-      const a = vertex(x0, z0);
-      const b = vertex(x0, z1);
-      const c = vertex(x1, z1);
-      const d = vertex(x1, z0);
-      // Cut along whichever diagonal follows the true surface better.
-      const mid = height(xm, zm);
-      const ac = Math.abs((positions[a * 3 + 1]! + positions[c * 3 + 1]!) / 2 - mid);
-      const bd = Math.abs((positions[b * 3 + 1]! + positions[d * 3 + 1]!) / 2 - mid);
-      if (ac <= bd) triangles.push(a, b, c, a, c, d);
-      else triangles.push(a, b, d, b, c, d);
-      continue;
-    }
-    const ring = [vertex(x0, z0)];
-    if (west) ring.push(vertex(x0, zm));
-    ring.push(vertex(x0, z1));
-    if (north) ring.push(vertex(xm, z1));
-    ring.push(vertex(x1, z1));
-    if (east) ring.push(vertex(x1, zm));
-    ring.push(vertex(x1, z0));
-    if (south) ring.push(vertex(xm, z0));
-    const centre = vertex(xm, zm);
-    for (let r = 0; r < ring.length; r++) triangles.push(centre, ring[r]!, ring[(r + 1) % ring.length]!);
+  for (const cells of byTile.values()) {
+    const first = positions.length / 3;
+    const start = triangles.length;
+    const index = new Map<number, number>();
+    const vertex = (x: number, z: number) => {
+      const k = Math.round((x + ROOT / 2) * 2) * 32768 + Math.round((z + ROOT / 2) * 2);
+      let v = index.get(k);
+      if (v !== undefined) return v;
+      v = positions.length / 3 - first;
+      index.set(k, v);
+      const h = height(x, z);
+      positions.push(x, h, z);
+      // Forward differences over a short span: the surface's own slope, independent of the triangle size.
+      const e = 0.3 + Math.max(0, Math.hypot(x, z) - PLAYABLE) * 0.012;
+      const dx = terrain.ground(x + e, z) - h;
+      const dz = terrain.ground(x, z + e) - h;
+      const length = Math.hypot(dx, e, dz);
+      normals.push(-dx / length, e / length, -dz / length);
+      terrain.paint(x, z, paint);
+      paints.push(Math.round(paint.stone * 255), Math.round(paint.rock * 255), Math.round(paint.dune * 255));
+      return v;
+    };
+    const y = (v: number) => positions[(first + v) * 3 + 1]!;
+    for (const k of cells) emitCell(k, internal, height, vertex, y, triangles);
+    tiles.push(first, positions.length / 3 - first, start, triangles.length - start);
   }
 
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
-  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
-  geometry.setAttribute('paint', new BufferAttribute(new Uint8Array(paints), 3, true));
-  geometry.setIndex(new BufferAttribute(new Uint32Array(triangles), 1));
-  geometry.boundingSphere = new Sphere(new Vector3(), ROOT);
-  return geometry;
+  return {
+    positions: new Float32Array(positions),
+    normals: new Float32Array(normals),
+    paint: new Uint8Array(paints),
+    index: new Uint32Array(triangles),
+    tiles: new Uint32Array(tiles),
+  };
+}
+
+/** Triangulates one leaf: two triangles, or a fan from its centre where a neighbour is finer. */
+function emitCell(
+  k: number,
+  internal: Set<number>,
+  height: (x: number, z: number) => number,
+  vertex: (x: number, z: number) => number,
+  y: (v: number) => number,
+  triangles: number[],
+): void {
+  const level = Math.floor(k / 2 ** 28);
+  const i = Math.floor(k / 2 ** 14) % 2 ** 14;
+  const j = k % 2 ** 14;
+  const size = cellSize(level);
+  const x0 = i * size - ROOT / 2;
+  const z0 = j * size - ROOT / 2;
+  const x1 = x0 + size;
+  const z1 = z0 + size;
+  const xm = x0 + size / 2;
+  const zm = z0 + size / 2;
+  const finer = (di: number, dj: number) => internal.has(key(level, i + di, j + dj));
+  const west = finer(-1, 0);
+  const north = finer(0, 1);
+  const east = finer(1, 0);
+  const south = finer(0, -1);
+  if (!west && !north && !east && !south) {
+    const a = vertex(x0, z0);
+    const b = vertex(x0, z1);
+    const c = vertex(x1, z1);
+    const d = vertex(x1, z0);
+    // Cut along whichever diagonal follows the true surface better.
+    const mid = height(xm, zm);
+    const ac = Math.abs((y(a) + y(c)) / 2 - mid);
+    const bd = Math.abs((y(b) + y(d)) / 2 - mid);
+    if (ac <= bd) triangles.push(a, b, c, a, c, d);
+    else triangles.push(a, b, d, b, c, d);
+    return;
+  }
+  const ring = [vertex(x0, z0)];
+  if (west) ring.push(vertex(x0, zm));
+  ring.push(vertex(x0, z1));
+  if (north) ring.push(vertex(xm, z1));
+  ring.push(vertex(x1, z1));
+  if (east) ring.push(vertex(x1, zm));
+  ring.push(vertex(x1, z0));
+  if (south) ring.push(vertex(xm, z0));
+  const centre = vertex(xm, zm);
+  for (let r = 0; r < ring.length; r++) triangles.push(centre, ring[r]!, ring[(r + 1) % ring.length]!);
 }

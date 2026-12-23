@@ -1,8 +1,9 @@
-import { Color, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Material, type Object3D } from 'three';
+import { Color, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Material, type Object3D } from 'three';
 import type { RealmDefinition, Scatter } from '../realms/types';
 import { clamp, hash2, random } from '../sim/math';
 import type { Model } from './assets';
 import { AIR_GLSL, airUniforms } from './atmosphere';
+import { Batch, type Entry } from './batch';
 import type { Piece, RenderContext } from './contract';
 import { LAND_GLSL } from './land-glsl';
 
@@ -18,11 +19,11 @@ interface Placed {
   matrix: Matrix4;
 }
 
-/** Trees, shrubs, stones and ruins from the realm's flora model, one instanced draw per mesh in each node. */
+/** Trees, shrubs, stones and ruins from the realm's flora model: one batched draw per material, culled plant by plant. */
 export function createFlora(ctx: RenderContext, model: Model): Piece {
   const { realm } = ctx;
-  const meshes: InstancedMesh[] = [];
   const materials = new Map<string, Material>();
+  const entries = new Map<Material, Entry[]>();
   const avoid = [...realm.structures.map((s) => s.at), ...realm.relays.flatMap((r) => [r.at, ...r.conduits])];
 
   realm.flora.scatter.forEach((scatter, kind) => {
@@ -46,23 +47,28 @@ export function createFlora(ctx: RenderContext, model: Model): Piece {
       if (!material) {
         material = floraMaterial(ctx, part.material as MeshStandardMaterial, { foliage, sways: VEGETATION.test(scatter.node), shaded });
         materials.set(key, material);
+        entries.set(material, []);
       }
-      const mesh = new InstancedMesh(part.geometry, material, placed.length);
-      placed.forEach((p, i) => mesh.setMatrixAt(i, new Matrix4().multiplyMatrices(p.matrix, local)));
-      mesh.computeBoundingSphere();
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      ctx.scene.add(mesh);
-      meshes.push(mesh);
+      const list = entries.get(material)!;
+      for (const p of placed) list.push({ geometry: part.geometry, matrix: new Matrix4().multiplyMatrices(p.matrix, local) });
     }
+  });
+
+  const batches = [...entries].map(([material, list]) => {
+    const batch = new Batch(ctx, material, list);
+    batch.castShadow = true;
+    batch.receiveShadow = true;
+    batch.userData.piece = 'land:flora';
+    ctx.scene.add(batch);
+    return batch;
   });
 
   return {
     update() {},
     dispose() {
-      for (const mesh of meshes) {
-        mesh.removeFromParent();
-        mesh.dispose();
+      for (const batch of batches) {
+        batch.removeFromParent();
+        batch.dispose();
       }
       for (const material of materials.values()) material.dispose();
     },
@@ -160,8 +166,8 @@ function floraMaterial(
       .replace(
         '#include <project_vertex>',
         /* glsl */ `
-        vec4 world = instanceMatrix * vec4(transformed, 1.0);
-        vec3 origin = instanceMatrix[3].xyz;
+        vec4 world = batchingMatrix * vec4(transformed, 1.0);
+        vec3 origin = batchingMatrix[3].xyz;
         vLift = world.y - origin.y;
         ${
           sways

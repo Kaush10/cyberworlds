@@ -13,16 +13,18 @@ varying vec3 vObjN;
 export const VERTEX_MAIN = /* glsl */ `
 vec4 cwP = vec4(transformed, 1.0);
 vec3 cwN = objectNormal;
-#ifdef USE_BATCHING
-  cwP = batchingMatrix * cwP;
-  cwN = mat3(batchingMatrix) * cwN;
-#endif
 #ifdef USE_INSTANCING
   cwP = instanceMatrix * cwP;
   cwN = mat3(instanceMatrix) * cwN;
 #endif
-vWorld = (modelMatrix * cwP).xyz;
-vObj = cwP.xyz * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
+// A batched part keeps its own frame: object space is its geometry's, scaled as the part is placed.
+#ifdef USE_BATCHING
+  mat4 cwModel = modelMatrix * batchingMatrix;
+#else
+  mat4 cwModel = modelMatrix;
+#endif
+vWorld = (cwModel * cwP).xyz;
+vObj = cwP.xyz * vec3(length(cwModel[0].xyz), length(cwModel[1].xyz), length(cwModel[2].xyz));
 vObjN = cwN;
 `;
 

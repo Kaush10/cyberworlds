@@ -1,21 +1,39 @@
-import { Mesh, MeshStandardMaterial } from 'three';
+import { BufferAttribute, BufferGeometry, Matrix4, MeshStandardMaterial } from 'three';
 import type { Model } from './assets';
 import { AIR_GLSL, airUniforms } from './atmosphere';
+import { Batch, SKIP, type Entry } from './batch';
 import type { Piece, RenderContext } from './contract';
 import { createFlora } from './flora';
 import { createGrass } from './grass';
 import { LAND_GLSL } from './land-glsl';
-import { buildLandMesh } from './land-mesh';
+import type { LandTiles } from './land-mesh';
+import LandWorker from './land-worker?worker';
 import type { Surfaces } from './surfaces';
 
+const IDENTITY = new Matrix4();
+
+/** Ground that stays this far under the still waterline throws no shadow anyone could see... */
+const SHADOWLESS_DEPTH = 3;
+/** ...and ground this deep never shows in the water's mirror, troughs included. */
+const UNREFLECTED_DEPTH = 1.5;
+
+/** Starts triangulating a realm's landscape in a worker, so loading stays responsive while it runs. */
+export function buildLand(realmId: string): Promise<LandTiles> {
+  const worker = new LandWorker();
+  return new Promise<LandTiles>((resolve, reject) => {
+    worker.onmessage = ({ data }: MessageEvent<LandTiles>) => resolve(data);
+    worker.onerror = (event) => reject(new Error(`The landscape could not be built: ${event.message}`));
+    worker.postMessage(realmId);
+  }).finally(() => worker.terminate());
+}
+
 /** The seabed, islets and mainland, and what grows on them. */
-export function createLand(ctx: RenderContext, _surfaces: Surfaces, flora: Model): Piece {
-  const geometry = buildLandMesh({ ground: ctx.realm.ground, paint: ctx.realm.paint });
+export function createLand(ctx: RenderContext, _surfaces: Surfaces, flora: Model, tiles: LandTiles): Piece {
   const material = landMaterial(ctx);
-  const land = new Mesh(geometry, material);
-  land.frustumCulled = false;
+  const land = new Batch(ctx, material, tileEntries(tiles));
   land.castShadow = true;
   land.receiveShadow = true;
+  land.userData.piece = 'land:terrain';
   ctx.scene.add(land);
   const pieces = [createFlora(ctx, flora), createGrass(ctx)];
   return {
@@ -25,10 +43,28 @@ export function createLand(ctx: RenderContext, _surfaces: Surfaces, flora: Model
     dispose() {
       for (const piece of pieces) piece.dispose();
       land.removeFromParent();
-      geometry.dispose();
+      land.dispose();
       material.dispose();
     },
   };
+}
+
+/** One batch entry per tile, at rest in world space. Deep tiles are left out of the shadow and mirror passes. */
+function tileEntries({ positions, normals, paint, index, tiles }: LandTiles): Entry[] {
+  const entries: Entry[] = [];
+  for (let t = 0; t < tiles.length; t += 4) {
+    const [first, count, start, length] = [tiles[t]!, tiles[t + 1]!, tiles[t + 2]!, tiles[t + 3]!];
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(positions.subarray(first * 3, (first + count) * 3), 3));
+    geometry.setAttribute('normal', new BufferAttribute(normals.subarray(first * 3, (first + count) * 3), 3));
+    geometry.setAttribute('paint', new BufferAttribute(paint.subarray(first * 3, (first + count) * 3), 3, true));
+    geometry.setIndex(new BufferAttribute(index.subarray(start, start + length), 1));
+    let top = -Infinity;
+    for (let v = first; v < first + count; v++) top = Math.max(top, positions[v * 3 + 1]!);
+    const skip = (top < -SHADOWLESS_DEPTH ? SKIP.shadow : 0) | (top < -UNREFLECTED_DEPTH ? SKIP.mirror : 0);
+    entries.push({ geometry, matrix: IDENTITY, skip });
+  }
+  return entries;
 }
 
 function landMaterial(ctx: RenderContext): MeshStandardMaterial {
