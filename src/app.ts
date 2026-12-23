@@ -7,16 +7,18 @@ import type { RealmDefinition, RealmId } from './realms/types';
 import type { Profile } from './render/contract';
 import { FrameGovernor, guessProfile } from './render/governor';
 import { Stage } from './render/stage';
-import { newView } from './sim/view';
 import { Game, type GameEvent } from './sim/game';
-import { clamp, wrapAngle, type Vec3 } from './sim/math';
+import { clamp, smoothstep, wrapAngle, type Vec3 } from './sim/math';
 import { movePhoto, photoFocus, photoRigFrom, photoView, type PhotoRig } from './sim/photo';
 import { clearSave, DEFAULT_SETTINGS, readSave, writeSave, type Save, type SaveSlot, type Settings } from './sim/save';
+import { blendView, copyView, newView } from './sim/view';
 import { PULSE_RANGE } from './sim/world';
 import { createInterface } from './ui';
 import type { Bearing, Panel, UiState } from './ui/contract';
 
 const AUTOSAVE_SECONDS = 5;
+/** Photo Mode eases from the view it was opened on to one that turns about the skiff. */
+const PHOTO_EASE_SECONDS = 0.8;
 /** A little longer than the canvas's own fade in style.css. */
 const DISSOLVE_MS = 400;
 
@@ -50,6 +52,7 @@ export class App {
   private readonly governor: FrameGovernor;
   private readonly photo: PhotoRig = { yaw: 0, pitch: 0.2, distance: 14, lens: 50, lift: 1 };
   private readonly photoFrame = newView();
+  private readonly photoOpened = { on: newView(), since: 0 };
   private readonly stillness = matchMedia('(prefers-reduced-motion: reduce)');
   private resumed: boolean;
   private wantsPulse = false;
@@ -186,7 +189,12 @@ export class App {
 
   private open(panel: Panel): void {
     if (this.game.phase === 'title' && panel === 'photo') return;
-    if (panel === 'photo') Object.assign(this.photo, photoRigFrom(this.game.sample().view, this.game.craft));
+    if (panel === 'photo') {
+      const { view } = this.game.sample();
+      Object.assign(this.photo, photoRigFrom(view, this.game.craft));
+      copyView(view, this.photoOpened.on);
+      this.photoOpened.since = 0;
+    }
     this.panel = panel;
   }
 
@@ -282,7 +290,10 @@ export class App {
     if (this.panel === 'photo') {
       movePhoto(this.photo, this.input.readPhoto(dt));
       const time = frame.time;
-      frame.view = photoView(this.photo, frame.craft, (x, z) => Math.max(game.sea.height(x, z, time), game.realm.ground(x, z)), this.photoFrame);
+      const opened = this.photoOpened;
+      opened.since += dt;
+      const framed = photoView(this.photo, frame.craft, (x, z) => Math.max(game.sea.height(x, z, time), game.realm.ground(x, z)), this.photoFrame);
+      frame.view = blendView(opened.on, framed, smoothstep(0, PHOTO_EASE_SECONDS, opened.since), framed);
     }
 
     const state = this.describe(frame.view);
