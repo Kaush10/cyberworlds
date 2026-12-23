@@ -89,10 +89,12 @@ float cellEdge(vec2 p, float t) {
 /** Sunlight focused by the swell into a bright moving net. Averages out to a soft glow where it would alias. */
 float caustics(vec2 xz) {
   vec2 p = xz / 1.15;
+  float blur = smoothstep(0.08, 0.3, fwidth(p.x));
+  if (blur >= 1.0) return 0.12;
   float a = cellEdge(p + vec2(uTime * 0.11, 0.0), uTime * 0.9);
   float b = cellEdge(p * 1.31 + vec2(5.2, uTime * -0.09), uTime * 0.7 + 2.0);
   float net = smoothstep(0.12, 0.0, a) * 0.6 + smoothstep(0.1, 0.0, b) * 0.4;
-  return mix(net, 0.12, smoothstep(0.08, 0.3, fwidth(p.x)));
+  return mix(net, 0.12, blur);
 }
 
 Ground paintGround(vec3 p, vec3 n, vec3 paint) {
@@ -118,12 +120,10 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
     vec3 cliff = mix(vec3(0.16, 0.15, 0.14), vec3(0.3, 0.27, 0.23), smoothstep(-0.3, 0.8, strata)) * (0.8 + 0.3 * n1);
     distant = mix(wood, cliff, max(steep, paint.y * 0.7));
     distant = mix(distant, dry, smoothstep(4.0, 0.5, h) * (1.0 - steep));
-    if (far > 0.999) {
-      g.albedo = distant;
-      g.roughness = 0.9;
-      return g;
-    }
   }
+  g.albedo = distant;
+  g.roughness = 0.9;
+  if (far > 0.999) return g;
   float n2 = vnoise(xz / 2.3);
 
   // Sand: pale gold and dry above the lap line, darker and glossy where the water reaches.

@@ -49,7 +49,7 @@ function wantsSplit(level: number, i: number, j: number, height: (x: number, z: 
   if (size > (far > 0 ? 96 + far * 0.12 : 48)) return true;
   if (size <= 1 + far * 0.02) return false;
   const corners = [height(x0, z0), height(x0 + size, z0), height(x0, z0 + size), height(x0 + size, z0 + size)];
-  const n = size >= 16 ? 4 : 2;
+  const n = size >= 32 ? 4 : 2;
   let lo = Infinity;
   let hi = -Infinity;
   let error = 0;
@@ -68,7 +68,7 @@ function wantsSplit(level: number, i: number, j: number, height: (x: number, z: 
   if (lo < 0.1 && hi > -0.1 && size > (far > 0 ? 8 + far * 0.02 : 2)) return true;
   const shallow = clamp(1 - Math.min(Math.abs(lo), Math.abs(hi)) / 3, 0, 1);
   // Normals come from the true surface, so geometry only has to hold silhouettes and the waterline.
-  const tolerance = far > 0 ? 0.8 + far * 0.012 : hi < -1 ? 0.7 + 0.05 * -hi : 0.24 - 0.12 * shallow;
+  const tolerance = far > 0 ? 0.8 + far * 0.012 : hi < -1 ? 0.7 + 0.05 * -hi : 0.27 - 0.13 * shallow;
   return error > tolerance;
 }
 
@@ -131,12 +131,14 @@ function emit(terrain: Terrain, internal: Set<number>, leaves: Set<number>, heig
     if (v !== undefined) return v;
     v = positions.length / 3;
     index.set(k, v);
-    positions.push(x, height(x, z), z);
-    const e = 0.35 + Math.max(0, Math.hypot(x, z) - PLAYABLE) * 0.012;
-    const dx = terrain.ground(x + e, z) - terrain.ground(x - e, z);
-    const dz = terrain.ground(x, z + e) - terrain.ground(x, z - e);
-    const length = Math.hypot(dx, 2 * e, dz);
-    normals.push(-dx / length, (2 * e) / length, -dz / length);
+    const h = height(x, z);
+    positions.push(x, h, z);
+    // Forward differences over a short span: the surface's own slope, independent of the triangle size.
+    const e = 0.3 + Math.max(0, Math.hypot(x, z) - PLAYABLE) * 0.012;
+    const dx = terrain.ground(x + e, z) - h;
+    const dz = terrain.ground(x, z + e) - h;
+    const length = Math.hypot(dx, e, dz);
+    normals.push(-dx / length, e / length, -dz / length);
     terrain.paint(x, z, paint);
     paints.push(Math.round(paint.stone * 255), Math.round(paint.rock * 255), Math.round(paint.dune * 255));
     return v;

@@ -286,7 +286,7 @@ function grassMaterial(ctx: RenderContext, reach: number, hide: { value: number 
         vec3 meadowTone = meadowColor(vWorld, wake);
         vec3 tip = mix(meadowTone * 1.3, mix(vec3(0.4, 0.39, 0.27), vec3(0.58, 0.48, 0.2), wake), 0.18);
         diffuseColor.rgb = mix(meadowTone * 0.72, tip, smoothstep(0.0, 1.0, vT));
-        vec3 petal = hash12(floor(vWorld.xz * 2.0)) > 0.4 ? vec3(0.92, 0.9, 0.82) : vec3(0.86, 0.6, 0.22);
+        vec3 petal = hash12(floor(vWorld.xz * 2.0)) > 0.4 ? vec3(0.92, 0.86, 0.68) : vec3(0.88, 0.6, 0.2);
         diffuseColor.rgb = mix(diffuseColor.rgb, petal * mix(0.7, 1.0, wake), vFlower);`,
       )
       .replace('#include <normal_fragment_maps>', '// Both faces of a blade take the same soft normal.\nnormal = normalize(vNormal);')
@@ -307,47 +307,56 @@ const TUFT_VERTEX = /* glsl */ `
   vec3 root = aTuft.xyz;
   float seed = aTuft.w;
   vec3 paint = aGround.yzw;
-  float cover = meadow(root, meadowBase(aGround.x, paint));
   float far = distance(root, cameraPosition);
-  float size = cover * (1.0 - smoothstep(uReach * 0.5, uReach, far));
+  // Beyond the near field every other tuft steps out and the rest grow a little to cover for it.
+  float thin = smoothstep(uReach * 0.3, uReach * 0.75, far);
+  float kept = step(seed, 1.0 - 0.5 * thin);
+  float size = kept * (1.0 + 0.3 * thin) * (1.0 - smoothstep(uReach * 0.5, uReach, far));
+  float cover = 0.0;
+  if (size > 0.0) cover = meadow(root, meadowBase(aGround.x, paint));
+  size *= cover;
   float wake = smoothstep(0.0, 1.0, uAwaken);
 
-  float b = blade.z;
-  float r1 = hash12(vec2(seed * 91.7, b * 3.1));
-  float r2 = hash12(vec2(b * 5.3, seed * 47.3));
-  float angle = r1 * 6.2831;
-  vec3 out1 = vec3(cos(angle), 0.0, sin(angle));
-  vec3 base = root + out1 * (0.05 + 0.22 * r2);
-  float height = (0.28 + 0.4 * r2) * (0.75 + 0.5 * vnoise(root.xz / 7.0)) * (0.9 + 0.25 * wake) * size;
-
-  // Wind combs every blade the same way, gusts roll through, and the skiff's downwash parts them.
-  float g = gust(root.xz);
-  vec2 lean = WIND * (0.25 + 0.65 * g) + out1.xz * 0.25 + 0.06 * vec2(sin(uTime * 2.1 + seed * 30.0), cos(uTime * 1.7 + seed * 20.0));
-  vec3 away = root - uCraftPos;
-  float wash = (1.0 - smoothstep(1.5, 9.0, length(away.xz))) * (1.0 - smoothstep(2.0, 14.0, uCraftPos.y - root.y));
-  lean += normalize(away.xz + 1e-4) * wash * 1.6;
-
-  float t = blade.y;
-  vec3 facing = vec3(-out1.z, 0.0, out1.x);
-  vec3 transformed;
+  vec3 transformed = root;
+  vec3 objectNormal = vec3(0.0, 1.0, 0.0);
   vFlower = 0.0;
-  if (blade.w > 0.5) {
-    float blooms = step(hash12(vec2(seed * 13.0, 7.0)), 0.035 + 0.1 * smoothstep(0.55, 0.8, vnoise(root.xz / 9.0))) * smoothstep(0.15, 0.6, cover);
-    float open = mix(0.25, 1.0, wake) * blooms * size;
-    vec3 head = base + vec3(lean.x, 1.0 - 0.3 * dot(lean, lean), lean.y) * height * 1.1;
-    vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-    vec3 above = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-    transformed = head + (right * blade.x + above * blade.y) * 0.055 * open;
-    vFlower = 1.0;
-    t = 1.0;
-    size *= blooms;
-  } else {
-    float bend = t * t;
-    transformed = base + vec3(lean.x * bend, t * (1.0 - 0.35 * dot(lean, lean) * t), lean.y * bend) * height;
-    transformed += facing * blade.x * 0.055 * (1.0 - t * t) * (0.7 + 0.6 * r1) * min(size * 1.6, 1.0);
+  vT = 0.0;
+  if (size >= 0.03) {
+    float b = blade.z;
+    float r1 = hash12(vec2(seed * 91.7, b * 3.1));
+    float r2 = hash12(vec2(b * 5.3, seed * 47.3));
+    float angle = r1 * 6.2831;
+    vec3 out1 = vec3(cos(angle), 0.0, sin(angle));
+    vec3 base = root + out1 * (0.05 + 0.22 * r2);
+    float height = (0.28 + 0.4 * r2) * (0.75 + 0.5 * vnoise(root.xz / 7.0)) * (0.9 + 0.25 * wake) * size;
+
+    // Wind combs every blade the same way, gusts roll through, and the skiff's downwash parts them.
+    float g = gust(root.xz);
+    vec2 lean = WIND * (0.25 + 0.65 * g) + out1.xz * 0.25 + 0.06 * vec2(sin(uTime * 2.1 + seed * 30.0), cos(uTime * 1.7 + seed * 20.0));
+    vec3 away = root - uCraftPos;
+    float wash = (1.0 - smoothstep(1.5, 9.0, length(away.xz))) * (1.0 - smoothstep(2.0, 14.0, uCraftPos.y - root.y));
+    lean += normalize(away.xz + 1e-4) * wash * 1.6;
+
+    float t = blade.y;
+    vec3 facing = vec3(-out1.z, 0.0, out1.x);
+    if (blade.w > 0.5) {
+      float blooms = step(hash12(vec2(seed * 13.0, 7.0)), 0.035 + 0.1 * smoothstep(0.55, 0.8, vnoise(root.xz / 9.0))) * smoothstep(0.15, 0.6, cover);
+      float open = mix(0.25, 1.0, wake) * blooms * size;
+      vec3 head = base + vec3(lean.x, 1.0 - 0.3 * dot(lean, lean), lean.y) * height * 1.1;
+      vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+      vec3 above = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+      transformed = head + (right * blade.x + above * blade.y) * 0.07 * open;
+      vFlower = 1.0;
+      t = 1.0;
+      size *= blooms;
+    } else {
+      float bend = t * t;
+      transformed = base + vec3(lean.x * bend, t * (1.0 - 0.35 * dot(lean, lean) * t), lean.y * bend) * height;
+      transformed += facing * blade.x * 0.055 * (1.0 - t * t) * (0.7 + 0.6 * r1) * min(size * 1.6, 1.0);
+    }
+    vT = t;
+    // Lit mostly like open ground, tilted a little toward the blade, so a meadow shades as one soft surface.
+    objectNormal = normalize(mix(normalize(vec3(lean.x, 0.6, lean.y) + facing * blade.x * 0.4), vec3(0.0, 1.0, 0.0), 0.55));
   }
-  vT = t;
   vWorld = transformed;
-  // Lit mostly like open ground, tilted a little toward the blade, so a meadow shades as one soft surface.
-  vec3 objectNormal = normalize(mix(normalize(vec3(lean.x, 0.6, lean.y) + facing * blade.x * 0.4), vec3(0.0, 1.0, 0.0), 0.55));
 `;
