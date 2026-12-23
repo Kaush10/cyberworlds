@@ -1,120 +1,108 @@
-// Proof for the descendants: a grey ledge at the foot of the ring with doors, seats and round lamps, black water,
-// a low sun behind the wall so they stand in its shade. Eight of them live their day; the keeper polishes the lit
-// lamps on the steep face above. Two scripted runs drive the Voyager and the story; capture.mjs films them.
+// Proof for the descendants: a dark wet quay at the west foot of the ring in World I, under its overcast sky, in the
+// air pipeline's light and water. Ten of them live their day; the keeper polishes the lit lamps on the band above.
+// The Voyager comes in over the water with the camera behind it. capture.mjs films the runs.
 //
-//   ?run=far   40 s, seen from the water at 60 m: the day, the Voyager comes, they stop and turn away, glass falls
-//   ?run=near  40 s, seen from 15 m: walking, lying down and rising, breath, the keeper, a tap and its one blink
+//   ?run=film    45 s from the water at the Voyager's height, closing from 80 m to 12 m: walking, a greeting, the
+//                Voyager noticed, every lamp low at once, the turn away, one lying down in its seat, the keeper's blink
+//   ?run=slide   10 s close by, the stilts sliding          ?run=swing   the same 10 s with round one's stiff legs
+//   &hour=day|overcast
+//
+// The site has its own frame: x along the quay, z from the water (negative) toward the wall (positive), y up from the
+// sea. In the world the quay faces west, its wall in front of the foot's lower face.
 
 import {
-  ACESFilmicToneMapping, BoxGeometry, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DirectionalLight, Fog,
-  Group, HemisphereLight, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PCFSoftShadowMap, PerspectiveCamera,
-  PlaneGeometry, PointLight, Quaternion, Scene, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector3, WebGLRenderer,
+  BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DirectionalLight, DynamicDrawUsage, Group,
+  HemisphereLight, InstancedMesh, PMREMGenerator, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Points, Quaternion, Scene,
+  SphereGeometry, TorusGeometry, Vector3, WebGLRenderer, type Material,
 } from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
+import { Pipeline } from '../air/pipeline'
+import { buildStandin } from '../air/standins'
+import { lampMaterial } from '../air/surface'
+import { airFor, QUALITY, WORLDS } from '../air/worlds'
 import {
   initKeeper, initPeople, stepKeeper, stepPeople, type BeingPlan, type KeeperPlan, type KeeperState, type PeopleInput,
   type PeopleState, type StoryAct, type V3,
 } from '../../src/sim/people'
-import { PeoplePicture } from './beings'
+import { Voyager } from '../../src/voyager/model'
+import { pose as shellPose } from '../../src/voyager/pose'
+import { AMBER, PeoplePicture, type Stilts } from './beings'
+import { glowMaterial, lampUniforms, litMaterial, MAX_LAMPS } from './look'
 
 const params = new URLSearchParams(location.search)
-const RUN = (params.get('run') ?? 'far') as 'far' | 'near'
-const LEDGE = 2 // the ledge stands 2 m above the sea
-const WALL_Z = 11 // the foot of the wall, on the south side of the ledge
+type Run = 'film' | 'slide' | 'swing'
+const RUN = (params.get('run') ?? 'film') as Run
 const DT = 1 / 120
+const DECK = 1.1 // the quay stands 1.1 m above the sea
+const EDGE = -10 // its edge on the water
+const WALL_Z = 12 // the foot of the wall
+const LEAN = 0.24 // the wall leans back as it rises
 
-// ---------------------------------------------------------------- renderer, scene, light
+// ---------------------------------------------------------------- renderer and air
 
-const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' })
 renderer.setPixelRatio(Number(params.get('dpr') ?? 1))
 renderer.setSize(innerWidth, innerHeight)
-renderer.outputColorSpace = SRGBColorSpace
-renderer.toneMapping = ACESFilmicToneMapping
-renderer.toneMappingExposure = 1.25
-renderer.shadowMap.enabled = true
-renderer.shadowMap.type = PCFSoftShadowMap
+renderer.autoClear = false
 document.body.appendChild(renderer.domElement)
+const pipeline = new Pipeline(renderer, QUALITY.high)
+const air = airFor(WORLDS[1], params.get('hour') ?? 'overcast', null)
+const standin = buildStandin(pipeline.shared, air)
+pipeline.setWorld(air, standin)
+pipeline.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio())
+const shared = pipeline.shared
+const lamps = lampUniforms()
 
-const scene = new Scene()
-scene.background = skyTexture()
-scene.fog = new Fog(new Color('#8c8a86'), 120, 900)
-const camera = new PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 3000)
+const site = new Group()
+site.position.set(-262.7 - WALL_Z, 0, -1421)
+site.rotation.y = Math.PI / 2
+site.updateMatrixWorld(true)
+pipeline.mirror.add(site)
+const camera = new PerspectiveCamera(32, innerWidth / innerHeight, 0.1, 9000)
 
-// Low sun in the south, behind the wall: the ledge lies in the wall's shade.
-const sun = new DirectionalLight(new Color('#ffd9a8'), 3.0)
-sun.position.set(-60, 30, 260)
-sun.target.position.set(0, 0, 0)
-sun.castShadow = true
-sun.shadow.mapSize.set(2048, 2048)
-Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 600 })
-sun.shadow.bias = -0.0005
-scene.add(sun, sun.target)
-scene.add(new HemisphereLight(new Color('#a7b0ba'), new Color('#3a3631'), 1.5))
-// The open sea to the north gives back a cool light onto the shaded face.
-const seaLight = new DirectionalLight(new Color('#b8c4cc'), 0.9)
-seaLight.position.set(20, 25, -100)
-scene.add(seaLight)
+// The Voyager's shell is drawn with ordinary lights: grey sky above, dark sea below, no sun through the overcast.
+pipeline.scene.add(new HemisphereLight(new Color(0.62, 0.66, 0.7), new Color(0.05, 0.055, 0.06), 0.9))
+const dim = new DirectionalLight(new Color(0.85, 0.82, 0.78), 0.35)
+dim.position.set(-1, 2, 0.5)
+pipeline.scene.add(dim)
+pipeline.scene.environment = new PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.03).texture
+pipeline.scene.environmentIntensity = 0.12
 
 // ---------------------------------------------------------------- the place
 
-const stone = new MeshStandardMaterial({ color: '#8d8a84', roughness: 0.85 })
-const darkStone = new MeshStandardMaterial({ color: '#5f5c57', roughness: 0.9 })
-const iron = new MeshStandardMaterial({ color: '#3b3732', roughness: 0.6, metalness: 0.5 })
-const lampOn = new MeshStandardMaterial({ color: '#ffb35c', emissive: new Color('#ffa040'), emissiveIntensity: 1.8, roughness: 0.3 })
-const lampOff = new MeshStandardMaterial({ color: '#2a2d2e', roughness: 0.2, metalness: 0.2 })
+const stone = litMaterial(shared, lamps, 'STONE', [0.085, 0.085, 0.082])
+const wallStone = litMaterial(shared, lamps, 'STONE', [0.07, 0.072, 0.074])
+const iron = litMaterial(shared, lamps, 'IRON', [0.06, 0.055, 0.05])
+const rope = litMaterial(shared, lamps, 'STRAP')
+const glassOn = glowMaterial(shared, [AMBER[0] * 0.012, AMBER[1] * 0.012, AMBER[2] * 0.012])
+const glassDoor = glowMaterial(shared, [AMBER[0] * 0.0015, AMBER[1] * 0.0015, AMBER[2] * 0.0015])
 
-const ledge = new Mesh(new BoxGeometry(120, LEDGE + 4, 24), stone)
-ledge.position.set(0, LEDGE - (LEDGE + 4) / 2, 0)
-ledge.receiveShadow = true
-scene.add(ledge)
-// The wall: the north face of the foot, steep, leaning back as it rises.
-const wall = new Mesh(new BoxGeometry(160, 90, 6), stone)
-wall.position.set(0, LEDGE + 6 + 45 * Math.cos(0.24), WALL_Z + 3 + 45 * Math.sin(0.24))
-wall.rotation.x = 0.24
-wall.castShadow = wall.receiveShadow = true
-scene.add(wall)
-const plinth = new Mesh(new BoxGeometry(160, 6, 6), darkStone)
-plinth.position.set(0, LEDGE + 3, WALL_Z + 3)
-plinth.castShadow = plinth.receiveShadow = true
-scene.add(plinth)
-const wallAt = (x: number, y: number) => {
-  // a point on the wall's face at height y
-  const z = WALL_Z + (y - LEDGE - 6) * Math.tan(0.24)
-  return new Vector3(x, y, y < LEDGE + 6 ? WALL_Z : z)
+function mesh(geo: BufferGeometry, mat: Material, x: number, y: number, z: number, parent: Group = site) {
+  const m = new Mesh(geo, mat)
+  m.position.set(x, y, z)
+  m.frustumCulled = false
+  parent.add(m)
+  return m
 }
+// The deck, its kerb at the water, and the wall: the face of the foot, leaning back.
+mesh(new BoxGeometry(110, DECK + 4, WALL_Z - EDGE + 2), stone, 0, DECK - (DECK + 4) / 2, (EDGE + WALL_Z) / 2 + 1)
+mesh(new BoxGeometry(110, 0.25, 0.5), stone, 0, DECK + 0.12, EDGE + 0.25)
+const wall = mesh(new BoxGeometry(160, 60, 30), wallStone, 0, 0, 0)
+wall.position.set(0, DECK + 30 * Math.cos(LEAN), WALL_Z + 15 + 30 * Math.sin(LEAN))
+wall.rotation.x = LEAN
+mesh(new BoxGeometry(160, 3, 1.2), wallStone, 0, DECK + 1.5, WALL_Z + 0.4)
+/** A point on the wall's face at height y, at x along it. */
+const wallAt = (x: number, y: number) => new Vector3(x, y, WALL_Z + Math.max(0, y - DECK - 3) * Math.tan(LEAN))
+const ground = (x: number, z: number) => (Math.abs(x) < 55 && z > EDGE && z < WALL_Z + 0.5 ? DECK : 0)
 
-// Water: black and still, a mirror.
-const water = new Reflector(new PlaneGeometry(4000, 4000), {
-  textureWidth: innerWidth * renderer.getPixelRatio() * 0.5, textureHeight: innerHeight * renderer.getPixelRatio() * 0.5,
-  color: new Color('#3a3d3f'),
-})
-water.rotation.x = -Math.PI / 2
-water.position.y = 0
-scene.add(water)
+const SEATS = [-26, -19, -12, 12, 19, 26].map((x) => ({ x, z: 8.4 })) // long axis toward the wall
+const DOORS = [-22.5, -15.5, 15.5, 22.5, -34, 34]
+/** Lamps that light the place besides the beings': world position, reach, colour. */
+const fixed: { p: Vector3; reach: number; c: [number, number, number] }[] = []
 
-const ground = (x: number, z: number) => (Math.abs(x) < 60 && z > -12 && z < WALL_Z + 0.5 ? LEDGE : 0)
-
-const lights: PointLight[] = []
-const DOORS = [-31.5, -22.5, -13.5, -4.5, 4.5, 13.5, 22.5, 31.5]
-const SEATS = [-24, -17, -10, -3, 4, 11, 18, 25].map((x) => ({ x, z: -6.5 }))
-
-// ---------------------------------------------------------------- the beings' plans
-
-const P = (x: number, z: number) => ({ x, z })
-const PLANS: BeingPlan[] = [
-  { id: 0, start: P(-30, 2), heading: 0, day: [{ kind: 'walk', to: P(-8, 2.4) }, { kind: 'wait', seconds: 6 }, { kind: 'walk', to: P(-30, 2) }, { kind: 'wait', seconds: 5 }] },
-  { id: 1, start: P(16, 6.5), heading: Math.PI, day: [{ kind: 'wait', seconds: 4 }, { kind: 'walk', to: P(-2, 5.5) }, { kind: 'wait', seconds: 8 }, { kind: 'walk', to: P(16, 6.5) }] },
-  { id: 2, start: P(-13.5, 8.6), heading: Math.PI / 2, day: [{ kind: 'wait', seconds: 14 }, { kind: 'face', heading: Math.PI }, { kind: 'walk', to: P(-20, 4) }, { kind: 'wait', seconds: 6 }, { kind: 'walk', to: P(-13.5, 6.5) }, { kind: 'face', heading: Math.PI / 2 }, { kind: 'walk', to: P(-13.5, 8.6) }] },
-  { id: 3, start: SEATS[3]!, heading: 0, seat: SEATS[3]!, day: [{ kind: 'lie', seconds: 40 }, { kind: 'wait', seconds: 6 }] },
-  { id: 4, start: P(SEATS[5]!.x, -1.5), heading: Math.PI / 2 + Math.PI, seat: SEATS[5]!, day: [{ kind: 'wait', seconds: 3 }, { kind: 'walk', to: P(SEATS[5]!.x - 4.2, -6.5) }, { kind: 'walk', to: SEATS[5]! }, { kind: 'lie', seconds: 14 }, { kind: 'walk', to: P(SEATS[5]!.x, -1.5) }] },
-  { id: 5, start: P(4.5, 7.5), heading: 0.3, day: [{ kind: 'wait', seconds: 30 }, { kind: 'face', heading: -0.5 }, { kind: 'wait', seconds: 20 }, { kind: 'face', heading: 0.3 }] },
-  { id: 6, start: P(28, 3), heading: Math.PI, day: [{ kind: 'walk', to: P(20, 1) }, { kind: 'wait', seconds: 9 }, { kind: 'walk', to: P(28, 3) }, { kind: 'wait', seconds: 7 }] },
-  { id: 7, start: SEATS[1]!, heading: Math.PI, seat: SEATS[1]!, day: [{ kind: 'lie', seconds: 300 }] },
-]
-
-// The lamp band on the steep face: lamps every 14 m, the lowest six lit, the keeper's groove below them.
-const BAND0 = new Vector3(-44, 9, 0), BAND_DIR = new Vector3(Math.cos(0.32), Math.sin(0.32), 0)
+// The lamp band climbing the face; the keeper's carriage rides below it. Lamps every 14 m, the lowest six lit.
+const BAND0 = new Vector3(-30, 6.2, 0), BAND_DIR = new Vector3(Math.cos(0.26), Math.sin(0.26), 0)
 const bandPoint = (s: number, below = 0) => {
   const p = BAND0.clone().addScaledVector(BAND_DIR, s)
   return wallAt(p.x, p.y - below).add(new Vector3(0, 0, -0.1))
@@ -125,11 +113,35 @@ const KEEPER_PLAN: KeeperPlan = {
   at: (s) => { const p = bandPoint(s, 3.6); return { x: p.x, y: p.y, z: p.z } },
 }
 
-// ---------------------------------------------------------------- build the place's things
+// ---------------------------------------------------------------- the beings' plans
+//
+// 0 and 1, the two old ones, have been end to end since before the film and stay so for minutes. 2 and 4 come
+// together and greet while we watch. 5 walks the back of the quay; 6, small, follows it. 7 stands alone at the
+// edge, tipped up toward the ring, for as long as anyone looks. 3, mended and carrying its rope, goes down into its
+// seat when the Voyager comes. 8 carries its tools; 9 tends a line to a moored craft.
+
+const P = (x: number, z: number) => ({ x, z })
+const RING_HIGH = { x: -520, y: 700, z: 275 } // high on the ring's arc, beyond the wall and north along the foot
+const PLANS: BeingPlan[] = [
+  { id: 0, start: P(5.9, 3.4), heading: 0, size: 1.05, stays: true, day: [{ kind: 'meet', at: P(5.9, 3.4), heading: 0, seconds: 900, with: 1 }] },
+  { id: 1, start: P(10.0, 3.4), heading: Math.PI, stays: true, day: [{ kind: 'meet', at: P(10.0, 3.4), heading: Math.PI, seconds: 900, with: 0 }] },
+  { id: 2, start: P(-12.5, -1.4), heading: 0, day: [{ kind: 'wait', seconds: 1 }, { kind: 'meet', at: P(-7.5, -1.4), heading: 0, seconds: 16, with: 4 }, { kind: 'walk', to: P(-16, 1) }, { kind: 'wait', seconds: 12 }] },
+  { id: 4, start: P(1.0, -1.4), heading: Math.PI, lamp: 0, day: [{ kind: 'meet', at: P(-3.5, -1.4), heading: Math.PI, seconds: 16, with: 2 }, { kind: 'walk', to: P(2, -4) }, { kind: 'wait', seconds: 10 }] },
+  { id: 3, start: P(-20, 3.2), heading: 0, seat: SEATS[2]!, seatHeading: Math.PI / 2, day: [{ kind: 'walk', to: P(-12, 4.4) }, { kind: 'face', heading: Math.PI / 2 }, { kind: 'wait', seconds: 30 }] },
+  { id: 5, start: P(26, 2.6), heading: Math.PI, size: 1.12, day: [{ kind: 'walk', to: P(17, 2.4) }, { kind: 'wait', seconds: 7 }, { kind: 'walk', to: P(30, 2.8) }, { kind: 'wait', seconds: 9 }] },
+  { id: 6, start: P(32, 2.8), heading: Math.PI, size: 0.72, lamp: 0, day: [{ kind: 'follow', id: 5, gap: 5.6, seconds: 999 }] },
+  { id: 7, start: P(-19, -8.0), heading: 2.65, stays: true, day: [{ kind: 'wait', seconds: 999, look: RING_HIGH }] },
+  { id: 8, start: P(-30, 1.5), heading: 0.1, day: [{ kind: 'wait', seconds: 5 }, { kind: 'walk', to: P(-24, 0.8) }, { kind: 'wait', seconds: 10 }, { kind: 'walk', to: P(-31, 1.6) }, { kind: 'wait', seconds: 6 }] },
+  { id: 9, start: P(17, -7.6), heading: -0.5, day: [{ kind: 'wait', seconds: 999, look: { x: 19, y: 0.2, z: -13 } }] },
+]
+const CRAFT = new Vector3(19.5, 0, -13.5) // the moored craft
+
+// ---------------------------------------------------------------- build
 
 async function build() {
   const loader = new GLTFLoader()
-  const [being, props] = await Promise.all([loader.loadAsync('/cyberworlds/people/being.glb'), loader.loadAsync('/cyberworlds/people/props.glb')])
+  const base = import.meta.env.BASE_URL
+  const [being, props, voyager] = await Promise.all([loader.loadAsync(`${base}people/being.glb`), loader.loadAsync(`${base}people/props.glb`), Voyager.load()])
   const geo = (root: Group, name: string) => {
     let g: BufferGeometry | undefined
     root.traverse((o) => { if (o.name === name && (o as Mesh).geometry) g = (o as Mesh).geometry })
@@ -137,247 +149,312 @@ async function build() {
     return g
   }
   const parts = { body: [0, 1, 2].map((l) => geo(being.scene, `body_${l}`)), leg: [0, 1, 2].map((l) => geo(being.scene, `leg_${l}`)) }
-  const picture = new PeoplePicture(scene, parts, 12, ground)
+  const stilts: Stilts = RUN === 'swing' ? 'swing' : 'slide'
+  const picture = new PeoplePicture(site, shared, lamps, parts, 16, ground, stilts)
 
-  // Seats
   const seatGeo = geo(props.scene, 'seat')
-  for (const s of SEATS) {
-    const m = new Mesh(seatGeo, darkStone)
-    m.position.set(s.x, LEDGE, s.z)
-    m.castShadow = m.receiveShadow = true
-    scene.add(m)
-  }
-  // Doors with their small lamps
+  for (const s of SEATS) mesh(seatGeo, stone, s.x, DECK, s.z).rotation.y = -Math.PI / 2
   const frameGeo = geo(props.scene, 'door_frame'), leafGeo = geo(props.scene, 'door_leaf')
   const lfGeo = geo(props.scene, 'lamp_frame'), lgGeo = geo(props.scene, 'lamp_glass')
   DOORS.forEach((x, i) => {
     const g = new Group()
-    g.position.set(x, LEDGE, WALL_Z - 0.2)
+    g.position.set(x, DECK, WALL_Z - 0.2)
     g.rotation.y = Math.PI
-    const fr = new Mesh(frameGeo, iron); const lf = new Mesh(leafGeo, darkStone)
-    fr.position.y = 0.25
-    g.add(fr, lf)
-    const lamp = new Group()
-    lamp.position.set(-2.8, 1.9, 0.1)
-    const glass = new Mesh(lgGeo, i % 3 === 1 ? lampOff : lampOn)
-    const ring = new Mesh(lfGeo, iron)
-    ring.rotation.x = Math.PI / 2
-    lamp.add(ring, glass)
-    g.add(lamp)
-    scene.add(g)
-    if (i % 3 !== 1 && lights.length < 5) {
-      const pl = new PointLight(new Color('#ffa24a'), 6, 14, 1.6)
-      pl.position.set(x + 2.8, LEDGE + 1.9, WALL_Z - 1.0)
-      scene.add(pl)
-      lights.push(pl)
-    }
+    site.add(g)
+    mesh(frameGeo, iron, 0, 0.25, 0, g)
+    mesh(leafGeo, wallStone, 0, 0, 0, g)
+    const lit = i % 3 !== 1
+    mesh(lfGeo, iron, -2.8, 1.9, 0.1, g).rotation.x = Math.PI / 2
+    mesh(lgGeo, lit ? glassDoor : iron, -2.8, 1.9, 0.1, g)
+    if (lit) fixed.push({ p: site.localToWorld(new Vector3(x + 2.8, DECK + 1.9, WALL_Z - 0.9)), reach: 9, c: [AMBER[0] * 0.006, AMBER[1] * 0.006, AMBER[2] * 0.006] })
   })
-  // Rim lamps on the band: glass 4.0 in a 5.2 frame
+  // Rim lamps on the band: glass 4.0 in a 5.2 frame.
   const rimFrame = new TorusGeometry(2.3, 0.3, 10, 40), rimGlass = new CylinderGeometry(2.0, 2.0, 0.3, 40)
-  for (let k = 0; k < 9; k++) {
+  for (let k = 0; k < 8; k++) {
     const p = bandPoint(14 * k + 7)
     const g = new Group()
     g.position.copy(p)
-    g.rotation.x = 0.24
-    const f = new Mesh(rimFrame, iron)
-    const gl = new Mesh(rimGlass, k < LIT ? lampOn : lampOff)
-    gl.rotation.x = Math.PI / 2
-    g.add(f, gl)
-    scene.add(g)
-    if (k < 3) {
-      const pl = new PointLight(new Color('#ffa24a'), 30, 26, 1.5)
-      pl.position.copy(p).add(new Vector3(0, 0, -2.5))
-      scene.add(pl)
-    }
+    g.rotation.x = LEAN
+    site.add(g)
+    mesh(rimFrame, iron, 0, 0, 0, g)
+    mesh(rimGlass, k < LIT ? glassOn : iron, 0, 0, 0, g).rotation.x = Math.PI / 2
+    if (k < 3) fixed.push({ p: site.localToWorld(p.clone().add(new Vector3(0, 0, -2.5))), reach: 30, c: [AMBER[0] * 0.07, AMBER[1] * 0.07, AMBER[2] * 0.07] })
   }
-  // The groove of the band
-  const groove = new Mesh(new BoxGeometry(150, 0.6, 0.6), darkStone)
-  groove.position.copy(bandPoint(60, 3.9))
-  groove.rotation.set(0.24, 0, 0.32, 'YXZ')
-  scene.add(groove)
+  const groove = mesh(new BoxGeometry(170, 0.6, 0.6), wallStone, 0, 0, 0)
+  groove.position.copy(bandPoint(55, 3.9))
+  groove.rotation.set(LEAN, 0, 0.26, 'YXZ')
 
-  return { picture }
+  // The moored craft: a low dark hull.
+  mesh(new SphereGeometry(1, 20, 10).scale(2.2, 0.45, 0.8), iron, CRAFT.x, 0.12, CRAFT.z).rotation.y = 0.9
+
+  // Things they carry: a coiled rope, a row of hung tools, a line to the craft.
+  const coil = new InstancedMesh(new TorusGeometry(0.25, 0.032, 6, 24).rotateX(Math.PI / 2), rope, 4)
+  const tools = new InstancedMesh(new CylinderGeometry(0.018, 0.026, 1, 6).translate(0, -0.5, 0), iron, 6)
+  const line = new InstancedMesh(new CylinderGeometry(0.012, 0.012, 1, 5).translate(0, 0.5, 0), rope, 14)
+  for (const m of [coil, tools, line]) {
+    m.instanceMatrix.setUsage(DynamicDrawUsage)
+    m.frustumCulled = false
+    site.add(m)
+  }
+
+  // Their lamps as the air sees them from far off: points that never shrink below a pixel and a half.
+  const sparkGeo = new BufferGeometry()
+  sparkGeo.setAttribute('position', new BufferAttribute(new Float32Array(16 * 3), 3).setUsage(DynamicDrawUsage))
+  sparkGeo.setAttribute('color', new BufferAttribute(new Float32Array(16 * 3), 3).setUsage(DynamicDrawUsage))
+  sparkGeo.setAttribute('size', new BufferAttribute(new Float32Array(16), 1).setUsage(DynamicDrawUsage))
+  const sparks = new Points(sparkGeo, lampMaterial(shared))
+  sparks.frustumCulled = false
+  site.add(sparks)
+
+  voyager.object.rotation.order = 'YXZ'
+  voyager.apply(shellPose({ water: 1 }))
+  site.add(voyager.object)
+  return { picture, coil, tools, line, sparks, voyager }
 }
 
 // ---------------------------------------------------------------- keeper's carriage
 
 function carriage() {
   const g = new Group()
-  const deck = new Mesh(new BoxGeometry(8, 0.3, 2.4), iron)
-  deck.position.set(0, 0, -1.2)
-  const rails = new Mesh(new BoxGeometry(8, 0.8, 0.3), iron)
-  rails.position.set(0, 0.2, 0)
-  const wheels = [-3, 3].map((x) => {
-    const w = new Mesh(new CylinderGeometry(0.35, 0.35, 0.4, 16), iron)
-    w.rotation.x = Math.PI / 2
-    w.position.set(x, 0.3, 0.2)
-    return w
-  })
-  const arm = new Mesh(new CylinderGeometry(0.06, 0.06, 1, 8), iron)
-  const brush = new Mesh(new CylinderGeometry(0.7, 0.7, 0.18, 24), new MeshStandardMaterial({ color: '#6a5a48', roughness: 1 }))
-  const lampMat = new MeshStandardMaterial({ color: '#ffd08a', emissive: new Color('#ffc070'), emissiveIntensity: 4 })
-  const lamp = new Mesh(new SphereGeometry(0.22, 16, 10), lampMat)
+  site.add(g)
+  mesh(new BoxGeometry(8, 0.3, 2.4), iron, 0, 0, -1.2, g)
+  mesh(new BoxGeometry(8, 0.8, 0.3), iron, 0, 0.2, 0, g)
+  for (const x of [-3, 3]) mesh(new CylinderGeometry(0.35, 0.35, 0.4, 16), iron, x, 0.3, 0.2, g).rotation.x = Math.PI / 2
+  const arm = mesh(new CylinderGeometry(0.06, 0.06, 1, 8), iron, 0, 0, 0, g)
+  const brush = mesh(new CylinderGeometry(0.7, 0.7, 0.18, 24), rope, 0, 0, 0, g)
+  const lamp = new InstancedMesh(new SphereGeometry(0.22, 16, 10), glowMaterial(shared, [AMBER[0] * 0.05, AMBER[1] * 0.05, AMBER[2] * 0.05]), 1)
   lamp.position.set(4.0, 0.4, -1.2)
-  const light = new PointLight(new Color('#ffc070'), 5, 10, 1.6)
-  light.position.copy(lamp.position).add(new Vector3(0.3, 0.2, -0.3))
-  g.add(deck, rails, ...wheels, arm, brush, lamp, light)
-  for (const m of [deck, rails, arm, brush]) m.castShadow = true
-  scene.add(g)
-  return { g, arm, brush, lamp, lampMat, light }
+  lamp.setMatrixAt(0, new Matrix4())
+  lamp.setColorAt(0, new Color(1, 0, 0))
+  lamp.frustumCulled = false
+  g.add(lamp)
+  return { g, arm, brush, lamp }
 }
 
-// ---------------------------------------------------------------- the Voyager (stand-in: core and two plates)
+// ---------------------------------------------------------------- the runs
 
-function voyager() {
-  const g = new Group()
-  const pearl = new MeshStandardMaterial({ color: '#e9e4da', roughness: 0.35 })
-  const core = new Mesh(new SphereGeometry(0.6, 24, 16), pearl)
-  core.position.y = 0.6
-  g.add(core)
-  for (const s of [1, -1]) {
-    const plate = new Mesh(new SphereGeometry(1.0, 20, 12, 0, Math.PI, 0, Math.PI), pearl)
-    plate.scale.set(2.5, 0.6, 0.5)
-    plate.rotation.set(0, s > 0 ? 0 : Math.PI, 0.1)
-    plate.position.set(0, 0.55, s * 0.25)
-    g.add(plate)
-  }
-  const slit = new Mesh(new BoxGeometry(0.05, 0.5, 0.05), new MeshBasicMaterial({ color: '#fff4dc' }))
-  slit.position.set(0.6, 0.65, 0)
-  g.add(slit)
-  scene.add(g)
-  return g
-}
-
-// ---------------------------------------------------------------- the two runs
-
-interface Frame { voyager: V3; glass: V3 | null; act: StoryAct; tap: boolean; cam: [Vector3, Vector3]; fov: number }
-const lerp = (a: number, b: number, t: number) => a + (b - a) * Math.min(1, Math.max(0, t))
+interface Frame { voyager: V3; heading: number; glass: V3 | null; act: StoryAct; tap: boolean; cam: [Vector3, Vector3]; fov: number }
 const ease = (t: number) => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x) }
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+const FAR = { x: -60, y: 0, z: -300 }
 
-/** The script of each run, as a function of its own time t (0..40) with `pre` seconds of the day run before it. */
+/** Each run as a function of its own time t, with PRE seconds of the day run before it. */
 function script(t: number): Frame {
-  if (RUN === 'far') {
-    // The Voyager comes in over the water, slows, waits off the ledge; at 26 s a slat falls far to the west.
-    const a = ease(t / 18)
-    // It comes in from the north-west and waits off the west end of the ledge, beside the camera's view.
-    const v = { x: lerp(-120, -24, a), y: 0.3, z: lerp(-220, -30, a) }
-    if (t > 32) v.x -= (t - 32) * 2.5
-    const fall = t > 26 && t < 34.5 ? { x: -150, y: 340 - 4.9 * (t - 26) ** 2, z: 120 } : null
-    const cam: [Vector3, Vector3] = [new Vector3(-4 + t * 0.1, 11, -58), new Vector3(-3 + t * 0.06, 3.0, 3)]
-    return { voyager: v, glass: fall && fall.y > 0 ? fall : null, act: t > 26 ? 'fell' : 'quiet', tap: false, cam, fov: 21 }
+  if (RUN === 'film') {
+    // From the water at the Voyager's height, closing from 80 m to 12 m. The Voyager rides 7.5 m ahead of the camera.
+    // Looking in along the foot toward the arch, so the open sea and the sky under it show beyond the wall's end.
+    const e = ease(t / 45) * 0.6 + 0.4 * Math.min(1, t / 45)
+    const cam = new Vector3(lerp(48, -1, e), 2.3, lerp(-64, -14.5, e))
+    const look = new Vector3(lerp(-16, -12.5, e), lerp(3.2, 3.6, e), lerp(6, 5, e))
+    const fwd = look.clone().sub(cam).setY(0).normalize()
+    const right = new Vector3(-fwd.z, 0, fwd.x) // to the right on screen, out over the open water
+    const vp = cam.clone().addScaledVector(fwd, lerp(16, 10, e)).addScaledVector(right, lerp(7, 3, e))
+    vp.z = Math.min(vp.z, EDGE - 4.5)
+    const v = { x: vp.x, y: 0, z: vp.z }
+    return { voyager: v, heading: Math.atan2(fwd.z, fwd.x), glass: null, act: 'quiet', tap: Math.abs(t - 41) < DT / 2, cam: [cam, look], fov: lerp(40, 46, e) }
   }
-  // near: the day close up; the Voyager passes under the keeper at 22 s and taps at 30 s.
-  const v = t < 18 ? { x: -150, y: 0.3, z: -300 } : { x: lerp(-60, -30, (t - 18) / 10), y: 0.3, z: lerp(-60, -16, ease((t - 18) / 10)) }
-  const cam: [Vector3, Vector3] = [new Vector3(-27 + t * 0.05, 4.6, -3.2), new Vector3(-8 + t * 0.05, 4.2, 6)]
-  return { voyager: v, glass: null, act: 'quiet', tap: Math.abs(t - 30) < DT / 2, cam, fov: 42 }
+  // The close comparison: the greeting forming, the one at the edge, from 18 m.
+  return { voyager: FAR, heading: 0, glass: null, act: 'quiet', tap: false, cam: [new Vector3(-11, 2.6, -18), new Vector3(-10, 1.6, 1)], fov: 40 }
 }
+const PRE = RUN === 'film' ? 9 : 6
 
-// ---------------------------------------------------------------- run
-
-const { picture } = await build()
-const cart = carriage()
-const voy = voyager()
+let built: Awaited<ReturnType<typeof build>>
+let cart: ReturnType<typeof carriage>
 let people: PeopleState = initPeople(PLANS)
 let keeper: KeeperState = initKeeper(KEEPER_PLAN)
 let simTime = 0
-let scriptMs = 0, scriptFrames = 0
-// The day has been going on before the film starts.
-const PRE = RUN === 'far' ? 25 : 70
 
 function stepTo(t: number) {
-  // t is film time; sim time is film time + PRE
   while (simTime < t + PRE - 1e-9) {
     simTime += DT
     const ft = simTime - PRE
-    const f = ft >= 0 ? script(ft) : { voyager: { x: -300, y: 0, z: -600 }, glass: null, act: 'quiet' as StoryAct, tap: false }
-    const input: PeopleInput = { time: simTime, voyager: f.voyager, glass: f.glass, act: f.act }
+    const f = script(Math.max(0, ft))
+    const input: PeopleInput = { time: simTime, voyager: ft >= 0 ? f.voyager : FAR, glass: f.glass, act: f.act }
     people = stepPeople(people, PLANS, input, DT)
-    keeper = stepKeeper(keeper, KEEPER_PLAN, { time: simTime, voyager: f.voyager, tap: f.tap }, DT)
+    keeper = stepKeeper(keeper, KEEPER_PLAN, { time: simTime, voyager: site.localToWorld(new Vector3(input.voyager!.x, input.voyager!.y, input.voyager!.z)), tap: f.tap }, DT)
   }
 }
 
 const keeperBody = new Matrix4()
-function draw(dt: number) {
+function aim(f: Frame) {
+  camera.fov = f.fov
+  camera.aspect = innerWidth / innerHeight
+  camera.updateProjectionMatrix()
+  camera.position.copy(site.localToWorld(f.cam[0].clone()))
+  camera.lookAt(site.localToWorld(f.cam[1].clone()))
+  camera.updateMatrixWorld()
+}
+
+function place(dt: number) {
   const f = script(Math.max(0, simTime - PRE))
-  if (camera.fov !== f.fov) {
-    camera.fov = f.fov
-    camera.updateProjectionMatrix()
-  }
-  camera.position.copy(f.cam[0])
-  camera.lookAt(f.cam[1])
-  voy.position.set(f.voyager.x, f.voyager.y, f.voyager.z)
-  voy.rotation.y = -Math.atan2(-34 - f.voyager.z, 6 + f.voyager.x) * 0.3
+  const { picture, coil, tools, line, sparks, voyager } = built
+  voyager.object.position.set(f.voyager.x, 1.0, f.voyager.z)
+  voyager.object.rotation.set(0, -f.heading + Math.PI / 2, 0)
   // Carriage on the band, its deck level along the band, hung out from the wall.
   const p = bandPoint(keeper.s, 3.6)
   cart.g.position.copy(p)
-  cart.g.rotation.set(0, 0, 0)
-  cart.g.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), 0.32)
-  // brush arm: from the deck's front toward the lamp, the brush on the glass when pressing
-  const lampAt = bandPoint(KEEPER_PLAN.lamps[keeper.lamp]!).sub(p)
-  const local = lampAt.applyQuaternion(cart.g.quaternion.clone().invert())
+  cart.g.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), 0.26)
+  cart.g.updateMatrix()
+  const lampAt = bandPoint(KEEPER_PLAN.lamps[keeper.lamp]!).sub(p).applyQuaternion(cart.g.quaternion.clone().invert())
   const r = 1.1 * keeper.press
-  const brushLocal = local.clone().add(new Vector3(Math.cos(keeper.brush) * r, Math.sin(keeper.brush) * r, -0.3 - 0.4 * (1 - keeper.press)))
-  const base = new Vector3(2.5, 0.4, -1.0)
-  const armV = brushLocal.clone().sub(base)
+  const brushLocal = lampAt.clone().add(new Vector3(Math.cos(keeper.brush) * r, Math.sin(keeper.brush) * r, -0.3 - 0.4 * (1 - keeper.press)))
+  const armBase = new Vector3(2.5, 0.4, -1.0)
+  const armV = brushLocal.clone().sub(armBase)
   const reach = Math.min(armV.length(), 6)
   armV.setLength(reach)
-  cart.arm.position.copy(base).addScaledVector(armV, 0.5)
+  cart.arm.position.copy(armBase).addScaledVector(armV, 0.5)
   cart.arm.scale.y = reach
   cart.arm.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), armV.clone().normalize())
-  cart.brush.position.copy(base).add(armV)
+  cart.brush.position.copy(armBase).add(armV)
   cart.brush.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(0, 0, 1))
   cart.brush.rotateY(keeper.brush * 3)
-  cart.lampMat.emissiveIntensity = 4 * keeper.light
-  cart.light.intensity = 5 * keeper.light
-  // keeper lying on the deck along it
-  const kq = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.32)
+  cart.lamp.setColorAt(0, new Color(keeper.light, 0, 0))
+  cart.lamp.instanceColor!.needsUpdate = true
+  const kq = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.26)
   const kp = p.clone().add(new Vector3(0, 0.15 - 0.78, -1.2).applyQuaternion(kq))
   keeperBody.compose(kp, kq.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -0.05)), new Vector3(1, 1, 1))
 
-  const t0 = performance.now()
-  picture.update(people, camera.position, dt, [{ pose: keeperBody, id: 9 }])
-  scriptMs += performance.now() - t0
-  scriptFrames++
-  renderer.render(scene, camera)
-}
+  const eye = site.worldToLocal(camera.position.clone())
+  picture.update(people, eye, dt, [{ pose: keeperBody, id: 10 }])
+  carried(picture, coil, tools, line)
 
-function skyTexture() {
-  const c = document.createElement('canvas')
-  c.width = 16; c.height = 256
-  const g = c.getContext('2d')!
-  const grad = g.createLinearGradient(0, 0, 0, 256)
-  grad.addColorStop(0, '#3e4651'); grad.addColorStop(0.45, '#8e8e8c'); grad.addColorStop(0.5, '#e6c79c'); grad.addColorStop(0.53, '#9b9690'); grad.addColorStop(1, '#2e3134')
-  g.fillStyle = grad; g.fillRect(0, 0, 16, 256)
-  const t = new CanvasTexture(c)
-  t.colorSpace = SRGBColorSpace
-  return t
-}
-
-// ---------------------------------------------------------------- hooks for capture.mjs
-
-async function timeGPU(n: number, hide: boolean) {
-  const gl = renderer.getContext() as WebGL2RenderingContext
-  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2')
-  if (!ext) return -1
-  for (const l of picture.lods) l.body.visible = l.legs.visible = !hide
-  const times: number[] = []
-  for (let i = 0; i < n; i++) {
-    const q = gl.createQuery()!
-    gl.beginQuery(ext.TIME_ELAPSED_EXT, q)
-    renderer.render(scene, camera)
-    gl.endQuery(ext.TIME_ELAPSED_EXT)
-    await new Promise((r) => requestAnimationFrame(r))
-    let tries = 0
-    while (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE) && tries++ < 200) await new Promise((r) => setTimeout(r, 2))
-    if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) times.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6)
-    gl.deleteQuery(q)
+  // Lamps: the beings', the keeper's, the fixed ones. All in world space for the surfaces.
+  let n = 0
+  const P4 = lamps.uLampP.value, C3 = lamps.uLampC.value
+  const pos = sparks.geometry.getAttribute('position') as BufferAttribute
+  const col = sparks.geometry.getAttribute('color') as BufferAttribute
+  const size = sparks.geometry.getAttribute('size') as BufferAttribute
+  let s = 0
+  for (const l of picture.lamps) {
+    const w = site.localToWorld(l.p.clone())
+    if (n < MAX_LAMPS) {
+      P4[n]!.set(w.x, w.y, w.z, 7)
+      C3[n++]!.set(AMBER[0], AMBER[1], AMBER[2]).multiplyScalar(0.01 * l.glow)
+    }
+    if (s < 16) {
+      pos.setXYZ(s, l.p.x, l.p.y, l.p.z)
+      col.setXYZ(s, AMBER[0] * 0.5 * l.glow, AMBER[1] * 0.5 * l.glow, AMBER[2] * 0.5 * l.glow)
+      size.setX(s++, 0.18)
+    }
   }
-  for (const l of picture.lods) l.body.visible = l.legs.visible = true
-  times.sort((a, b) => a - b)
-  return times[Math.floor(times.length / 2)]!
+  const kl = site.localToWorld(new Vector3(4.0, 0.4, -1.2).applyMatrix4(cart.g.matrix))
+  P4[n]!.set(kl.x, kl.y, kl.z, 9)
+  C3[n++]!.set(AMBER[0], AMBER[1], AMBER[2]).multiplyScalar(0.006 * keeper.light)
+  for (const l of fixed) {
+    if (n >= MAX_LAMPS) break
+    P4[n]!.set(l.p.x, l.p.y, l.p.z, l.reach)
+    C3[n++]!.set(...l.c)
+  }
+  lamps.uLampN.value = n
+  for (; s < 16; s++) col.setXYZ(s, 0, 0, 0)
+  pos.needsUpdate = col.needsUpdate = size.needsUpdate = true
+  return f
 }
 
-/** Script cost per frame: the sim at 120 Hz for one 60 Hz frame plus the picture's update. */
+function draw(dt: number) {
+  const f = script(Math.max(0, simTime - PRE))
+  aim(f)
+  place(dt)
+  const vw = site.localToWorld(new Vector3(f.voyager.x, 0, f.voyager.z))
+  pipeline.render(camera, simTime, dt, { x: vw.x, z: vw.z, heading: f.heading - Math.PI / 2, onWater: true, halfLength: 1.0 })
+}
+
+/** The rope coiled on 3's back, the tools hung from 8's band, the line from 9's band to the craft. */
+function carried(picture: PeoplePicture, coil: InstancedMesh, tools: InstancedMesh, line: InstancedMesh) {
+  const m = new Matrix4()
+  const b3 = picture.bodies.get(3)
+  coil.count = 0
+  if (b3) for (let i = 0; i < 4; i++) {
+    m.makeTranslation(-0.75 + i * 0.015, 1.47 + i * 0.055, 0.02 * i).premultiply(b3)
+    coil.setMatrixAt(coil.count++, m)
+  }
+  const b8 = picture.bodies.get(8)
+  tools.count = 0
+  if (b8) for (let i = 0; i < 6; i++) {
+    // hung from a bar along the left flank; they hang plumb whatever the body does
+    const top = new Vector3(-0.9 + i * 0.22, 1.12, -0.62).applyMatrix4(b8)
+    const len = [0.42, 0.55, 0.36, 0.6, 0.48, 0.32][i]!
+    m.compose(top, new Quaternion(), new Vector3(1, len, 1))
+    tools.setMatrixAt(tools.count++, m)
+  }
+  const b9 = picture.bodies.get(9)
+  line.count = 0
+  if (b9) {
+    const a = new Vector3(1.22, 1.05, -0.55).applyMatrix4(b9)
+    const bow = CRAFT.clone().add(new Vector3(Math.cos(0.9) * -1.9, 0.35, Math.sin(0.9) * 1.9))
+    let prev = a
+    for (let i = 1; i <= 14; i++) {
+      const t = i / 14
+      const q = a.clone().lerp(bow, t)
+      q.y -= Math.sin(Math.PI * t) * 0.9
+      const d = q.clone().sub(prev)
+      m.compose(prev, new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), d.clone().normalize()), new Vector3(1, d.length(), 1))
+      line.setMatrixAt(line.count++, m)
+      prev = q
+    }
+  }
+  for (const x of [coil, tools, line]) x.instanceMatrix.needsUpdate = true
+}
+
+// ---------------------------------------------------------------- silhouettes
+
+/** Draws only the beings (and what they carry), black, on white, from wherever the camera is. */
+function silhouette() {
+  const scene = new Scene()
+  scene.background = new Color(1, 1, 1)
+  const holder = new Group()
+  holder.matrixAutoUpdate = false
+  holder.matrix.copy(site.matrixWorld)
+  scene.add(holder)
+  const moved = [...built.picture.meshes, built.coil, built.tools, built.line]
+  scene.overrideMaterial = new MeshBasicMaterial({ color: 0x000000 })
+  for (const m of moved) holder.add(m)
+  renderer.setRenderTarget(null)
+  renderer.setClearColor(0xffffff, 1)
+  renderer.clear()
+  renderer.render(scene, camera)
+  for (const m of moved) site.add(m)
+}
+
+// ---------------------------------------------------------------- start, and hooks for capture.mjs
+
+built = await build()
+cart = carriage()
+stepTo(0)
+draw(1 / 30)
+while (!pipeline.ready) await new Promise((r) => setTimeout(r, 50))
+
+function inView() {
+  const v = new Vector3()
+  return people.beings.filter((b) => {
+    v.set(b.x, DECK + 1, b.z)
+    site.localToWorld(v).project(camera)
+    return Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && v.z < 1
+  }).length
+}
+
+/** Median GPU time of the whole frame over n frames, with or without the beings. */
+async function timeGPU(n: number, hide: boolean) {
+  pipeline.timers.enabled = true
+  const parts = [...built.picture.meshes, built.sparks, built.coil, built.tools, built.line]
+  for (const m of parts) m.visible = !hide
+  const totals: number[] = []
+  for (let i = 0; i < n; i++) {
+    pipeline.timers.reset()
+    draw(1 / 60)
+    for (let k = 0; k < 6; k++) {
+      await new Promise((r) => requestAnimationFrame(r))
+      pipeline.timers.poll()
+    }
+    totals.push(Object.values(pipeline.timers.samples).reduce((a, v) => a + (v.length ? v[v.length - 1]! : 0), 0))
+  }
+  for (const m of parts) m.visible = true
+  pipeline.timers.enabled = false
+  totals.sort((a, b) => a - b)
+  return totals[Math.floor(totals.length / 2)]!
+}
+
+/** Script cost per frame: the sim at 120 Hz for one 60 Hz frame, plus the picture's update and the lamp list. */
 function timeScript(frames: number) {
   let sim = 0, pic = 0
   for (let i = 0; i < frames; i++) {
@@ -386,31 +463,37 @@ function timeScript(frames: number) {
       simTime += DT
       const f = script(Math.max(0, simTime - PRE))
       people = stepPeople(people, PLANS, { time: simTime, voyager: f.voyager, glass: f.glass, act: f.act }, DT)
-      keeper = stepKeeper(keeper, KEEPER_PLAN, { time: simTime, voyager: f.voyager, tap: false }, DT)
+      keeper = stepKeeper(keeper, KEEPER_PLAN, { time: simTime, voyager: null, tap: false }, DT)
     }
     const b = performance.now()
-    picture.update(people, camera.position, 1 / 60, [{ pose: keeperBody, id: 9 }])
+    place(1 / 60)
     pic += performance.now() - b
     sim += b - a
   }
   return { sim: sim / frames, picture: pic / frames }
 }
 
-function inView() {
-  const v = new Vector3()
-  return people.beings.filter((b) => {
-    v.set(b.x, LEDGE + 1, b.z).project(camera)
-    return Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && v.z < 1
-  }).length
-}
-
-stepTo(0)
-draw(1 / 30)
 Object.assign(window, {
   __people: {
     ready: true,
     frame: (t: number, dt = 1 / 30) => { stepTo(t); draw(dt) },
-    state: () => ({ time: simTime, beings: people.beings.map((b) => ({ id: b.id, act: b.act, mood: b.mood, lie: b.lie })), keeper: { act: keeper.act, light: keeper.light, lamp: keeper.lamp }, inView: inView() }),
+    /** A silhouette of the state at film time t, seen from `dist` metres off toward the water from (x, z). */
+    sil: (t: number, x: number, z: number, dist: number, fov: number, side = 0) => {
+      stepTo(t)
+      camera.fov = fov
+      camera.aspect = innerWidth / innerHeight
+      camera.updateProjectionMatrix()
+      camera.position.copy(site.localToWorld(new Vector3(x + side, 2.3, z - dist)))
+      camera.lookAt(site.localToWorld(new Vector3(x, DECK + 0.9, z)))
+      camera.updateMatrixWorld()
+      place(1 / 30)
+      silhouette()
+    },
+    state: () => ({
+      time: simTime,
+      beings: people.beings.map((b) => ({ id: b.id, x: +b.x.toFixed(2), z: +b.z.toFixed(2), h: +b.heading.toFixed(2), act: b.act, mood: b.mood, task: b.task, lie: +b.lie.toFixed(2), glow: +b.glow.toFixed(2), tall: +b.tall.toFixed(2), met: b.metAt })),
+      keeper: { act: keeper.act, light: keeper.light, lamp: keeper.lamp }, inView: inView(),
+    }),
     timeGPU,
     timeScript,
     info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),

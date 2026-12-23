@@ -1,173 +1,229 @@
-// The picture of the descendants: reads PeopleState and draws it. Decides nothing about what they do; it only
-// works out how a body of this build stands on the feet the state gives it.
+// The picture of the descendants: reads PeopleState and draws it. Decides nothing about what they do; it only works
+// out how a body of this build stands on the feet the state gives it, and where its lamp is.
 //
-// A body is drawn by two instanced meshes per level of detail: the seed-shaped body and its six legs. The body's
-// height, pitch and roll come from its legs: each planted foot asks for its hip at the height a stiff leg of fixed
-// length reaches, and the body takes the plane that best meets them. A foot about to lift gives up its weight first,
-// so the body leans off it before the step. A swinging foot goes out wide, just far enough for a stiff leg to clear
-// the ground, and the leg is drawn at its full length.
+// Two ways to draw the legs, to compare in film:
+//   slide  each stilt is a pale rod in a dark sleeve that slides up into the body and down again. The body is free
+//          to hold itself tall or sink low, to tip one end up toward what it attends to, and to rock a little as
+//          each stilt takes its weight.
+//   swing  round one's stiff legs of fixed length: the body's height and tilt follow from where the feet stand, and a
+//          swinging leg goes out wide to clear the ground.
 
 import {
-  BufferGeometry, Color, DynamicDrawUsage, InstancedMesh, Matrix4, MeshStandardMaterial, Object3D, Quaternion,
-  Vector3, type Scene,
+  BufferAttribute, BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh,
+  Matrix4, Object3D, Quaternion, SphereGeometry, TorusGeometry, Vector3,
 } from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { BODY, fold, sink, type BeingState, type PeopleState, type V3 } from '../../src/sim/people'
+import { glowMaterial, litMaterial, type Lamps, type Shared } from './look'
 
+export type Stilts = 'slide' | 'swing'
 export const LEG_LEN = 0.9
 /** hips in the model's own frame (x along the body, y up, z to the right) */
 const HIPS = [
   [1.15, 0.9, -0.36], [1.15, 0.9, 0.36], [0.0, 0.84, -0.38], [0.0, 0.84, 0.38], [-1.15, 0.9, -0.36], [-1.15, 0.9, 0.36],
 ] as const
+const HIP_Y = 0.87
 const LODS = [22, 80, Infinity]
+/** where the band sits along the body: round the middle, or near the end it leads with */
+const BAND_AT = { mid: 0.3, end: 1.22 }
+export const AMBER: [number, number, number] = [60, 38, 16]
 
-/** Small, fixed differences that make eight of them eight: size, the colour of the shell, breath, how low it rests. */
-export interface Look { scale: number; tint: Color; breath: number; phase: number; rest: number }
+/** Fixed differences that make each one itself: the shell's banding and tone, its age, a mend, its band. */
+export interface Look { seed: number; old: number; tone: number; repair: number; breath: number; phase: number; band: 'mid' | 'end'; side: 1 | -1 }
 export function individual(id: number): Look {
   const r = (k: number) => {
     const x = Math.sin(id * 127.1 + k * 311.7) * 43758.5453
     return x - Math.floor(x)
   }
-  const tints = ['#b49a7e', '#9c8a78', '#a89482', '#8f8174', '#b8a48c', '#a08470', '#958a80', '#ad9076']
   return {
-    scale: 0.93 + 0.12 * r(1),
-    tint: new Color(tints[id % tints.length]).multiplyScalar(0.9 + 0.2 * r(2)),
+    seed: r(1),
+    old: [0.15, 0.9, 0.35, 0.95, 0.1, 0.6, 0.25, 0.75, 0.5, 0.3][id % 10]!,
+    tone: [0.1, 0.85, 0.45, 0.6, 0.0, 0.95, 0.3, 0.7, 0.2, 0.5][id % 10]!,
+    repair: id === 3 ? 1 : 0,
     breath: 5.2 + 2.2 * r(3),
     phase: r(4) * 10,
-    rest: 0.02 * r(5),
+    band: id % 3 === 1 ? 'mid' : 'end',
+    side: id % 2 ? 1 : -1,
   }
 }
 
-export function seedMaterial(): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ roughness: 0.62, metalness: 0.0 })
-  m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 age;\nvarying vec4 vAge;\nvarying vec3 vObj;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAge = age;\nvObj = position;')
-    s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec4 vAge;\nvarying vec3 vObj;')
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        // Grained like a seed: long bands of darker and paler, fine lines between, paler where it is rubbed.
-        float g = vAge.g;
-        float fine = 0.5 + 0.5 * sin(vObj.y * 140.0 + vObj.z * 90.0 + sin(vObj.x * 7.0) * 3.0);
-        vec3 dark = vec3(0.16, 0.115, 0.085), pale = vec3(0.52, 0.42, 0.32);
-        vec3 c = mix(dark, pale, 0.35 + smoothstep(0.2, 0.9, g) * 0.4 + fine * 0.06);
-        #ifdef USE_INSTANCING_COLOR
-        c *= vColor.rgb * 1.25;
-        #endif
-        c *= 0.35 + 0.65 * vAge.r;
-        c = mix(c, vec3(0.82, 0.78, 0.7), vAge.b * 0.35);
-        diffuseColor.rgb = c;`,
-      )
-  }
-  return m
-}
+interface Lod { body: InstancedMesh; look: InstancedBufferAttribute }
+const tmp = { m: new Matrix4(), q: new Quaternion(), v: new Vector3(), s: new Vector3(), o: new Object3D(), down: new Vector3(0, -1, 0), up: new Vector3(0, 1, 0) }
 
-interface Lod { body: InstancedMesh; legs: InstancedMesh }
-
-const tmp = { m: new Matrix4(), q: new Quaternion(), v: new Vector3(), s: new Vector3(), o: new Object3D(), down: new Vector3(0, -1, 0) }
+/** A lamp as the scene needs it: where it is (in the parent's frame) and how bright, 0..1 of full. */
+export interface LampOut { p: Vector3; glow: number; out: Vector3 }
 
 export class PeoplePicture {
   readonly lods: Lod[] = []
   readonly looks = new Map<number, Look>()
-  /** attention, eased: how far each body has leaned toward what it attends to (pitch, twist) */
+  /** each body's pose this frame, in the parent's frame */
+  readonly bodies = new Map<number, Matrix4>()
+  readonly lamps: LampOut[] = []
+  readonly meshes: InstancedMesh[] = []
+  private rods: InstancedMesh
+  private sleeves: InstancedMesh
+  private legs: InstancedMesh
+  private bands: Record<'mid' | 'end', InstancedMesh>
+  private housings: InstancedMesh
+  private glass: InstancedMesh
+  private lampAt: Record<'mid' | 'end', { p: Vector3; n: Vector3 }>
+  /** eased attention per body: tip (pitch toward what it attends to) and twist */
   private lean = new Map<number, { p: number; y: number }>()
 
-  constructor(scene: Scene, parts: { body: BufferGeometry[]; leg: BufferGeometry[] }, max: number, private ground: (x: number, z: number) => number) {
-    const mat = seedMaterial()
-    for (let l = 0; l < 3; l++) {
-      for (const g of [parts.body[l]!, parts.leg[l]!]) if (g.getAttribute('color')) g.setAttribute('age', g.getAttribute('color'))
-      const body = new InstancedMesh(parts.body[l]!, mat, max)
-      const legs = new InstancedMesh(parts.leg[l]!, mat, max * 6)
-      for (const m of [body, legs]) {
-        m.instanceMatrix.setUsage(DynamicDrawUsage)
-        m.frustumCulled = false
-        m.castShadow = l < 2
-        m.receiveShadow = true
-        m.count = 0
-        scene.add(m)
-      }
-      body.setColorAt(0, new Color())
-      legs.setColorAt(0, new Color())
-      this.lods.push({ body, legs })
+  constructor(
+    parent: Object3D, shared: Shared, lamps: Lamps, parts: { body: BufferGeometry[]; leg: BufferGeometry[] }, max: number,
+    private ground: (x: number, z: number) => number, public stilts: Stilts = 'slide',
+  ) {
+    const shell = litMaterial(shared, lamps, 'SHELL')
+    const rod = litMaterial(shared, lamps, 'ROD')
+    const add = (m: InstancedMesh) => {
+      m.instanceMatrix.setUsage(DynamicDrawUsage)
+      m.frustumCulled = false
+      m.count = 0
+      parent.add(m)
+      this.meshes.push(m)
+      return m
     }
+    for (let l = 0; l < 3; l++) {
+      const g = parts.body[l]!
+      if (g.getAttribute('color')) g.setAttribute('age', g.getAttribute('color'))
+      const look = new InstancedBufferAttribute(new Float32Array(max * 4), 4)
+      look.setUsage(DynamicDrawUsage)
+      g.setAttribute('aLook', look)
+      this.lods.push({ body: add(new InstancedMesh(g, shell, max)), look })
+    }
+    // Rod: 0.9 long from the pad up; sleeve: 1 long from its top down, drawn stretched.
+    const rodGeo = mergeGeometries([
+      new CylinderGeometry(0.028, 0.04, LEG_LEN, 8, 1).translate(0, LEG_LEN / 2, 0),
+      new CylinderGeometry(0.06, 0.075, 0.05, 10, 1).translate(0, 0.025, 0),
+    ])!
+    const sleeveGeo = new CylinderGeometry(0.058, 0.066, 1, 10, 1).translate(0, -0.5, 0)
+    this.rods = add(new InstancedMesh(rodGeo, rod, max * 6))
+    this.sleeves = add(new InstancedMesh(sleeveGeo, rod, max * 6))
+    this.legs = add(new InstancedMesh(parts.leg[0]!, rod, max * 6))
+    for (const m of [this.rods, this.sleeves, this.legs]) m.setColorAt(0, new Color())
+
+    const strap = litMaterial(shared, lamps, 'STRAP')
+    const mid = bandGeometry(parts.body[0]!, BAND_AT.mid), end = bandGeometry(parts.body[0]!, BAND_AT.end)
+    this.bands = { mid: add(new InstancedMesh(mid.geo, strap, max)), end: add(new InstancedMesh(end.geo, strap, max)) }
+    this.lampAt = { mid: mid.lamp, end: end.lamp }
+    this.housings = add(new InstancedMesh(new TorusGeometry(0.1, 0.024, 8, 20), litMaterial(shared, lamps, 'IRON', [0.12, 0.1, 0.08]), max))
+    this.glass = add(new InstancedMesh(new SphereGeometry(0.085, 14, 8).scale(1, 1, 0.55), glowMaterial(shared, [AMBER[0] * 0.04, AMBER[1] * 0.04, AMBER[2] * 0.04]), max))
+    this.glass.setColorAt(0, new Color())
   }
 
   /** Draw every being as the state has it. `extra` adds bodies posed elsewhere (the keeper on its carriage). */
   update(state: PeopleState, eye: Vector3, dt: number, extra: { pose: Matrix4; id: number }[] = []) {
-    for (const l of this.lods) l.body.count = l.legs.count = 0
+    for (const m of this.meshes) m.count = 0
+    this.lamps.length = 0
+    this.bodies.clear()
     for (const b of state.beings) this.drawBeing(b, eye, dt, state.time)
     for (const e of extra) this.drawFolded(e.pose, e.id, eye, state.time)
-    for (const l of this.lods) {
-      l.body.instanceMatrix.needsUpdate = l.legs.instanceMatrix.needsUpdate = true
-      if (l.body.instanceColor) l.body.instanceColor.needsUpdate = true
-      if (l.legs.instanceColor) l.legs.instanceColor.needsUpdate = true
+    for (const m of this.meshes) {
+      m.instanceMatrix.needsUpdate = true
+      if (m.instanceColor) m.instanceColor.needsUpdate = true
     }
+    for (const l of this.lods) l.look.needsUpdate = true
   }
 
-  private look(id: number) {
+  look(id: number) {
     let k = this.looks.get(id)
     if (!k) this.looks.set(id, (k = individual(id)))
     return k
   }
 
-  private lod(at: Vector3, eye: Vector3) {
-    const d = at.distanceTo(eye)
-    return this.lods[LODS.findIndex((x) => d < x)]!
+  private putBody(m: Matrix4, id: number, eye: Vector3, glow: number, lamp: number) {
+    const k = this.look(id)
+    const at = tmp.v.setFromMatrixPosition(m)
+    const lod = this.lods[LODS.findIndex((x) => at.distanceTo(eye) < x)]!
+    const i = lod.body.count++
+    lod.body.setMatrixAt(i, m)
+    lod.look.setXYZW(i, k.seed, k.old, k.tone, k.repair)
+    const band = this.bands[k.band]
+    band.setMatrixAt(band.count++, m)
+    // The lamp on the band, on its right flank, looking out.
+    const la = this.lampAt[k.band]
+    const lp = la.p.clone().setZ(la.p.z * k.side).applyMatrix4(m)
+    const ln = la.n.clone().setZ(la.n.z * k.side).transformDirection(m)
+    tmp.q.setFromUnitVectors(new Vector3(0, 0, 1), ln)
+    tmp.m.compose(lp, tmp.q, tmp.s.setScalar(m.getMaxScaleOnAxis()))
+    this.housings.setMatrixAt(this.housings.count++, tmp.m)
+    this.glass.setMatrixAt(this.glass.count, tmp.m)
+    const lit = lamp * glow
+    this.glass.setColorAt(this.glass.count++, new Color(lit, 0, 0))
+    if (lamp > 0) this.lamps.push({ p: lp.clone().addScaledVector(ln, 0.06), glow: lit, out: ln.clone() })
+    this.bodies.set(id, m.clone())
   }
 
   private drawBeing(b: BeingState, eye: Vector3, dt: number, time: number) {
     const look = this.look(b.id)
-    const sc = look.scale
+    const sc = b.size
     const g0 = this.ground(b.x, b.z)
     const c = Math.cos(b.heading), s = Math.sin(b.heading)
-    const toW = (x: number, z: number) => ({ x: b.x + (x * c - z * s) * sc, z: b.z + (x * s + z * c) * sc })
-    const L = LEG_LEN * sc
     const sunk = sink(b.lie), folded = fold(b.lie)
+    const slide = this.stilts === 'slide'
 
-    // Weight on each foot: a foot gives its weight up over the last eighth of its stance, so the body leans off it.
-    const w: number[] = []
-    for (let k = 0; k < 6; k++) {
-      const p = frac(b.odo / BODY.stride + BODY.order[k]!)
-      const moving = b.act === 'walk' || b.act === 'turn' || b.lift.some((x) => x > 0)
-      const before = moving && b.lie === 0 ? smooth(0.86, 1.0, p) : 0
-      w.push(b.lift[k]! > 0 ? 0.05 : 1 - 0.8 * before)
-    }
-    // Each foot asks for its hip at the height a stiff leg reaches; fit the plane y = H + a x + c z through them.
-    let sw = 0, sx = 0, sz = 0, sy = 0, sxx = 0, szz = 0, sxz = 0, sxy = 0, szy = 0
-    let cx = 0, cz = 0
-    for (let k = 0; k < 6; k++) {
-      const [hx, hy, hz] = HIPS[k]!
-      const hip = toW(hx, hz)
-      const f = b.feet[k]!
-      const horiz = Math.hypot(f.x - hip.x, f.z - hip.z)
-      const want = Math.sqrt(Math.max(0.05, L * L - horiz * horiz)) - hy * sc
-      const wk = w[k]!
-      sw += wk; sx += wk * hx; sz += wk * hz; sy += wk * want
-      sxx += wk * hx * hx; szz += wk * hz * hz; sxz += wk * hx * hz; sxy += wk * hx * want; szy += wk * hz * want
-      // where the weight sits, in the body's frame
-      const lx = (f.x - b.x) * c + (f.z - b.z) * s, lz = -(f.x - b.x) * s + (f.z - b.z) * c
-      cx += wk * lx; cz += wk * lz
-    }
-    const [H, A, C] = solve3(sw, sx, sz, sx, sxx, sxz, sz, sxz, szz, sy, sxy, szy)
-    cx /= sw; cz /= sw
-    // Lean over the feet that carry it: a few centimetres toward the middle of its support, and roll with it.
-    const shiftX = cx * 0.35, shiftZ = cz * 0.5
-    let pitch = clamp(Math.atan(A) * 0.6, -0.07, 0.07), roll = clamp(-Math.atan(C) * 0.6 - shiftZ * 0.25, -0.07, 0.07)
-    let y = g0 + H + look.rest * -1
-
-    // Attention: no head, so the whole body leans toward what it attends to: a dip, and a small twist on its legs.
+    // Attention, eased: with no head, the body tips one end up toward what it attends to, and twists a little.
     const ln = this.lean.get(b.id) ?? { p: 0, y: 0 }
     const dx = b.look.x - b.x, dz = b.look.z - b.z, dy = b.look.y - (g0 + BODY.eye)
     const fwd = dx * c + dz * s, side = -dx * s + dz * c
     const elev = Math.atan2(dy, Math.max(1, Math.hypot(fwd, side)))
     const twist = Math.atan2(side, Math.abs(fwd) + 2) * Math.sign(fwd || 1)
     const k = 1 - Math.exp(-dt / 1.6) // slow, as everything about them
-    ln.p += (clamp(elev * 0.25, -0.05, 0.05) - ln.p) * k
+    const tipTo = slide ? clamp(elev * 0.9, -0.12, 0.44) * Math.sign(fwd || 1) : clamp(elev * 0.25, -0.05, 0.05)
+    ln.p += (tipTo * (1 - sunk) - ln.p) * k
     ln.y += (clamp(twist * 0.25, -0.09, 0.09) - ln.y) * k
     this.lean.set(b.id, ln)
-    pitch += ln.p
+
+    // Weight on each foot: a foot gives its weight up over the last eighth of its stance.
+    const moving = b.act === 'walk' || b.act === 'turn' || b.lift.some((x) => x > 0)
+    const phase = (kk: number) => frac(b.odo / BODY.stride + BODY.order[kk]!)
+    let H: number, A: number, C: number
+    let cx = 0, cz = 0, sw = 0
+    const toW = (x: number, z: number) => ({ x: b.x + (x * c - z * s) * sc, z: b.z + (x * s + z * c) * sc })
+    {
+      let sx = 0, sz = 0, sy = 0, sxx = 0, szz = 0, sxz = 0, sxy = 0, szy = 0
+      for (let kk = 0; kk < 6; kk++) {
+        const [hx, hy, hz] = HIPS[kk]!
+        const p = phase(kk)
+        const before = moving && b.lie === 0 ? smooth(0.86, 1.0, p) : 0
+        let want: number, wk: number
+        if (slide) {
+          // Each corner sags as its stilt lets go and gives a little as the stilt takes the weight again.
+          const lifting = b.lift[kk]! > 0 ? Math.sin(Math.PI * b.lift[kk]!) : 0
+          const taking = moving && b.lie === 0 ? Math.exp(-Math.max(0, p - BODY.swing) * 14) * smooth(BODY.swing - 0.01, BODY.swing + 0.01, p) : 0
+          want = -(0.06 * lifting + 0.035 * taking + 0.02 * before) * sc
+          wk = 1
+        } else {
+          const hip = toW(hx, hz)
+          const f = b.feet[kk]!
+          const horiz = Math.hypot(f.x - hip.x, f.z - hip.z)
+          const L = LEG_LEN * sc
+          want = Math.sqrt(Math.max(0.05, L * L - horiz * horiz)) - hy * sc
+          wk = b.lift[kk]! > 0 ? 0.05 : 1 - 0.8 * before
+        }
+        sw += wk; sx += wk * hx; sz += wk * hz; sy += wk * want
+        sxx += wk * hx * hx; szz += wk * hz * hz; sxz += wk * hx * hz; sxy += wk * hx * want; szy += wk * hz * want
+        const f = b.feet[kk]!
+        cx += wk * ((f.x - b.x) * c + (f.z - b.z) * s)
+        cz += wk * (-(f.x - b.x) * s + (f.z - b.z) * c)
+      }
+      ;[H, A, C] = solve3(sw, sx, sz, sx, sxx, sxz, sz, sxz, szz, sy, sxy, szy)
+    }
+    cx /= sw; cz /= sw
+    const shiftX = cx * 0.35, shiftZ = cz * 0.5
+    let pitch: number, roll: number, y: number
+    if (slide) {
+      pitch = clamp(Math.atan(A) * 1.0, -0.06, 0.06) + ln.p
+      roll = clamp(-Math.atan(C) * 1.0 - shiftZ * 0.25, -0.06, 0.06)
+      // Tall, level or sunk low; raised further while one end is tipped up, so the low end's stilts keep a length.
+      const hipY = 0.86 + (b.tall > 0 ? 0.3 : 0.3) * b.tall + 0.55 * Math.abs(Math.sin(ln.p))
+      y = g0 + (hipY - HIP_Y) * sc + H
+    } else {
+      pitch = clamp(Math.atan(A) * 0.6, -0.07, 0.07) + ln.p
+      roll = clamp(-Math.atan(C) * 0.6 - shiftZ * 0.25, -0.07, 0.07)
+      y = g0 + H
+    }
     const yaw = -(b.heading + ln.y)
 
     // Breath: a slow swell and a slower settling, deeper and slower when lying down.
@@ -182,24 +238,46 @@ export class PeoplePicture {
     pitch *= 1 - sunk
     roll *= 1 - sunk
 
-    const bodyPos = new Vector3(b.x + shiftX * c - shiftZ * s, y, b.z + shiftX * s + shiftZ * c)
-    tmp.o.position.copy(bodyPos)
-    tmp.o.rotation.set(0, 0, 0)
+    tmp.o.position.set(b.x + shiftX * c - shiftZ * s, y, b.z + shiftX * s + shiftZ * c)
     tmp.o.rotation.order = 'YZX'
     tmp.o.rotation.set(roll, yaw, pitch)
     tmp.o.scale.set(sc, sc * swell, sc * (1 + (swell - 1) * 0.5))
     tmp.o.updateMatrix()
     const body = tmp.o.matrix.clone()
-    const lod = this.lod(bodyPos, eye)
-    lod.body.setMatrixAt(lod.body.count, body)
-    lod.body.setColorAt(lod.body.count++, look.tint)
+    this.putBody(body, b.id, eye, b.glow, b.lamp)
 
-    for (let k = 0; k < 6; k++) {
-      const [hx, hy, hz] = HIPS[k]!
-      const hip = new Vector3(hx, hy, hz).applyMatrix4(body)
-      const f = b.feet[k]!
-      const lift = b.lift[k]!
-      let foot = new Vector3(f.x, this.ground(f.x, f.z) + (b.lie > 0 ? 0.24 * sunk : 0), f.z)
+    const inv = body.clone().invert()
+    for (let kk = 0; kk < 6; kk++) {
+      const [hx, hy, hz] = HIPS[kk]!
+      let hip = new Vector3(hx, hy, hz).applyMatrix4(body)
+      const f = b.feet[kk]!
+      const lift = b.lift[kk]!
+      const fy = this.ground(f.x, f.z) + (b.lie > 0 ? 0.24 * sunk : 0)
+      let foot = new Vector3(f.x, fy, f.z)
+      if (slide && folded <= 0) {
+        // The stilt draws straight up into its sleeve and comes straight down again.
+        // Its top runs in the channel along the belly: the stilt stands plumb under the body wherever its foot is,
+        // and the body glides on over it.
+        const local = new Vector3(f.x, fy, f.z).applyMatrix4(inv)
+        hip = new Vector3(clamp(local.x, -1.75, 1.75), hy, hz).applyMatrix4(body)
+        hip.x = f.x + (hip.x - f.x) * 0.15
+        hip.z = f.z + (hip.z - f.z) * 0.15
+        const stance = hip.y - fy
+        if (lift > 0) foot.y += Math.min(0.24, Math.max(0, stance - 0.5)) * Math.sin(Math.PI * Math.min(1, lift))
+        const dir = hip.clone().sub(foot)
+        const L = Math.max(0.45, dir.length())
+        dir.normalize()
+        tmp.q.setFromUnitVectors(tmp.up, dir)
+        tmp.m.compose(foot, tmp.q, tmp.s.set(sc, 1, sc))
+        this.rods.setMatrixAt(this.rods.count, tmp.m)
+        this.rods.setColorAt(this.rods.count++, ROD_COL)
+        const vis = Math.max(0.06, L - 0.75)
+        tmp.m.compose(hip.clone().addScaledVector(dir, 0.22), tmp.q, tmp.s.set(sc, vis + 0.22, sc))
+        this.sleeves.setMatrixAt(this.sleeves.count, tmp.m)
+        this.sleeves.setColorAt(this.sleeves.count++, SLEEVE_COL)
+        continue
+      }
+      const L = LEG_LEN * sc
       if (lift > 0) {
         // Out wide and up: just far enough out that a stiff leg's tip clears the ground by h.
         const h = 0.07 * Math.sin(Math.PI * Math.min(1, lift))
@@ -221,10 +299,10 @@ export class PeoplePicture {
       }
       dir.normalize()
       tmp.q.setFromUnitVectors(tmp.down, dir)
-      tmp.s.set(sc, len / LEG_LEN, sc)
-      tmp.m.compose(hip, tmp.q, tmp.s)
-      lod.legs.setMatrixAt(lod.legs.count, tmp.m)
-      lod.legs.setColorAt(lod.legs.count++, look.tint)
+      tmp.m.compose(hip, tmp.q, tmp.s.set(sc, len / LEG_LEN, sc))
+      this.legs.setMatrixAt(this.legs.count, tmp.m)
+      this.legs.setColorAt(this.legs.count++, slide ? ROD_COL : LEG_COL)
+      void hy
     }
   }
 
@@ -233,25 +311,77 @@ export class PeoplePicture {
     const look = this.look(id)
     const br = Math.sin(((time + look.phase) / look.breath) * Math.PI * 2)
     const m = pose.clone().multiply(new Matrix4().makeScale(1, 1 + 0.012 * br, 1))
-    const at = new Vector3().setFromMatrixPosition(m)
-    const lod = this.lod(at, eye)
-    lod.body.setMatrixAt(lod.body.count, m)
-    lod.body.setColorAt(lod.body.count++, look.tint)
-    for (let k = 0; k < 6; k++) {
-      const [hx, hy, hz] = HIPS[k]!
+    this.putBody(m, id, eye, 0.7, 1)
+    for (let kk = 0; kk < 6; kk++) {
+      const [hx, hy, hz] = HIPS[kk]!
       const hip = new Vector3(hx, hy, hz).applyMatrix4(m)
       const toward = hx > 0.3 ? -1 : hx < -0.3 ? 1 : -1
       const dir = new Vector3(toward, -0.25, Math.sign(hz) * 0.5).normalize().transformDirection(m)
       tmp.q.setFromUnitVectors(tmp.down, dir)
-      tmp.s.set(1, 1, 1)
-      tmp.m.compose(hip, tmp.q, tmp.s)
-      lod.legs.setMatrixAt(lod.legs.count, tmp.m)
-      lod.legs.setColorAt(lod.legs.count++, look.tint)
+      tmp.m.compose(hip, tmp.q, tmp.s.set(1, 1, 1))
+      this.legs.setMatrixAt(this.legs.count, tmp.m)
+      this.legs.setColorAt(this.legs.count++, ROD_COL)
     }
   }
 }
 
+const ROD_COL = new Color(0.4, 0.36, 0.3)
+const SLEEVE_COL = new Color(0.08, 0.062, 0.046)
+const LEG_COL = new Color(0.3, 0.25, 0.2)
+
+/**
+ * A strap round the body at x, laid just over the shell's own section there, and the place on its right flank where
+ * the lamp sits (with the way it faces).
+ */
+function bandGeometry(body: BufferGeometry, x: number) {
+  const pos = body.getAttribute('position')
+  const pts: { y: number; z: number }[] = []
+  let width = Infinity
+  for (let i = 0; i < pos.count; i++) width = Math.min(width, Math.abs(pos.getX(i) - x) || Infinity)
+  for (let i = 0; i < pos.count; i++) if (Math.abs(Math.abs(pos.getX(i) - x) - width) < 1e-4) pts.push({ y: pos.getY(i), z: pos.getZ(i) })
+  const cy = pts.reduce((a, p) => a + p.y, 0) / pts.length
+  const cz = pts.reduce((a, p) => a + p.z, 0) / pts.length
+  const polar = pts.map((p) => ({ a: Math.atan2(p.z - cz, p.y - cy), r: Math.hypot(p.z - cz, p.y - cy) })).sort((a, b) => a.a - b.a)
+  const radius = (a: number) => {
+    // nearest two samples around a
+    let best = polar[0]!, second = polar[1]!
+    for (const p of polar) {
+      const d = Math.abs(wrap(p.a - a))
+      if (d < Math.abs(wrap(best.a - a))) { second = best; best = p } else if (d < Math.abs(wrap(second.a - a))) second = p
+    }
+    const da = Math.abs(wrap(best.a - a)), db = Math.abs(wrap(second.a - a))
+    return (best.r * db + second.r * da) / Math.max(da + db, 1e-6)
+  }
+  const N = 64
+  const rows = [[-0.075, 0.012], [-0.06, 0.028], [0, 0.034], [0.06, 0.028], [0.075, 0.012]] as const
+  const position: number[] = [], uv: number[] = [], index: number[] = []
+  for (let j = 0; j < rows.length; j++) {
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2 - Math.PI
+      const r = radius(a) + rows[j]![1]
+      position.push(x + rows[j]![0], cy + Math.cos(a) * r, cz + Math.sin(a) * r)
+      uv.push(i / N, j / (rows.length - 1))
+    }
+  }
+  for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < N; i++) {
+    const a = j * (N + 1) + i, b = a + N + 1
+    index.push(a, a + 1, b, a + 1, b + 1, b)
+  }
+  const geo = new BufferGeometry()
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(position), 3))
+  geo.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2))
+  geo.setIndex(index)
+  geo.computeVertexNormals()
+  const la = Math.PI / 2 - 0.75 // high on the right flank, seen from the side and from above
+  const lr = radius(la) + 0.04
+  return {
+    geo,
+    lamp: { p: new Vector3(x, cy + Math.cos(la) * lr, cz + Math.sin(la) * lr), n: new Vector3(0, Math.cos(la), Math.sin(la)) },
+  }
+}
+
 const frac = (v: number) => v - Math.floor(v)
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const smooth = (a: number, b: number, v: number) => {
   const t = clamp((v - a) / (b - a), 0, 1)

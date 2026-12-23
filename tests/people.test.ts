@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  BODY, GONE, initKeeper, initPeople, NOTICE_HOLD, stepKeeper, stepPeople, type BeingPlan, type KeeperPlan,
-  type PeopleInput, type PeopleState, type V3,
+  BODY, gap, GONE, initKeeper, initPeople, MEET_BREATH, NOTICE_HOLD, stepKeeper, stepPeople, type BeingPlan,
+  type KeeperPlan, type PeopleInput, type PeopleState, type V3,
 } from '../src/sim/people'
 
 const DT = 1 / 120
@@ -48,7 +48,7 @@ describe('the gait', () => {
     expect(checked).toBeGreaterThan(100000)
   })
 
-  it('keeps every planted foot within reach of its hip, so no leg stretches', () => {
+  it('keeps every planted foot within reach of its sliding stilt', () => {
     let worst = 0
     run([walker], 150, quiet, (s) => {
       const b = s.beings[0]!
@@ -59,7 +59,7 @@ describe('the gait', () => {
         if (b.lift[k]! === 0) worst = Math.max(worst, Math.hypot(b.feet[k]!.x - hx, b.feet[k]!.z - hz))
       }
     })
-    expect(worst).toBeLessThan(0.4)
+    expect(worst).toBeLessThan(0.6)
   })
 
   it('lifts one foot at a time while walking and comes to rest with all six down', () => {
@@ -74,33 +74,59 @@ describe('the gait', () => {
     expect(restedStill).toBe(true)
   })
 
-  it('walks slowly', () => {
-    let fastest = 0
-    run([walker], 60, quiet, (s) => (fastest = Math.max(fastest, s.beings[0]!.speed)))
+  it('walks at an unhurried pace and pauses long', () => {
+    let fastest = 0, still = 0, moving = 0
+    run([walker], 60, quiet, (s) => {
+      const v = s.beings[0]!.speed
+      fastest = Math.max(fastest, v)
+      if (v === 0) still++
+      else moving++
+    })
     expect(fastest).toBeLessThanOrEqual(BODY.speed + 1e-9)
-    expect(fastest).toBeGreaterThan(0.15)
+    expect(fastest).toBeGreaterThan(0.5)
+    expect(still).toBeGreaterThan(moving * 0.25)
   })
 })
 
 describe('toward the Voyager', () => {
-  const approach = (t: number) => ({ voyager: { x: -6, y: 0.5, z: -120 + Math.min(t, 20) * 4 }, glass: null, act: 'quiet' as const })
+  const approach = (t: number) => ({ voyager: { x: -6, y: 0.5, z: -120 + Math.min(t, 27) * 4 }, glass: null, act: 'quiet' as const })
 
-  it('notices, stops and looks, then turns its back to the lens and faces east', () => {
+  it('notices, stops and looks, lamp low, then turns its back to the Voyager', () => {
     let noticedAt = -1, stoppedLooking = false
     const s = run([walker], 70, approach, (st) => {
       const b = st.beings[0]!
       if (noticedAt < 0 && b.mood === 'noticed') noticedAt = st.time
       if (noticedAt > 0 && st.time > noticedAt + 2 && st.time < noticedAt + NOTICE_HOLD) {
         expect(b.speed).toBe(0)
-        stoppedLooking = b.look.z < -20
+        const v = approach(st.time).voyager
+        stoppedLooking = b.look.x === v.x && b.look.z === v.z
       }
     })
     expect(noticedAt).toBeGreaterThan(0)
     expect(stoppedLooking).toBe(true)
     const b = s.beings[0]!
     expect(b.mood).toBe('away')
-    expect(Math.abs(wrap(b.heading))).toBeLessThan(0.03)
-    expect(b.look.x).toBeGreaterThan(b.x)
+    const v = approach(70).voyager
+    expect(Math.abs(wrap(b.heading - Math.atan2(b.z - v.z, b.x - v.x)))).toBeLessThan(0.05)
+    expect(b.glow).toBeLessThan(0.1)
+    expect(b.tall).toBeLessThan(-0.7)
+  })
+
+  it('all notice in the same moment, however far each one is', () => {
+    const far = { ...walker, id: 3, start: { x: 60, z: 0 }, day: [{ kind: 'wait' as const, seconds: 99 }] }
+    const when = new Map<number, number>()
+    run([walker, far], 30, approach, (st) => st.beings.forEach((b) => b.mood === 'noticed' && !when.has(b.id) && when.set(b.id, st.time)))
+    expect(when.get(1)).toBeDefined()
+    expect(when.get(3)).toBe(when.get(1))
+  })
+
+  it('the one who stays keeps its place when the Voyager comes, only its lamp goes low', () => {
+    const lone: BeingPlan = { id: 4, start: { x: 0, z: 0 }, heading: Math.PI, stays: true, day: [{ kind: 'wait', seconds: 999, look: { x: 0, y: 600, z: 400 } }] }
+    const s = run([lone], 40, approach)
+    const b = s.beings[0]!
+    expect(b.heading).toBe(Math.PI)
+    expect(b.glow).toBeLessThan(0.1)
+    expect(b.look.y).toBe(600)
   })
 
   it('does not get up from its seat for a stranger', () => {
@@ -193,6 +219,74 @@ describe('the keeper', () => {
     }
     expect(dips.length).toBe(1)
     expect(k.light).toBe(1)
+  })
+})
+
+describe('together', () => {
+  const pairAt = (x: number) => [
+    { id: 1, start: { x: x - 8, z: 2 }, heading: 0, day: [{ kind: 'meet' as const, at: { x: x - 2, z: 0 }, heading: 0, seconds: 30, with: 2 }, { kind: 'walk' as const, to: { x: x - 12, z: 3 } }] },
+    { id: 2, start: { x: x + 9, z: -1 }, heading: Math.PI, day: [{ kind: 'meet' as const, at: { x: x + 2, z: 0 }, heading: Math.PI, seconds: 30, with: 1 }, { kind: 'walk' as const, to: { x: x + 12, z: -3 } }] },
+  ]
+
+  it('two meet end to end until the ends touch, hold, and their lamps breathe as one', () => {
+    let held = 0, ends = Infinity, dimmest = 1, brightest = 0
+    run(pairAt(0), 70, quiet, (st) => {
+      const [a, b] = st.beings
+      if (a!.metAt >= 0 && b!.metAt >= 0) {
+        held++
+        // a's front end and b's front end, 2 m ahead of each
+        ends = Math.min(ends, Math.hypot(a!.x + 2 * Math.cos(a!.heading) - b!.x - 2 * Math.cos(b!.heading), a!.z + 2 * Math.sin(a!.heading) - b!.z - 2 * Math.sin(b!.heading)))
+        if (st.time - Math.max(a!.metAt, b!.metAt) > 1) {
+          expect(Math.abs(a!.glow - b!.glow)).toBeLessThan(0.02)
+          dimmest = Math.min(dimmest, a!.glow)
+          brightest = Math.max(brightest, a!.glow)
+        }
+      }
+    })
+    expect(held / 120).toBeGreaterThan(29)
+    expect(ends).toBeLessThan(0.02)
+    expect(dimmest).toBeLessThan(0.4)
+    expect(brightest).toBeGreaterThan(0.9)
+    expect(MEET_BREATH).toBeGreaterThan(4)
+  })
+
+  it('a small one keeps behind a large one', () => {
+    const big: BeingPlan = { id: 1, start: { x: 0, z: 0 }, heading: 0, size: 1.1, day: [{ kind: 'walk', to: { x: 20, z: 4 } }, { kind: 'wait', seconds: 6 }, { kind: 'walk', to: { x: 0, z: 0 } }, { kind: 'wait', seconds: 6 }] }
+    const small: BeingPlan = { id: 2, start: { x: -6, z: 0 }, heading: 0, size: 0.75, day: [{ kind: 'follow', id: 1, gap: 5.5, seconds: 999 }] }
+    let worst = 0
+    run([big, small], 80, quiet, (st) => {
+      if (st.time > 20) worst = Math.max(worst, Math.hypot(st.beings[0]!.x - st.beings[1]!.x, st.beings[0]!.z - st.beings[1]!.z))
+    })
+    expect(worst).toBeLessThan(12)
+  })
+
+  const lane = (id: number, x0: number, z0: number, x1: number, z1: number): BeingPlan => ({
+    id, start: { x: x0, z: z0 }, heading: Math.atan2(z1 - z0, x1 - x0), day: [{ kind: 'walk', to: { x: x1, z: z1 } }, { kind: 'wait', seconds: 999 }],
+  })
+  const lying: BeingPlan = { id: 9, start: { x: 0, z: 1.2 }, heading: 0, seat: { x: 0, z: 1.2 }, day: [{ kind: 'lie', seconds: 999 }] }
+  const closest = (plans: BeingPlan[], seconds: number) => {
+    let worst = Infinity
+    const s = run(plans, seconds, quiet, (st) => {
+      const bs = st.beings
+      for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) worst = Math.min(worst, gap(bs[i]!, bs[j]!))
+    })
+    return { worst, arrived: s.beings.filter((b) => b.task === 1).length }
+  }
+
+  it('they never pass through each other: two head on, two across, one past another lying down, all arrive', () => {
+    for (const plans of [
+      [lane(1, -10, 0, 10, 0), lane(2, 10, 0.3, -10, 0.3)],
+      [lane(1, -10, 0, 10, 0), lane(2, 0, -10, 0.5, 10)],
+      [lane(1, -10, 0, 10, 0), lying],
+    ]) {
+      const { worst, arrived } = closest(plans, 150)
+      expect(worst).toBeGreaterThan(-0.01)
+      expect(arrived).toBe(plans.filter((p) => p.id !== 9).length)
+    }
+  })
+
+  it('and three meeting in one place never overlap, even while they untangle', () => {
+    expect(closest([lane(1, -10, 0, 10, 0), lane(2, 10, 0.3, -10, 0.3), lane(3, 0, -10, 0.5, 10)], 200).worst).toBeGreaterThan(-0.01)
   })
 })
 
