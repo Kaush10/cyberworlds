@@ -1,0 +1,162 @@
+import {
+  HalfFloatType,
+  LinearFilter,
+  Mesh,
+  OrthographicCamera,
+  PlaneGeometry,
+  RGBAFormat,
+  Scene,
+  ShaderMaterial,
+  Vector2,
+  Vector4,
+  WebGLRenderTarget,
+  type WebGLRenderer,
+} from 'three';
+
+/**
+ * The wake: a damped wave equation on a grid that follows the craft. The hull is a moving footprint; only the
+ * change of footprint makes waves, so a craft at rest leaves the water still, a slow one spreads rings, and a fast
+ * one draws a clean, narrow V whose angle closes with speed. Things that fall in make rings the same way.
+ */
+const SIM = /* glsl */ `
+precision highp float;
+uniform sampler2D uPrev;
+uniform vec2 uShift;      // texels the grid moved since the last step
+uniform float uCourant;   // (c dt / dx)^2
+uniform float uTexel;
+uniform vec2 uOrigin;     // world xz at the grid centre, after the move
+uniform float uSize;
+uniform vec4 uHull;       // x, z now; heading; half length
+uniform vec4 uHullPrev;
+uniform float uHullWidth;
+uniform float uDepth;
+uniform vec4 uDrop;       // x, z, radius, amount this step
+varying vec2 vUv;
+
+float footprint(vec2 p, vec4 h) {
+  vec2 d = p - h.xy;
+  vec2 f = vec2(cos(h.z), sin(h.z));
+  float along = dot(d, f);
+  float across = dot(d, vec2(-f.y, f.x));
+  float a = along / h.w;
+  float b = across / uHullWidth;
+  return exp(-(a * a + b * b) * 2.0);
+}
+
+void main() {
+  vec2 uv = vUv + uShift * uTexel;
+  vec4 s = texture(uPrev, uv);
+  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+  float h = s.r * inside;
+  float hp = s.g * inside;
+  float l = texture(uPrev, uv - vec2(uTexel, 0.0)).r;
+  float r = texture(uPrev, uv + vec2(uTexel, 0.0)).r;
+  float d = texture(uPrev, uv - vec2(0.0, uTexel)).r;
+  float u = texture(uPrev, uv + vec2(0.0, uTexel)).r;
+  float hn = 2.0 * h - hp + uCourant * (l + r + d + u - 4.0 * h);
+  // Lose energy slowly, and fast near the edge so nothing comes back from it.
+  vec2 e = min(vUv, 1.0 - vUv);
+  float edge = smoothstep(0.0, 0.12, min(e.x, e.y));
+  hn *= mix(0.94, 0.9985, edge);
+  vec2 p = uOrigin + (vUv - 0.5) * uSize;
+  hn += uDepth * (footprint(p, uHullPrev) - footprint(p, uHull));
+  vec2 dd = p - uDrop.xy;
+  hn -= uDrop.w * exp(-dot(dd, dd) / (uDrop.z * uDrop.z));
+  gl_FragColor = vec4(hn, h, 0.0, 1.0);
+}
+`;
+
+export interface WakeState {
+  texture: WebGLRenderTarget['texture'];
+  /** xz of the grid centre, size in metres. */
+  origin: Vector2;
+  size: number;
+}
+
+export class Wake implements WakeState {
+  readonly origin = new Vector2();
+  private targets: [WebGLRenderTarget, WebGLRenderTarget];
+  private material: ShaderMaterial;
+  private scene = new Scene();
+  private camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private cell: number;
+  private accumulator = 0;
+  private prevHull = new Vector4();
+  private hasPrev = false;
+  private drops: { x: number; z: number; r: number; amount: number }[] = [];
+  readonly step = 1 / 60;
+
+  constructor(
+    private cells: number,
+    readonly size: number,
+    waveSpeed = 8,
+  ) {
+    this.cell = size / cells;
+    const make = () =>
+      new WebGLRenderTarget(cells, cells, { type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false });
+    this.targets = [make(), make()];
+    for (const t of this.targets) t.texture.generateMipmaps = false;
+    this.material = new ShaderMaterial({
+      uniforms: {
+        uPrev: { value: null },
+        uShift: { value: new Vector2() },
+        uCourant: { value: ((waveSpeed * this.step) / this.cell) ** 2 },
+        uTexel: { value: 1 / cells },
+        uOrigin: { value: this.origin },
+        uSize: { value: size },
+        uHull: { value: new Vector4() },
+        uHullPrev: { value: new Vector4() },
+        uHullWidth: { value: 0.8 },
+        uDepth: { value: 0.1 },
+        uDrop: { value: new Vector4() },
+      },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: SIM,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const quad = new Mesh(new PlaneGeometry(2, 2), this.material);
+    quad.frustumCulled = false;
+    this.scene.add(quad);
+  }
+
+  get texture() {
+    return this.targets[0].texture;
+  }
+
+  /** Something falls into the water here. */
+  drop(x: number, z: number, radius: number, amount: number) {
+    this.drops.push({ x, z, r: radius, amount });
+  }
+
+  update(renderer: WebGLRenderer, dt: number, x: number, z: number, heading: number, halfLength: number, onWater: boolean) {
+    this.accumulator = Math.min(this.accumulator + dt, this.step * 4);
+    const u = this.material.uniforms;
+    while (this.accumulator >= this.step) {
+      this.accumulator -= this.step;
+      const ox = Math.round(x / this.cell) * this.cell;
+      const oz = Math.round(z / this.cell) * this.cell;
+      const shift = u.uShift!.value as Vector2;
+      shift.set((ox - this.origin.x) / this.cell, (oz - this.origin.y) / this.cell);
+      if (Math.abs(shift.x) > this.cells / 2 || Math.abs(shift.y) > this.cells / 2) shift.set(this.cells, this.cells);
+      this.origin.set(ox, oz);
+      const hull = u.uHull!.value as Vector4;
+      hull.set(x, z, heading, halfLength);
+      if (!this.hasPrev || !onWater) this.prevHull.copy(hull);
+      (u.uHullPrev!.value as Vector4).copy(this.prevHull);
+      this.prevHull.copy(hull);
+      this.hasPrev = true;
+      const drop = this.drops.shift();
+      (u.uDrop!.value as Vector4).set(drop?.x ?? 0, drop?.z ?? 0, drop?.r ?? 1, drop?.amount ?? 0);
+      u.uPrev!.value = this.targets[0].texture;
+      renderer.setRenderTarget(this.targets[1]);
+      renderer.render(this.scene, this.camera);
+      this.targets.reverse();
+    }
+  }
+
+  dispose() {
+    for (const t of this.targets) t.dispose();
+    this.material.dispose();
+  }
+}
