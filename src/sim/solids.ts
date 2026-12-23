@@ -91,7 +91,8 @@ function measure(s: Solid, x: number, y: number, z: number, out: Hit): void {
     const ex = s.b[0] - ax;
     const ey = s.b[1] - ay;
     const ez = s.b[2] - az;
-    const t = Math.min(1, Math.max(0, ((x - ax) * ex + (y - ay) * ey + (z - az) * ez) / (ex * ex + ey * ey + ez * ez)));
+    // A capsule whose ends meet is a sphere.
+    const t = Math.min(1, Math.max(0, ((x - ax) * ex + (y - ay) * ey + (z - az) * ez) / Math.max(ex * ex + ey * ey + ez * ez, 1e-12)));
     dx = x - ax - ex * t;
     dy = y - ay - ey * t;
     dz = z - az - ez * t;
@@ -179,10 +180,13 @@ export class Solids {
     const length = Math.hypot(dx, dy, dz);
     const hit: Hit = { distance: FAR, nx: 0, ny: 0, nz: 0 };
     let travelled = 0;
-    for (let i = 0; i < 24 && travelled < length; i++) {
+    let clear = 0;
+    // Every step advances at least a quarter metre, so the march always reaches the end.
+    while (travelled < length) {
       const t = travelled / length;
       this.nearest(from.x + dx * t, from.y + dy * t, from.z + dz * t, length + radius, hit);
-      if (hit.distance < radius) return t;
+      if (hit.distance < radius) return clear;
+      clear = t;
       travelled += Math.max(hit.distance - radius, 0.25);
     }
     return 1;
