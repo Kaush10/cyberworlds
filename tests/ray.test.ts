@@ -251,21 +251,34 @@ describe('the tide ray', () => {
     expect(samples.filter((p) => inSlot(p, 1)).length / samples.length).toBeGreaterThan(0.6);
   });
 
-  it('circles the gate once every relay is awake, then flies circles in the sky when it opens', () => {
+  it('waits in the view from the last relay to the gate, then rises into that view when the gate opens', () => {
     const s = sense(['awake', 'awake', 'awake']);
     s.craft.x = 300;
     s.craft.z = 300;
     const ray = new TideRay(realm, solids, sense(['awake', 'dormant', 'dormant']));
-    const circling = swim(ray, s, 200).samples.slice(-60 * 60);
+    const waiting = swim(ray, s, 200).samples.slice(-60 * 60);
     const g = realm.gate.at;
-    for (const p of circling) {
-      expect(Math.hypot(p.x - g.x, p.z - g.z)).toBeGreaterThan(110);
-      expect(Math.hypot(p.x - g.x, p.z - g.z)).toBeLessThan(200);
+    const eye = realm.relays[2]!.at;
+    // Seen from the last relay: inside the field of a camera framing the gate, far nearer than the gate, and not
+    // behind any monument.
+    const seen = (p: Sample) => {
+      const toGate = Math.atan2(g.x - eye.x, g.z - eye.z);
+      const toRay = Math.atan2(p.x - eye.x, p.z - eye.z);
+      const across = Math.abs(Math.atan2(Math.sin(toRay - toGate), Math.cos(toRay - toGate)));
+      const flat = Math.hypot(p.x - eye.x, p.z - eye.z);
+      const below = Math.atan2(eye.y - p.y, flat) - Math.atan2(eye.y - g.y, Math.hypot(g.x - eye.x, g.z - eye.z));
+      const from = vec(eye.x + ((p.x - eye.x) / flat) * 60, eye.y + 20, eye.z + ((p.z - eye.z) / flat) * 60);
+      const open = solids.clearFraction(from, vec(p.x, Math.max(p.y, 2), p.z), 4) === 1;
+      return across < 0.5 && below < 0.3 && flat < 0.8 * Math.hypot(g.x - eye.x, g.z - eye.z) && open;
+    };
+    for (const p of waiting) {
+      expect(seen(p)).toBe(true);
       expect(p.y).toBeLessThan(0);
     }
     s.gate = 'opening';
     const { samples, events } = swim(ray, s, 90);
     expect(events.map((e) => e.moment)).toEqual(['call', 'breach']);
+    expect(samples.slice(-60 * 30).every(seen)).toBe(true);
     expect(samples.at(-1)!.y).toBeGreaterThan(110);
   });
 

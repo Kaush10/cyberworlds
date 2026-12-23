@@ -124,29 +124,18 @@ def bot_z(x, y):
 
 
 def hide(n=46, m=28):
-    """One closed skin over the planform: lacquer above, a pale belly below."""
+    """One closed skin over the planform. The engine darkens the back and pales the belly by which way the skin faces."""
     stations = [-(1 - i / n) for i in range(n)] + [i / n for i in range(n + 1)]
     cs = [(1 - math.cos(math.pi * j / (m - 1))) / 2 for j in range(m)]
-    verts, below = [], []
+    verts = []
     for s_signed in stations:
         s = abs(s_signed)
         x = s_signed * HALF
-        loop = []
-        for j in reversed(range(m)):
-            y = y_at(s, cs[j])
-            loop.append(((x, y, top_z(x, y)), False))
-        for j in range(1, m - 1):
-            y = y_at(s, cs[j])
-            loop.append(((x, y, bot_z(x, y)), True))
-        verts += [p for p, _ in loop]
-        below += [b for _, b in loop]
+        verts += [(x, y_at(s, cs[j]), top_z(x, y_at(s, cs[j]))) for j in reversed(range(m))]
+        verts += [(x, y_at(s, cs[j]), bot_z(x, y_at(s, cs[j]))) for j in range(1, m - 1)]
     ring = 2 * m - 2
     faces = cw.grid_faces(len(stations), ring, wrap_cols=True)
     obj = cw.mesh(verts, faces, "lacquer", "hide")
-    obj.data.materials.append(bpy.data.materials["alabaster"])
-    flags = {i: b for i, b in enumerate(below)}
-    for poly in obj.data.polygons:
-        poly.material_index = 1 if any(flags[v] for v in poly.vertices) else 0
     cw.weld(obj, 1e-3)
     return obj
 

@@ -4,17 +4,12 @@ import {
   Euler,
   Float32BufferAttribute,
   Group,
-  InstancedBufferAttribute,
-  InstancedMesh,
   type Material,
   Matrix4,
   Mesh,
   MeshPhysicalMaterial,
   type Object3D,
-  PlaneGeometry,
-  Points,
   Quaternion,
-  ShaderMaterial,
   Skeleton,
   SkinnedMesh,
   Sphere,
@@ -26,9 +21,9 @@ import type { GameEvent } from '../sim/game';
 import { clamp, damp, lerp, lerpAngle, random, smoothstep, spring, stepSpring, type Spring } from '../sim/math';
 import { RAY_CRUISE_Y, type RayPose, type TideRay } from '../sim/ray';
 import type { Model } from './assets';
-import { AIR_GLSL, airUniforms } from './atmosphere';
-import { LAYER, onLayer, type Piece, type RenderContext, type RenderFrame } from './contract';
+import type { Piece, RenderContext, RenderFrame } from './contract';
 import { dress } from './monuments';
+import { createRayWater, FALL } from './ray-water';
 import type { Surfaces } from './surfaces';
 
 export const RAY_MODEL = 'r1-tide-ray';
@@ -41,7 +36,7 @@ const CALF = 0.3;
 const LIFT = 0.7;
 /** Riding beside the craft at the surface it leans its back toward the pilgrim: seen from a boat, a level ray is
  * only an edge. */
-const SHOW = { roll: 0.26, near: 70, far: 140 };
+const SHOW = { roll: 0.38, near: 70, far: 140 };
 
 // ---------------------------------------------------------------- skeleton
 
@@ -157,42 +152,84 @@ function buildRig(root: Object3D, size: number, shadows: boolean): Rig {
  * darkens and turns glossy where it is wet, below the water line and for a while after it leaves the water.
  */
 const RIPPLE_GLSL = /* glsl */ `
+vRest = position;
+vRestN = normal;
 float cwMargin = smoothstep(9.0, 18.5, abs(transformed.x)) + 0.6 * smoothstep(-4.0, -8.0, -transformed.z) * smoothstep(3.0, 8.0, abs(transformed.x));
 transformed.y += cwMargin * uRipple * sin(transformed.z * 0.55 + abs(transformed.x) * 0.32 - uTime * 2.1);
 `;
 
-const WET_GLSL = /* glsl */ `
+/**
+ * The hide, in the rest pose so its markings ride with the flexing wings: a dark slate back dappled paler toward the
+ * margins and the face, a pale belly, thin margins the sun shines through. The relay's light runs out from the
+ * shrine along branching veins. The tone channel is 0 on the eye and gills, which keep the plain dark lacquer.
+ */
+const HIDE_GLSL = /* glsl */ `
 #ifdef CW_LACQUER
-// The model writes how pale the hide is into the tone channel: an old slate, dappled and paler toward the face.
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.25, 0.23) * (0.75 + 0.25 * cwI.ao), vColor.b);
+{
+  float skin = smoothstep(0.02, 0.08, cwI.tone);
+  float pale = clamp((cwI.tone - 0.18) / 0.8, 0.0, 1.0);
+  float below = smoothstep(0.25, -0.3, normalize(vRestN).y);
+  float margin = smoothstep(0.5, 0.95, abs(vRest.x) / 19.0);
+  float blot = texture(uNoise, vRest.xz * 0.07).g * 0.65 + texture(uNoise, vRest.xz * 0.23 + 0.31).b * 0.35;
+  float dapple = smoothstep(0.5, 0.66, blot) * (0.3 + 0.7 * margin);
+  vec3 back = mix(vec3(0.028, 0.04, 0.045), vec3(0.17, 0.18, 0.165), clamp(pale * 0.5 + dapple * 0.75, 0.0, 1.0));
+  vec3 belly = vec3(0.5, 0.52, 0.5) * mix(0.45, 1.0, cwI.ao);
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(back, belly, below), skin);
+  roughnessFactor = mix(0.4, 0.55, below);
+  cwS.sss = 0.6 * margin * skin;
+
+  vec2 q = vRest.xz - vec2(0.0, 1.9);
+  float r = length(q);
+  float a = atan(q.x, q.y);
+  // Gently curving, like the grain of a leaf: a slow sweep with the distance out, and a slower wander.
+  float warp = 0.16 * sin(r * 0.17 + a * 2.0) + (texture(uNoise, vRest.xz * 0.012).r - 0.5) * 0.8;
+  float d1 = abs(fract(a * 1.9099 + warp + 0.035 * r) - 0.5) * 0.5236 * r;
+  float d2 = abs(fract(a * 4.4563 + warp * 1.4 + 0.02 * r) - 0.5) * 0.2244 * r;
+  float vein = exp(-pow(d1 / (0.05 + 0.004 * r), 2.0)) + 0.4 * smoothstep(5.0, 9.0, r) * exp(-pow(d2 / 0.04, 2.0));
+  float halo = exp(-d1 / 0.35) * 0.12;
+  float front = uVeinReach * 24.0;
+  float lit = smoothstep(front + 1.5, front - 2.5, r) + exp(-pow((r - front) / 1.8, 2.0)) * (1.0 - uVeinReach) * 1.5;
+  float resolve = clamp(1.4 - cwI.fp * 8.0, 0.3, 1.0);
+  cwS.emissive += vec3(0.42, 0.86, 0.72) * (vein * resolve + halo) * lit * uVeinGlow * mix(1.0, 0.3, below) * skin * 0.4;
+}
 #endif
 float cwWet = max(uWet, smoothstep(0.5, -0.2, vWorld.y));
 diffuseColor.rgb *= mix(1.0, 0.62, cwWet);
-roughnessFactor = mix(roughnessFactor, 0.16, cwWet);
+roughnessFactor = mix(roughnessFactor, 0.2, cwWet);
 `;
 
-function hide(material: Material, ripple: { value: number }, wet: { value: number }, time: { value: number }): void {
-  // Living skin, not lacquerware: a softer coat, so at a glance across the water it keeps its colour rather than
-  // mirroring the whole sky.
-  if (material instanceof MeshPhysicalMaterial && material.clearcoat > 0) material.clearcoat = 0.35;
+interface HideUniforms {
+  ripple: { value: number };
+  wet: { value: number };
+  glow: { value: number };
+  reach: { value: number };
+  time: { value: number };
+}
+
+function hide(material: Material, u: HideUniforms): void {
+  // Living skin, not lacquerware: a soft, broad sheen rather than a mirror of the whole sky.
+  if (material instanceof MeshPhysicalMaterial && material.clearcoat > 0) {
+    material.clearcoat = 0.5;
+    material.clearcoatRoughness = 0.22;
+  }
   const base = material.onBeforeCompile.bind(material);
   const key = material.customProgramCacheKey();
   material.customProgramCacheKey = () => `${key}-ray`;
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer) => {
     base(shader, renderer);
-    Object.assign(shader.uniforms, { uRipple: ripple, uWet: wet, uTime: time });
+    Object.assign(shader.uniforms, { uRipple: u.ripple, uWet: u.wet, uVeinGlow: u.glow, uVeinReach: u.reach, uTime: u.time });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uRipple;\nuniform float uTime;')
+      .replace('#include <common>', '#include <common>\nuniform float uRipple;\nuniform float uTime;\nvarying vec3 vRest;\nvarying vec3 vRestN;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${RIPPLE_GLSL}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uWet;')
-      .replace('roughnessFactor = cwS.rough;', `roughnessFactor = cwS.rough;\n${WET_GLSL}`);
+      .replace('#include <common>', '#include <common>\nuniform float uWet;\nuniform float uVeinGlow;\nuniform float uVeinReach;\nvarying vec3 vRest;\nvarying vec3 vRestN;')
+      .replace('metalnessFactor = cwS.metal;', `metalnessFactor = cwS.metal;\n${HIDE_GLSL}`);
   };
 }
 
 // ---------------------------------------------------------------- pose
 
-const newPose = (): RayPose => ({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, beat: 0, stroke: 0 });
+const newPose = (): RayPose => ({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, beat: 0, stroke: 0, sweep: 0, glow: 0, reach: 0 });
 
 function blendPose(a: RayPose, b: RayPose, t: number, out: RayPose): void {
   out.x = lerp(a.x, b.x, t);
@@ -203,6 +240,9 @@ function blendPose(a: RayPose, b: RayPose, t: number, out: RayPose): void {
   out.roll = lerp(a.roll, b.roll, t);
   out.beat = lerp(a.beat, b.beat, t);
   out.stroke = lerp(a.stroke, b.stroke, t);
+  out.sweep = lerp(a.sweep, b.sweep, t);
+  out.glow = lerp(a.glow, b.glow, t);
+  out.reach = lerp(a.reach, b.reach, t);
 }
 
 /** Secondary motion that lives only on screen: the tail trailing through turns and pitches. */
@@ -234,13 +274,32 @@ class Trail {
   }
 }
 
-/** Wings stroke from the shoulder out, the tips trailing and curling; the body heaves against them. */
-function animate(rig: Rig, beat: number, stroke: number, trail: Trail | null, time: number, air: number): void {
+/** Per wing joint, shoulder to tip: how far it turns aft and down when swept back, how it sits spread wide, and how
+ * far the far wing lifts when it banks toward the pilgrim. */
+const SWEEP = [0.1, 0.2, 0.26, 0.3];
+const TUCK = [-0.05, -0.08, -0.1, -0.06];
+const SPREAD = [0.03, -0.02, 0.04, 0.12];
+const BANK = [0.05, 0.08, 0.1, 0.12];
+
+/**
+ * Wings stroke from the shoulder out, the tips trailing and curling, and the body heaves against them. `sweep` holds
+ * them back and tucked (1) or wide and flat (-1), damping the stroke either way; `bank` lifts the right wing (> 0).
+ */
+function animate(rig: Rig, pose: RayPose, bank: number, trail: Trail | null, time: number, air: number): void {
+  const { beat, stroke, sweep } = pose;
+  const swept = Math.max(sweep, 0);
+  const wide = Math.max(-sweep, 0);
+  const open = 1 - 0.7 * Math.abs(sweep);
   for (const { bone, side, k } of rig.wings) {
     const phase = beat - k * LAG;
     // A raised, dihedral glide in the air; in water the downstroke is the slow, strong one.
-    const flap = stroke * FLAP[k]! * (Math.sin(phase) + 0.25 * Math.sin(2 * phase - 0.6)) + air * 0.04;
-    bone.rotation.set(0.08 * stroke * Math.cos(phase - 0.5) * (k / 3), 0, side * flap);
+    const flap =
+      stroke * open * FLAP[k]! * (Math.sin(phase) + 0.25 * Math.sin(2 * phase - 0.6)) +
+      air * 0.04 * (1 - swept) +
+      swept * TUCK[k]! +
+      wide * SPREAD[k]! +
+      side * bank * BANK[k]!;
+    bone.rotation.set(0.08 * stroke * Math.cos(phase - 0.5) * (k / 3), side * (wide * 0.04 - swept * SWEEP[k]!), side * flap);
   }
   rig.head.rotation.x = 0.05 * stroke * Math.sin(beat + 0.8);
   rig.rear.rotation.x = -0.06 * stroke * Math.sin(beat - 0.7);
@@ -255,179 +314,46 @@ function animate(rig: Rig, beat: number, stroke: number, trail: Trail | null, ti
   });
 }
 
-// ---------------------------------------------------------------- water: foam and spray
+// ---------------------------------------------------------------- where water leaves the body
 
-const NOISE_GLSL = /* glsl */ `
-float cwHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float cwNoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(cwHash(i), cwHash(i + vec2(1, 0)), u.x), mix(cwHash(i + vec2(0, 1)), cwHash(i + vec2(1, 1)), u.x), u.y);
-}`;
-
-/** Sunlit white water: foam and spray share it. */
-const FOAM_LIGHT_GLSL = /* glsl */ `
-vec3 foamLight(vec3 world) {
-  vec3 view = normalize(world - cameraPosition);
-  float forward = pow(max(dot(view, uSunDir), 0.0), 6.0);
-  return uSunColor * (0.18 + 0.45 * max(uSunDir.y, 0.0) + 0.9 * forward) + (uZenith + uMid) * 0.45;
-}`;
-
-const RINGS = 16;
-const SPRAY = 1400;
-
-interface Water {
-  update(time: number): void;
-  /** An expanding ring of foam, with `churn` filling its middle with broken water. */
-  ring(x: number, z: number, radius: number, life: number, churn: number, strength: number, time: number): void;
-  drop(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, time: number): void;
-  dispose(): void;
+/** A point on the skin, skinned on the CPU so water leaves the wing where the wing is, not where it rests. */
+interface Spot {
+  rest: Vector3;
+  bones: [number, number, number, number];
+  weights: [number, number, number, number];
+  at: Vector3;
+  last: Vector3;
+  /** When it was last under water. */
+  under: number;
 }
 
-function createWater(ctx: RenderContext): Water {
-  const { shared } = ctx;
-  const air = airUniforms(shared);
-  const time = shared.uTime;
-
-  const ringData = new InstancedBufferAttribute(new Float32Array(RINGS * 4).fill(-1e3), 4);
-  const ringGeometry = new PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
-  ringGeometry.setAttribute('aRing', ringData);
-  const rings = new InstancedMesh(
-    ringGeometry,
-    new ShaderMaterial({
-      uniforms: { ...air, uTime: time },
-      vertexShader: /* glsl */ `
-        attribute vec4 aRing;
-        varying vec4 vRing;
-        varying vec2 vLocal;
-        varying vec3 vWorld;
-        void main() {
-          vRing = aRing;
-          vLocal = position.xz;
-          vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
-          vWorld = world.xyz;
-          gl_Position = projectionMatrix * viewMatrix * world;
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform float uTime;
-        varying vec4 vRing;
-        varying vec2 vLocal;
-        varying vec3 vWorld;
-        ${AIR_GLSL}
-        ${NOISE_GLSL}
-        ${FOAM_LIGHT_GLSL}
-        void main() {
-          float age = uTime - vRing.x;
-          float t = age / vRing.y;
-          if (t < 0.0 || t > 1.0) discard;
-          float r = length(vLocal);
-          float front = mix(0.1, 1.0, 1.0 - exp(-age * 0.75));
-          float width = 0.04 + 0.16 * t;
-          float lace = cwNoise(vec2(atan(vLocal.y, vLocal.x) * 7.0, r * 9.0 - age * 0.6) + fract(vRing.x * 0.37) * 97.0);
-          float band = smoothstep(width, 0.0, abs(r - front)) * smoothstep(0.2, 0.7, lace + 0.25 * (1.0 - t));
-          float churn = vRing.z * smoothstep(front, front * 0.3, r) * smoothstep(0.15, 0.8, cwNoise(vLocal * 6.0 + age)) * (1.0 - smoothstep(0.0, 0.4, t));
-          float a = (band * 0.85 + churn) * (1.0 - t) * (1.0 - t) * vRing.w;
-          if (a <= 0.003) discard;
-          gl_FragColor = vec4(throughAir(foamLight(vWorld), cameraPosition, vWorld), clamp(a, 0.0, 1.0));
-        }`,
-      transparent: true,
-      depthWrite: false,
-    }),
-    RINGS,
-  );
-  rings.frustumCulled = false;
-  let nextRing = 0;
-
-  const sprayGeometry = new BufferGeometry();
-  const origin = new Float32BufferAttribute(new Float32Array(SPRAY * 3), 3);
-  const velocity = new Float32BufferAttribute(new Float32Array(SPRAY * 3), 3);
-  const life = new Float32BufferAttribute(new Float32Array(SPRAY * 3).fill(-1e3), 3);
-  sprayGeometry.setAttribute('position', origin);
-  sprayGeometry.setAttribute('aVelocity', velocity);
-  sprayGeometry.setAttribute('aLife', life);
-  const spray = new Points(
-    sprayGeometry,
-    new ShaderMaterial({
-      uniforms: { ...air, uTime: time, uResolution: shared.uResolution },
-      vertexShader: /* glsl */ `
-        attribute vec3 aVelocity;
-        attribute vec3 aLife;
-        uniform float uTime;
-        uniform vec2 uResolution;
-        varying float vFade;
-        varying vec3 vWorld;
-        const float DRAG = 0.55;
-        void main() {
-          float age = uTime - aLife.x;
-          float slow = (1.0 - exp(-DRAG * age)) / DRAG;
-          vec3 p = position + aVelocity * slow - vec3(0.0, 9.8, 0.0) * (age - slow) / DRAG;
-          float alive = step(0.0, age) * step(age, aLife.y) * step(-0.4, p.y);
-          vFade = alive * smoothstep(0.0, 0.15, age) * (1.0 - age / aLife.y);
-          vWorld = p;
-          gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
-          gl_PointSize = alive * aLife.z * (1.0 + age * 0.6) * projectionMatrix[1][1] * uResolution.y * 0.5 / gl_Position.w;
-        }`,
-      fragmentShader: /* glsl */ `
-        varying float vFade;
-        varying vec3 vWorld;
-        ${AIR_GLSL}
-        ${FOAM_LIGHT_GLSL}
-        void main() {
-          vec2 q = gl_PointCoord * 2.0 - 1.0;
-          float r = dot(q, q);
-          if (r > 1.0 || vFade <= 0.0) discard;
-          gl_FragColor = vec4(throughAir(foamLight(vWorld), cameraPosition, vWorld), (1.0 - r) * (1.0 - r) * vFade * 0.55);
-        }`,
-      transparent: true,
-      depthWrite: false,
-    }),
-  );
-  spray.frustumCulled = false;
-  let nextDrop = 0;
-  let dirty = false;
-  let liveUntil = -1;
-
-  const group = onLayer(new Group().add(rings, spray), LAYER.fx);
-  ctx.scene.add(group);
-  const place = new Matrix4();
-  const turn = new Quaternion();
-  const scale = new Vector3();
-  const at = new Vector3();
-
-  return {
-    update(now) {
-      if (dirty) {
-        origin.needsUpdate = velocity.needsUpdate = life.needsUpdate = true;
-        dirty = false;
-      }
-      spray.visible = rings.visible = now < liveUntil;
-    },
-    ring(x, z, radius, span, churn, strength, now) {
-      at.set(x, ctx.game.sea.height(x, z, now) + 0.12, z);
-      place.compose(at, turn.identity(), scale.setScalar(radius));
-      rings.setMatrixAt(nextRing, place);
-      rings.instanceMatrix.needsUpdate = true;
-      ringData.setXYZW(nextRing, now, span, churn, strength);
-      ringData.needsUpdate = true;
-      nextRing = (nextRing + 1) % RINGS;
-      liveUntil = Math.max(liveUntil, now + span);
-    },
-    drop(x, y, z, vx, vy, vz, span, size, now) {
-      origin.setXYZ(nextDrop, x, y, z);
-      velocity.setXYZ(nextDrop, vx, vy, vz);
-      life.setXYZ(nextDrop, now, span, size);
-      nextDrop = (nextDrop + 1) % SPRAY;
-      dirty = true;
-      liveUntil = Math.max(liveUntil, now + span);
-    },
-    dispose() {
-      group.removeFromParent();
-      for (const m of [rings, spray]) {
-        m.geometry.dispose();
-        (m.material as ShaderMaterial).dispose();
-      }
-    },
-  };
+/** Trailing-edge spots along the span, the wing tips, and a scatter over the whole body for the water line. */
+function findSpots(mesh: SkinnedMesh): { edge: Spot[]; tips: Spot[]; body: Spot[] } {
+  const position = mesh.geometry.getAttribute('position');
+  const index = mesh.geometry.getAttribute('skinIndex');
+  const weight = mesh.geometry.getAttribute('skinWeight');
+  const spot = (i: number): Spot => ({
+    rest: new Vector3().fromBufferAttribute(position, i),
+    bones: [index.getX(i), index.getY(i), index.getZ(i), index.getW(i)],
+    weights: [weight.getX(i), weight.getY(i), weight.getZ(i), weight.getW(i)],
+    at: new Vector3(),
+    last: new Vector3(),
+    under: -1e3,
+  });
+  const aft = new Map<number, number>();
+  const tipward: number[] = [];
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i);
+    const bin = Math.round(x / 0.6);
+    if (Math.abs(x) > 2 && (!aft.has(bin) || position.getZ(i) > position.getZ(aft.get(bin)!))) aft.set(bin, i);
+    if (Math.abs(x) > 17) tipward.push(i);
+  }
+  tipward.sort((a, b) => Math.abs(position.getX(b)) - Math.abs(position.getX(a)));
+  const tips = [...tipward.filter((i) => position.getX(i) > 0).slice(0, 3), ...tipward.filter((i) => position.getX(i) < 0).slice(0, 3)];
+  const body: Spot[] = [];
+  const step = Math.max(1, Math.floor(position.count / 140));
+  for (let i = 0; i < position.count; i += step) body.push(spot(i));
+  return { edge: [...aft.values()].map(spot), tips: tips.map(spot), body };
 }
 
 // ---------------------------------------------------------------- the piece
@@ -438,12 +364,11 @@ export function createRay(ctx: RenderContext, surfaces: Surfaces, model: Model):
   const ray: TideRay | null = game.ray;
   if (!ray) return { update() {}, dispose() {} };
   const wake = { value: ray.wake };
-  const ripple = { value: 0 };
-  const wet = { value: 0 };
+  const uniforms: HideUniforms = { ripple: { value: 0 }, wet: { value: 0 }, glow: { value: ray.glow }, reach: { value: ray.reach }, time: ctx.shared.uTime };
   dress(model.scene, surfaces, wake);
   const materials = new Set<Material>();
   model.scene.traverse((node) => node instanceof Mesh && materials.add(node.material as Material));
-  for (const m of materials) hide(m, ripple, wet, ctx.shared.uTime);
+  for (const m of materials) hide(m, uniforms);
   const shadows = ctx.profile.name === 'high';
   const body = model.scene.getObjectByName('tide_ray') ?? model.scene;
   const rig = buildRig(body, 1, shadows);
@@ -451,25 +376,32 @@ export function createRay(ctx: RenderContext, surfaces: Surfaces, model: Model):
   const calfNode = model.scene.getObjectByName('tide_calf');
   const calf = calfNode && ctx.profile.name !== 'low' ? buildRig(calfNode, CALF, shadows) : null;
   if (calf) ctx.scene.add(calf.group);
-  const water = createWater(ctx);
-  const density = ctx.profile.density;
   const rand = random(38);
+  const water = createRayWater(ctx, rand);
+  const density = ctx.profile.density;
 
-  // Points on the wings' edges and body, in the ray's own frame, for water streaming off it.
-  const edge: Vector3[] = [];
   const skinMesh = rig.meshes.reduce((a, b) => (a.geometry.getAttribute('position').count > b.geometry.getAttribute('position').count ? a : b));
-  const skinPosition = skinMesh.geometry.getAttribute('position');
-  for (let i = 0; i < skinPosition.count; i += 5) edge.push(new Vector3().fromBufferAttribute(skinPosition, i));
+  const spots = findSpots(skinMesh);
+  const skeleton = skinMesh.skeleton;
+  const boneMatrices = skeleton.bones.map(() => new Matrix4());
 
   const pose = newPose();
   blendPose(ray.last, ray, 1, pose);
   const trail = new Trail(pose);
   let clock: number | null = null;
-  let breachAt = -1e3;
-  let nextRing = 0;
   let dried = 0;
   let lean = 0;
+  let bank = 0;
+  let nextRing = 0;
+  const dome = { height: 0, held: 0, torn: -1e3, x: 0, z: 0, strength: 0 };
+  const nose = new Vector3();
+  const lastNose = new Vector3();
+  let noseKnown = false;
+  let lastHeart = pose.y;
   const calfState = { side: 1, beat: 0 };
+  const calfPose: RayPose = { ...newPose(), stroke: 0.7 };
+  /** Whether the spots were skinned last frame, so their motion since then is a velocity. */
+  let primed = false;
   const point = new Vector3();
   const local = new Matrix4();
   const tmp = new Vector3();
@@ -480,53 +412,139 @@ export function createRay(ctx: RenderContext, surfaces: Surfaces, model: Model):
   const frameAngles = new Euler();
   const frameAt = new Vector3();
 
-  /** A crown of falling water: a sheet thrown up and out from a ring around the impact. */
-  function burst(x: number, z: number, radius: number, count: number, low: number, high: number, now: number): void {
-    const n = Math.round(count * density);
-    for (let i = 0; i < n; i++) {
-      const a = rand() * Math.PI * 2;
-      const r = radius * Math.sqrt(0.15 + 0.85 * rand());
-      const out = 2 + rand() * 4;
-      const up = lerp(low, high, rand() ** 1.5) * (0.6 + 0.4 * (r / radius));
-      water.drop(x + Math.cos(a) * r, 0.2, z + Math.sin(a) * r, Math.cos(a) * out + ray!.vx * 0.25, up, Math.sin(a) * out + ray!.vz * 0.25, 2.6 + rand() * 1.6, 0.6 + rand() * 0.9, now);
+  const count = (rate: number) => Math.floor(rate + rand());
+  const jitter = (r: number) => (rand() - 0.5) * 2 * r;
+
+  function skinSpots(list: Spot[], now: number): void {
+    for (const s of list) {
+      s.last.copy(s.at);
+      s.at.set(0, 0, 0);
+      for (let j = 0; j < 4; j++) if (s.weights[j]! > 0) s.at.addScaledVector(point.copy(s.rest).applyMatrix4(boneMatrices[s.bones[j]!]!), s.weights[j]!);
+      if (s.at.y < 0.05) s.under = now;
     }
   }
 
-  /** Water pouring off the wings as it rises, the bow wave and wing-tip curls while it swims at the surface. */
-  function shed(now: number, dt: number): void {
-    const r = ray!;
-    const flat = Math.hypot(r.vx, r.vz);
-    const rising = now - breachAt < 2.2 && pose.y > 0;
-    if (rising || (pose.y > 0.5 && pose.y < 14 && r.vy < 0)) {
-      // Sheets off the trailing edges on the way up, a thinning rain on the way down.
-      const n = Math.round((rising ? 260 : 70) * dt * density + rand());
-      for (let i = 0; i < n; i++) {
-        point.copy(edge[Math.floor(rand() * edge.length)]!).applyMatrix4(rig.group.matrixWorld);
-        if (point.y < 0.3) continue;
-        water.drop(point.x, point.y, point.z, r.vx * 0.6 + (rand() - 0.5) * 2.5, Math.min(r.vy, 2) * 0.4 - 1, r.vz * 0.6 + (rand() - 0.5) * 2.5, 2.2, 0.45 + rand() * 0.6, now);
+  /**
+   * A crown thrown up round where the body breaks the surface: a ring of veils that stand as a wall while they are
+   * young, jets of drops from its rim, and mist rolling out low.
+   */
+  function crown(x: number, z: number, radius: number, strength: number, up: number, out: number, now: number, lod: number): void {
+    const n = Math.round(110 * strength * lod);
+    for (let i = 0; i < n; i++) {
+      const a = ((i + rand()) / n) * Math.PI * 2;
+      const r = radius * (0.75 + 0.5 * rand());
+      const ux = Math.cos(a);
+      const uz = Math.sin(a);
+      const o = out * (0.7 + 0.6 * rand());
+      water.pour(FALL.sheet, x + ux * r, 0.1, z + uz * r, ux * o + ray!.vx * 0.15, up * (0.6 + 0.5 * rand()), uz * o + ray!.vz * 0.15, ((2 * Math.PI * r) / n) * 1.9, now);
+      if (rand() < 0.7) water.pour(FALL.drop, x + ux * r, 0.4, z + uz * r, ux * o * 1.3, up * (0.9 + 0.5 * rand()), uz * o * 1.3, 1.3, now);
+    }
+    for (let i = 0, m = Math.round(16 * strength * lod); i < m; i++) {
+      const a = rand() * Math.PI * 2;
+      water.pour(FALL.mist, x + Math.cos(a) * radius, 1 + rand() * 3, z + Math.sin(a) * radius, Math.cos(a) * 3, 1 + rand() * 2.5, Math.sin(a) * 3, 1 + strength, now);
+    }
+  }
+
+  /** The dome lifted ahead of the nose as it rises, torn open as it breaks through, and the crown it throws. */
+  function surge(now: number, dt: number, lod: number): void {
+    lastNose.copy(nose);
+    rig.group.localToWorld(nose.set(0, 0.2, -7.2));
+    if (!noseKnown || dt <= 0) {
+      noseKnown = true;
+      return;
+    }
+    const vy = (nose.y - lastNose.y) / dt;
+    if (vy > 4 && nose.y < 0 && nose.y > -6.5) {
+      dome.strength = clamp(vy / 20, 0.3, 1);
+      dome.held = dome.height = 3.2 * dome.strength * smoothstep(-6.5, -0.4, nose.y);
+      dome.x = nose.x;
+      dome.z = nose.z;
+    }
+    if (lastNose.y < 0 && nose.y >= 0 && vy > 4) {
+      dome.torn = now;
+      crown(nose.x, nose.z, 5, dome.strength, 13, 4, now, lod);
+    } else if (lastNose.y >= 0 && nose.y < 0 && vy < -4) {
+      crown(nose.x, nose.z, 4, clamp(-vy / 20, 0.3, 1), 15, 5, now, lod);
+    }
+    // The folded wings go in behind the nose and throw a second, wider crown.
+    const sinking = (pose.y - lastHeart) / dt;
+    if (lastHeart >= 0 && pose.y < 0 && sinking < -4) crown(pose.x, pose.z, 8, clamp(-sinking / 20, 0.3, 1), 13, 6, now, lod);
+    lastHeart = pose.y;
+    const since = now - dome.torn;
+    if (since >= 0 && since < 0.7) dome.height = dome.held * Math.max(0, 1 - since / 0.55);
+    else if (!(vy > 4 && nose.y < 0)) dome.height = damp(dome.height, 0, 6, dt);
+    water.dome(dome.x, dome.z, 9 + 6 * dome.strength, dome.height, clamp(since / 0.4, 0, 1) * (since >= 0 && since < 0.7 ? 1 : 0), now);
+  }
+
+  /**
+   * Water leaving the body: veils off the trailing edges that tear into streaks, threads off the tips, a rain that
+   * thins as it dries, mist, and white water climbing the body where it cuts the surface.
+   */
+  function shed(now: number, dt: number, lod: number): void {
+    for (let b = 0; b < boneMatrices.length; b++) boneMatrices[b]!.multiplyMatrices(skeleton.bones[b]!.matrixWorld, skeleton.boneInverses[b]!);
+    skinSpots(spots.edge, now);
+    skinSpots(spots.tips, now);
+    skinSpots(spots.body, now);
+    if (!primed) {
+      primed = true;
+      return;
+    }
+    const inv = 1 / dt;
+    for (const s of spots.edge) {
+      if (s.at.y < 0.05) continue;
+      const out = now - s.under;
+      const wet = Math.exp(-out / 1.1);
+      const rain = Math.exp(-out / 3.2);
+      if (rain < 0.02) continue;
+      const vx = (s.at.x - s.last.x) * inv;
+      const vy = (s.at.y - s.last.y) * inv;
+      const vz = (s.at.z - s.last.z) * inv;
+      for (let i = count(wet * 7 * dt * lod); i > 0; i--) water.pour(FALL.sheet, s.at.x + jitter(0.3), s.at.y, s.at.z + jitter(0.3), vx * 0.9 + jitter(1), vy * 0.9 - 0.5, vz * 0.9 + jitter(1), 1, now);
+      for (let i = count(rain * 3.5 * dt * lod); i > 0; i--) water.pour(FALL.drop, s.at.x + jitter(0.4), s.at.y, s.at.z + jitter(0.4), vx * 0.85 + jitter(1.5), vy * 0.85, vz * 0.85 + jitter(1.5), 1, now);
+      for (let i = count(wet * 0.25 * dt * lod); i > 0; i--) water.pour(FALL.mist, s.at.x, s.at.y, s.at.z, vx * 0.5, vy * 0.5, vz * 0.5, 0.8, now);
+    }
+    for (const s of spots.tips) {
+      const rain = Math.exp(-(now - s.under) / 3.2);
+      if (s.at.y < 0.05 || rain < 0.02) continue;
+      for (let i = count(rain * 26 * dt * lod); i > 0; i--) {
+        water.pour(FALL.thread, s.at.x, s.at.y, s.at.z, (s.at.x - s.last.x) * inv * 0.9 + jitter(0.6), (s.at.y - s.last.y) * inv * 0.9, (s.at.z - s.last.z) * inv * 0.9 + jitter(0.6), 1, now);
       }
     }
-    const cutting = pose.y > RAY_CRUISE_Y - 1.6 && pose.y < 0.6 && flat > 4;
-    if (!cutting) return;
+    for (const s of spots.body) {
+      const vy = (s.at.y - s.last.y) * inv;
+      if (Math.abs(s.at.y) > 0.8 || Math.abs(vy) < 2.5) continue;
+      const ox = s.at.x - pose.x;
+      const oz = s.at.z - pose.z;
+      const o = Math.hypot(ox, oz) || 1;
+      const lift = vy > 0 ? vy * 0.55 : -vy * 0.35;
+      for (let i = count(Math.abs(vy) * 1.4 * dt * lod); i > 0; i--) {
+        water.pour(FALL.sheet, s.at.x, 0.1, s.at.z, (ox / o) * (2 + rand() * 3) + ray!.vx * 0.4, lift * (0.6 + 0.6 * rand()), (oz / o) * (2 + rand() * 3) + ray!.vz * 0.4, 0.9, now);
+      }
+      for (let i = count(Math.abs(vy) * 0.08 * dt * lod); i > 0; i--) water.pour(FALL.mist, s.at.x, 1, s.at.z, (ox / o) * 2, 1.5, (oz / o) * 2, 1, now);
+    }
+  }
+
+  /** Riding at the surface: rings spread from it, the shrine throws a bow wave, and the wing tips cut the water. */
+  function cut(now: number, dt: number): void {
+    const r = ray!;
+    const flat = Math.hypot(r.vx, r.vz);
+    if (!(pose.y > RAY_CRUISE_Y - 1.6 && pose.y < 0.6 && flat > 4)) return;
     if (now > nextRing) {
-      water.ring(pose.x, pose.z, 10 + flat * 0.2, 4.5, 0.15, 0.5, now);
+      water.patch(pose.x, pose.z, 10 + flat * 0.2, 4.5, 0, 0.5, now);
       nextRing = now + clamp(16 / flat, 0.3, 1.6);
     }
     const fx = -Math.sin(pose.yaw);
     const fz = -Math.cos(pose.yaw);
-    // The shrine and the crown of the back throw a bow wave; the wing tips cut the surface on each upstroke.
-    const n = Math.round(flat * 1.1 * dt * density + rand());
-    for (let i = 0; i < n; i++) {
+    for (let i = count(flat * 1.1 * dt * density); i > 0; i--) {
       const side = (rand() - 0.5) * 6;
-      water.drop(pose.x + fx * 5 + fz * side, 0.3, pose.z + fz * 5 - fx * side, fx * flat * 0.4 + fz * side * 0.7, 1.6 + rand() * 2.4, fz * flat * 0.4 - fx * side * 0.7, 1.3, 0.35 + rand() * 0.35, now);
+      water.pour(FALL.drop, pose.x + fx * 5 + fz * side, 0.3, pose.z + fz * 5 - fx * side, fx * flat * 0.4 + fz * side * 0.7, 1.6 + rand() * 2.4, fz * flat * 0.4 - fx * side * 0.7, 1.2, now);
     }
     const lift = Math.sin(pose.beat - 3 * LAG);
     if (lift > 0.55 && pose.stroke > 0.4) {
-      const m = Math.round(flat * 0.8 * dt * density + rand() * 0.6);
-      for (const s of [1, -1]) {
-        for (let i = 0; i < m; i++) {
+      for (let s = 1; s >= -1; s -= 2) {
+        for (let i = count(flat * 0.8 * dt * density); i > 0; i--) {
           point.set(s * (15 + rand() * 3), 0, 2 + rand() * 4).applyMatrix4(rig.group.matrixWorld);
-          water.drop(point.x, 0.2, point.z, fx * flat * 0.5 + (rand() - 0.5) * 2, 1 + rand() * 2.2, fz * flat * 0.5 + (rand() - 0.5) * 2, 1.1, 0.3 + rand() * 0.3, now);
+          water.pour(FALL.thread, point.x, 0.2, point.z, fx * flat * 0.5 + jitter(1), 1 + rand() * 2.2, fz * flat * 0.5 + jitter(1), 1.5, now);
         }
       }
     }
@@ -548,25 +566,25 @@ export function createRay(ctx: RenderContext, surfaces: Surfaces, model: Model):
     local.premultiply(frameMatrix.compose(frameAt.set(pose.x, pose.y + LIFT, pose.z), frameTurn, one));
     local.decompose(c.group.position, c.group.quaternion, tmp);
     calfState.beat += ((2 * Math.PI) / 2.1) * dt;
-    animate(c, calfState.beat, 0.7, null, t, smoothstep(2, 12, pose.y));
+    calfPose.beat = calfState.beat;
+    animate(c, calfPose, 0, null, t, smoothstep(2, 12, pose.y));
   }
 
   return {
     event(e: GameEvent) {
       if (e.kind !== 'ray') return;
       const now = game.time;
-      const speed = 10 + e.amount * 20;
+      const { x, z } = e.at;
       if (e.moment === 'breach') {
-        breachAt = now;
         dried = 0;
-        water.ring(e.at.x, e.at.z, 18 + speed * 0.5, 6, 0.8, 0.9, now);
-        burst(e.at.x, e.at.z, 7, 160 * e.amount, 6, 16, now);
+        water.patch(x, z, 12 + 6 * e.amount, 24, 1, 0.9, now);
+        water.patch(x, z, 30 + 16 * e.amount, 14, 0, 0.7, now);
       } else if (e.moment === 'splash') {
-        water.ring(e.at.x, e.at.z, 22 + speed * 0.6, 7.5, 1, 1, now);
-        water.ring(e.at.x, e.at.z, 14 + speed * 0.3, 4, 0.5, 0.7, now);
-        burst(e.at.x, e.at.z, 15, 380 * e.amount, 5, 17, now);
+        water.patch(x, z, 15 + 8 * e.amount, 30, 1, 1, now);
+        water.patch(x, z, 36 + 18 * e.amount, 16, 0, 0.8, now);
+        water.patch(x, z, 20 + 10 * e.amount, 10, 0.3, 0.6, now);
       } else if (e.moment === 'stir') {
-        water.ring(e.at.x, e.at.z, 30, 9, 0.2, 0.35, now);
+        water.patch(x, z, 30, 9, 0, 0.35, now);
       }
     },
     update(frame: RenderFrame) {
@@ -574,10 +592,12 @@ export function createRay(ctx: RenderContext, surfaces: Surfaces, model: Model):
       clock = frame.time;
       blendPose(ray.last, ray, clamp(1 - (game.time - frame.time) / STEP, 0, 1), pose);
       wake.value = ray.wake;
+      uniforms.glow.value = pose.glow;
+      uniforms.reach.value = pose.reach;
       // Wet for half a minute after it leaves the water; a little damp always, being a creature of the sea.
       dried = pose.y > 1 ? dried + elapsed : 0;
-      wet.value = 0.25 + 0.75 * (1 - smoothstep(4, 30, dried));
-      ripple.value = 0.22 + 0.25 * pose.stroke;
+      uniforms.wet.value = 0.25 + 0.75 * (1 - smoothstep(4, 30, dried));
+      uniforms.ripple.value = 0.22 + 0.25 * pose.stroke;
 
       const air = smoothstep(2, 12, pose.y);
       const heave = -0.4 * pose.stroke * Math.sin(pose.beat);
@@ -587,14 +607,21 @@ export function createRay(ctx: RenderContext, surfaces: Surfaces, model: Model):
       const atSurface = 1 - smoothstep(1, 3, Math.abs(pose.y - RAY_CRUISE_Y));
       const beside = ray.mode === 'swimming' ? atSurface * (1 - smoothstep(SHOW.near, SHOW.far, Math.hypot(dx, dz))) : 0;
       lean = damp(lean, -Math.sign(right) * SHOW.roll * beside, 0.8, elapsed);
+      bank = damp(bank, -Math.sign(right) * beside, 0.8, elapsed);
       rig.group.position.set(pose.x, pose.y + LIFT + heave, pose.z);
       rig.group.rotation.set(pose.pitch, pose.yaw, pose.roll + lean);
       trail.step(pose, elapsed);
-      animate(rig, pose.beat, pose.stroke, trail, frame.time, air);
+      animate(rig, pose, bank, trail, frame.time, air);
       rig.group.updateMatrixWorld();
       if (calf) placeCalf(calf, frame, elapsed);
 
-      shed(frame.time, elapsed);
+      // Near the eye it throws all its water; far off, a fraction. Lower quality throws less everywhere.
+      const lod = density * (1 - smoothstep(250, 700, Math.hypot(pose.x - frame.view.position.x, pose.z - frame.view.position.z)) * 0.85);
+      const active = elapsed > 0 && ray.mode !== 'dormant' && pose.y > -12;
+      if (active) surge(frame.time, elapsed, lod);
+      if (active && pose.y > -3) shed(frame.time, elapsed, lod);
+      else primed = false;
+      if (active) cut(frame.time, elapsed);
       water.update(frame.time);
     },
     dispose() {
