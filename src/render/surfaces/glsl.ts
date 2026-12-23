@@ -105,7 +105,7 @@ float cwPulse(vec3 wp) {
 }
 
 #if defined(CW_STONE) || defined(CW_BASALT) || defined(CW_METAL) || defined(CW_VERDIGRIS)
-/** Wet band, weed, barnacles and a salt line around the sea's reach. Returns how wet. */
+/** Wet band, weed, barnacles and a salt line around the sea's reach, silt below it. Returns how wet. */
 float cwTide(inout CwSurface s, CwIn i) {
   float y = i.wp.y + (i.n1.r - 0.5) * 0.5 + (i.n2.r - 0.5) * 0.12;
   float wet = 1.0 - smoothstep(0.75, 1.35, y);
@@ -115,6 +115,8 @@ float cwTide(inout CwSurface s, CwIn i) {
   vec3 weed = mix(vec3(0.016, 0.045, 0.03), vec3(0.07, 0.1, 0.03), i.n2.r);
   s.albedo *= mix(1.0, 0.55, wet) * (1.0 - 0.18 * stain);
   s.albedo = mix(s.albedo, weed, growth * 0.9);
+  // Centuries of silt and weed below the tide: what goes down into the deep melts away instead of ending in a pale edge.
+  s.albedo = mix(s.albedo, vec3(0.03, 0.05, 0.042) * (0.7 + 0.6 * i.n1.g), smoothstep(-0.7, -4.2, y) * 0.92);
   #ifndef CW_LOW
   float barnacle = smoothstep(0.74, 0.8, i.n2.a + (i.n1.g - 0.5) * 0.5) * (1.0 - smoothstep(0.0, 0.35, abs(y - 0.45))) * cwShow(i.fp, 0.04);
   s.albedo = mix(s.albedo, vec3(0.2, 0.19, 0.17), barnacle * 0.7);
