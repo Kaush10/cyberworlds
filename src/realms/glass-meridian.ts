@@ -51,7 +51,7 @@ const CONDUITS: readonly Placement[] = [at(330, -40, -0.6, 0.4, 0.34), at(560, 2
 
 const obelisk = (id: string, node: 'a' | 'b' | 'c', x: number, z: number, yaw: number, wakes: Gate = 0): Structure => {
   const where = at(x, z, 0, yaw);
-  const [height, radius] = { a: [74, 6.4], b: [52, 5.2], c: [36, 5] }[node] as [number, number];
+  const [height, radius] = { a: [78, 7.4], b: [56, 5.8], c: [39.2, 4.9] }[node] as [number, number];
   return {
     id,
     model: 'r1-tide-obelisks',
@@ -111,7 +111,7 @@ export const glassMeridian: RealmDefinition = {
       solids: solids(astrolabeSolids, at(0, 0)),
       wakes: 0,
       clip: 'awaken',
-      clipSeconds: 11,
+      clipSeconds: 14,
     },
     { id: 'bridge', model: 'r1-wayfinder-bridge', at: CHORD_BRIDGE(), solids: solids(bridgeSolids, CHORD_BRIDGE()), wakes: 1 },
     { id: 'gate', model: 'meridian-gate', at: GATE, solids: solids(gateSolids, GATE), wakes: 'all', clip: 'open', clipSeconds: 9 },
