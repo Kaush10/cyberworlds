@@ -39,8 +39,7 @@ STEP = math.radians(4.0)
 COUNT = 90
 TILT = math.radians(-4.0)  # about x: the crown leans north
 FOOT_X, FOOT_W, FOOT_D, FOOT_H = 1430.0, 320.0, 260.0, 110.0
-BASIN_X, BASIN_Y = 1270.0, 350.0  # half the basin, 2,540 x 700, round-ended
-LIP_W, LIP_H = 12.0, 4.0
+BASIN_X, BASIN_Y = 1440.0, 350.0  # half the basin, round-ended: on to where the rim goes down into the sea
 OZ = [0.0]  # height of the ring centre for what is being built: 0 for the instanced template
 
 # Section of the rim (r from the ring centre, y across, north +), counter-clockwise: calm faces, a stepped shoe
@@ -144,79 +143,196 @@ def module():
     sweep_profile(g, "metal", PROFILE, -h, -h + 0.8 / R_OUT, 1, grow=0.3, caps=True)
 
 
-def arch(g, a, M0):
-    """A great arch near a foot: a relief arcade bay standing 8 m proud of the rim's north face. Its legs stand on
-    the inner edge and it rises 60 m outward, stopping short of the lamp band. A round boss at its crown."""
-    radial = np.array((math.cos(a), 0, math.sin(a)))
-    tangent = np.array((-math.sin(a), 0, math.cos(a)))
-    base = np.array((0, 0, CZ)) + radial * R_IN
-    centre = base + radial * 35.0
-    pts = []  # (outer, inner) outline pairs along the arch, legs included
-    for k in range(4):
-        t = 35.0 * k / 3
-        pts.append((base - tangent * 25.0 + radial * t, base - tangent * 13.0 + radial * t))
-    n = 14
-    for k in range(1, n):
-        phi = math.pi * k / n
-        pts.append((centre - tangent * 25.0 * math.cos(phi) + radial * 25.0 * math.sin(phi),
-                    centre - tangent * 13.0 * math.cos(phi) + radial * 13.0 * math.sin(phi)))
-    for k in range(3, -1, -1):
-        t = 35.0 * k / 3
-        pts.append((base + tangent * 25.0 + radial * t, base + tangent * 13.0 + radial * t))
-    y0, y1 = HALF - 1.0, HALF + 8.0
-    v, f = [], []
-    for o, i in pts:
-        for p in (o, i):
-            v.append((p[0], y0, p[2]))
-            v.append((p[0], y1, p[2]))
-    for k in range(len(pts) - 1):
-        b0, b1 = 4 * k, 4 * (k + 1)
-        # per station: (outer,y0), (outer,y1), (inner,y0), (inner,y1)
-        f += [(b0 + 0, b0 + 1, b1 + 1, b1 + 0), (b0 + 2, b1 + 2, b1 + 3, b0 + 3),
-              (b0 + 1, b0 + 3, b1 + 3, b1 + 1), (b0 + 0, b1 + 0, b1 + 2, b0 + 2)]
-    for b0 in (0, 4 * (len(pts) - 1)):
-        f.append((b0 + 0, b0 + 2, b0 + 3, b0 + 1))
-    mids = [(o + i) / 2 for o, i in pts]
+def pchip(xs, ys):
+    """A monotone cubic through the knots (Fritsch-Carlson): one smooth curve with no overshoot."""
+    xs, ys = np.asarray(xs, float), np.asarray(ys, float)
+    h = np.diff(xs)
+    d = np.diff(ys) / h
+    m = np.zeros_like(ys)
+    m[0], m[-1] = d[0], d[-1]
+    for i in range(1, len(xs) - 1):
+        if d[i - 1] * d[i] > 0:
+            w1, w2 = 2 * h[i] + h[i - 1], h[i] + 2 * h[i - 1]
+            m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i])
 
-    def outward(q):
-        m = min(mids, key=lambda c: (c[0] - q[0]) ** 2 + (c[2] - q[2]) ** 2)
-        d = q - m
-        d[1] = q[1] - (y0 + y1) / 2
-        return d
-
-    f = kit.oriented(v, f, outward)
-    emit(g, "concrete", v, f, M0)
-    Mb = np.eye(4)
-    Mb[:3, 0], Mb[:3, 1], Mb[:3, 2] = radial, tangent, (0, 1, 0)
-    if np.linalg.det(Mb[:3, :3]) < 0:
-        Mb[:3, 1] *= -1
-    Mb[:3, 3] = centre + radial * 19.0
-    cyl(g, "concrete", 7.0, 7.0, 12.0, 24, M0 @ Mb @ T(0, 0, y0))
-    cyl(g, "metal", 3.5, 3.5, 12.6, 16, M0 @ Mb @ T(0, 0, y0))
+    def f(x):
+        i = int(np.clip(np.searchsorted(xs, x) - 1, 0, len(xs) - 2))
+        t = (x - xs[i]) / h[i]
+        h00, h10, h01, h11 = 2 * t**3 - 3 * t**2 + 1, t**3 - 2 * t**2 + t, -2 * t**3 + 3 * t**2, t**3 - t**2
+        return h00 * ys[i] + h10 * h[i] * m[i] + h01 * ys[i + 1] + h11 * h[i] * m[i + 1]
+    return f
 
 
-def foot(sx):
-    """A foot: a block of pale salt stone where the ring meets the sea, holding a bearing drum on its inner face, a
-    bull gear and a pinion house on its outer face, ledges and oval doors on its north face. The east foot is lived
-    in: lamps by the doors, the observing ledge with its twelve seats. The west foot is dark."""
+# The cradle, along |x|: its height, and its width over both walls at the sea (the plan's "The cradle").
+CRADLE_X = [650, 700, 1000, 1250, 1430, 1660, 1700]
+cradle_h = pchip(CRADLE_X, [-2, 4, 25, 60, 110, 260, 285])
+cradle_w = pchip(CRADLE_X, [40, 60, 190, 330, 420, 600, 620])
+SLOT, LEAN = 85.0, math.tan(math.radians(24.0))  # the slot: 170 wide at the sea, opening 24 degrees each way
+LEDGE_X = (1340.0, 1520.0)  # the observing ledge on the east cradle's north toe, 180 long and 22 deep, at +2
+NF = 14  # points down the concave north face
+
+
+def smooth(e0, e1, x):
+    t = min(max((x - e0) / (e1 - e0), 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def BUTTRESS_W(hb):
+    return 10 + 0.09 * hb
+
+
+def buttress_near(x):
+    """Distance along x to the nearest buttress's side (negative inside it)."""
+    h0, h1 = float(cradle_h(760)), float(cradle_h(1660))
+    kb = min(max(round((x - 700) / 60), 1), 16)
+    xb = 700 + 60 * kb
+    hb = 20 + 150 * (float(cradle_h(xb)) - h0) / (h1 - h0)
+    return abs(x - xb) - BUTTRESS_W(hb) / 2
+
+
+def cradle_section(x, lived):
+    """The cradle's section at |x|: dict of the numbers that shape it."""
+    h, w2 = float(cradle_h(x)), float(cradle_w(x)) / 2
+    beta = smooth(1150, 1200, x)  # the slot opens where the rim comes down through the cradle
+    t = 16 + 24 * smooth(700, 1700, x)
+    top0 = 6 + (w2 - 6) * 0.3
+    top1 = SLOT + h * LEAN + t
+    ytop = top0 + (top1 - top0) * beta
+    nt = 0.5 * top0 + (SLOT + h * LEAN - 0.5 * top0) * beta
+    floor = -8.0 + 10.0 * smooth(1500, 1530, x)  # past the rim the slot floor is stone, 2 above the sea
+    zf = h + (floor - h) * beta
+    nf = max(nt - max((h - zf) * LEAN, 0.3), 1.0)
+    # three stepped ledges along the north toe: the quay at +2 (the observing ledge, deeper, on the east), +8, +14
+    hh = max(h, 0.5)
+    steps = [min(2.0, 0.4 * hh), min(8.0, 0.6 * hh), min(14.0, 0.75 * hh)]
+    ledge = lived and LEDGE_X[0] <= x <= LEDGE_X[1]
+    room = max(min(1.0, (w2 - ytop) / 60.0), 0.05)
+    depths = [(22.0 if ledge else 12.0) * room, 10.0 * room, 8.0 * room]
+    return dict(h=h, w2=w2, ytop=ytop, nt=nt, nf=nf, zf=zf, steps=steps, depths=depths)
+
+
+def step_y(s, k):
+    """The front edge of ledge k (0 the quay)."""
+    return s["w2"] - sum(s["depths"][:k])
+
+
+def face_y(s, z):
+    """Where the concave north face stands at height z, above the ledges: steep at the top, flaring at its foot."""
+    z3 = s["steps"][2]
+    y3 = step_y(s, 3)
+    u = min(max((s["h"] - z) / max(s["h"] - z3, 1e-3), 0.0), 1.0)
+    return s["ytop"] + (y3 - s["ytop"]) * u ** 2.2
+
+
+def section_points(s):
+    north = [(s["w2"], -8.0)]
+    for k in range(3):
+        north += [(step_y(s, k), s["steps"][k]), (step_y(s, k + 1), s["steps"][k])]
+    z3 = s["steps"][2]
+    for j in range(NF - 1, -1, -1):
+        u = j / NF
+        z = s["h"] - u * (s["h"] - z3)
+        north.append((s["ytop"] + (step_y(s, 3) - s["ytop"]) * u ** 2.2, z))
+    north += [(s["nt"], s["h"]), (s["nf"], s["zf"])]
+    south = [(-y, z) for y, z in reversed(north)]
+    return north + south
+
+
+def cradle(sx):
+    """One cradle: the foot and its half of the basin lip as one pale stone shape drawn with the ring's own curve.
+    It comes out of the sea at |x| 650 as the lip, rises always steeper to a horn at 1,700, split by the slot the rim
+    leans in. Three stepped ledges run the length of its north toe; curved buttresses stand on them every 60 m with
+    dark hollows between. On the east, lamps along every ledge, doors in the risers, the twelve seats on the quay.
+    The drum, the bull gear and pinion house."""
     g = "feet"
     lived = sx > 0
-    xc = sx * FOOT_X
-    x0, x1 = xc - FOOT_W / 2, xc + FOOT_W / 2
-    yn = FOOT_D / 2
-    box(g, "stone", x0, -yn, -6, x1, yn, FOOT_H)
-    box(g, "stone", x0 - 2, -yn - 2, FOOT_H, x1 + 2, yn + 2, FOOT_H + 3)  # the cope
-    # bearing drum on the inner face, its axis the axle, half under the sea
-    inner = xc - sx * FOOT_W / 2
+    xs = list(np.arange(650.0, 1700.0, 10.0)) + [1700.0]
+    secs = [cradle_section(x, lived) for x in xs]
+    rows = [section_points(s) for s in secs]
+    m = len(rows[0])
+    v, f = [], []
+    for x, row in zip(xs, rows):
+        v += [(sx * x, y, z) for y, z in row]
+    for k in range(len(xs) - 1):
+        for i in range(m - 1):
+            f.append((k * m + i, k * m + i + 1, (k + 1) * m + i + 1, (k + 1) * m + i))
+    # one global orientation: the quay must face up
+    V = np.array(v)
+    k = len(xs) // 2
+    q = f[k * (m - 1) + 1]
+    p = V[list(q)]
+    if np.cross(p[1] - p[0], p[2] - p[0])[2] < 0:
+        f = [tuple(reversed(x)) for x in f]
+    # the two ends, each half its own polygon (the slot splits them)
+    half = m // 2
+    for k, sgn in ((0, -1), (len(xs) - 1, 1)):
+        for idx in (list(range(0, half)), list(range(half, m))):
+            c = len(v)
+            pts = [v[k * m + i] for i in idx]
+            pts += [(pts[-1][0], 0.0, pts[-1][2]), (pts[0][0], 0.0, -8.0)] if idx[0] == 0 else \
+                   [(pts[-1][0], 0.0, -8.0), (pts[0][0], 0.0, pts[0][2])]
+            pts = [p_ for n_, p_ in enumerate(pts) if n_ == 0 or np.linalg.norm(np.subtract(p_, pts[n_ - 1])) > 1e-3]
+            v += pts
+            poly = list(range(c, c + len(pts)))
+            P = np.array(pts)
+            nrm = np.zeros(3)
+            for a in range(len(P)):
+                nrm += np.cross(P[a], P[(a + 1) % len(P)])
+            if nrm[0] * sx * sgn < 0:
+                poly.reverse()
+            f.append(tuple(poly))
+    emit(g, "stone", v, f)
+
+    # curved buttresses on the north face, one every 60 m, shrinking with the wall
+    h0, h1 = float(cradle_h(760)), float(cradle_h(1660))
+    for kb in range(1, 17):
+        xb = 700.0 + 60.0 * kb
+        s = cradle_section(xb, lived)
+        hb = 20 + 150 * (s["h"] - h0) / (h1 - h0)
+        zh = min(hb, s["h"] - 1.0)
+        buttress(g, sx * xb, s, zh, BUTTRESS_W(hb))
+
+    # along every ledge: small lamps every 7 m against the riser behind it, a door in the riser every 28 m. The
+    # quay runs on in front of the buttresses; the two ledges above it run in the hollows between them.
+    for k in range(3):
+        x, i = 762.0, 0
+        while x < 1690.0:
+            s = cradle_section(x, lived)
+            z = s["steps"][k]
+            top = s["steps"][k + 1] if k < 2 else s["steps"][2] + 6
+            if s["h"] > 12 and top - z > 4.5 and (k == 0 or buttress_near(x) > 2.0):
+                yb = step_y(s, k + 1) + 0.3
+                # a small round lamp in a dark frame on the riser
+                Ml = T(sx * x, yb - 0.05, z + 3.0, rx=-math.pi / 2)
+                cyl(g, "metal", 0.45, 0.45, 0.25, 12, Ml)
+                cyl(g, "glow" if lived else "metal", 0.3, 0.3, 0.32, 12, Ml)
+                if lived:
+                    kit.mark("lamp", sx * x, yb + 0.6, z + 3.0)
+                if i % 4 == 2:
+                    Mo = T(sx * (x + 3.5), yb - 0.25, z + 1.2, rx=math.pi / 2) @ np.diag((1.8, 1.0, 1.0, 1.0))
+                    cyl(g, "metal", 1.0, 1.0, 0.8, 20, Mo)
+            x += 7.0
+            i += 1
+    if lived:
+        s = cradle_section(1430.0, lived)
+        yl = s["w2"] - 9.0
+        for j in range(12):
+            x_ = 1430 - 80 + j * 14.5
+            box(g, "stone", x_ - 1.3, yl - 3, 2, x_ + 1.3, yl + 3, 2.8)
+            Ms = T(x_, yl - 2.2, 2.6, rx=-0.9)
+            box(g, "stone", -1.3, 0, 0, 1.3, 0.8, 3.4, Ms)
+        kit.mark("ledge", 1430.0, yl, 2.0)
+
+    # bearing drum where the rim comes down into the slot, its axis the axle, half under the sea
     Md = np.eye(4)
     Md[:3, 0], Md[:3, 1], Md[:3, 2] = (0, 1, 0), (0, 0, 1), (sx * -1.0, 0, 0)
     if np.linalg.det(Md[:3, :3]) < 0:
         Md[:3, 1] *= -1
-    Md[:3, 3] = (inner, 0, 0)
+    Md[:3, 3] = (sx * 1270.0, 0, 0)
     cyl(g, "metal", 90.0, 90.0, 16.0, 64, Md)
     cyl(g, "stone", 60.0, 60.0, 20.0, 48, Md)
-    # bull gear on the outer face, and the pinion house that turns it
-    outer = xc + sx * FOOT_W / 2
+    # bull gear on the horn's sheer outer end, and the pinion house that turns it
+    outer = sx * 1700.0
     Mg = Md.copy()
     Mg[:3, 2] *= -1
     Mg[:3, 1] *= -1
@@ -226,46 +342,80 @@ def foot(sx):
         a = math.tau * k / 60
         Mt = Mg @ T(112.5 * math.cos(a), 112.5 * math.sin(a), 0, rz=a)
         box(g, "metal", -2.5, -2.2, 0.0, 2.5, 2.2, 14.0, Mt)
-    box(g, "stone", outer, -40, FOOT_H - 4, outer + sx * 30, 0, FOOT_H + 26)
-    box(g, "metal", outer + sx * 30, -21, FOOT_H + 10, outer + sx * 30.4, -19, FOOT_H + 12)
-    # five ledges on the north face, ramped at the ends, with oval doors above them
-    for k, z in enumerate((14.0, 34.0, 54.0, 74.0, 94.0)):
-        lx0, lx1 = x0 + 14 + (k % 2) * 30, x1 - 14 - ((k + 1) % 2) * 30
-        box(g, "stone", lx0, yn, z - 6, lx1, yn + 12, z)
-        for j in range(8):
-            dx = lx0 + 18 + j * (lx1 - lx0 - 36) / 7
-            Mo = T(dx, yn + 0.05, z + 1.4, rx=math.pi / 2) @ np.diag((1.8, 1.0, 1.0, 1.0))
-            cyl(g, "metal", 1.0, 1.0, 0.3, 20, Mo)
-            if lived and (j * 3 + k) % 4 != 0:
-                box(g, "glow", dx - 0.3, yn, z + 2.9, dx + 0.3, yn + 0.5, z + 3.5)
-                kit.mark("lamp", dx, yn + 0.6, z + 3.2)
-    if lived:
-        # the observing ledge, 2 m above the sea, and its twelve seats facing up into the lens
-        box(g, "stone", xc - 90, yn, -2, xc + 90, yn + 22, 2)
-        for j in range(12):
-            sx_ = xc - 80 + j * 14.5
-            box(g, "stone", sx_ - 1.3, yn + 8, 2, sx_ + 1.3, yn + 14, 2.8)
-            Ms = T(sx_, yn + 9, 2.6, rx=-0.9)
-            box(g, "stone", -1.3, 0, 0, 1.3, 0.8, 3.4, Ms)
-        kit.mark("ledge", xc, yn + 11, 2.0)
-    kit.mark("foot", xc, 0.0, 0.0)
+    xa, xb_ = sorted((outer, outer + sx * 30))
+    box(g, "stone", xa, -20, 124, xb_, 20, 154)
+    box(g, "metal", outer + sx * 30 - 0.2, -1, 138, outer + sx * 30 + 0.2, 1, 140)
+    kit.mark("foot", sx * FOOT_X, 0.0, 0.0)
 
 
-def basin_lip():
-    """The cut stone edge of the basin, 12 wide and 4 above the sea: black water inside, pale shallows outside."""
-    g = "feet"
-    cx = BASIN_X - BASIN_Y
-    box(g, "stone", -cx, BASIN_Y, -6, cx, BASIN_Y + LIP_W, LIP_H)
-    box(g, "stone", -cx, -BASIN_Y - LIP_W, -6, cx, -BASIN_Y, LIP_H)
+def buttress(g, xb, s, zh, wb):
+    """A curved buttress: it stands on the top ledge, its front rising sheer and then rounding over into the wall
+    at zh, like a rib growing out of the hollow face."""
+    z3 = s["steps"][1]
+    yf = step_y(s, 1) - 0.5  # it stands on the second ledge, out to its edge, over the top ledge
+    yw = face_y(s, zh)
+    z1 = z3 + 0.35 * (zh - z3)
+    A, B = yf - yw, zh - z1
     n = 16
-    for sx in (-1, 1):
-        for k in range(n):
-            a0 = -math.pi / 2 + math.pi * k / n
-            a = a0 + math.pi / (2 * n)
-            r = BASIN_Y + LIP_W / 2
-            seg = 2 * (BASIN_Y + LIP_W) * math.sin(math.pi / (2 * n)) + 0.6
-            M = T(sx * (cx + r * math.cos(a)), r * math.sin(a), 0, rz=sx * a if sx > 0 else math.pi - a)
-            box(g, "stone", -LIP_W / 2, -seg / 2, -6, LIP_W / 2, seg / 2, LIP_H, M)
+    outline = [(yw - 8.0, zh + 2.0)]
+    for j in range(n + 1):
+        th = (math.pi / 2) * (1 - j / n)
+        outline.append((yw + A * math.cos(th), z1 + B * math.sin(th)))
+    outline += [(yf, z3 - 0.5)]
+    # its back runs down inside the hollow face, so it never stands off it
+    for j in range(n):
+        z = z3 - 0.5 + (zh + 2.0 - z3 + 0.5) * j / n
+        outline.append((min(face_y(s, max(z, s["steps"][2])), step_y(s, 2)) - 8.0, z))
+    m = len(outline)
+    v = [(xb - wb / 2, y, z) for y, z in outline] + [(xb + wb / 2, y, z) for y, z in outline]
+    f = []
+    for i in range(m):
+        i1 = (i + 1) % m
+        f.append((i, i1, m + i1, m + i))
+    f.append(tuple(range(m)))
+    f.append(tuple(range(2 * m - 1, m - 1, -1)))
+    cy, cz = yw, z3
+
+    def outward(c):
+        if abs(c[0] - xb) > wb * 0.49:
+            return np.array((c[0] - xb, 0, 0))
+        return np.array((0, c[1] - cy + 1e-3, c[2] - cz))
+
+    f = kit.oriented(v, f, outward)
+    emit(g, "stone", v, f)
+
+
+def rib(g, a, M0, D=30.0, T_=9.0):
+    """A great arch across the rim's inner face, as in the first picture: its legs flow out of the face's north and
+    south edges, wider and deeper as they go down, and its crown stands D proud of the face with an opening under it."""
+    tangent = np.array((-math.sin(a), 0, math.cos(a)))
+    n = 24
+    v, mids = [], []
+    for k in range(n + 1):
+        th = math.pi * k / n
+        sn = math.sin(th)
+        y = 56.0 * math.cos(th)
+        rx = 1434.0 - (24.0 + D) * sn
+        rn = rx + T_ + 14.0 * (1 - sn) ** 2
+        w = 7.0 + 6.0 * (1 - sn) ** 2
+        for r in (rx, rn):
+            p = np.array((r * math.cos(a), y, CZ + r * math.sin(a)))
+            v += [p - tangent * w, p + tangent * w]
+        r_mid = (rx + rn) / 2
+        mids.append(np.array((r_mid * math.cos(a), y, CZ + r_mid * math.sin(a))))
+    f = []
+    for k in range(n):
+        b0, b1 = 4 * k, 4 * (k + 1)
+        # per station: (rx,-w), (rx,+w), (rn,-w), (rn,+w)
+        f += [(b0 + 0, b0 + 1, b1 + 1, b1 + 0), (b0 + 2, b1 + 2, b1 + 3, b0 + 3),
+              (b0 + 1, b0 + 3, b1 + 3, b1 + 1), (b0 + 0, b1 + 0, b1 + 2, b0 + 2)]
+
+    def outward(c):
+        m = min(mids, key=lambda q: float(np.sum((q - c) ** 2)))
+        return c - m
+
+    f = kit.oriented(v, f, outward)
+    emit(g, "concrete", v, f, M0)
 
 
 def crown():
@@ -366,14 +516,13 @@ def main():
     kit.make_materials()
     module()
     M0 = tilt_matrix()
-    for sx in (-1, 1):
-        a_water = math.asin((FOOT_H - CZ) / R_IN)
-        for k in range(12):
-            a = a_water + math.radians(1.4 + 2.9 * k)
-            arch("feet", a if sx > 0 else math.pi - a, M0)
-    foot(1)
-    foot(-1)
-    basin_lip()
+    a_start = math.asin((95.0 - CZ) / R_IN)
+    for k in range(6):
+        a = a_start + math.radians(1.5 + 3.4 * k)
+        rib("feet", a, M0)
+        rib("feet", math.pi - a, M0)
+    cradle(1)
+    cradle(-1)
     crown()
     objs = kit.build_objects()
     mod, feet = objs["module"], objs["feet"]
@@ -410,6 +559,9 @@ def main():
         "instances": [{"i": i, "a": a, "tile": list(t)} for i, a, t in instances],
         "foot": {"x": FOOT_X, "w": FOOT_W, "d": FOOT_D, "h": FOOT_H},
         "basin": {"x": BASIN_X, "y": BASIN_Y},
+        "cradle": {"x": [float(x) for x in np.arange(650.0, 1701.0, 10.0)],
+                   "h": [float(cradle_h(x)) for x in np.arange(650.0, 1701.0, 10.0)],
+                   "w": [float(cradle_w(x)) for x in np.arange(650.0, 1701.0, 10.0)]},
         "sun": list(light.SUN),
         "markers": kit.MARKERS,
     }

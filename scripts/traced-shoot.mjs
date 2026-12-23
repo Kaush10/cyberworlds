@@ -29,12 +29,14 @@ const [width, height] = values.size.split('x').map(Number);
 // The run, as a player steers it: waypoints in engine metres (x east, z south), reached by holding W and tapping
 // A or D. It starts 4 km north-north-west, low over the sea, with the whole ring in view, runs fast across open
 // water to the Shards, then along the basin lip to the east foot's observing ledge. No cut, no loading.
-const ROUTE = [[600, -600], [900, -395], [1200, -260], [1400, -205]];
+const ROUTE = [[600, -600], [900, -430], [1200, -340], [1390, -300], [1392, -222]];
 // The plan's views, from fixed eyes: [name, eye, look, fov, craft x, z, yaw].
 const KEYS = [
   ['k1-far', [-1500, 30, -3700], [80, 700, 0], 52, -1480, -3660, Math.PI * 0.9],
-  ['k2-shallows', [950, 3.5, -820], [1150, 210, 0], 60, 965, -790, Math.PI * 1.05],
-  ['k3-ledge', [1290, 3, -390], [1420, 190, -60], 64, 1305, -365, Math.PI * 0.9],
+  ['k2-shallows', [1000, 4, -760], [1200, 170, 0], 62, 1015, -735, Math.PI * 1.05],
+  ['k3-ledge', [1395, 3, -236], [1440, 120, -100], 78, 1402, -222, Math.PI],
+  ['k4-harbour', [1690, 10, -342], [1050, 60, -120], 68, 1660, -330, Math.PI / 2],
+  ['k5-skim', [1300, 6, -192], [950, 20, -100], 62, 1285, -190, Math.PI / 2],
 ];
 const wrap = (a) => a - 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI));
 function steer(s, wp) {

@@ -5,9 +5,9 @@ import { Color, DoubleSide, FrontSide, type IUniform, ShaderMaterial, type Textu
  * anyone on the north side. Blender's (-0.70, -0.70, 0.12) in light.py, as (x, z, -y).
  */
 export const SUN_DIR = new Vector3(-0.7018, 0.1219, 0.7018).normalize();
-export const SUN_COLOR = new Color(1.0, 0.86, 0.7);
-/** Lightmaps hold sqrt(E / RANGE); Cycles' sun of strength 5 gives E = 5 / pi at normal incidence. */
-export const RANGE = 2.0;
+export const SUN_COLOR = new Color(1.0, 0.76, 0.52);
+/** Lightmaps hold sqrt(E / RANGE); Cycles' sun of strength 6.5 gives E = 6.5 / pi at normal incidence. */
+export const RANGE = 3.0;
 
 export const shared = {
   uTime: { value: 0 } as IUniform<number>,
@@ -24,9 +24,9 @@ export const AIR = /* glsl */ `
 uniform vec3 uSunDir;
 vec3 airColour(vec3 dir) {
   float s = max(dot(dir, uSunDir), 0.0);
-  vec3 cool = vec3(0.30, 0.36, 0.44);
-  vec3 warm = vec3(0.95, 0.70, 0.45);
-  return mix(cool, warm, pow(s, 6.0) * 0.85) * 0.62;
+  vec3 cool = vec3(0.32, 0.36, 0.43);
+  vec3 warm = vec3(0.98, 0.66, 0.42);
+  return mix(cool, warm, pow(s, 1.6) * 0.85) * 0.62;
 }
 vec3 air(vec3 col, vec3 world) {
   vec3 d = world - cameraPosition;

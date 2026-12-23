@@ -54,6 +54,8 @@ interface RingInfo {
   instances: { i: number; a: number; tile: [number, number] }[];
   foot: { x: number; w: number; d: number; h: number };
   basin: { x: number; y: number };
+  /** the cradle's height and width at the sea along |x|, every 10 m */
+  cradle: { x: number[]; h: number[]; w: number[] };
   markers: { foot?: number[][]; lamp?: number[][]; ledge?: number[][] };
 }
 
@@ -105,9 +107,11 @@ function sky(): Mesh {
         float h = max(d.y, 0.0);
         float s = max(dot(d, uSunDir), 0.0);
         vec3 zen = vec3(0.02, 0.04, 0.09);
-        vec3 hor = vec3(0.30, 0.36, 0.44) * 0.62;
+        vec3 hor = mix(vec3(0.30, 0.36, 0.44), vec3(0.55, 0.43, 0.40), 0.35) * 0.62;
         vec3 col = mix(hor, zen, pow(h, 0.45));
-        col += vec3(0.95, 0.62, 0.35) * pow(s, 5.0) * 0.5 * exp(-h * 5.0);
+        // evening: a broad peach glow along the horizon toward the sun, gold nearer it
+        col += vec3(1.0, 0.54, 0.28) * pow(s, 1.8) * 0.55 * exp(-h * 3.5);
+        col += vec3(1.0, 0.72, 0.45) * pow(s, 20.0) * 0.45 * exp(-h * 2.0);
         col += vec3(1.0, 0.8, 0.6) * pow(s, 60.0) * 0.6;
         col += uSunColor * smoothstep(0.99990, 0.99996, s) * 40.0;
         col = mix(col, vec3(0.012, 0.02, 0.02), smoothstep(0.0, -0.05, d.y));
@@ -186,19 +190,28 @@ function glassMaterial(cy: number, rIn: number): ShaderMaterial {
         }
         // what is left of the field's glow, faint, so each blade's strip visibly fails to meet the next
         field += vec3(0.010, 0.013, 0.02) * smoothstep(0.35, 0.8, fbm(sd * 5.0 + 3.0)) * (0.4 + rim);
-        // the sun behind the glass: a green-white glow, and each blade's own flash
-        float fwd = pow(max(dot(v, uSunDir), 0.0), 8.0);
-        vec3 glow = vec3(0.16, 0.24, 0.19) * (0.03 + 0.35 * fwd) * (0.7 + 0.6 * seed);
+        // the sun behind the glass: a deep green-white glow, brightest toward the sun; each blade passes a little
+        // more or less by its angle, so the glow too breaks into strips
+        float c = max(dot(v, uSunDir), 0.0);
+        float broad = c * c * c, tight = pow(c, 24.0);
+        float pass = (0.7 + 0.6 * seed) * (1.0 - 4.0 * abs(ang));
+        vec3 glow = (vec3(0.035, 0.115, 0.075) * (0.12 + 1.25 * broad) + vec3(0.45, 0.72, 0.56) * tight) * pass;
+        // the thick glass lights along each blade's long edges, just inside the frame
+        float lip = exp(-max(e.y - 1.6, 0.0) / 1.2) * (1.0 - frame);
+        glow += vec3(0.07, 0.16, 0.11) * lip * (0.2 + 1.6 * broad);
+        // a blade at a wrong angle throws the sun back as one long glint, hot at its heart, fading along the blade
         float ca = cos(ang * 9.0), sa = sin(ang * 9.0);
         vec3 s1 = vec3(uSunDir.x, uSunDir.y * ca - uSunDir.z * sa, uSunDir.y * sa + uSunDir.z * ca);
         float cb = cos((seed - 0.5) * 2.2), sb = sin((seed - 0.5) * 2.2);
         vec3 s2 = vec3(s1.x * cb + s1.z * sb, s1.y, -s1.x * sb + s1.z * cb);
-        float flash = pow(max(dot(v, s2), 0.0), 500.0) * 8.0;
-        vec3 col = field + glow + vec3(0.85, 1.0, 0.9) * flash;
-        // a blade turned further off true catches more of the bright sky: the lens breaks into strips of tone
-        float F = pow(1.0 - abs(dot(n, v)), 5.0) + 0.05 + 0.22 * smoothstep(0.02, 0.075, abs(ang));
-        col = mix(col, airColour(reflect(v, n)) * 0.8, min(F, 1.0) * 0.7);
-        col = mix(col, vec3(0.008), frame);
+        float spec = pow(max(dot(v, s2), 0.0), 160.0);
+        float along = abs(vUv.x - (0.12 + 0.76 * fract(seed * 7.13))) * len;
+        float flash = spec * (1.4 * exp(-along / (20.0 + 70.0 * seed)) + 4.0 * exp(-along / 3.0)) * (0.6 + 0.4 * lip);
+        vec3 col = field + glow + vec3(0.92, 1.0, 0.86) * flash;
+        // only a little of the bright sky in the faces: the glass reads dark against its own glow
+        float F = pow(1.0 - abs(dot(n, v)), 5.0) * 0.6 + 0.015 + 0.05 * smoothstep(0.02, 0.075, abs(ang));
+        col = mix(col, airColour(reflect(v, n)) * 0.8, min(F, 1.0));
+        col = mix(col, vec3(0.005), frame);
         col *= uExposure;
         col = air(col, vWorld);
         gl_FragColor = vec4(col, mix(0.93, 1.0, frame));
@@ -221,6 +234,19 @@ interface Lens {
  * central spine 14 wide). The lower east is the wound: east of M+600 and below +700 the blades are gone and M+1200
  * has snapped at +700. Built in the ring's own frame (lens plane z = 0).
  */
+/** The cradle's height at |x|, or -Infinity where there is none. */
+function cradleAt(info: RingInfo, x: number, key: 'h' | 'w' = 'h'): number {
+  const c = info.cradle;
+  const ax = Math.abs(x);
+  if (ax < c.x[0]! || ax > c.x[c.x.length - 1]!) return -Infinity;
+  const i = Math.min(Math.floor((ax - c.x[0]!) / 10), c.x.length - 2);
+  const t = (ax - c.x[i]!) / 10;
+  return c[key][i]! * (1 - t) + c[key][i + 1]! * t;
+}
+
+/** Where the slot opens the glass passes down between the cradle's walls; nearer the middle the solid lip cuts it. */
+const SLOT_FROM = 1190;
+
 function lens(info: RingInfo, glass: ShaderMaterial, metal: Material): Lens {
   const r = rand(11);
   const clipR = info.rIn - 3;
@@ -234,14 +260,27 @@ function lens(info: RingInfo, glass: ShaderMaterial, metal: Material): Lens {
     for (const m of mullX) if (Math.abs(m) < w - 10 && !(m === 1200 && y < 700)) cuts.push([m, halfW(m)]);
     cuts.push([w, 0]);
     for (let k = 0; k + 1 < cuts.length; k++) {
-      const a = cuts[k]![0] + cuts[k]![1];
-      const b = cuts[k + 1]![0] - cuts[k + 1]![1];
-      const len = b - a;
-      if (len < 30) continue;
-      const x = (a + b) / 2;
-      if (x > 600 && y < 700) continue; // the wound
-      slat.push({ x, y, len, ang: (r() - 0.5) * 0.16, seed: r() });
-      shoe.push([a + 2, y], [b - 2, y]);
+      const a0 = cuts[k]![0] + cuts[k]![1];
+      const b0 = cuts[k + 1]![0] - cuts[k + 1]![1];
+      // the lowest rows stop where the solid lip of a cradle rises into them
+      let xs = 650;
+      while (xs < SLOT_FROM && cradleAt(info, xs) < y - 16) xs += 5;
+      const pieces: [number, number][] = [];
+      let segs: [number, number][] = [[a0, b0]];
+      if (xs < SLOT_FROM) {
+        for (const [lo, hi] of [[-SLOT_FROM, -xs], [xs, SLOT_FROM]] as [number, number][]) {
+          segs = segs.flatMap(([a, b]): [number, number][] => (b <= lo || a >= hi ? [[a, b]] : ([[a, lo], [hi, b]] as [number, number][]).filter(([p, q]) => q > p)));
+        }
+      }
+      pieces.push(...segs);
+      for (const [a, b] of pieces) {
+        const len = b - a;
+        if (len < 30) continue;
+        const x = (a + b) / 2;
+        if (x > 600 && y < 700) continue; // the wound
+        slat.push({ x, y, len, ang: (r() - 0.5) * 0.16, seed: r() });
+        shoe.push([a + 2, y], [b - 2, y]);
+      }
     }
   }
   const geo = new BoxGeometry(1, 31.2, 0.4);
@@ -396,22 +435,116 @@ function lamps(info: RingInfo, metal: Material): { group: Group; lit: number; to
   return { group, lit: LIT, total: at.length };
 }
 
-/** The Shards: 34 fallen blade segments, 60 x 28, in the shallows north-east of the basin. Six stand on edge. */
+/**
+ * A fallen blade segment, 60 x 31.2 x 0.4, one end snapped off in a jagged line. Its UVs run like a whole blade's, so
+ * the glass shader draws the frame on the three whole sides and none on the break.
+ */
+/**
+ * The small lamps along the cradle's ledges, by the hundred: each keeps a point of amber at any distance, so the
+ * ledges give the size of everything round them.
+ */
+function smallLamps(info: RingInfo): Points {
+  const pts = (info.markers.lamp ?? []).flatMap(([x, y, z]) => [x!, z!, -y!]);
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pts, 3));
+  const p = new Points(
+    g,
+    new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      uniforms: { ...shared, uScale: { value: 1 } },
+      vertexShader: /* glsl */ `
+        uniform float uScale;
+        varying vec3 vWorld;
+        varying float vSize;
+        void main() {
+          vec4 w = modelMatrix * vec4(position, 1.0);
+          vWorld = w.xyz;
+          vec4 mv = viewMatrix * w;
+          gl_Position = projectionMatrix * mv;
+          vSize = 2.4 * uScale / -mv.z;
+          gl_PointSize = clamp(vSize, 2.0, 18.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uExposure;
+        varying vec3 vWorld;
+        varying float vSize;
+        ${AIR}
+        void main() {
+          float r = length(gl_PointCoord - 0.5) * 2.0;
+          float a = exp(-r * r * 5.0);
+          // a far lamp is smaller than a pixel: keep its light, spread over the two pixels it is drawn on
+          float far = clamp(vSize / 2.0, 0.25, 1.0);
+          vec3 col = vec3(1.0, 0.58, 0.24) * a * 2.2 * far * uExposure * airPass(vWorld);
+          gl_FragColor = vec4(max(col, 0.0), 1.0);
+        }
+      `,
+    }),
+  );
+  p.frustumCulled = false;
+  p.renderOrder = 30;
+  return p;
+}
+
+function shardGeometry(): BufferGeometry {
+  const L = 60, W = 31.2, t = 0.2;
+  const r = rand(23);
+  const outline: [number, number][] = [[-L / 2, -W / 2]];
+  const jags = 9;
+  for (let k = 0; k <= jags; k++) {
+    const y = -W / 2 + (W * k) / jags;
+    outline.push([L / 2 - 2 - (k % 2 ? 4 + r() * 10 : r() * 4) - (k === 0 || k === jags ? 6 : 0), y]);
+  }
+  outline.push([-L / 2, W / 2]);
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [];
+  const put = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => {
+    pos.push(x, y, z);
+    nor.push(nx, ny, nz);
+    uv.push((x + L / 2) / L, (y + W / 2) / W);
+  };
+  const cx = -L / 4, cy = 0;
+  for (const sz of [1, -1]) {
+    for (let i = 0; i < outline.length; i++) {
+      const [x0, y0] = outline[i]!, [x1, y1] = outline[(i + 1) % outline.length]!;
+      const tri: [number, number][] = sz > 0 ? [[cx, cy], [x0, y0], [x1, y1]] : [[cx, cy], [x1, y1], [x0, y0]];
+      for (const [x, y] of tri) put(x, y, sz * t, 0, 0, sz);
+    }
+  }
+  for (let i = 0; i < outline.length; i++) {
+    const [x0, y0] = outline[i]!, [x1, y1] = outline[(i + 1) % outline.length]!;
+    const nx = y0 - y1, ny = x1 - x0, nl = Math.hypot(nx, ny);
+    for (const [x, y, z] of [[x0, y0, -t], [x1, y1, -t], [x1, y1, t], [x0, y0, -t], [x1, y1, t], [x0, y0, t]] as [number, number, number][]) put(x, y, z, -nx / nl, -ny / nl, 0);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  return g;
+}
+
+/**
+ * The Shards: 34 fallen blade segments in the shallows north-east of the basin. Six still stand on edge, leaning;
+ * more lean half under the sea; the rest lie just below it with an edge or a corner breaking the surface.
+ */
 function shards(glass: ShaderMaterial): InstancedMesh {
   const r = rand(5);
   const N = 34;
-  const mesh = new InstancedMesh(new BoxGeometry(1, 31.2, 0.4), glass, N);
+  const mesh = new InstancedMesh(shardGeometry(), glass, N);
   const attr = new Float32Array(N * 3);
   const m = new Matrix4();
+  const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1);
   for (let i = 0; i < N; i++) {
     const x = 250 + r() * 930;
     const z = -(290 + r() * 350);
-    const yaw = r() * Math.PI;
-    const standing = i < 6;
-    const lean = standing ? (r() - 0.5) * 0.15 : r() < 0.3 ? 0.5 + r() * 0.5 : 1.45 + r() * 0.1;
-    const y = standing ? 13.5 : lean > 1.2 ? -0.6 : 14 * Math.cos(lean) - 3;
-    const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), lean));
-    m.compose(new Vector3(x, y, z), q, new Vector3(60, 1, 1));
+    const yaw = r() * Math.PI * 2;
+    const kind = i < 6 ? 0 : i < 20 ? 1 : 2;
+    const lean = kind === 0 ? 0.12 + r() * 0.25 : kind === 1 ? 0.55 + r() * 0.6 : 1.3 + r() * 0.2;
+    const roll = (r() - 0.5) * (kind === 2 ? 0.12 : 0.5);
+    const y = kind === 0 ? 15.6 * Math.cos(lean) - 5 - r() * 3 : kind === 1 ? -3 + r() * 6 : -1.2 + r() * 1.0;
+    const q = new Quaternion().setFromAxisAngle(Y, yaw).multiply(new Quaternion().setFromAxisAngle(X, lean)).multiply(new Quaternion().setFromAxisAngle(Z, roll));
+    m.compose(new Vector3(x, y, z), q, new Vector3(r() < 0.5 ? 1 : -1, 1, 1));
     mesh.setMatrixAt(i, m);
     attr.set([(r() - 0.5) * 0.3, r(), 60], i * 3);
   }
@@ -473,7 +606,7 @@ async function main(): Promise<void> {
   const opts = (name: string) => ({
     albedo: ALBEDO[name] ?? [1, 0, 1],
     sheen: name === 'metal' ? 0.25 : 0,
-    emissive: name === 'glow' ? 3.0 : 0,
+    emissive: name === 'glow' ? 2.2 : 0,
   });
 
   // The ring rides one parent, tilted 4 degrees back about the axle at sea level, as the whole instrument will move.
@@ -505,14 +638,21 @@ async function main(): Promise<void> {
   });
   scene.add(feetGltf.scene);
   scene.add(shards(glass));
+  const ledgeLamps = smallLamps(info);
+  scene.add(ledgeLamps);
   scene.add(sky());
 
   // what casts on the sea besides the rim and lens: the two feet
-  const f = info.foot;
-  const casters: Caster[] = [-1, 1].map((sx) => ({
-    min: new Vector3(sx * f.x - f.w / 2, -6, -f.d / 2),
-    max: new Vector3(sx * f.x + f.w / 2, f.h, f.d / 2),
-  }));
+  const bands = [650, 850, 1000, 1120, 1240, 1350, 1450, 1540, 1620, 1700];
+  const casters: Caster[] = [];
+  for (const sx of [-1, 1]) {
+    for (let k = 0; k + 1 < bands.length; k++) {
+      const x0 = bands[k]!, x1 = bands[k + 1]!;
+      const h = cradleAt(info, x0 + 0.7 * (x1 - x0));
+      const hw = 0.4 * cradleAt(info, (x0 + x1) / 2, 'w');
+      casters.push({ min: new Vector3(sx > 0 ? x0 : -x1, -6, -hw), max: new Vector3(sx > 0 ? x1 : -x0, h, hw) });
+    }
+  }
   const size = new Vector2();
   renderer.getDrawingBufferSize(size);
   const water = createWater(Math.floor(size.x * 0.5), Math.floor(size.y * 0.5), { cy: info.cz, r0: info.rIn, r1: info.R, half: info.half, tilt: info.tilt }, info.basin, casters);
@@ -561,7 +701,7 @@ async function main(): Promise<void> {
 
   // ---------------------------------------------------------------- the run
   // From 4 km north-north-west, low over the sea, to the Shards, along the basin lip to the east foot's ledge.
-  const slow: [number, number][] = [[600, -600], [900, -395], [1200, -260], [1400, -205]];
+  const slow: [number, number][] = [[600, -600], [900, -430], [1200, -340], [1390, -300], [1392, -222]];
   const craft = { x: -1500, z: -3700, yaw: 0, speed: 0, yawRate: 0 };
   craft.yaw = Math.atan2(-(slow[0]![0] - craft.x), -(slow[0]![1] - craft.z));
   const keys = new Set<string>();
@@ -639,6 +779,7 @@ async function main(): Promise<void> {
   lampSet.group.traverse((o) => {
     if (o instanceof Points) (o.material as ShaderMaterial).uniforms.uScale!.value = pxScale;
   });
+  (ledgeLamps.material as ShaderMaterial).uniforms.uScale!.value = pxScale;
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const dt = Math.min(0.05, (now - last) / 1000);
