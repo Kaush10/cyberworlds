@@ -184,6 +184,7 @@ export class App {
     const { stage, game } = this;
     if (!stage) return;
 
+    this.input.situate({ phase: game.phase, panel: this.panel, speed: Math.hypot(game.craft.vx, game.craft.vz) });
     const controls = this.input.read(dt);
     const running = this.panel === 'none';
     let events: readonly GameEvent[] = [];
@@ -204,6 +205,8 @@ export class App {
       stage.event(event);
       this.ui.event(event, state);
       this.sound(event);
+      if (event.kind === 'splash') this.input.rumble(0.15 + event.amount * 0.45, 90 + event.amount * 160);
+      if (event.kind === 'relay') this.input.rumble(0.8, 650);
     }
     stage.render(frame);
     if (this.wantsShutter) this.capture();
