@@ -15,9 +15,14 @@ import { bakeClouds, CLOUDS_GLSL, cloudUniforms } from './clouds';
 import type { Piece, RenderContext } from './contract';
 
 const EARTH = 6360;
-/** The orbital ring: kilometres above the sea, the radius of its tube, and the tilt and turn of its plane. */
-const RING = { altitude: 9000, half: 130, tilt: 72, turn: -60 };
-const MOON = { bearing: 24, elevation: 21, radius: 0.0125 };
+/**
+ * The orbital ring: a band round the planet, kilometres above the sea and half as wide, its axis tilted this far
+ * from the vertical toward this compass bearing. It rises from the north-east horizon behind the great cloud,
+ * crests at 45 degrees in the north-west, well clear of the sun, and sets in the west.
+ */
+const RING = { altitude: 1500, half: 48, depth: 26, tilt: 80, bearing: 150 };
+/** A gibbous day moon high in the south, where a pilot climbing out of a thermal looks up and finds it. */
+const MOON = { bearing: 165, elevation: 62, radius: 0.0125 };
 /** Image-based light is refreshed this many times across the awakening. */
 const LIGHT_STEPS = 16;
 
@@ -27,9 +32,10 @@ const toward = (bearing: number, elevation: number) =>
 
 function ringFrame() {
   const t = radians(RING.tilt);
-  const y = radians(RING.turn);
-  const normal = new Vector3(Math.sin(t) * Math.sin(y), Math.cos(t), Math.sin(t) * Math.cos(y));
-  // `along` points from the planet's centre toward the part of the ring overhead, so the angle around it is near 0 where it shows.
+  const b = radians(RING.bearing);
+  const normal = new Vector3(Math.sin(t) * Math.sin(b), Math.cos(t), -Math.sin(t) * Math.cos(b));
+  // `along` points from the planet's centre toward the ring's crest, so the angle round it is near 0 where it shows
+  // and its seam lies on the far side of the planet.
   const along = new Vector3(0, 1, 0).addScaledVector(normal, -normal.y).normalize();
   return { normal, along, side: new Vector3().crossVectors(normal, along) };
 }
@@ -51,19 +57,15 @@ const DOME_FRAGMENT = /* glsl */ `
   const float EARTH = ${EARTH.toFixed(1)};
   const float RING_RADIUS = ${(EARTH + RING.altitude).toFixed(1)};
   const float RING_HALF = ${RING.half.toFixed(1)};
-  const float SEGMENTS = 8.0;
-  const float RIBS = 210.0;
-  const float LAMPS = 15.0;
+  const float RING_DEPTH = ${RING.depth.toFixed(1)};
+  /** Segments round the whole ring, and the span that broke away, counted in segments from the crest. */
+  const float SEGMENTS = 180.0;
+  const vec2 GAP = vec2(-7.3, -5.0);
   /** Angular radius of the sun's disc in radians, over twice the true one so it reads as a disc at game distances. */
   const float SUN_RADIUS = 0.012;
 
   float hash(float n) {
     return fract(sin(n * 12.9898) * 43758.5453);
-  }
-
-  float wobble(float x) {
-    float i = floor(x);
-    return mix(hash(i), hash(i + 1.0), smoothstep(0.0, 1.0, fract(x)));
   }
 
   /** A line of half-width w at distance d, filtered over fw. Lines thinner than a pixel dim instead of flickering. */
@@ -72,90 +74,113 @@ const DOME_FRAGMENT = /* glsl */ `
     return w / wide * clamp((wide - abs(d)) / max(fw, 1e-6) + 0.5, 0.0, 1.0);
   }
 
+  /** Coverage of a box of half-size h at offset d, filtered over fw. */
+  float box(vec2 d, vec2 h, vec2 fw) {
+    vec2 k = (min(h, fw) / max(fw, vec2(1e-6))) * clamp((max(h, fw) - abs(d)) / max(fw, vec2(1e-6)) + 0.5, 0.0, 1.0);
+    return k.x * k.y;
+  }
+
   /** Thickness of air toward a direction, for anything beyond the atmosphere. */
   float airClear(vec3 dir) {
     return exp(-(0.16 + uFog * uFogHeight * 0.9) / (max(dir.y, 0.0) + 0.025));
   }
 
+  /**
+   * The inner face of a band round the planet, seen from inside it: the ray leaves the cylinder the band lies on.
+   * From the sea it is a pale plated arch, lit from beneath by the bright planet, its rim catching the sun.
+   * Segments, lanes and ribs show as it nears; one span is gone, and a few lamps along its spine still work.
+   */
   vec3 orbitalRing(vec3 dir) {
-    // A lattice tube around the planet. Seen from thousands of kilometres its section is tiny, so the ray is
-    // linearised where it crosses the ring's plane: closest approach to the ring's circle, then the tube's section.
     vec3 eye = vec3(0.0, EARTH, 0.0);
-    float dy = dot(dir, uRingN);
-    dy = dy < 0.0 ? min(dy, -1e-4) : max(dy, 1e-4);
-    float t = -dot(eye, uRingN) / dy;
+    vec3 ep = eye - uRingN * dot(eye, uRingN);
+    vec3 dp = dir - uRingN * dot(dir, uRingN);
+    float a = max(dot(dp, dp), 1e-6);
+    float b = dot(ep, dp);
+    float t = (-b + sqrt(max(b * b - a * (dot(ep, ep) - RING_RADIUS * RING_RADIUS), 0.0))) / a;
     vec3 p = eye + dir * t;
-    float r = length(p);
-    vec3 radial = p / r;
-    float e = r - RING_RADIUS;
-    float k = dot(dir, radial);
-    float len = sqrt(k * k + dy * dy);
-    vec2 w = vec2(k, dy) / len;
-    float impact = -dy * e / len;
-    float s = impact / RING_HALF;
-    // Where the ray enters the tube, as a point on its unit section: x along the radial, y along the normal.
-    vec2 closest = vec2(e + k * (-e * k / (len * len)), dy * (-e * k / (len * len)));
-    vec2 section = (closest - w * sqrt(max(RING_HALF * RING_HALF - impact * impact, 0.0))) / RING_HALF;
-    float strand = (impact + dy * 1.9 * RING_HALF / len) / RING_HALF;
-    float phi = atan(dot(p, uRingB), dot(p, uRingA));
-    float seg = phi * SEGMENTS;
-    float rib = phi * RIBS;
-    float lamp = phi * LAMPS;
-    float rail = atan(section.y, section.x) * 0.95493;
-    vec2 railGrad = vec2(dFdx(rail), dFdy(rail));
-    railGrad -= floor(railGrad / 6.0 + 0.5) * 6.0;
-    float frail = abs(railGrad.x) + abs(railGrad.y);
+    float v = dot(p, uRingN) / RING_HALF;
+    // Far from the band: done. Quads on this edge lie well outside the band, so their derivatives below never matter.
+    if (dir.y < -0.02 || abs(v) > 4.0) return vec3(0.0);
+    float s = atan(dot(p, uRingB), dot(p, uRingA)) * (SEGMENTS / 6.2831853);
+    // The band's side wall on the near side, which the eye sees edge-on beyond the face: depth 0 at the face, 1 at its outer rim.
+    float dn = dot(dir, uRingN);
+    vec3 w = eye + dir * ((RING_HALF - dot(eye, uRingN)) / min(dn, -1e-5));
+    float depth = (length(w - uRingN * RING_HALF) - RING_RADIUS) / RING_DEPTH;
+    float fv = fwidth(v);
     float fs = fwidth(s);
-    float fseg = fwidth(seg);
-    float frib = fwidth(rib);
-    float flamp = fwidth(lamp);
+    float fd = fwidth(depth);
     // The derivatives feed the exit test, so the compiler cannot sink them past it, where quads on its edge would read garbage.
-    float pinned = (fs + fseg + frib + flamp + frail) * 1e-9;
-    if (t <= 0.0 || dir.y < -0.02 || abs(s) > 2.0 + pinned) return vec3(0.0);
+    if (abs(v) > 3.0 + (fv + fs + fd) * 1e-9) return vec3(0.0);
 
-    // Broken spans: a few segments gone. Their neighbours end in a torn edge, and some rails still bridge the gap.
-    float id = floor(seg);
-    float f = fract(seg);
-    float tear = 0.02 + 0.12 * wobble(rail * 2.0 + id * 3.7);
-    float gone = 1.0 - step(0.1, hash(id));
-    float skin = (1.0 - gone)
-      * (1.0 - (1.0 - step(0.1, hash(id - 1.0))) * step(f, tear))
-      * (1.0 - (1.0 - step(0.1, hash(id + 1.0))) * step(1.0 - tear, f));
-    float body = 1.0 - smoothstep(1.0 - fs, 1.0, abs(s));
-    float rails = line(fract(rail + 0.5) - 0.5, 0.045, frail);
-    float bridge = rails * step(0.55, hash(floor(rail) + id * 7.3)) * (1.0 - skin);
-    skin = mix(skin, 0.85, smoothstep(0.25, 0.9, fseg)) * body;
-    float ribs = mix(line(fract(rib) - 0.5, 0.08, frib), 0.16, smoothstep(0.2, 0.7, frib));
-    // Bulkheads where segments meet.
-    float joint = line(abs(f - 0.5) - 0.5, 0.02, fseg);
-    float relief = 0.8 + 0.3 * ribs + 0.25 * rails + 0.5 * joint;
-    // A thin companion strand that survived where the tube did not.
-    float thread = line(strand, 0.03, fs) * (0.5 + 0.5 * step(0.3, hash(floor(rib * 0.2))));
+    float across = abs(v);
+    float id = floor(s);
+    float f = fract(s);
+    float lane = floor(across * 5.0);
+    // Each girder of the hull snapped at its own rib, so both ends of the gap are ragged.
+    float girder = floor(v * 7.0);
+    float tornA = GAP.x + floor(hash(girder + 1.7) * hash(girder + 4.3) * 6.0) / 8.0;
+    float tornB = GAP.y - floor(hash(girder + 9.1) * hash(girder + 2.9) * 6.0) / 8.0;
+    float kept = clamp((tornA - s) / fs + 0.5, 0.0, 1.0) + clamp((s - tornB) / fs + 0.5, 0.0, 1.0);
+    // Rails outlived the hull: one hangs far out from each torn end, and a few fragments drift in between.
+    float railA = clamp((GAP.x + 1.2 - s) / fs + 0.5, 0.0, 1.0) * step(0.0, v);
+    float railB = clamp((s - GAP.y + 0.8) / fs + 0.5, 0.0, 1.0) * step(v, 0.0);
+    vec2 fw = vec2(fs, fv);
+    float debris = box(vec2(s + 6.45, v - 0.42), vec2(0.07, 0.2), fw)
+      + box(vec2(s + 6.05, v + 0.62), vec2(0.11, 0.16), fw)
+      + box(vec2(s + 5.72, v - 1.02), vec2(0.05, 0.1), fw);
 
-    vec3 sun = uSunDir;
-    vec3 normal = radial * section.x + uRingN * section.y;
-    float diffuse = max(dot(normal, sun), 0.0);
+    float hull = line(across, 1.0, fv) * kept + debris;
+    float wall = step(dn, 0.0) * clamp((v - 1.0) / max(fv, 1e-6) + 0.5, 0.0, 1.0) * clamp((1.0 - depth) / max(fd, 1e-6) + 0.5, 0.0, 1.0) * kept;
+    // Plates weathered to different greys, a few lost so the dark frame shows; a sunken spine and lanes between them.
+    float plate = hash(floor(s * 4.0) * 7.0 + lane * 3.0 + step(0.0, v));
+    float panel = mix(0.75 + 0.45 * hash(id * 7.0 + lane), 0.3, step(0.93, plate));
+    float joint = line(min(f, 1.0 - f), 0.03, fs);
+    float rib = mix(line(fract(s * 8.0 + 0.5) - 0.5, 0.08, fs * 8.0), 0.16, smoothstep(0.25, 0.7, fs * 8.0));
+    float lanes = line(across - 0.3, 0.03, fv) + line(across - 0.78, 0.025, fv);
+    float spine = 1.0 - 0.5 * line(across, 0.11, fv);
+    float relief = panel * spine * (1.0 - 0.55 * joint - 0.25 * rib - 0.45 * lanes);
+
+    vec3 radial = normalize(p - uRingN * dot(p, uRingN));
+    float face = max(dot(-radial, uSunDir), 0.0);
+    float rimLit = max(dot(sign(v) * uRingN, uSunDir), 0.0);
     // The planet's shadow, reddened where sunlight grazes the air on its way.
-    float b = dot(p, sun);
-    float graze = dot(p, p) - b * b;
-    float day = b > 0.0 ? 1.0 : smoothstep(EARTH * EARTH, (EARTH + 160.0) * (EARTH + 160.0), graze);
-    vec3 tint = b > 0.0 ? vec3(1.0) : mix(vec3(1.0, 0.42, 0.2), vec3(1.0), smoothstep((EARTH + 60.0) * (EARTH + 60.0), (EARTH + 600.0) * (EARTH + 600.0), graze));
-    vec3 ivory = vec3(0.86, 0.83, 0.76);
+    float sb = dot(p, uSunDir);
+    float graze = dot(p, p) - sb * sb;
+    float day = sb > 0.0 ? 1.0 : smoothstep(EARTH * EARTH, (EARTH + 160.0) * (EARTH + 160.0), graze);
+    vec3 tint = sb > 0.0 ? vec3(1.0) : mix(vec3(1.0, 0.42, 0.2), vec3(1.0), smoothstep((EARTH + 60.0) * (EARTH + 60.0), (EARTH + 600.0) * (EARTH + 600.0), graze));
     vec3 lit = uSunColor * tint * day;
-    // The day side of the planet below lights the ring's underside, and the thin skin glows where the sun is behind it.
-    float planetshine = 0.04 * (0.4 + 0.6 * max(-dot(normal, radial), 0.0));
-    float glow = max(-dot(normal, sun), 0.0) * cloudPhase(dot(dir, sun), 0.6) * 0.06;
-    vec3 color = ivory * lit * ((diffuse * 0.22 + planetshine + glow) * relief * skin + (diffuse * 0.22 + planetshine) * (bridge * body + 0.3 * thread));
+    // Beneath, the day side of the planet lights the plating a cool pale grey, like the day moon's; the sun takes the rim.
+    vec3 cool = vec3(0.8, 0.86, 0.95);
+    vec3 under = cool * (0.07 + face * 0.2) * relief;
+    float rim = line(across - 0.97, 0.03, fv) * (kept + railA + railB);
+    vec3 color = lit * (under * hull + cool * 0.03 * (1.0 - 0.5 * joint) * wall + vec3(1.0, 0.94, 0.84) * (0.03 + 0.2 * rimLit) * rim);
 
-    // Lamps along the spine kindle one by one as the realm wakes.
-    float lampId = floor(lamp);
-    vec2 px = vec2((fract(lamp) - 0.5) / max(flamp, 1e-6), s / max(fs, 1e-6));
-    float spark = exp(-dot(px, px) * 0.8);
-    float kindle = smoothstep(0.0, 0.25, uAwaken - hash(lampId + 0.5) * 0.75) * step(0.55, hash(lampId * 3.1));
-    float breathe = 0.75 + 0.25 * sin(uTime * 0.6 + lampId * 2.3);
-    color += vec3(1.0, 0.76, 0.46) * 5.0 * spark * kindle * breathe * step(0.1, hash(floor(lamp * SEGMENTS / LAMPS))) * (1.0 - uProbe);
+    // Lamps along the spine and the rims; the few that still work kindle with the last relay.
+    float lampId = floor(s + 0.5);
+    float lampRow = floor(v * 1.06 + 0.5);
+    float row = v - lampRow * 0.94;
+    vec2 px = vec2((s - lampId) / max(fs, 1e-6), row / max(fv, 1e-6));
+    float spark = exp(-dot(px, px) * 0.7) * kept;
+    float works = step(0.62, hash(lampId * 3.1 + lampRow * 17.0));
+    float kindle = smoothstep(0.0, 0.12, uAwaken - 0.7 - hash(lampId + lampRow + 0.5) * 0.16);
+    float breathe = 0.8 + 0.2 * sin(uTime * 0.6 + lampId * 2.3);
+    color += vec3(1.0, 0.74, 0.44) * 4.0 * spark * works * kindle * breathe * (1.0 - uProbe);
 
     return color * airClear(dir);
+  }
+
+  /** A sparse field of faint stars round the zenith, there only while the realm sleeps and only where the sky is open. */
+  vec3 stars(vec3 dir, float pixel) {
+    // Stereographic about the zenith, so cells stay even; pixel, the angle a pixel spans, sizes each star without derivatives here.
+    vec2 q = dir.xz / (1.0 + max(dir.y, 0.0)) * 220.0;
+    vec2 fq = vec2(pixel * 220.0 / (1.0 + max(dir.y, 0.0)));
+    vec2 cell = floor(q);
+    vec2 at = cell + 0.15 + 0.7 * vec2(cloudHash(cell), cloudHash(cell + 17.3));
+    vec2 d = (q - at) / max(fq, vec2(1e-4));
+    float seed = cloudHash(cell + 5.1);
+    float star = step(0.9, seed) * pow(cloudHash(cell + 9.7), 3.0) * exp(-dot(d, d) * 0.9);
+    float twinkle = 0.75 + 0.25 * sin(uTime * 2.3 + seed * 60.0);
+    return vec3(0.82, 0.88, 1.0) * star * twinkle * 0.35 * smoothstep(0.45, 0.85, dir.y) * (1.0 - smoothstep(0.15, 0.55, uAwaken)) * (1.0 - uProbe);
   }
 
   vec3 moon(vec3 dir) {
@@ -194,23 +219,32 @@ const DOME_FRAGMENT = /* glsl */ `
   void main() {
     vec3 dir = normalize(vDir);
     // Everything that takes screen derivatives runs first, before any branch.
-    vec4 tower;
-    float sheet;
-    cloudFetch(dir, tower, sheet);
+    CloudSample clouds = cloudFetch(dir);
     // Below the horizon the cloud map has no rows left: its lowest row would smear down past the sea's edge in streaks.
     float aboveSea = smoothstep(-0.004, 0.0, dir.y);
-    tower *= aboveSea;
-    sheet *= aboveSea;
+    clouds.tower *= aboveSea;
+    clouds.sheet *= aboveSea;
     float cs = dot(dir, uSunDir);
     float angle = sqrt(max(2.0 - 2.0 * cs, 0.0));
     float x = angle / SUN_RADIUS;
     float fx = fwidth(x);
     float veil = 1.0 - smoothstep(0.0, 1.0, uAwaken);
-    vec3 color = overClouds(skyRadiance(dir) + moon(dir) + orbitalRing(dir), dir, tower, sheet);
-    // Through the dormant silk the pearl still shows; towers hide it whatever the mood.
-    float silk = 1.0 - mix(0.94, 0.55, veil) * highSheet(sheet);
-    float clear = silk * (1.0 - tower.b * cloudMist(dir));
-    color += (sunDisc(x, fx, veil) * step(0.0, cs) * clear + iceHalo(angle, sheet, veil)) * uSunColor * (1.0 - uProbe);
+    float pixel = length(fwidth(dir));
+    vec2 through;
+    vec3 color = overClouds(dir, clouds, 1.0, through);
+    vec3 beyond = moon(dir) + orbitalRing(dir);
+    float open = through.x * through.y;
+    if (uAwaken < 0.55 && dir.y > 0.4 && open > 0.06) beyond += stars(dir, pixel) * airClear(dir);
+    color += beyond * open;
+    // Through the dormant silk the pearl still shows; towers and the ceiling hide it whatever the mood.
+    float silk = 1.0 - mix(0.94, 0.55, veil) * highSheet(clouds.sheet);
+    float clear = silk * through.x;
+    // Beyond 40 radii the corona and beyond 0.7 radians the halo have faded to nothing: most of the sky skips both.
+    if (angle < 0.7) {
+      vec3 sun = iceHalo(angle, clouds.sheet, veil);
+      if (x < 40.0) sun += sunDisc(x, fx, veil) * step(0.0, cs) * clear;
+      color += sun * uSunColor * (1.0 - uProbe);
+    }
     // Breaks up 8-bit steps in the long gradients once tone mapped.
     float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
     gl_FragColor = vec4(color * (1.0 + grain * 0.012 * (1.0 - uProbe)), 1.0);

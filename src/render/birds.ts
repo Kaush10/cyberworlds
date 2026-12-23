@@ -21,10 +21,14 @@ interface Flock {
   speed: number;
   turn: 1 | -1;
   phase: number;
+  /** The relay a ring wheels above, gathered only once that relay wakes. */
+  relay?: number;
 }
 
 interface Bird {
   flock: Flock;
+  /** Where a bird of a sleeping relay's ring rides meanwhile. */
+  stray: Flock;
   /** Place in the ring: angle behind the leader, metres out, metres up. */
   lag: number;
   out: number;
@@ -135,14 +139,14 @@ function flocksFor(ctx: RenderContext): Flock[] {
       speed: 11 + rand() * 3,
       turn: rand() < 0.5 ? 1 : -1,
       phase: rand() * 100,
+      relay: i,
     });
   });
   return rings;
 }
 
-/** Where a bird's place in its ring is at time t, and how that place is moving. */
-function slot(b: Bird, t: number, at: Vec3, vel: Vec3): void {
-  const f = b.flock;
+/** Where a bird's place in ring f is at time t, and how that place is moving. */
+function slot(f: Flock, b: Bird, t: number, at: Vec3, vel: Vec3): void {
   const wander = t + f.phase;
   const radius = f.radius * (1 + 0.22 * Math.sin(wander * 0.061)) + b.out;
   const omega = (f.turn * f.speed) / radius;
@@ -159,18 +163,41 @@ function slot(b: Bird, t: number, at: Vec3, vel: Vec3): void {
   vel.y = swing * 0.043 * Math.cos(wander * 0.043 + b.seed * 0.6);
 }
 
-/** Flocks of long-winged white birds wheeling round the tall things, shying gently from the craft. */
+/** How far a bird has gathered to its own ring: rings over a relay fill as it wakes. */
+function gathered(f: Flock, ctx: RenderContext): number {
+  return f.relay === undefined ? 1 : ctx.game.world.relays[f.relay]!.bloom;
+}
+
+/** Flocks of long-winged white birds wheeling round the tall things, shying gently from the craft, gathering over each relay as it wakes. */
 export function createBirds(ctx: RenderContext, kit: AirKit): Piece {
   const flocks = flocksFor(ctx);
   const count = Math.round(130 * kit.density);
   if (flocks.length === 0 || count === 0) return { update: () => {}, dispose: () => {} };
+  const strays = flocks.filter((f) => f.relay === undefined);
   const rand = random(131);
   const birds: Bird[] = [];
   const target = { x: 0, y: 0, z: 0 };
   const along = { x: 0, y: 0, z: 0 };
+  const strayAt = { x: 0, y: 0, z: 0 };
+  const strayAlong = { x: 0, y: 0, z: 0 };
+  /** Writes where b should be into target and along, eased from its stray ring to its own as it gathers. */
+  const aim = (b: Bird, t: number) => {
+    slot(b.flock, b, t, target, along);
+    const g = gathered(b.flock, ctx);
+    if (g >= 1) return;
+    slot(b.stray, b, t, strayAt, strayAlong);
+    const k = g * g * (3 - 2 * g);
+    target.x = strayAt.x + (target.x - strayAt.x) * k;
+    target.y = strayAt.y + (target.y - strayAt.y) * k;
+    target.z = strayAt.z + (target.z - strayAt.z) * k;
+    along.x = strayAlong.x + (along.x - strayAlong.x) * k;
+    along.y = strayAlong.y + (along.y - strayAlong.y) * k;
+    along.z = strayAlong.z + (along.z - strayAlong.z) * k;
+  };
   for (let i = 0; i < count; i++) {
     const b: Bird = {
       flock: flocks[i % flocks.length]!,
+      stray: strays.length > 0 ? strays[i % strays.length]! : flocks[i % flocks.length]!,
       lag: rand() * 0.9,
       out: (rand() - 0.5) * 30,
       up: (rand() - 0.5) * 18,
@@ -181,7 +208,9 @@ export function createBirds(ctx: RenderContext, kit: AirKit): Piece {
       flap: 0,
       phase: rand() * 6.28,
     };
-    slot(b, 0, b.p, b.v);
+    aim(b, 0);
+    b.p = { ...target };
+    b.v = { ...along };
     birds.push(b);
   }
 
@@ -234,7 +263,9 @@ export function createBirds(ctx: RenderContext, kit: AirKit): Piece {
           n = vec3(-sgn * nq.x, nq.y, 0.0);
         }
         mat3 frame = creatureFrame(aHeading.xyz, aHeading.w);
-        vWorld = aSpot.xyz + frame * p;
+        // Past a few hundred metres a bird would fall below a pixel; it holds its size on screen so a far flock still reads as specks.
+        float grow = clamp(distance(aSpot.xyz, cameraPosition) / 350.0, 1.0, 4.0);
+        vWorld = aSpot.xyz + frame * p * grow;
         vNormal = frame * n;
         vTone = aTone;
         vec4 mv = viewMatrix * vec4(vWorld, 1.0);
@@ -255,7 +286,8 @@ export function createBirds(ctx: RenderContext, kit: AirKit): Piece {
         vec3 albedo = mix(vec3(0.92, 0.92, 0.9), vec3(0.72, 0.74, 0.76), top * smoothstep(0.05, 0.3, vTone));
         albedo = mix(albedo, vec3(0.08, 0.085, 0.09), smoothstep(0.35, 0.9, vTone));
         float sun = max(dot(n, uSunDir), 0.0);
-        vec3 ambient = mix(uHorizon * 0.7 + uWaterDeep * 2.0, skyRadiance(vec3(0.0, 1.0, 0.0)) * 1.2, n.y * 0.5 + 0.5);
+        // The underside sees only the sea, so seen from below a bird is a dark shape on the bright sky; from above its sunlit back is pale on stone and water.
+        vec3 ambient = mix(uHorizon * 0.22 + uWaterDeep * 1.2, skyRadiance(vec3(0.0, 1.0, 0.0)) * 1.3, n.y * 0.5 + 0.5);
         // Thin feathers glow when the sun is behind them.
         float through = pow(max(dot(view, uSunDir), 0.0), 6.0) * (1.0 - vTone);
         vec3 color = albedo * (uSunColor * (sun * 0.33 + through * 0.12) + ambient * 0.85);
@@ -288,7 +320,7 @@ export function createBirds(ctx: RenderContext, kit: AirKit): Piece {
   const step = (dt: number, t: number) => {
     const craft = kit.shared.uCraftPos.value;
     for (const b of birds) {
-      slot(b, t, target, along);
+      aim(b, t);
       const omega = 0.9;
       let ax = omega * omega * (target.x - b.p.x) - 2 * omega * (b.v.x - along.x);
       let ay = omega * omega * (target.y - b.p.y) - 2 * omega * (b.v.y - along.y);
