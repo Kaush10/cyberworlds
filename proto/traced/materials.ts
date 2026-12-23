@@ -31,7 +31,7 @@ vec3 airColour(vec3 dir) {
 // The haze lies low on the water: what it veils is set by how high the thing seen stands, so the feet dissolve
 // while the crown, a third of the ring's height and more above the sea, stays crisp from anywhere.
 float airDepth(vec3 world) {
-  return length(world - cameraPosition) * 0.00052 * exp(-max(world.y, 0.0) / 250.0);
+  return length(world - cameraPosition) * 0.00045 * exp(-max(world.y, 0.0) / 180.0);
 }
 vec3 air(vec3 col, vec3 world) {
   vec3 dir = normalize(world - cameraPosition);

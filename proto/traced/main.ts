@@ -188,23 +188,23 @@ function glassMaterial(cy: number, rIn: number): ShaderMaterial {
         vec2 sr = lp * 0.55 + sd0 * 0.2 + jog;
         float across = dot(sr, vec2(0.62, 0.78)) - 0.03;
         float alongR = dot(sr, vec2(0.78, -0.62));
-        float river = exp(-across * across / 0.006);
+        float river = exp(-across * across / 0.007);
         float dust = fbm(sr * 7.0 + 11.0);
         float lanes = smoothstep(0.48, 0.72, fbm(vec2(alongR * 5.0, across * 26.0) + 4.0));
         vec3 field = vec3(0.0015, 0.005, 0.0035);
-        field += vec3(0.16, 0.17, 0.14) * river * (0.25 + 0.95 * dust) * (1.0 - 0.8 * lanes);
+        field += vec3(0.26, 0.20, 0.12) * river * (0.08 + 2.2 * dust * dust * dust) * (1.0 - 0.9 * lanes);
         for (int i = 0; i < 4; i++) {
           float fi = float(i);
           float sc = 80.0 * pow(2.15, fi);
           vec2 g = (sd0 + jog * (1.0 + 0.35 * (3.0 - fi))) * sc;
           vec2 c = floor(g);
-          float dens = (0.018 + 0.16 * river * (1.0 - 0.6 * lanes)) * (i == 0 ? 0.3 : 1.0);
+          float dens = (0.018 + 0.30 * river * (1.0 - 0.7 * lanes)) * (i == 0 ? 0.3 : 1.0);
           float star = step(1.0 - dens, hash(c + fi * 17.0)) * pow(hash(c + 7.0 + fi), 3.0);
           vec2 o = vec2(hash(c + 3.1), hash(c + 5.7)) - 0.5;
           float px = max(length(fwidth(g)), 1e-4);
           float rad = max(0.18, px * 0.7);
           star *= smoothstep(rad, 0.0, length(fract(g) - 0.5 - o * 0.6)) * min(1.0, (0.18 * 0.18) / (rad * rad));
-          field += mix(vec3(1.0, 0.86, 0.7), vec3(0.8, 0.92, 1.0), hash(c + 9.3)) * star * (i == 0 ? 7.0 : i == 1 ? 3.6 : i == 2 ? 2.0 : 1.2);
+          field += mix(vec3(1.0, 0.80, 0.55), vec3(0.8, 0.92, 1.0), hash(c + 9.3) * (1.0 - 0.7 * river)) * star * (i == 0 ? 7.0 : i == 1 ? 3.6 : i == 2 ? 2.0 : 1.2);
         }
         // the sun behind the glass: a deep green, brightest toward the sun, a little more or less per blade
         float c = max(dot(v, uSunDir), 0.0);
@@ -217,15 +217,18 @@ function glassMaterial(cy: number, rIn: number): ShaderMaterial {
         float lw = max(0.28, pw);
         float lip = exp(-max(e.y - 1.6, 0.0) / lw) * min(1.0, 0.28 / pw) * (1.0 - frame);
         glow += vec3(0.70, 0.95, 0.78) * lip * 3.0 * pow(c, 8.0) * pass;
-        // a blade at a wrong angle throws the sun back as one long glint, hot at its heart, fading along the blade
+        // a blade at a wrong angle throws the sun back as one glint: the sun's own disc, a spot as tall as the blade,
+        // hot at its heart and dying away along the blade within a few tens of metres; a long faint tail behind it
         float ca = cos(ang * 9.0), sa = sin(ang * 9.0);
         vec3 s1 = vec3(uSunDir.x, uSunDir.y * ca - uSunDir.z * sa, uSunDir.y * sa + uSunDir.z * ca);
         float cb = cos((seed - 0.5) * 2.2), sb = sin((seed - 0.5) * 2.2);
         vec3 s2 = vec3(s1.x * cb + s1.z * sb, s1.y, -s1.x * sb + s1.z * cb);
-        float spec = pow(max(dot(v, s2), 0.0), 160.0);
+        float spec = pow(max(dot(v, s2), 0.0), 220.0);
         float along = abs(vUv.x - (0.12 + 0.76 * fract(seed * 7.13))) * len;
-        float flash = spec * (0.8 * exp(-along / (20.0 + 70.0 * seed)) + 2.4 * exp(-along / 3.0));
-        vec3 col = field + glow + vec3(0.92, 1.0, 0.86) * flash;
+        float across2 = (vUv.y - 0.5) * 31.2;
+        float spot = exp(-(along * along) / (60.0 + 240.0 * seed) - across2 * across2 / 90.0);
+        float flash = spec * (2.6 * spot + 0.12 * exp(-along / 45.0));
+        vec3 col = field + glow + mix(uSunColor, vec3(1.0), 0.45) * flash;
         // the faces give back only a little dark green of the sky: the lens stays the darkest thing against it
         float F = pow(1.0 - abs(dot(n, v)), 5.0) * 0.16 + 0.008 + 0.025 * smoothstep(0.02, 0.075, abs(ang));
         col = mix(col, airColour(reflect(v, n)) * vec3(0.45, 0.62, 0.55), min(F, 1.0));
