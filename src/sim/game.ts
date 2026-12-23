@@ -17,6 +17,8 @@ const MAX_FRAME = 0.1;
 const CROSSING_PACE = 0.4;
 /** How far down its course home the skiff aims, in metres: longer draws wider, calmer curves. */
 const COURSE_AHEAD = 70;
+/** Seconds before a reveal ends that its echo begins, as the camera starts for home. */
+const ECHO_LEAD = 2;
 /** The most rudder the game uses when it flies the skiff, so every turn it makes is a wide one. */
 const COURSE_RUDDER = 0.42;
 
@@ -119,6 +121,8 @@ export class Game {
   /** The player prefers reduced motion. */
   steady = false;
   private readonly events: GameEvent[] = [];
+  /** Echoes uncovered while the realm was still showing what woke: words wait until there is nothing left to look at. */
+  private readonly unspoken: GameEvent[] = [];
   private readonly camera: Director;
   private steer = 0;
   private readonly helm: Intent = { ...IDLE };
@@ -205,6 +209,10 @@ export class Game {
   }
 
   private readonly emit = (e: GameEvent): void => {
+    if (e.kind === 'echo') {
+      this.unspoken.push(e);
+      return;
+    }
     this.events.push(e);
     if (e.kind === 'relay') {
       const relay = this.realm.relays[e.index]!;
@@ -245,6 +253,7 @@ export class Game {
     if (this.focus) this.focus.passing = this.ray?.leaping ? this.ray : null;
 
     if (this.focus && (this.focus.left -= STEP) <= 0) this.focus = null;
+    if (this.unspoken.length > 0 && (this.focus?.left ?? 0) < ECHO_LEAD) this.events.push(this.unspoken.shift()!);
     this.stepCamera(controls.look, STEP);
     if (this.phase === 'departing' && this.phaseTime >= DEPART_SECONDS) this.enter('playing');
   }

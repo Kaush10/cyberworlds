@@ -97,6 +97,29 @@ describe.each(REALMS.filter((r) => r.world).map((r) => [r.name, r.world!] as con
 });
 
 describe('The Glass Meridian, played through', () => {
+  it('speaks each echo only once the realm has finished showing what woke', () => {
+    const realm = REALMS[0]!.world!;
+    const tide = realm.relays[0]!;
+    const state = (awake: boolean) => (r: { conduits: readonly unknown[] }) => ({ awake, conduits: r.conduits.map(() => awake) });
+    const others = realm.relays.slice(1);
+    for (const { woken, shown } of [
+      { woken: false, shown: tide.revealSeconds },
+      // The last relay to wake opens the gate, which is shown in its turn before anything is said.
+      { woken: true, shown: 15 },
+    ]) {
+      const relays = [state(false)(tide), ...others.map(state(woken))];
+      const game = new Game(realm, { progress: { relays, crossed: false }, craft: { x: tide.at.x + 28, y: 0.4, z: tide.at.z + 28, yaw: 0 } });
+      const pilot = new Pilot(game);
+      pilot.fly(1.3, { pulse: true });
+      expect(game.world.relays[0]!.phase).toBe('awakening');
+      const spoken = () => pilot.events.some((e) => e.kind === 'echo');
+      pilot.fly(shown - 4, {});
+      expect(spoken()).toBe(false);
+      pilot.fly(4, {});
+      expect(spoken()).toBe(true);
+    }
+  });
+
   it('can be finished from title to gate with nothing but the pilot controls', () => {
     const realm = REALMS[0]!.world!;
     const game = new Game(realm);
