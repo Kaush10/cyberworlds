@@ -353,27 +353,20 @@ void main() {
   variance += paws * open * 0.006;
 
   StreamSample stream = streamAt(vRest);
-  float threads = 0.0;
+  // Silk: threads of light that braid downstream, swell, thin out and end, between lanes of glass and lanes of ripple.
+  float silk = 0.0;
   if (stream.strength > 0.0) {
-    // Long glassy ribbons sliding downstream, bending as they go, with foam drawn out into threads.
     float drift = stream.along - uTime * stream.push * 0.45;
-    float lines = stream.across * 0.32 + (vnoise(vec2(stream.across * 0.09, drift * 0.012)) - 0.5) * 3.0;
-    float streak = smoothstep(0.2, 0.75, vnoise(vec2(stream.across * 0.45, drift * 0.022)));
-    // The combed strands are 0.4 m apart, and the mirror magnifies every wobble of them: they must be gone well before a
-    // pixel spans half of that, or reflections break into hatching. The ribbons last longer.
-    float resolve = 1.0 - smoothstep(0.025, 0.08, footprint);
-    float broad = 1.0 - smoothstep(0.5, 1.6, footprint);
-    vec2 across = vec2(-stream.dir.y, stream.dir.x);
-    float band = smoothstep(0.15, 0.85, sin(lines * 6.2831853) * 0.5 + 0.5) * streak;
-    vec2 q = vec2(stream.across * 2.4, drift * 0.22);
-    float combed = vnoise(q + vec2(0.3, 0.0)) - vnoise(q - vec2(0.3, 0.0));
-    slope += across * (sin(lines * 6.2831853) * 0.06 * streak * broad + combed * 0.25 * band * resolve) * stream.strength;
-    variance += ((1.0 - resolve) * 0.002 + (1.0 - broad) * 0.0008) * stream.strength;
-    // Foam threads a few centimetres wide: softened by the pixel's own span and gone before they thin to dotted lines.
-    float thread = texture(uLace, vec2(stream.across * 0.06, drift * 0.011)).r;
-    float edge = 0.02 + fwidth(thread);
-    threads = smoothstep(0.975 - edge, 0.975 + edge, thread) * streak * stream.strength * 0.45 * (1.0 - smoothstep(0.04, 0.15, footprint));
-    wind *= 1.0 - 0.85 * stream.strength;
+    vec2 q = vec2(stream.across * 0.12 + (vnoise(vRest * 0.02) - 0.5) * 2.4, drift * 0.013);
+    float fold = vnoise(q) * 0.6 + vnoise(q * vec2(2.3, 1.9) + 11.0) * 0.4;
+    float cross = max(abs(dot(dFdx(vRest), vec2(-stream.dir.y, stream.dir.x))), abs(dot(dFdy(vRest), vec2(-stream.dir.y, stream.dir.x))));
+    float fine = 1.0 - smoothstep(0.25, 2.0, cross);
+    float width = 0.035 + 0.05 * vnoise(vec2(q.x + 5.0, drift * 0.03));
+    float thread = smoothstep(width, 0.0, abs(fold - 0.5)) * smoothstep(0.35, 0.7, vnoise(vec2(q.x * 0.6 + 21.0, drift * 0.009)));
+    float glass = smoothstep(0.4, 0.62, fold);
+    silk = (thread * fine + (glass - 0.5) * 0.3) * stream.strength * smoothstep(3.0, 30.0, dist);
+    slope += vec2(-stream.dir.y, stream.dir.x) * (vnoise(q + vec2(0.12, 0.0)) - vnoise(q - vec2(0.12, 0.0))) * 0.12 * fine * stream.strength;
+    wind *= 1.0 - stream.strength * mix(0.35, 0.92, glass);
   }
 
   ${RIPPLE_LAYERS.map((l) => `rippleLayer(vRest, ${l.size.toFixed(2)}, ${l.turn.toFixed(2)}, ${l.gain.toFixed(2)} * wind, footprint, slope, variance);`).join('\n  ')}
@@ -469,6 +462,8 @@ void main() {
   float lum = dot(refracted, vec3(0.2126, 0.7152, 0.0722));
   refracted = mix(refracted, lum * vec3(0.86, 1.0, 1.0), 0.45 * (1.0 - uAwaken));
   vec3 color = mix(refracted, reflected, fresnel) + sun;
+  color = mix(color, color * (1.0 - 0.18 * uWaterShallow / max(uWaterShallow.g, 1e-3)), max(-silk, 0.0))
+    + uWaterShallow * light * max(silk, 0.0) * 0.42;
 
   // Foam: lapping at the shore, clinging to whatever breaks the surface, lace in the wake, caps on folding crests.
   float depth = vWorld.y - ground;
@@ -483,7 +478,7 @@ void main() {
   float contact = (1.0 - smoothstep(0.05, 0.9, column0)) * smoothstep(0.4, 1.4, depth) * 0.55;
   float caps = smoothstep(0.84, 0.7, wave.jacobian) * open * open * (1.0 - smoothstep(0.5, 4.0, footprint)) * 0.7;
   float coverage = max(max(shore, swash), contact) + caps;
-  float foam = max(lacework(vRest * 1.25 + lace.g * 3.0, min(coverage * 1.15, 1.0), footprint), threads);
+  float foam = lacework(vRest * 1.25 + lace.g * 3.0, min(coverage * 1.15, 1.0), footprint);
 
   // The water thins to nothing where it meets the land, so the mesh's polygons never show as a hard waterline.
   color = mix(texture(uSceneColor, screen).rgb, color, smoothstep(0.0, 0.3, column0));

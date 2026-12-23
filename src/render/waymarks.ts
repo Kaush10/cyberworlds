@@ -28,6 +28,11 @@ const LIGHT_SECONDS = 4;
 const SWAY = { omega: 2.3, damping: 0.2, shove: 30, reach: 10, wake: 18, most: 2.4 };
 /** Past this distance from the eye a lantern at rest keeps its last pose. */
 const POSE_REACH = 300;
+/**
+ * While a lane's relay still sleeps, a slow swell of light walks its lamps from first to last, saying `this way`:
+ * speed (m/s), width (m), dark water between swells (m) and how much brighter it makes a lamp.
+ */
+const BECKON = { speed: 55, width: 30, gap: 260, gain: 1.1 };
 /** Warm lamp radiance at full brightness, linear HDR. */
 const LAMP = new Color(1.0, 0.6, 0.27).multiplyScalar(3.2);
 
@@ -249,6 +254,21 @@ export function createWaymarks(ctx: RenderContext, surfaces: Surfaces, model: Mo
   const halo = haloMesh(ctx, lanterns.length);
   ctx.scene.add(halo.mesh);
 
+  /** Each stream's length along its course, and the relay nearest its end: the one its lamps lead to. */
+  const lanes = ctx.realm.streams.map((s) => {
+    let length = 0;
+    for (let i = 1; i < s.path.length; i++) length += Math.hypot(s.path[i]!.x - s.path[i - 1]!.x, s.path[i]!.z - s.path[i - 1]!.z);
+    const end = s.path[s.path.length - 1]!;
+    const reach = ctx.realm.relays.map((r) => Math.hypot(r.at.x - end.x, r.at.z - end.z));
+    return { length, leads: reach.indexOf(Math.min(...reach)) };
+  });
+  const beckon = (mark: Waymark, time: number): number => {
+    const lane = lanes[mark.stream]!;
+    if (game.world.relays[lane.leads]!.phase !== 'dormant') return 0;
+    const head = (time * BECKON.speed) % (lane.length + BECKON.gap);
+    return Math.exp(-(((head - mark.along * lane.length) / BECKON.width) ** 2));
+  };
+
   /** Simulated time each stream was seen to open, -Infinity if it was open from the start, null while shut. */
   const opened = ctx.realm.streams.map((s) => (game.world.isOpen(s.opens) ? -Infinity : null));
   const lampLit = lanterns.map((l) => lamps.get(l.mark.kind)!.lit);
@@ -329,7 +349,7 @@ export function createWaymarks(ctx: RenderContext, surfaces: Surfaces, model: Mo
         // Each lamp catches with a brief flare, then settles; it warms a little more as the craft comes close.
         const lit = smoothstep(0, 0.5, age) + 0.9 * Math.exp(-(((age - 0.3) / 0.22) ** 2));
         const { x, y, z } = l.lampAt;
-        const glow = lit * (1.5 - 0.5 * smoothstep(8, 70, Math.hypot(x - craft.x, y - craft.y, z - craft.z)));
+        const glow = lit * (1.5 - 0.5 * smoothstep(8, 70, Math.hypot(x - craft.x, y - craft.y, z - craft.z)) + BECKON.gain * beckon(l.mark, time));
         lampLit[i]!.setX(l.lampIndex, glow);
         halo.lamps.setXYZW(i, x, y, z, glow);
         halo.water.setX(i, l.water);
