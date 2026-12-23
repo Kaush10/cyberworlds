@@ -1,0 +1,380 @@
+import {
+  CustomBlending,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  Matrix4,
+  Mesh,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  PlaneGeometry,
+  Scene,
+  ShaderMaterial,
+  type PerspectiveCamera,
+  type Texture,
+  Vector2,
+  Vector3,
+  type WebGLRenderer,
+  type WebGLRenderTarget,
+} from 'three';
+import { AIR } from './glsl';
+import type { Shared } from './surface';
+import type { Fall, Plume, Weather } from './worlds';
+
+/**
+ * Weather near the eye and over the world, from the sheet: what falls (rain, ash, dust) in a box that travels with the
+ * camera, and plumes (smoke, steam) that rise from fixed places, bend in the wind and thin away. Both draw over the
+ * finished frame and hide behind whatever stands nearer; plumes are also drawn into the mirror.
+ */
+
+// ---------------------------------------------------------------- falls
+const FALL_VERT = /* glsl */ `
+attribute vec4 iSeed;
+uniform vec3 uBox;
+uniform vec3 uVel;
+uniform float uTime;
+uniform float uStreak;
+uniform float uSize;
+uniform float uFlutter;
+uniform float uPxAngle;
+varying vec2 vUv;
+varying float vFade;
+varying vec3 vP;
+void main() {
+  float t = uTime + iSeed.w * 40.0;
+  vec3 wob = uFlutter * vec3(sin(t * 1.3 + iSeed.w * 6.0), sin(t * 0.7 + iSeed.x * 6.0) * 0.4, cos(t * 1.1 + iSeed.y * 6.0));
+  vec3 q = iSeed.xyz * uBox + uVel * uTime + wob;
+  vec3 p = cameraPosition + (fract((q - cameraPosition) / uBox) - 0.5) * uBox;
+  vP = p;
+  vec3 a = (viewMatrix * vec4(p, 1.0)).xyz;
+  vec3 b = (viewMatrix * vec4(p - uVel * uStreak, 1.0)).xyz;
+  float dist = max(-a.z, 0.05);
+  float w = max(uSize, 1.4 * uPxAngle * dist);
+  vec3 axis = b - a;
+  if (length(axis) < w) axis = normalize(axis + vec3(0.0, 1e-4, 0.0)) * w;
+  // Right-handed with the streak running up the screen, so the quad faces the eye and is not culled.
+  vec3 side = normalize(cross(a, axis)) * w;
+  vec3 v = a + axis * (position.y + 0.5) + side * position.x;
+  gl_Position = projectionMatrix * vec4(v, 1.0);
+  vUv = position.xy * 2.0;
+  // A particle thinner than a pixel keeps its energy by fading, and the far ones fade into the haze.
+  vFade = (uSize / w) * (1.0 - smoothstep(0.3, 0.5, dist / uBox.x));
+}
+`;
+
+const FALL_FRAG = /* glsl */ `
+${AIR}
+uniform sampler2D uDepth;
+uniform vec2 uRes;
+uniform vec3 uAlbedo;
+uniform float uKind;
+uniform float uAlpha;
+varying vec2 vUv;
+varying float vFade;
+varying vec3 vP;
+void main() {
+  if (vP.y < 0.0) discard;
+  if (gl_FragCoord.z > texture(uDepth, gl_FragCoord.xy / uRes).r) discard;
+  float edge = 1.0 - vUv.x * vUv.x;
+  float alpha = uAlpha * vFade * edge * (uKind > 0.5 ? 1.0 - vUv.y * vUv.y : 1.0);
+  vec3 v = normalize(vP - cameraPosition);
+  float mu = dot(v, uSunDir);
+  vec3 col;
+  if (uKind < 0.5) {
+    // A drop shows the sky behind it, bent, and throws the sun forward.
+    col = uAmb * 1.5 + uSunCol * 0.1 * hg(mu, 0.7);
+  } else {
+    // A flake or a mote: lit on the side toward the sun, dust glowing when the sun is behind it.
+    float fwd = uKind > 1.5 ? hg(mu, 0.75) * 0.5 : 0.35;
+    col = uAlbedo * (uAmb + uGround * 0.5 + uSunCol * (0.3 + fwd));
+  }
+  gl_FragColor = vec4(col * alpha, alpha);
+}
+`;
+
+const FALL_ALPHA: Record<Fall['kind'], number> = { rain: 0.5, ash: 0.95, dust: 0.6 };
+const FALL_KIND: Record<Fall['kind'], number> = { rain: 0, ash: 1, dust: 2 };
+
+class Falls {
+  readonly scene = new Scene();
+  private materials: ShaderMaterial[] = [];
+
+  constructor(shared: Shared, falls: readonly Fall[]) {
+    const quad = new PlaneGeometry(1, 1);
+    for (const f of falls) {
+      // Rain needs room to read as a sheet; ash and dust are seen only close.
+      const box = new Vector3(f.kind === 'rain' ? 60 : 36, f.kind === 'rain' ? 34 : 24, f.kind === 'rain' ? 60 : 36);
+      const n = Math.min(40000, Math.round(f.density * box.x * box.y * box.z));
+      const g = new InstancedBufferGeometry();
+      g.index = quad.index;
+      g.setAttribute('position', quad.getAttribute('position'));
+      const seed = new Float32Array(n * 4);
+      for (let i = 0; i < seed.length; i++) seed[i] = Math.random();
+      g.setAttribute('iSeed', new InstancedBufferAttribute(seed, 4));
+      g.instanceCount = n;
+      const m = new ShaderMaterial({
+        uniforms: {
+          ...shared,
+          uBox: { value: box },
+          uVel: { value: new Vector3(f.wind[0], -f.speed, f.wind[1]) },
+          uStreak: { value: f.streak },
+          uSize: { value: f.size },
+          uFlutter: { value: f.flutter },
+          uPxAngle: { value: 0.001 },
+          uDepth: { value: null },
+          uRes: { value: new Vector2(1, 1) },
+          uAlbedo: { value: new Vector3(...f.albedo) },
+          uKind: { value: FALL_KIND[f.kind] },
+          uAlpha: { value: FALL_ALPHA[f.kind] },
+        },
+        vertexShader: FALL_VERT,
+        fragmentShader: FALL_FRAG,
+        transparent: true,
+        blending: CustomBlending,
+        blendSrc: OneFactor,
+        blendDst: OneMinusSrcAlphaFactor,
+        depthWrite: false,
+        depthTest: false,
+      });
+      const mesh = new Mesh(g, m);
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      this.materials.push(m);
+    }
+  }
+
+  prepare(camera: PerspectiveCamera, target: WebGLRenderTarget, depth: Texture) {
+    const pxAngle = (2 * Math.tan(((camera.fov / 2) * Math.PI) / 180)) / target.height;
+    for (const m of this.materials) {
+      const u = m.uniforms;
+      u.uPxAngle!.value = pxAngle;
+      u.uDepth!.value = depth;
+      (u.uRes!.value as Vector2).set(target.width, target.height);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- plumes
+const PUFFS = 28;
+
+const PLUME_VERT = /* glsl */ `
+${AIR}
+attribute vec4 iPos;     // centre, radius
+attribute vec4 iLook;    // opacity, age, seed, plume
+attribute vec3 iAlbedo;
+attribute vec3 iGlow;
+uniform float uReflect;
+varying vec2 vUv;
+varying vec3 vP;
+varying vec4 vLook;
+varying vec3 vAlbedo;
+varying vec3 vGlow;
+varying vec3 vT;
+varying vec3 vI;
+varying float vFade;
+void main() {
+  vec3 c = iPos.xyz;
+  vec3 eye = c - cameraPosition;
+  vec3 f = normalize(eye);
+  vec3 right = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
+  vec3 up = cross(right, f);
+  vec3 p = c + (right * position.x + up * position.y) * iPos.w * 2.4;
+  vP = p;
+  vec3 w = p;
+  if (uReflect > 0.5) w.y = -w.y;
+  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+  vUv = position.xy * 2.0;
+  vLook = iLook;
+  vAlbedo = iAlbedo;
+  vGlow = iGlow;
+  // Haze over one puff hardly changes across it: once per corner is enough.
+  float s = length(eye);
+  hazeSeg(cameraPosition, f, s, vT, vI);
+  vFade = iPos.w * 0.8;
+}
+`;
+
+const PLUME_FRAG = /* glsl */ `
+${AIR}
+uniform sampler2D uDepth;
+uniform mat4 uInvVP;
+uniform vec2 uRes;
+uniform float uReflect;
+varying vec2 vUv;
+varying vec3 vP;
+varying vec4 vLook;
+varying vec3 vAlbedo;
+varying vec3 vGlow;
+varying vec3 vT;
+varying vec3 vI;
+varying float vFade;
+void main() {
+  float d = length(vUv);
+  if (d > 1.0) discard;
+  float seed = vLook.z * 17.0;
+  float n = fbm2(vUv * 2.3 + vec2(seed, seed * 0.7) + vec2(0.0, -uTime * 0.05));
+  float body = smoothstep(1.0, 0.2, d + (n - 0.5) * 1.8) * smoothstep(0.2, 0.55, n + 0.25 * (1.0 - d));
+  float alpha = body * vLook.x;
+  if (alpha < 0.003) discard;
+  // A rough sphere: its face toward the sun is lit, its underside takes the ground's light.
+  vec3 v = normalize(vP - cameraPosition);
+  vec3 right = normalize(cross(v, vec3(0.0, 1.0, 0.0)));
+  vec3 up = cross(right, v);
+  vec3 nrm = normalize(right * vUv.x + up * vUv.y - v * sqrt(max(1.0 - d * d, 0.0)));
+  vec3 L = sunFrom(vP);
+  float lit = max(dot(nrm, L), 0.0) * 0.7 + 0.3 * hg(dot(v, L), 0.5) * (1.0 - vAlbedo.g * 0.6);
+  float shade = 0.55 + 0.45 * (n * 1.4 - 0.2);
+  vec3 col = vAlbedo * (uSunCol * lit * shadowVis(vP) + uAmb * (0.65 + 0.35 * nrm.y) + uGround * (0.5 - 0.5 * nrm.y)) * shade;
+  col += vGlow * (1.0 - vLook.y) * (1.0 - vLook.y);
+  float keep = 1.0;
+  if (uReflect < 0.5) {
+    vec2 suv = gl_FragCoord.xy / uRes;
+    float z = texture(uDepth, suv).r;
+    if (z < 1.0) {
+      vec4 w = uInvVP * vec4(suv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
+      keep = clamp((distance(w.xyz / w.w, cameraPosition) - distance(vP, cameraPosition)) / vFade, 0.0, 1.0);
+    }
+  }
+  alpha *= keep;
+  gl_FragColor = vec4(col * vT * alpha + vI * alpha, alpha);
+}
+`;
+
+class Plumes {
+  readonly scene = new Scene();
+  readonly material: ShaderMaterial;
+  private pos: InstancedBufferAttribute;
+  private look: InstancedBufferAttribute;
+  private albedo: InstancedBufferAttribute;
+  private glow: InstancedBufferAttribute;
+  private order: number[];
+  private at: Float32Array;
+
+  constructor(
+    shared: Shared,
+    private plumes: readonly Plume[],
+  ) {
+    const n = plumes.length * PUFFS;
+    const g = new InstancedBufferGeometry();
+    const quad = new PlaneGeometry(1, 1);
+    g.index = quad.index;
+    g.setAttribute('position', quad.getAttribute('position'));
+    this.pos = new InstancedBufferAttribute(new Float32Array(n * 4), 4);
+    this.look = new InstancedBufferAttribute(new Float32Array(n * 4), 4);
+    this.albedo = new InstancedBufferAttribute(new Float32Array(n * 3), 3);
+    this.glow = new InstancedBufferAttribute(new Float32Array(n * 3), 3);
+    g.setAttribute('iPos', this.pos);
+    g.setAttribute('iLook', this.look);
+    g.setAttribute('iAlbedo', this.albedo);
+    g.setAttribute('iGlow', this.glow);
+    g.instanceCount = n;
+    this.material = new ShaderMaterial({
+      uniforms: { ...shared, uDepth: { value: null }, uInvVP: { value: new Matrix4() }, uRes: { value: new Vector2(1, 1) } },
+      vertexShader: PLUME_VERT,
+      fragmentShader: PLUME_FRAG,
+      transparent: true,
+      blending: CustomBlending,
+      blendSrc: OneFactor,
+      blendDst: OneMinusSrcAlphaFactor,
+      depthWrite: false,
+      depthTest: false,
+    });
+    const mesh = new Mesh(g, this.material);
+    mesh.frustumCulled = false;
+    this.scene.add(mesh);
+    this.order = Array.from({ length: n }, (_, i) => i);
+    this.at = new Float32Array(n * 8);
+  }
+
+  /** Every puff climbs the column once in height / rise seconds, widening, drifting, fading in and out. */
+  place(camera: PerspectiveCamera, time: number) {
+    const a = this.at;
+    this.plumes.forEach((p, j) => {
+      const life = p.height / p.rise;
+      for (let i = 0; i < PUFFS; i++) {
+        const k = j * PUFFS + i;
+        const seed = ((k * 0.618034) % 1 + 1) % 1;
+        const age = (((time / life + i / PUFFS + j * 0.37) % 1) + 1) % 1;
+        const h = age * p.height;
+        const t = age * life;
+        const sway = Math.sin(time * 0.3 + seed * 9 + age * 4) * (p.radius + p.spread * h) * 0.35;
+        a[k * 8] = p.at[0] + p.wind[0] * t * (0.3 + age) + sway;
+        a[k * 8 + 1] = p.at[1] + h;
+        a[k * 8 + 2] = p.at[2] + p.wind[1] * t * (0.3 + age) + sway * 0.6;
+        a[k * 8 + 3] = p.radius + p.spread * h * (0.85 + 0.3 * seed);
+        a[k * 8 + 4] = p.opacity * Math.min(1, age / 0.06) * (1 - smooth(0.45, 1, age)) * (0.7 + 0.3 * seed);
+        a[k * 8 + 5] = age;
+        a[k * 8 + 6] = seed;
+        a[k * 8 + 7] = j;
+      }
+    });
+    const cx = camera.position.x;
+    const cy = camera.position.y;
+    const cz = camera.position.z;
+    const d = (k: number) => (a[k * 8]! - cx) ** 2 + (a[k * 8 + 1]! - cy) ** 2 + (a[k * 8 + 2]! - cz) ** 2;
+    this.order.sort((x, y) => d(y) - d(x));
+    this.order.forEach((k, slot) => {
+      const p = this.plumes[a[k * 8 + 7]!]!;
+      this.pos.setXYZW(slot, a[k * 8]!, a[k * 8 + 1]!, a[k * 8 + 2]!, a[k * 8 + 3]!);
+      this.look.setXYZW(slot, a[k * 8 + 4]!, a[k * 8 + 5]!, a[k * 8 + 6]!, a[k * 8 + 7]!);
+      this.albedo.setXYZ(slot, ...p.albedo);
+      const g = p.glow ?? [0, 0, 0];
+      this.glow.setXYZ(slot, g[0], g[1], g[2]);
+    });
+    this.pos.needsUpdate = this.look.needsUpdate = this.albedo.needsUpdate = this.glow.needsUpdate = true;
+  }
+}
+
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+export class WeatherLayer {
+  private falls: Falls | null;
+  private plumes: Plumes | null;
+
+  constructor(shared: Shared, weather: Weather) {
+    this.falls = weather.falls.length ? new Falls(shared, weather.falls) : null;
+    this.plumes = weather.plumes.length ? new Plumes(shared, weather.plumes) : null;
+  }
+
+  dispose() {
+    for (const scene of [this.falls?.scene, this.plumes?.scene])
+      scene?.traverse((o) => {
+        if (o instanceof Mesh) {
+          o.geometry.dispose();
+          (o.material as ShaderMaterial).dispose();
+        }
+      });
+  }
+
+  /** Plumes into the mirror, with plain depth testing. */
+  drawMirror(renderer: WebGLRenderer, camera: PerspectiveCamera, time: number, target: WebGLRenderTarget) {
+    if (!this.plumes) return;
+    this.plumes.place(camera, time);
+    const m = this.plumes.material;
+    m.uniforms.uReflect!.value = 1;
+    m.depthTest = true;
+    renderer.setRenderTarget(target);
+    renderer.render(this.plumes.scene, camera);
+  }
+
+  /** Over the finished frame, soft against its depth: the plumes, then what falls near the eye. */
+  draw(renderer: WebGLRenderer, camera: PerspectiveCamera, time: number, target: WebGLRenderTarget, depth: Texture, invVP: Matrix4) {
+    renderer.setRenderTarget(target);
+    if (this.plumes) {
+      this.plumes.place(camera, time);
+      const u = this.plumes.material.uniforms;
+      u.uReflect!.value = 0;
+      u.uDepth!.value = depth;
+      (u.uInvVP!.value as Matrix4).copy(invVP);
+      (u.uRes!.value as Vector2).set(target.width, target.height);
+      this.plumes.material.depthTest = false;
+      renderer.render(this.plumes.scene, camera);
+    }
+    if (this.falls) {
+      this.falls.prepare(camera, target, depth);
+      renderer.render(this.falls.scene, camera);
+    }
+  }
+}
