@@ -154,8 +154,8 @@ const HOMEWARD = [
 
 const CONDUITS: readonly Placement[] = [at(330, -40, -0.6, 0.4, 0.34), at(560, 20, -0.6, 1.9, 0.34), at(585, -235, -0.6, 3.1, 0.34)];
 
-const obelisk = (id: string, node: 'a' | 'b' | 'c', x: number, z: number, yaw: number, wakes: Gate = 0): Structure => {
-  const where = at(x, z, 0, yaw);
+const obelisk = (id: string, node: 'a' | 'b' | 'c', x: number, z: number, yaw: number, wakes: Gate = 0, y = 0): Structure => {
+  const where = at(x, z, y, yaw);
   const [height, radius] = { a: [78, 7.4], b: [56, 5.8], c: [39.2, 4.9] }[node] as [number, number];
   return {
     id,
@@ -227,7 +227,8 @@ export const glassMeridian: RealmDefinition = {
     obelisk('tide-2', 'c', -196, 452, 1.2),
     obelisk('tide-3', 'a', -232, 282, 0.7),
     obelisk('tide-4', 'b', -338, 338, 2.2),
-    obelisk('tide-5', 'c', -372, 168, 1.7),
+    // It stands between the tide relay and the astrolabe that relay raises, so it has sunk until the eye passes over it.
+    obelisk('tide-5', 'c', -372, 168, 1.7, 0, -25),
     obelisk('tide-6', 'a', -500, 268, 0.2),
     obelisk('tide-7', 'b', -478, 122, 2.9),
     obelisk('north-1', 'a', -150, -640, 0.4, 'all'),

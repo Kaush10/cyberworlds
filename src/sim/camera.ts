@@ -70,7 +70,7 @@ const RELEASE_SECONDS = 3.2;
  */
 const INSIST = { gentle: 0.4, enough: 0.15 };
 /** Fastest the frame may turn, rad/s, and the lens change, degrees/s, as a dismissed shot swings home: prompt, never a whip. */
-const RELEASE = { turn: 4, zoom: 30 };
+const RELEASE = { turn: 3.5, zoom: 30 };
 /** Steps between checks that the subject is still in sight. */
 const SIGHT_EVERY = 12;
 
