@@ -84,7 +84,7 @@ const SHOTS = {
   },
   '06-realm-awakened-gate': {
     awake: [true, true, true],
-    at: { x: 0, z: -380 },
+    at: { x: 0, z: -410 },
     async play(page) {
       await afterArrival(page, this.at);
       await hold(page, ['KeyW'], 2500);
