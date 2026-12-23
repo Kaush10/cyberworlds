@@ -187,7 +187,8 @@ export const glassMeridian: RealmDefinition = {
       at: TIDE,
       core: RELAY_CORE,
       conduits: [],
-      reveal: vec(0, 60, 0),
+      reveal: vec(0, 135, 0),
+      revealSeconds: 15,
       echo: {
         title: 'The Tide Ledger',
         lines: ['We timed the harbour by the moon', 'until the moon came late.', 'After that we timed the moon.'],
@@ -198,7 +199,8 @@ export const glassMeridian: RealmDefinition = {
       at: CHORD,
       core: RELAY_CORE,
       conduits: CONDUITS,
-      reveal: vec(0, 90, -760),
+      reveal: vec(250, 120, -300),
+      revealSeconds: 12,
       echo: {
         title: 'Half a Bridge',
         lines: ['Both shores were built to meet at noon.', 'The east crew came. They waited a year,', 'and lit the beacon every night of it.'],
@@ -209,7 +211,8 @@ export const glassMeridian: RealmDefinition = {
       at: CROWN,
       core: RELAY_CORE,
       conduits: [],
-      reveal: vec(0, 60, -500),
+      reveal: vec(-120, 130, -60),
+      revealSeconds: 12,
       echo: {
         title: 'What the Arch Was For',
         lines: ['It never held anything up.', 'We built it so that anyone coming home', 'would know which way home was.'],
@@ -225,10 +228,10 @@ export const glassMeridian: RealmDefinition = {
     { id: 'east', x: 250, z: -300, radius: 42, top: 260, lift: 26, opens: 1 },
   ],
   vistas: [
-    { x: 0, z: 740, radius: 190, look: vec(0, 120, 560), pull: 5 },
+    { x: 0, z: 760, radius: 320, look: vec(0, 120, 560), pull: 5, top: 250 },
     { x: 0, z: 210, radius: 190, look: vec(0, 60, 0), pull: 8 },
     { x: 330, z: 20, radius: 180, look: vec(470, 50, -120), pull: 6 },
-    { x: 0, z: -470, radius: 240, look: vec(0, 60, -760), pull: 10 },
+    { x: 0, z: -520, radius: 280, look: vec(0, 60, -760), pull: 10, top: 190 },
   ],
   moods: [
     // Asleep: pewter sea and silver-teal mist, the sun a pearl behind silk, with one thin warm seam at the horizon.

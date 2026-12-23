@@ -39,8 +39,9 @@ export interface RelayDefinition {
   core: number;
   /** Tuning stones that must answer first. */
   conduits: readonly Placement[];
-  /** What the camera turns to while the realm answers. */
+  /** What the camera turns to while the realm answers, and for how long. */
   reveal: Vec3;
+  revealSeconds: number;
   echo: Echo;
 }
 
@@ -58,6 +59,8 @@ export interface Vista {
   radius: number;
   look: Vec3;
   pull: number;
+  /** Height of the silhouette's top, which the gaze lifts to keep in frame. */
+  top?: number;
 }
 
 export type Rgb = readonly [number, number, number];
