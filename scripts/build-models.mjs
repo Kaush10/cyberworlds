@@ -7,7 +7,9 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const GENERATORS = path.join(ROOT, 'assets', 'blender', 'models');
 const OUTPUT = path.join(ROOT, 'public', 'models');
-const BLENDER = process.env.BLENDER ?? 'blender';
+// On Windows Blender is often a .cmd shim, which only a shell can start, and a shell needs quotes round a path with spaces.
+const SHELL = process.platform === 'win32';
+const BLENDER = SHELL ? `"${process.env.BLENDER ?? 'blender'}"` : (process.env.BLENDER ?? 'blender');
 const BUDGET_BYTES = 8 * 1024 * 1024;
 const PARALLEL = 3;
 
@@ -22,7 +24,7 @@ function build(name) {
   const args = ['--background', '--factory-startup', '--python-exit-code', '1', '--python', script];
   const started = Date.now();
   return new Promise((resolve, reject) => {
-    const child = spawn(BLENDER, args, { cwd: ROOT, windowsHide: true, shell: process.platform === 'win32' });
+    const child = spawn(BLENDER, args, { cwd: ROOT, windowsHide: true, shell: SHELL });
     let log = '';
     child.stdout.on('data', (chunk) => (log += chunk));
     child.stderr.on('data', (chunk) => (log += chunk));
