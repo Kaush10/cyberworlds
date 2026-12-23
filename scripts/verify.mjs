@@ -366,6 +366,19 @@ const trouble = async () => {
   await ready(page);
   check('full storage: the journey already saved is still found', (await read(page)).relays.map((r) => r.phase).join() === 'awake,awake,dormant');
 
+  await page.route('**/models/*.glb', (route) => route.abort());
+  const kept = await page.evaluate(async () => {
+    const { app } = window.__cyberworlds;
+    for (const quality of ['medium', 'low', 'medium']) {
+      app.settings = { ...app.settings, quality };
+      await app.raise();
+    }
+    const from = app.game.time;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return { canvases: document.querySelectorAll('canvas').length, played: app.game.time - from, quality: app.stage.profile.name };
+  });
+  check('a lost connection: a change of quality fails quietly, leaves nothing behind, and the world plays on', kept.canvases === 1 && kept.played > 0.2, JSON.stringify(kept));
+
   const broken = await browser.newPage();
   await broken.route(/levels-worker.*\.js/, async (route) => {
     const script = await (await route.fetch()).text();

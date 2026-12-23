@@ -15,7 +15,6 @@ import {
 import type { Craft } from '../sim/craft';
 import { clamp, smoothstep } from '../sim/math';
 import { AIR_GLSL, airUniforms, DEPTH_GLSL } from './atmosphere';
-import { frameClock } from './clock';
 import { LAYER, onLayer, type Piece, type RenderContext } from './contract';
 import { carveLoad, createSheets, crownAt, crownJet, CROWN_LIFT_DRAG, fanAt, FAN_RUN_DRAG, crownLife, crownThrow, FAN_REACH, fanJet, fly, GRAVITY, HULL, SHEET_DRAG, WIND, type Flight } from './spray-sheets';
 
@@ -341,7 +340,6 @@ export function createSpray(ctx: RenderContext): Piece {
 
   const foils = FOILS.map((name) => ctx.scene.getObjectByName(name)).filter((n): n is Object3D => n !== undefined).map(foilEdges);
 
-  const clock = frameClock();
   let cursor = 0;
   let dirtyFrom = -1;
   let dirtyTo = -1;
@@ -714,8 +712,7 @@ export function createSpray(ctx: RenderContext): Piece {
   };
 
   return {
-    update({ craft, time }) {
-      const dt = clock(time);
+    update({ craft, time, dt }) {
       now = time;
       material.uniforms.uTime!.value = time;
       if (dt === 0 && splash === 0 && launch === 0) return;

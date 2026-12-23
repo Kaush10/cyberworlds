@@ -41,7 +41,7 @@ import { createResonance } from './resonance';
 import { createSkiff } from './skiff';
 import { createSky } from './sky';
 import { createSpray } from './spray';
-import { createSurfaces, type Surfaces } from './surfaces';
+import { createSurfaces } from './surfaces';
 import { breathe, dry, linked, precompile } from './warm';
 import { createWater, type Water } from './water';
 import { createWaymarks } from './waymarks';
@@ -67,7 +67,7 @@ function honestProgress(onProgress: (ratio: number) => void) {
   };
 }
 
-export interface Stats {
+interface Stats {
   calls: number;
   triangles: number;
 }
@@ -110,7 +110,8 @@ export class Stage {
   private models = new Map<string, Model>();
   private water!: Water;
   private post!: Post;
-  private surfaces!: Surfaces;
+  /** All that this stage built, to be taken down in reverse, however far the building got. */
+  private readonly owned: { dispose(): void }[] = [];
   private exposure = 1;
 
   /** Ends with the stage, and with it every listener on its canvas. */
@@ -130,8 +131,8 @@ export class Stage {
     this.camera.layers.enableAll();
     // Present in every pass, so the light set never changes between passes and lit materials keep their programs.
     this.sun.layers.enableAll();
-    this.sun.castShadow = profile.shadow > 0;
-    this.sun.shadow.mapSize.setScalar(Math.max(profile.shadow, 1));
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.setScalar(profile.shadow);
     this.sun.shadow.camera.far = SHADOW_REACH;
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.layers.enable(SHADOW_LAYER);
@@ -177,7 +178,12 @@ export class Stage {
       },
       { signal: stage.life.signal },
     );
-    await stage.build(onProgress);
+    try {
+      await stage.build(onProgress);
+    } catch (error) {
+      stage.dispose();
+      throw error;
+    }
     return stage;
   }
 
@@ -214,20 +220,20 @@ export class Stage {
       built: new Promise((resolve) => (built = resolve)),
     };
     this.applyMood();
-    this.surfaces = createSurfaces(ctx);
+    const surfaces = this.own(createSurfaces(ctx));
     const makers: [string, () => Piece][] = [
-      ['waymarks', () => createWaymarks(ctx, this.surfaces, models.get(WAYMARK_MODEL)!)],
-      ['skiff', () => createSkiff(ctx, this.surfaces, models.get('skiff')!)],
-      ['ray', () => createRay(ctx, this.surfaces, models.get(RAY_MODEL)!)],
+      ['waymarks', () => createWaymarks(ctx, surfaces, models.get(WAYMARK_MODEL)!)],
+      ['skiff', () => createSkiff(ctx, surfaces, models.get('skiff')!)],
+      ['ray', () => createRay(ctx, surfaces, models.get(RAY_MODEL)!)],
       ['spray', () => createSpray(ctx)],
       ['air', () => createAir(ctx)],
       ['resonance', () => createResonance(ctx)],
-      ['monuments', () => createMonuments(ctx, this.surfaces, models)],
+      ['monuments', () => createMonuments(ctx, surfaces, models)],
     ];
     const pieces = makers.length + 3;
     const sky = await this.claim('sky', () => createSky(ctx));
     this.water = await this.claim('water', () => createWater(ctx));
-    this.post = createPost(ctx);
+    this.post = this.own(createPost(ctx));
     const made = new Map<string, Piece>();
     for (const [name, make] of makers) {
       if (name === 'monuments') await levelled;
@@ -240,7 +246,7 @@ export class Stage {
     const frame = { ...this.game.sample(), dt: 0 };
     const linking = this.start(frame, (r) => progress('programs', r * 0.8));
     const tiles = await land;
-    const terrain = await this.claim('land', () => createLand(ctx, this.surfaces, models.get(realm.flora.model)!, tiles));
+    const terrain = await this.claim('land', () => createLand(ctx, models.get(realm.flora.model)!, tiles));
     progress('pieces', 1);
     const [waymarks, skiff, ray, spray, air, resonance, monuments] = makers.map(([name]) => made.get(name)!);
     this.pieces = [sky, terrain, monuments!, waymarks!, skiff!, ray!, this.water, spray!, air!, resonance!];
@@ -329,10 +335,10 @@ export class Stage {
    * Marks what a piece adds to the scene with its name, so profiling can attribute every draw to its owner.
    * Each piece is made in a task of its own, so the veil keeps moving while the world is put together.
    */
-  private async claim<T>(name: string, make: () => T): Promise<T> {
+  private async claim<T extends Piece>(name: string, make: () => T): Promise<T> {
     await breathe();
     const from = this.scene.children.length;
-    const made = make();
+    const made = this.own(make());
     for (const o of this.scene.children.slice(from)) {
       o.userData.piece ??= name;
       o.traverse((node) => (node instanceof Mesh || node instanceof Points) && releaseOnUpload(node.geometry));
@@ -456,11 +462,14 @@ export class Stage {
     this.exposure = lerp(a.exposure, b.exposure, t);
   }
 
+  private own<T extends { dispose(): void }>(thing: T): T {
+    this.owned.push(thing);
+    return thing;
+  }
+
   dispose(): void {
-    for (const piece of this.pieces) piece.dispose();
+    for (const thing of this.owned.reverse()) thing.dispose();
     disposeModels(this.models);
-    this.surfaces.dispose();
-    this.post.dispose();
     this.sun.dispose();
     this.copy.mesh.material.dispose();
     this.copy.mesh.geometry.dispose();

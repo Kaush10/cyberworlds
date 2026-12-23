@@ -2,7 +2,6 @@ import { AnimationMixer, Box3, Group, Mesh, Object3D, Quaternion, Vector3, type 
 import type { Craft } from '../sim/craft';
 import { clamp, smoothstep, spring, stepSpring } from '../sim/math';
 import type { Model } from './assets';
-import { frameClock } from './clock';
 import type { Piece, RenderContext } from './contract';
 import { createCraftLight } from './craft-light';
 import { dress } from './monuments';
@@ -218,7 +217,6 @@ export function createSkiff(ctx: RenderContext, surfaces: Surfaces, model: Model
   const trails = createTrails(ctx, [sockets.tipL, sockets.tipR]);
   const swing = lantern ? createPendulum(lantern) : () => {};
   const feel = createFeel();
-  const clock = frameClock();
 
   const lean = spring(0);
   const nod = spring(0);
@@ -295,8 +293,7 @@ export function createSkiff(ctx: RenderContext, surfaces: Surfaces, model: Model
 
   return {
     update(frame) {
-      const { craft, time } = frame;
-      const dt = clock(time);
+      const { craft, time, dt } = frame;
       const speed = Math.hypot(craft.vx, craft.vz);
       rig.position.set(craft.x, craft.y, craft.z);
       rig.rotation.set(craft.pitch, craft.yaw, craft.roll);

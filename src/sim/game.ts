@@ -244,10 +244,7 @@ export class Game {
       const core = this.world.corePosition(e.index);
       this.attend(relay.reveal, relay.revealSeconds, { ...core, y: core.y + 6 * relay.at.scale });
     }
-    if (e.kind === 'gate-open') {
-      const { at, centre } = this.realm.gate;
-      this.attend({ x: at.x, y: at.y + centre * at.scale, z: at.z }, 11);
-    }
+    if (e.kind === 'gate-open') this.attend(this.world.gateCentre(), 11);
     if (e.kind === 'gate-cross') {
       const line = this.realm.gate.homeward;
       this.course.restart(this.craft, line);

@@ -11,6 +11,7 @@ import { CODA_CHORDS } from './theme';
 import { chordAtBar, gridFor, scoreSeed, type Music } from './theory';
 import { createRig, follow, smooth, withSend } from './voices';
 import { createWonders } from './wonders';
+import { clamp01 } from '../sim/math';
 
 /** The whole score running on any BaseAudioContext, realtime or offline. The caller drives `pump`. */
 export interface AudioEngine {
@@ -25,7 +26,7 @@ export interface AudioEngine {
 }
 
 /** Fixed balance between the three groups, for a settings mixer or for listening to one group alone. */
-export interface GroupTrims {
+interface GroupTrims {
   music: number;
   foley: number;
   cues: number;
@@ -63,7 +64,6 @@ const SLOWEST = 0.4;
 
 const LOOKAHEAD = 0.3;
 const FLUTE_LEAD = 0.5;
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
 /** The form the scheduler's bars are read against. A coda runs its bars, then the theme takes over from `from`. */
 interface Section {
@@ -190,6 +190,7 @@ export function createAudioEngine(ctx: BaseAudioContext, destination: AudioNode 
       music = { score, grid: gridFor(score), seed: scoreSeed(score) };
       chord = score.chords[0]!;
       section = { coda: false, from: 0 };
+      crossed = false;
       bed.setScore(score, now);
       ambience.setHarmony(score, chord, now);
       scheduler.start(now + 0.1, music.grid.bar, onBar);

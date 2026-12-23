@@ -283,8 +283,7 @@ export function createBeacons(ctx: RenderContext, clock: WakeClock): Piece {
   // Each relay: its column, and its meridian. Each stone: its chord.
   const strands = createStrands(ctx, relays.length * 2 + stoneCount, 41);
   const motes = createMotes(ctx, relays.length);
-  const gate = realm.gate;
-  const gateCentre = { x: gate.at.x, y: gate.at.y + gate.centre * gate.at.scale, z: gate.at.z };
+  const gateCentre = ctx.game.world.gateCentre();
 
   const glow: Glow = { x: 0, y: 0, z: 0, radius: 0, minPixels: 0, intensity: 0, r: 0, g: 0, b: 0 };
   const pool: Pool = {

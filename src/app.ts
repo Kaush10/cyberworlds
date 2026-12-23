@@ -63,6 +63,8 @@ export class App {
   private canWake = false;
   /** Moving the window to a screen of another density changes this without a resize event. */
   private ratio = 0;
+  /** The moment of simulated time last drawn. A new game starts its clock again. */
+  private drawn = 0;
 
   constructor(
     private readonly host: HTMLElement,
@@ -124,29 +126,26 @@ export class App {
       return this.building;
     }
     this.building = (async () => {
-      try {
-        do {
-          this.stale = false;
-          if (this.stage && this.stage.game !== this.game) {
-            this.stage.dispose();
-            this.stage = null;
-          }
-          const quality: Profile['name'] = this.settings.quality === 'auto' ? this.governor.profile : this.settings.quality;
+      do {
+        this.stale = false;
+        if (this.stage && this.stage.game !== this.game) {
+          this.stage.dispose();
+          this.stage = null;
+        }
+        const quality: Profile['name'] = this.settings.quality === 'auto' ? this.governor.profile : this.settings.quality;
+        try {
           const next = await Stage.create(this.host, this.game, quality, (r) => this.ui.loading(r), this.lost);
           if (this.stale) next.dispose();
           else this.show(next);
-        } while (this.stale);
-      } catch (error) {
-        console.error(error);
-        // Without the network a change of quality cannot be had, but the world on show needs nothing more.
-        if (this.stage) {
-          this.governor.settleFor(this.stage.profile.name);
-          return;
+        } catch (error) {
+          console.error(error);
+          if (this.stale) continue;
+          // Without the network a change of quality cannot be had, but the world on show needs nothing more.
+          if (this.stage) this.governor.settleFor(this.stage.profile.name);
+          else this.ui.failed('The world did not finish loading.', 'Check your connection and reload the page.');
         }
-        this.ui.failed('The world did not finish loading.', 'Check your connection and reload the page.');
-      } finally {
-        this.building = null;
-      }
+      } while (this.stale);
+      this.building = null;
     })();
     return this.building;
   }
@@ -237,6 +236,7 @@ export class App {
     clearSave(this.slot);
     this.resumed = false;
     this.game = new Game(this.world);
+    this.audio.setScore(this.world.score);
     this.open('none');
     void this.raise();
   }
@@ -271,13 +271,14 @@ export class App {
     const controls = this.input.read(dt);
     const running = this.panel === 'none';
     let events: readonly GameEvent[] = [];
-    const before = game.time;
     if (running) {
       events = game.advance(dt, { ...controls, pulse: controls.pulse || this.wantsPulse });
       this.wantsPulse = false;
       if (game.craft.skim > 0.9) this.moor();
     }
-    const frame = { ...game.sample(), dt: game.time - before };
+    const sample = game.sample();
+    const frame = { ...sample, dt: Math.max(sample.time - this.drawn, 0) };
+    this.drawn = sample.time;
     if (this.panel === 'photo') {
       movePhoto(this.photo, this.input.readPhoto(dt));
       const time = frame.time;
@@ -337,8 +338,7 @@ export class App {
         if (close && !state.conduits[i]) this.canWake = true;
       });
     });
-    const { gate } = game.realm;
-    mark('gate', 'gate', { x: gate.at.x, y: gate.centre, z: gate.at.z }, world.gate === 'open' || world.gate === 'crossed');
+    mark('gate', 'gate', world.gateCentre(), world.gate === 'open' || world.gate === 'crossed');
     return {
       phase: game.phase,
       phaseTime: game.phaseTime,
@@ -368,10 +368,8 @@ export class App {
         return { kind: 'conduit', index: event.lit - 1 };
       case 'relay':
         return { ...event, at: this.world.relays[event.index]!.reveal };
-      case 'gate-open': {
-        const { at, centre } = this.world.gate;
-        return { kind: 'gate-open', at: { x: at.x, y: at.y + centre * at.scale, z: at.z } };
-      }
+      case 'gate-open':
+        return { kind: 'gate-open', at: this.game.world.gateCentre() };
       default:
         return event;
     }

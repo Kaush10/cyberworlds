@@ -149,6 +149,23 @@ describe('the world speaking through the engine', () => {
     expect(ducked()).toBe(0);
   });
 
+  it('plays the sleeping realm again when a journey begins anew after the crossing', () => {
+    const played = ({ ctx, run }: ReturnType<typeof stage>) => {
+      const before = ctx.nodes.size;
+      run(60);
+      return ctx.nodes.size - before;
+    };
+    const anew = stage();
+    anew.engine.cue({ kind: 'gate-cross' });
+    anew.run(40);
+    const finale = played(anew);
+    anew.engine.setScore(SCORE);
+    anew.run(1);
+    const asleep = played(stage());
+    expect(finale).toBeGreaterThan(asleep * 2);
+    expect(played(anew)).toBeLessThan(asleep * 1.2);
+  });
+
   it('builds no calf and fewer grains when lean', () => {
     const count = (lean: boolean) => {
       const { ctx, engine, delays } = stage(lean);

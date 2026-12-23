@@ -22,8 +22,7 @@ export async function loadModels(names: Iterable<string>, onProgress: (ratio: nu
       onProgress(++done / wanted.length);
       return [name, { scene: gltf.scene, clips: gltf.animations }] as const;
     }),
-  );
-  draco.dispose();
+  ).finally(() => draco.dispose());
   return new Map(entries);
 }
 

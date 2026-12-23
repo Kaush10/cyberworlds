@@ -5,7 +5,7 @@ import { clamp, damp, type Vec3 } from './math';
 export type RelayPhase = 'dormant' | 'awakening' | 'awake';
 export type GatePhase = 'sealed' | 'opening' | 'open' | 'crossed';
 
-export interface RelayState {
+interface RelayState {
   phase: RelayPhase;
   /** Which tuning stones have answered. */
   conduits: boolean[];
@@ -87,6 +87,12 @@ export class World {
   /** Whether a structure stirs. The whole realm's structures wait for its gate to begin opening, after the last bloom. */
   private wakesFor(gate: Gate): boolean {
     return gate === 'all' ? this.gate !== 'sealed' : this.isOpen(gate);
+  }
+
+  /** The middle of the gate's ring. */
+  gateCentre(): Vec3 {
+    const { at, centre } = this.realm.gate;
+    return { x: at.x, y: at.y + centre * at.scale, z: at.z };
   }
 
   corePosition(index: number): Vec3 {
