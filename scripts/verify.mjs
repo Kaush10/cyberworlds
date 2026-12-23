@@ -374,10 +374,11 @@ const trouble = async () => {
       await app.raise();
     }
     const from = app.game.time;
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    const giveUp = performance.now() + 5000;
+    while (app.game.time - from < 0.2 && performance.now() < giveUp) await new Promise(requestAnimationFrame);
     return { canvases: document.querySelectorAll('canvas').length, played: app.game.time - from, quality: app.stage.profile.name };
   });
-  check('a lost connection: a change of quality fails quietly, leaves nothing behind, and the world plays on', kept.canvases === 1 && kept.played > 0.2, JSON.stringify(kept));
+  check('a lost connection: a change of quality fails quietly, leaves nothing behind, and the world plays on', kept.canvases === 1 && kept.played >= 0.2, JSON.stringify(kept));
 
   const broken = await browser.newPage();
   await broken.route(/levels-worker.*\.js/, async (route) => {
