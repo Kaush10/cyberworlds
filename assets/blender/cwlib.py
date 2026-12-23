@@ -18,6 +18,7 @@ from pathlib import Path
 import bmesh
 import bpy
 import numpy as np
+import tidescript
 from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -231,6 +232,42 @@ def crystal(radius, height, mat="crystal", sides=6, waist=0.35, jitter=0.12, nam
 
 
 # ---------------------------------------------------------------- editing
+
+
+def glyph(sign, origin, right, up, normal, size, proud=0.03, sink=0.1, rng=None, wear=0.0):
+    """One sign of the tide-readers' script (see tidescript.py) as inlaid solids, for an accumulator: (verts, faces).
+    Its cell's (u, v) lands at origin + right * u * size + up * v * size, standing `proud` out along `normal` and
+    reaching `sink` back into the stone. With `rng`, each stroke is worn away with probability `wear`."""
+    o, r, u, n = Vector(origin), Vector(right), Vector(up), Vector(normal)
+    lines, dots = tidescript.glyph(sign)
+    if rng is not None and wear > 0:
+        lines, dots = tidescript.worn(rng, lines, dots, wear)
+    verts, faces = [], []
+
+    def at(a, b):
+        return o + r * (a * size) + u * (b * size)
+
+    def solid(rim):
+        """A prism over a loop of points on the face, an outlined stroke or a dot, open at the back where the stone hides it."""
+        base, k = len(verts), len(rim)
+        verts.extend([p + n * proud for p in rim] + [p - n * sink for p in rim])
+        faces.append(tuple(range(base, base + k)))
+        faces.extend((base + i, base + k + i, base + k + (i + 1) % k, base + (i + 1) % k) for i in range(k))
+
+    for line in lines:
+        left, right_side = [], []
+        for i, (a, b, w) in enumerate(line):
+            pa, pb = line[max(i - 1, 0)], line[min(i + 1, len(line) - 1)]
+            ta, tb = pb[0] - pa[0], pb[1] - pa[1]
+            length = math.hypot(ta, tb) or 1.0
+            ca, cb = -tb / length * w, ta / length * w
+            left.append(at(a + ca, b + cb))
+            right_side.append(at(a - ca, b - cb))
+        solid(left + right_side[::-1])
+    for a, b, radius in dots:
+        sides = 8 if radius * size > 0.04 else 6
+        solid([at(a + radius * math.cos(TAU * i / sides), b + radius * math.sin(TAU * i / sides)) for i in range(sides)])
+    return verts, faces
 
 
 def place(obj, at=(0, 0, 0), rot=(0, 0, 0), scale=1.0):

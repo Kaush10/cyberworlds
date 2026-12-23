@@ -139,27 +139,43 @@ float cwTide(inout CwSurface s, CwIn i) {
 }
 #endif
 
-#ifdef CW_STONE
-/** Fitted ashlar: long courses of blocks, each a little different, under veins, sun and rain. */
-void cwStone(inout CwSurface s, CwIn i) {
+#if defined(CW_STONE) || defined(CW_BASALT)
+/** Where a point lies in fitted ashlar, laid on whichever object plane the face is closest to. */
+struct CwCourse {
+  vec2 f;      // face coordinates in metres
+  float d;     // metres to the nearest joint
+  float fy;    // 0 at the block's bed, 1 at its head
+  float block; // random per block, 0..1
+};
+
+/** Pseudo-isodomic courses: rows come in pairs, one tall and one short, split differently in every pair. */
+CwCourse cwCourse(CwIn i, float course) {
   vec3 an = abs(i.on);
   bool top = an.y > max(an.x, an.z);
   vec2 f = top ? i.p.xz : vec2(an.x > an.z ? i.p.z : i.p.x, i.p.y);
-  // Pseudo-isodomic courses: rows come in pairs, one tall and one short, split differently in every pair.
-  float pairF = f.y / (2.0 * CW_COURSE);
+  float plane = top ? 7.0 : 3.0;
+  float pairF = f.y / (2.0 * course);
   float pair = floor(pairF);
-  float split = 2.0 * CW_COURSE * (0.36 + 0.28 * cwHash(vec3(pair, top ? 7.0 : 3.0, 1.0)));
-  float local = (pairF - pair) * 2.0 * CW_COURSE;
+  float split = 2.0 * course * (0.36 + 0.28 * cwHash(vec3(pair, plane, 1.0)));
+  float local = (pairF - pair) * 2.0 * course;
   bool upper = local > split;
-  float height = upper ? 2.0 * CW_COURSE - split : split;
+  float height = upper ? 2.0 * course - split : split;
   float fy = (upper ? local - split : local) / height;
   float row = pair * 2.0 + (upper ? 1.0 : 0.0);
-  float seed = cwHash(vec3(row, top ? 7.0 : 3.0, 2.0));
-  float len = CW_COURSE * (1.6 + 1.8 * seed);
+  float seed = cwHash(vec3(row, plane, 2.0));
+  float len = course * (1.6 + 1.8 * seed);
   float colF = f.x / len + seed * 5.0;
   float fx = fract(colF);
-  float d = min(min(fx, 1.0 - fx) * len, min(fy, 1.0 - fy) * height);
-  float block = (cwHash(vec3(row, floor(colF), top ? 5.0 : 9.0)) - 0.5) * cwShow(i.fp, CW_COURSE * 0.35);
+  return CwCourse(f, min(min(fx, 1.0 - fx) * len, min(fy, 1.0 - fy) * height), fy, cwHash(vec3(row, floor(colF), top ? 5.0 : 9.0)));
+}
+#endif
+
+#ifdef CW_STONE
+/** Fitted ashlar: long courses of blocks, each a little different, under veins, sun and rain. */
+void cwStone(inout CwSurface s, CwIn i) {
+  CwCourse k = cwCourse(i, CW_COURSE);
+  float d = k.d;
+  float block = (k.block - 0.5) * cwShow(i.fp, CW_COURSE * 0.35);
   float joint = cwLine(d, 0.008, i.fp, CW_COURSE);
 
   vec3 c = diffuse * (1.0 + (i.tone - 0.5) * 0.1) * (0.9 + 0.2 * i.n1.r);
@@ -180,8 +196,8 @@ void cwStone(inout CwSurface s, CwIn i) {
   float up = saturate(i.nW.y);
   c = mix(c, vec3(dot(c, vec3(0.333))) * 1.15, smoothstep(0.5, 0.95, up) * CW_BLEACH);
   #ifndef CW_LOW
-  float drip = texture(uNoise, vec2(f.x * 0.13, i.p.y * 0.006)).g;
-  c *= 1.0 - CW_STREAK * smoothstep(0.52, 0.8, drip) * (1.0 - abs(i.nW.y)) * (0.55 + 0.45 * fy);
+  float drip = texture(uNoise, vec2(k.f.x * 0.13, i.p.y * 0.006)).g;
+  c *= 1.0 - CW_STREAK * smoothstep(0.52, 0.8, drip) * (1.0 - abs(i.nW.y)) * (0.55 + 0.45 * k.fy);
   #endif
   c *= 1.0 - 0.3 * joint;
   float lichen = smoothstep(0.6, 0.68, i.n1.g + up * 0.25 + (i.n2.a - 0.5) * 0.2) * smoothstep(0.2, 0.6, up + 0.25);
@@ -198,35 +214,35 @@ void cwStone(inout CwSurface s, CwIn i) {
 #endif
 
 #ifdef CW_BASALT
-/** Columnar basalt: hexagonal columns a metre across with cross joints, honed where worn, faintly sparkling. */
+/**
+ * Dressed basalt laid in courses and worn by the sea: every block its own cool grey, its arrises rubbed pale and
+ * chipped, its joints dark, its face pitted. The blocks carry from far off; arris and joint join them up close.
+ */
 void cwBasalt(inout CwSurface s, CwIn i) {
-  const vec2 k = vec2(1.0, 1.7320508);
-  vec2 q = i.p.xz / CW_COLUMN;
-  vec2 a = mod(q, k) - 0.5 * k;
-  vec2 b = mod(q - 0.5 * k, k) - 0.5 * k;
-  vec2 h = dot(a, a) < dot(b, b) ? a : b;
-  vec2 id = q - h;
-  vec2 ah = abs(h);
-  float side = (0.5 - max(dot(ah, vec2(0.5, 0.8660254)), ah.x)) * CW_COLUMN;
-  float cs = cwHash(vec3(id, 2.3));
-  float seg = 2.2 + 3.0 * cs;
-  float sy = i.p.y / seg + cs * 5.0;
-  float fy = fract(sy);
-  float d = min(side, min(fy, 1.0 - fy) * seg);
-  float show = cwShow(i.fp, CW_COLUMN * 0.4);
-  float joint = cwLine(d, 0.006, i.fp, CW_COLUMN) * 0.5;
-  float ss = cwHash(vec3(id, floor(sy)));
+  CwCourse k = cwCourse(i, CW_COURSE);
+  // Each block was cut from its own column: lighter or darker, a little bluer or a little browner.
+  float block = (k.block - 0.5) * cwShow(i.fp, CW_COURSE * 2.0);
+  float hue = (fract(k.block * 7.31) - 0.5) * cwShow(i.fp, CW_COURSE * 2.0);
+  vec3 c = diffuse * (1.0 + block * 0.5 + (i.tone - 0.5) * 0.12) * (1.0 + hue * vec3(0.1, 0.0, -0.12));
+  c *= (0.86 + 0.28 * i.n1.r) * (0.9 + 0.2 * i.n2.g);
+  // Fine vesicles: a scatter of pits that hold shadow and water.
+  float pit = smoothstep(0.72, 0.8, i.n2.a) * cwShow(i.fp, 0.02);
+  c *= 1.0 - 0.35 * pit;
 
-  vec3 c = diffuse * (1.0 + ((cs - 0.5) * 0.3 + (ss - 0.5) * 0.12) * show + (i.tone - 0.5) * 0.12);
-  c *= (0.92 + 0.16 * i.n2.g) * (0.88 + 0.24 * i.n1.r) * (0.94 + 0.12 * i.n2.a);
-  float polish = smoothstep(0.4, 1.0, i.edge) * (0.7 + 0.3 * i.n1.g);
-  c *= mix(1.0, 0.78, polish) * mix(0.75, 1.0, i.ao);
-  c *= 1.0 - 0.5 * joint;
+  // The sea has rounded each block's arrises and rubbed them pale; here and there a chip has broken off.
+  float arris = cwLine(k.d, 0.055, i.fp, CW_COURSE) * mix(0.15, 1.0, smoothstep(0.35, 0.75, i.n2.r * 0.6 + i.n1.g * 0.4));
+  float chip = smoothstep(0.62, 0.7, i.n2.b + (i.n1.g - 0.5) * 0.4) * (1.0 - smoothstep(0.04, 0.16, k.d)) * cwShow(i.fp, 0.03);
+  float joint = cwLine(k.d, 0.016, i.fp, CW_COURSE);
+  float worn = max(max(arris * 0.6, chip), smoothstep(0.35, 0.9, i.edge) * (0.6 + 0.4 * i.n1.g));
+  c = mix(c, uTint * (0.85 + 0.3 * i.n2.r), worn * 0.55);
+  c *= mix(0.72, 1.0, i.ao) * mix(1.0, 0.6, i.hollow);
+  c *= 1.0 - 0.8 * joint;
 
   s.albedo = c;
-  s.rough = mix(0.58, 0.36, polish) + (i.n2.r - 0.5) * 0.08;
+  s.rough = mix(0.6, 0.38, worn) + (i.n2.r - 0.5) * 0.1 + pit * 0.2;
   s.metal = 0.0;
-  s.height = -0.002 * (1.0 - smoothstep(0.0, 0.03, d)) * show + (i.n2.a - 0.5) * 0.0015 * cwShow(i.fp, 0.008);
+  // Pillowed faces: each block falls away toward its joints, so a raking light finds the courses.
+  s.height = -0.03 * pow(1.0 - smoothstep(0.0, 0.12, k.d), 2.0) * cwShow(i.fp, 0.06) - 0.004 * pit + (i.n2.a - 0.5) * 0.0015 * cwShow(i.fp, 0.008);
   float wet = cwTide(s, i);
   #ifndef CW_LOW
   s.glint = smoothstep(0.8, 0.9, i.n2.a) * cwShow(i.fp, 0.012) * (1.0 - wet) * 5.0;

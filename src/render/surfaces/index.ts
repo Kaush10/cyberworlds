@@ -34,7 +34,7 @@ type Kind = 'STONE' | 'BASALT' | 'METAL' | 'VERDIGRIS' | 'CERAMIC' | 'LACQUER' |
 interface Look {
   kind: Kind;
   color: number;
-  /** Second colour: veins, patina, crackle, chipped-through metal or refracted tint, by kind. */
+  /** Second colour: veins, patina, crackle, chipped-through metal, sea-worn arrises or refracted tint, by kind. */
   tint: number;
   emissive?: number;
   /** Shader constants for the kind, see glsl.ts. */
@@ -50,7 +50,7 @@ const LOOK: Record<Slot, Look> = {
     tint: 0x8a7a68,
     params: { COURSE: 1.5, BLEACH: 0.25, STREAK: 0.3, SSS: 0.35, WEATHERED: 1 },
   },
-  basalt: { kind: 'BASALT', color: 0x434852, tint: 0x434852, params: { COLUMN: 1.05 } },
+  basalt: { kind: 'BASALT', color: 0x626975, tint: 0x9aa1a8, params: { COURSE: 1.3 } },
   bronze: { kind: 'METAL', color: 0xb5835a, tint: 0x4f8f7a, params: { PATINA: 1, OXIDE: 1, ROUGH: 0.42 } },
   brass: { kind: 'METAL', color: 0xdcaa58, tint: 0x6f9a78, params: { PATINA: 0.5, OXIDE: 0.35, ROUGH: 0.3 } },
   verdigris: { kind: 'VERDIGRIS', color: 0x3f7566, tint: 0x86b09a },
