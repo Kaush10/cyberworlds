@@ -389,6 +389,9 @@ void main() {
   vec2 wakeUv = (vRest - uWakeOrigin.xy) / uWakeOrigin.z + 0.5;
   vec4 wake = all(greaterThan(wakeUv, vec2(0.0))) && all(lessThan(wakeUv, vec2(1.0))) ? texture(uWake, wakeUv) : vec4(0.0);
   slope += wake.xy;
+  // Behind the hull the water still boils, too finely to draw: its furrows would otherwise mirror the wings as long smooth
+  // bands curling after the skiff.
+  variance += 0.03 * smoothstep(0.0, 0.4, wake.z + wake.w) + 0.3 * dot(wake.xy, wake.xy);
 
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
   // A normal that swings across a pixel widens the lobe by as much: a crest thinner than a pixel then glints as one soft
