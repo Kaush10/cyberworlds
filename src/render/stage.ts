@@ -1,0 +1,264 @@
+import {
+  Color,
+  DepthTexture,
+  FloatType,
+  HalfFloatType,
+  Mesh,
+  NoToneMapping,
+  OrthographicCamera,
+  PerspectiveCamera,
+  PlaneGeometry,
+  Scene,
+  ShaderMaterial,
+  Vector2,
+  Vector3,
+  Vector4,
+  WebGLRenderer,
+  WebGLRenderTarget,
+} from 'three';
+import { SunLight } from 'three/addons/lights/SunLight.js';
+import { RELAY_MODEL } from '../realms/relay';
+import type { Mood, Rgb } from '../realms/types';
+import type { Game, GameEvent } from '../sim/game';
+import { lerp, smoothstep } from '../sim/math';
+import { PULSE_RANGE } from '../sim/world';
+import { createAir } from './air';
+import { loadModels } from './assets';
+import { LAYER, PROFILES, type Piece, type Profile, type RenderContext, type RenderFrame, type Shared } from './contract';
+import { createLand } from './land';
+import { createMonuments } from './monuments';
+import { createPost, type Post } from './post';
+import { createResonance } from './resonance';
+import { createSkiff } from './skiff';
+import { createSky } from './sky';
+import { createSpray } from './spray';
+import { createSurfaces, type Surfaces } from './surfaces';
+import { createWater, type Water } from './water';
+
+const NEAR = 0.6;
+const FAR = 9000;
+const SHADOW_REACH = 950;
+
+export interface Stats {
+  calls: number;
+  triangles: number;
+}
+
+const newShared = (): Shared => ({
+  uTime: { value: 0 },
+  uSunDir: { value: new Vector3(0, 1, 0) },
+  uSunColor: { value: new Color() },
+  uZenith: { value: new Color() },
+  uMid: { value: new Color() },
+  uHorizon: { value: new Color() },
+  uFog: { value: 0 },
+  uFogHeight: { value: 100 },
+  uCloud: { value: 0 },
+  uWaterDeep: { value: new Color() },
+  uWaterShallow: { value: new Color() },
+  uAwaken: { value: 0 },
+  uCraftPos: { value: new Vector3() },
+  uCraftVel: { value: new Vector3() },
+  uSkim: { value: 1 },
+  uPulse: { value: new Vector4(0, 0, 0, -1) },
+  uResolution: { value: new Vector2(1, 1) },
+  uSceneColor: { value: null },
+  uSceneDepth: { value: null },
+  uClip: { value: new Vector2(NEAR, FAR) },
+});
+
+/** Owns the renderer, the pass order and the shared uniforms. Visuals live in their own pieces. */
+export class Stage {
+  readonly stats: Stats = { calls: 0, triangles: 0 };
+  private readonly scene = new Scene();
+  private readonly camera = new PerspectiveCamera(58, 1, NEAR, FAR);
+  private readonly shared = newShared();
+  private readonly sun = new SunLight(0xffffff, 1);
+  private readonly opaque: WebGLRenderTarget;
+  private readonly main: WebGLRenderTarget;
+  private readonly copy: { scene: Scene; camera: OrthographicCamera; material: ShaderMaterial };
+  private pieces: Piece[] = [];
+  private water!: Water;
+  private post!: Post;
+  private surfaces!: Surfaces;
+  private exposure = 1;
+
+  private constructor(
+    private readonly renderer: WebGLRenderer,
+    private readonly game: Game,
+    readonly profile: Profile,
+  ) {
+    const target = (samples: number) =>
+      new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples, depthTexture: new DepthTexture(1, 1, FloatType) });
+    this.opaque = target(profile.msaa);
+    this.main = target(0);
+    this.shared.uSceneColor.value = this.opaque.texture;
+    this.shared.uSceneDepth.value = this.opaque.depthTexture;
+    this.camera.layers.enableAll();
+    this.sun.castShadow = profile.shadow > 0;
+    this.sun.shadow.mapSize.setScalar(Math.max(profile.shadow, 1));
+    this.sun.shadow.camera.far = SHADOW_REACH;
+    this.sun.shadow.camera.near = 1;
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.35;
+    this.sun.shadow.radius = 2.2;
+    this.scene.add(this.sun);
+    const material = new ShaderMaterial({
+      depthFunc: 1,
+      uniforms: { uSceneColor: this.shared.uSceneColor, uSceneDepth: this.shared.uSceneDepth },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: /* glsl */ `
+        varying vec2 vUv;
+        uniform sampler2D uSceneColor;
+        uniform sampler2D uSceneDepth;
+        void main() {
+          gl_FragColor = texture(uSceneColor, vUv);
+          gl_FragDepth = texture(uSceneDepth, vUv).r;
+        }`,
+    });
+    this.copy = { scene: new Scene().add(new Mesh(new PlaneGeometry(2, 2), material)), camera: new OrthographicCamera(), material };
+  }
+
+  static async create(canvas: HTMLCanvasElement, game: Game, quality: Profile['name'], onProgress: (ratio: number) => void): Promise<Stage> {
+    const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false });
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.info.autoReset = false;
+    const stage = new Stage(renderer, game, PROFILES[quality]);
+    await stage.build(onProgress);
+    return stage;
+  }
+
+  private async build(onProgress: (ratio: number) => void): Promise<void> {
+    const { realm } = this.game;
+    const models = await loadModels(['skiff', RELAY_MODEL, realm.flora.model, ...realm.structures.map((s) => s.model)], (r) => onProgress(r * 0.6));
+    const ctx: RenderContext = {
+      renderer: this.renderer,
+      scene: this.scene,
+      camera: this.camera,
+      sun: this.sun,
+      shared: this.shared,
+      profile: this.profile,
+      realm,
+      game: this.game,
+    };
+    this.applyMood();
+    this.surfaces = createSurfaces(ctx);
+    const sky = createSky(ctx);
+    this.water = createWater(ctx);
+    this.post = createPost(ctx);
+    this.pieces = [
+      sky,
+      createLand(ctx, this.surfaces, models.get(realm.flora.model)!),
+      createMonuments(ctx, this.surfaces, models),
+      createSkiff(ctx, this.surfaces, models.get('skiff')!),
+      this.water,
+      createSpray(ctx),
+      createAir(ctx),
+      createResonance(ctx),
+    ];
+    await sky.prepare((r) => onProgress(0.6 + r * 0.35));
+    this.renderer.compile(this.scene, this.camera);
+    onProgress(1);
+  }
+
+  resize(width: number, height: number, pixelRatio: number): void {
+    const ratio = Math.min(pixelRatio, this.profile.pixelRatio) * this.scale;
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(width, height, false);
+    const w = Math.max(1, Math.floor(width * ratio));
+    const h = Math.max(1, Math.floor(height * ratio));
+    this.opaque.setSize(w, h);
+    this.main.setSize(w, h);
+    this.post.setSize(w, h);
+    this.shared.uResolution.value.set(w, h);
+    this.camera.aspect = width / height;
+  }
+
+  /** Extra resolution factor, driven by the adaptive scaler. */
+  scale = 1;
+
+  event(event: GameEvent): void {
+    for (const piece of this.pieces) piece.event?.(event);
+  }
+
+  render(frame: RenderFrame): void {
+    const { renderer, scene, camera, shared } = this;
+    const { view, craft } = frame;
+    camera.position.set(view.position.x, view.position.y, view.position.z);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(view.look.x, view.look.y, view.look.z);
+    camera.rotateZ(view.roll);
+    // A tall window keeps the horizontal view a wide one would have had.
+    const tan = Math.tan((view.fov * Math.PI) / 360) * Math.max(1, 1.05 / camera.aspect);
+    camera.fov = Math.min((Math.atan(tan) * 360) / Math.PI, 88);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+
+    shared.uTime.value = frame.time;
+    shared.uCraftPos.value.set(craft.x, craft.y, craft.z);
+    shared.uCraftVel.value.set(craft.vx, craft.vy, craft.vz);
+    shared.uSkim.value = craft.skim;
+    const pulse = this.game.world.pulse;
+    if (pulse && pulse.reach < PULSE_RANGE) shared.uPulse.value.set(pulse.x, pulse.y, pulse.z, pulse.reach);
+    else shared.uPulse.value.w = -1;
+    this.applyMood();
+    for (const piece of this.pieces) piece.update(frame);
+
+    renderer.info.reset();
+    renderer.toneMapping = NoToneMapping;
+    renderer.autoClear = true;
+    camera.layers.set(LAYER.opaque);
+    renderer.shadowMap.needsUpdate = true;
+    renderer.setRenderTarget(this.opaque);
+    renderer.render(scene, camera);
+    this.water.reflect(camera);
+
+    renderer.setRenderTarget(this.main);
+    renderer.render(this.copy.scene, this.copy.camera);
+    renderer.autoClear = false;
+    camera.layers.set(LAYER.sea);
+    renderer.render(scene, camera);
+    camera.layers.set(LAYER.fx);
+    renderer.render(scene, camera);
+    renderer.autoClear = true;
+    renderer.toneMappingExposure = this.exposure;
+    this.post.render(this.main.texture, this.main.depthTexture!);
+    this.stats.calls = renderer.info.render.calls;
+    this.stats.triangles = renderer.info.render.triangles;
+  }
+
+  /** Blends the realm's two lighting states by how awake it is. */
+  private applyMood(): void {
+    const { dormant: a, awake: b, sun } = this.game.realm;
+    const t = smoothstep(0, 1, this.game.world.awaken);
+    const s = this.shared;
+    const mix = (key: { [K in keyof Mood]: Mood[K] extends Rgb ? K : never }[keyof Mood], out: Color) =>
+      out.setRGB(lerp(a[key][0], b[key][0], t), lerp(a[key][1], b[key][1], t), lerp(a[key][2], b[key][2], t));
+    s.uAwaken.value = this.game.world.awaken;
+    s.uSunDir.value.set(sun.x, sun.y, sun.z).normalize();
+    mix('sun', this.sun.color);
+    this.sun.intensity = lerp(a.sunIntensity, b.sunIntensity, t);
+    s.uSunColor.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
+    this.sun.position.copy(s.uSunDir.value);
+    mix('zenith', s.uZenith.value);
+    mix('mid', s.uMid.value);
+    mix('horizon', s.uHorizon.value);
+    mix('waterDeep', s.uWaterDeep.value);
+    mix('waterShallow', s.uWaterShallow.value);
+    s.uFog.value = lerp(a.fog, b.fog, t);
+    s.uFogHeight.value = lerp(a.fogHeight, b.fogHeight, t);
+    s.uCloud.value = lerp(a.cloud, b.cloud, t);
+    this.scene.environmentIntensity = lerp(a.ambient, b.ambient, t);
+    this.exposure = lerp(a.exposure, b.exposure, t);
+  }
+
+  dispose(): void {
+    for (const piece of this.pieces) piece.dispose();
+    this.surfaces.dispose();
+    this.post.dispose();
+    this.opaque.dispose();
+    this.main.dispose();
+    this.renderer.dispose();
+  }
+}

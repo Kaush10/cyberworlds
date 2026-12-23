@@ -31,6 +31,8 @@ export interface Frame {
   time: number;
 }
 
+export const controlsAtRest = (): Controls => ({ steer: 0, throttle: 0, ascend: 0, dive: 0, pulse: false, look: { yaw: 0, pitch: 0 } });
+
 const IDLE: Intent = { steer: 0, throttle: 0, ascend: 0, dive: 0 };
 
 const blendCraft = (a: Craft, b: Craft, t: number, out: Craft): Craft => {
@@ -53,7 +55,7 @@ export class Game {
   /** Seconds since the current phase began. */
   phaseTime = 0;
   private readonly events: GameEvent[] = [];
-  private readonly camera: ChaseCamera;
+  private camera: ChaseCamera;
   private readonly previousCraft: Craft;
   private readonly previousView = newView();
   private readonly view = newView();
@@ -61,6 +63,9 @@ export class Game {
   private readonly frame: Frame;
   private readonly stone = newHit();
   private debt = 0;
+  private pendingPulse = false;
+  /** Overrides the camera while set. */
+  pinned: View | null = null;
 
   constructor(
     readonly realm: RealmDefinition,
@@ -86,6 +91,14 @@ export class Game {
     if (this.phase === 'title') this.enter('departing');
   }
 
+  /** Settles the camera and interpolation after the craft has been moved by hand. */
+  recentre(): void {
+    this.camera = new ChaseCamera(this.craft);
+    for (let i = 0; i < 360; i++) this.stepCamera({ yaw: 0, pitch: 0 }, STEP);
+    Object.assign(this.previousCraft, this.craft);
+    copyView(this.view, this.previousView);
+  }
+
   /** Leaves the epilogue and hands the craft back. */
   sailOn(): void {
     if (this.phase === 'epilogue') this.enter('playing');
@@ -109,12 +122,12 @@ export class Game {
   sample(): Frame {
     const t = this.debt / STEP;
     blendCraft(this.previousCraft, this.craft, t, this.frame.craft);
-    blendView(this.previousView, this.view, t, this.frame.view);
+    if (this.pinned) copyView(this.pinned, this.frame.view);
+    else blendView(this.previousView, this.view, t, this.frame.view);
     this.frame.time = this.time - (1 - t) * STEP;
     return this.frame;
   }
 
-  private pendingPulse = false;
   private readonly emit = (e: GameEvent): void => {
     this.events.push(e);
     if (e.kind === 'relay') this.attend(this.realm.relays[e.index]!.reveal, 7.5);

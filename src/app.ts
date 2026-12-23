@@ -1,0 +1,315 @@
+import { createAudioDirector } from './audio/director';
+import { createInput } from './input';
+import type { Command } from './input/contract';
+import { REALMS, realmEntry } from './realms/registry';
+import type { RealmDefinition, RealmId } from './realms/types';
+import type { Profile } from './render/contract';
+import { FrameGovernor } from './render/governor';
+import { Stage } from './render/stage';
+import { newView } from './sim/camera';
+import { Game, type GameEvent } from './sim/game';
+import { clamp, wrapAngle } from './sim/math';
+import { movePhoto, photoRigFrom, photoView, type PhotoRig } from './sim/photo';
+import { clearSave, DEFAULT_SETTINGS, readSave, writeSave, type Save, type SaveSlot, type Settings } from './sim/save';
+import { PULSE_RANGE } from './sim/world';
+import { createInterface } from './ui';
+import type { Bearing, Panel, UiState } from './ui/contract';
+
+const AUTOSAVE_SECONDS = 5;
+
+/** Storage can be blocked outright. The journey then lasts as long as the tab. */
+function openSlot(): SaveSlot {
+  try {
+    const probe = 'cyberworlds.probe';
+    localStorage.setItem(probe, '1');
+    localStorage.removeItem(probe);
+    return localStorage;
+  } catch {
+    const memory = new Map<string, string>();
+    return { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => void memory.set(k, v), removeItem: (k) => void memory.delete(k) };
+  }
+}
+
+/** Joins the deterministic game to the screen, the speakers, the devices and the save slot. */
+export class App {
+  game: Game;
+  panel: Panel = 'none';
+  settings: Settings;
+  private stage: Stage | null = null;
+  private readonly slot = openSlot();
+  private readonly audio = createAudioDirector();
+  private readonly input;
+  private readonly ui;
+  private readonly governor = new FrameGovernor();
+  private readonly photo: PhotoRig = { yaw: 0, pitch: 0.2, distance: 14, lens: 50, lift: 1 };
+  private readonly photoFrame = newView();
+  private resumed: boolean;
+  private wantsPulse = false;
+  private wantsShutter = false;
+  private sinceSave = 0;
+  private last = 0;
+  private world: RealmDefinition;
+  private readonly bearings: Bearing[] = [];
+  private canWake = false;
+
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    overlay: HTMLElement,
+  ) {
+    const save = readSave(this.slot);
+    this.settings = save?.settings ?? { ...DEFAULT_SETTINGS };
+    const entry = save && REALMS.find((r) => r.id === save.realm);
+    this.world = entry?.world ?? REALMS[0]!.world!;
+    this.resumed = Boolean(save && entry?.world && save.progress.relays.some((r) => r.awake || r.conduits.some(Boolean)));
+    this.game = new Game(this.world, this.resumed ? save! : undefined);
+    this.ui = createInterface(overlay, {
+      begin: () => this.begin(),
+      open: (panel) => this.open(panel),
+      travel: (id) => this.travel(id),
+      restart: () => this.restart(),
+      sailOn: () => this.game.sailOn(),
+      setQuality: (quality) => {
+        this.settings = { ...this.settings, quality };
+        this.save();
+        void this.raise();
+      },
+      setVolume: (volume) => {
+        this.settings = { ...this.settings, volume };
+        this.audio.setVolume(volume);
+        this.save();
+      },
+      shutter: () => (this.wantsShutter = true),
+    });
+    this.input = createInput(canvas, (c) => this.command(c));
+    this.audio.setVolume(this.settings.volume);
+    this.audio.setScore(this.world.score);
+    addEventListener('resize', () => this.resize());
+    addEventListener('pagehide', () => this.save());
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.save();
+      this.ui.failed('The light went out.', 'Your graphics driver stopped responding. Reload to pick up where you left off.');
+    });
+  }
+
+  async start(): Promise<void> {
+    await this.raise();
+    this.last = performance.now();
+    requestAnimationFrame(this.tick);
+  }
+
+  /** Builds the stage for the current realm and quality, replacing any earlier one. */
+  private async raise(): Promise<void> {
+    const previous = this.stage;
+    this.stage = null;
+    previous?.dispose();
+    const quality: Profile['name'] = this.settings.quality === 'auto' ? this.governor.profile : this.settings.quality;
+    this.stage = await Stage.create(this.canvas, this.game, quality, (r) => this.ui.loading(r));
+    this.resize();
+  }
+
+  private resize(): void {
+    this.stage?.resize(innerWidth, innerHeight, devicePixelRatio);
+  }
+
+  private begin(): void {
+    void this.audio.unlock();
+    if (this.stage) this.game.begin();
+  }
+
+  private open(panel: Panel): void {
+    if (this.game.phase === 'title' && panel === 'photo') return;
+    if (panel === 'photo') Object.assign(this.photo, photoRigFrom(this.game.sample().view, this.game.craft));
+    this.panel = panel;
+  }
+
+  private command(command: Command): void {
+    void this.audio.unlock();
+    const toggle = (panel: Panel) => this.open(this.panel === panel ? 'none' : panel);
+    switch (command) {
+      case 'pulse':
+        if (this.panel === 'none' && this.game.phase !== 'title') this.wantsPulse = true;
+        else this.command('begin');
+        break;
+      case 'photo':
+        toggle('photo');
+        break;
+      case 'atlas':
+        toggle('atlas');
+        break;
+      case 'codex':
+        toggle('codex');
+        break;
+      case 'menu':
+        this.open(this.panel === 'none' ? 'menu' : 'none');
+        break;
+      case 'begin':
+        if (this.panel === 'none') this.begin();
+        break;
+    }
+  }
+
+  private travel(id: RealmId): void {
+    const entry = realmEntry(id);
+    if (!entry.world) return;
+    this.open('none');
+    if (entry.world !== this.world) {
+      this.world = entry.world;
+      this.game = new Game(this.world);
+      this.audio.setScore(this.world.score);
+      void this.raise();
+    }
+    this.game.begin();
+  }
+
+  private restart(): void {
+    clearSave(this.slot);
+    this.resumed = false;
+    this.game = new Game(this.world);
+    this.open('none');
+    void this.raise();
+  }
+
+  private save(): void {
+    const { x, y, z, yaw } = this.game.craft;
+    const save: Save = { version: 1, realm: this.world.id, progress: this.game.world.progress(), craft: { x, y, z, yaw }, settings: this.settings };
+    writeSave(this.slot, save);
+    this.sinceSave = 0;
+  }
+
+  private readonly tick = (now: number): void => {
+    requestAnimationFrame(this.tick);
+    const dt = Math.min((now - this.last) / 1000, 0.25);
+    this.last = now;
+    const { stage, game } = this;
+    if (!stage) return;
+
+    const controls = this.input.read(dt);
+    const running = this.panel === 'none';
+    let events: readonly GameEvent[] = [];
+    const before = game.time;
+    if (running) {
+      events = game.advance(dt, { ...controls, pulse: controls.pulse || this.wantsPulse });
+      this.wantsPulse = false;
+    }
+    const frame = { ...game.sample(), dt: game.time - before };
+    if (this.panel === 'photo') {
+      movePhoto(this.photo, this.input.readPhoto(dt));
+      const time = frame.time;
+      frame.view = photoView(this.photo, frame.craft, (x, z) => Math.max(game.sea.height(x, z, time), game.realm.ground(x, z)), this.photoFrame);
+    }
+
+    const state = this.describe(frame.view);
+    for (const event of events) {
+      stage.event(event);
+      this.ui.event(event, state);
+      this.sound(event);
+    }
+    stage.render(frame);
+    if (this.wantsShutter) this.capture();
+    this.ui.update(state);
+    this.listen(dt);
+
+    this.sinceSave += dt;
+    if (events.some((e) => e.kind === 'relay' || e.kind === 'conduit' || e.kind === 'gate-cross')) this.save();
+    else if (running && game.phase === 'playing' && this.sinceSave > AUTOSAVE_SECONDS) this.save();
+
+    if (this.settings.quality === 'auto') {
+      const change = this.governor.observe(dt, stage.profile.name);
+      if (change.scale !== stage.scale) {
+        stage.scale = change.scale;
+        this.resize();
+      }
+      if (change.profile !== stage.profile.name) void this.raise();
+    }
+  };
+
+  private describe(view: { position: { x: number; z: number }; look: { x: number; z: number } }): UiState {
+    const { game, bearings } = this;
+    const { craft, world } = game;
+    const heading = Math.atan2(view.look.x - view.position.x, -(view.look.z - view.position.z));
+    bearings.length = 0;
+    this.canWake = false;
+    const mark = (kind: Bearing['kind'], id: string, p: { x: number; y: number; z: number }, lit: boolean) => {
+      const dx = p.x - craft.x;
+      const dz = p.z - craft.z;
+      const rise = p.y - craft.y;
+      bearings.push({ kind, id, angle: wrapAngle(Math.atan2(dx, -dz) - heading), distance: Math.hypot(dx, dz), rise, lit });
+      return Math.hypot(dx, dz, rise) < PULSE_RANGE * 0.92;
+    };
+    game.realm.relays.forEach((relay, r) => {
+      const state = world.relays[r]!;
+      const ready = state.conduits.every(Boolean);
+      const near = mark('relay', relay.id, world.corePosition(r), state.phase !== 'dormant');
+      if (near && ready && state.phase === 'dormant') this.canWake = true;
+      if (state.phase !== 'dormant') return;
+      relay.conduits.forEach((at, i) => {
+        const close = mark('conduit', `${relay.id}-${i}`, { x: at.x, y: at.y + relay.core * at.scale, z: at.z }, state.conduits[i]!);
+        if (close && !state.conduits[i]) this.canWake = true;
+      });
+    });
+    const { gate } = game.realm;
+    mark('gate', 'gate', { x: gate.at.x, y: gate.centre, z: gate.at.z }, world.gate === 'open' || world.gate === 'crossed');
+    return {
+      phase: game.phase,
+      phaseTime: game.phaseTime,
+      panel: this.panel,
+      world,
+      realm: realmEntry(this.world.id),
+      realms: REALMS,
+      resumed: this.resumed,
+      settings: this.settings,
+      craft: { x: craft.x, y: craft.y, z: craft.z, yaw: craft.yaw, speed: Math.hypot(craft.vx, craft.vz), height: craft.height, skim: craft.skim },
+      bearings,
+      canWake: this.canWake,
+      photo: this.photo,
+    };
+  }
+
+  private sound(event: GameEvent): void {
+    this.audio.cue(event.kind === 'conduit' ? { kind: 'conduit', index: event.lit - 1 } : event);
+    if (event.kind === 'relay') this.audio.setStems(this.stems());
+  }
+
+  private stems(): number[] {
+    return this.game.world.relays.map((r) => (r.phase === 'dormant' ? 0 : 1));
+  }
+
+  private listen(dt: number): void {
+    const { game } = this;
+    const c = game.craft;
+    const scene = this.panel === 'photo' ? 'photo' : this.panel !== 'none' ? 'paused' : game.phase === 'title' ? 'title' : game.phase === 'epilogue' ? 'finale' : 'play';
+    this.audio.setStems(this.stems());
+    this.audio.update({
+      dt,
+      scene,
+      speed: Math.hypot(c.vx, c.vz),
+      altitude: Math.max(0, c.height),
+      skim: c.skim,
+      unfurl: clamp(c.unfurl, 0, 1),
+      turn: clamp(-c.yawRate, -1, 1),
+      lift: game.air.liftStrength,
+      current: game.air.current,
+      awaken: game.world.awaken,
+      relayNear: game.relayNearness(),
+    });
+  }
+
+  /** The drawing buffer is only valid within the frame that drew it. */
+  private capture(): void {
+    this.wantsShutter = false;
+    this.canvas.toBlob((blob) => {
+      if (!blob) return;
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `cyberworlds-${this.world.id}.png`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }, 'image/png');
+  }
+
+  /** Read by the headless playthrough. */
+  get stats() {
+    return this.stage?.stats ?? null;
+  }
+}
