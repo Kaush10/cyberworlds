@@ -79,18 +79,21 @@ const HORIZON: readonly Landform[] = [
   { kind: 'ruin', x: -2390, z: -6580, size: 250, height: 520, yaw: 0.4 },
 ];
 
-/** Behind the start: a drowned colonnade walks toward the arch across its sunken terrace, and a lone pine holds the sandbar. */
+/**
+ * Behind the start: a drowned colonnade walks toward the arch across its sunken terrace, and a lone pine holds the sandbar.
+ * Each column is sunk to put the still sea at the waterline its model was weathered for.
+ */
 const LAGOON: readonly Planting[] = [
-  { node: 'column', x: 50.1, z: 1072.4, yaw: -1.9, scale: 1.7, sink: 0.0 },
-  { node: 'column', x: 39.6, z: 1076.0, yaw: -1.9, scale: 1.7, sink: 1.2 },
-  { node: 'column', x: 47.6, z: 1065.3, yaw: -1.9, scale: 1.6, sink: 3.0 },
+  { node: 'column_capital', x: 50.1, z: 1072.4, yaw: 0.4, scale: 1.7, sink: 0.78 },
+  { node: 'column', x: 39.6, z: 1076.0, yaw: 2.3, scale: 1.7, sink: 2.32 },
+  { node: 'column_leaning', x: 47.6, z: 1065.3, yaw: -1.9, scale: 1.6, sink: 2.93 },
   { node: 'column_fallen', x: 37.2, z: 1068.9, yaw: -0.1, scale: 1.7, sink: 0.2 },
-  { node: 'column', x: 45.2, z: 1058.2, yaw: -1.9, scale: 1.7, sink: 0.4 },
-  { node: 'column', x: 34.8, z: 1061.8, yaw: -1.9, scale: 1.7, sink: 5.5 },
-  { node: 'column_fallen', x: 42.8, z: 1051.1, yaw: 1.7, scale: 1.7, sink: 0.3 },
-  { node: 'column', x: 32.4, z: 1054.7, yaw: -1.9, scale: 1.7, sink: 2.0 },
-  { node: 'column', x: 40.4, z: 1044.0, yaw: -1.9, scale: 1.7, sink: 4.8 },
-  { node: 'column', x: 29.9, z: 1047.6, yaw: -1.9, scale: 1.6, sink: 0.8 },
+  { node: 'column_tall', x: 45.2, z: 1058.2, yaw: -0.8, scale: 1.7, sink: 0.45 },
+  { node: 'column_stump', x: 34.8, z: 1061.8, yaw: 1.2, scale: 1.7, sink: 4.53 },
+  { node: 'column_fallen', x: 42.8, z: 1051.1, yaw: 1.7, scale: 1.7, sink: 0.9 },
+  { node: 'column', x: 32.4, z: 1054.7, yaw: -2.6, scale: 1.7, sink: 2.32 },
+  { node: 'column_stump', x: 40.4, z: 1044.0, yaw: 2.9, scale: 1.7, sink: 4.53 },
+  { node: 'column_capital', x: 29.9, z: 1047.6, yaw: 1.0, scale: 1.6, sink: 0.3 },
   { node: 'tree_a', x: -142, z: 1114, yaw: 2.2, scale: 1.7 },
 ];
 
