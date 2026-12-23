@@ -126,7 +126,7 @@ function haloMesh(ctx: RenderContext, count: number): { mesh: Mesh; lamps: Insta
       attribute vec4 aLamp;
       attribute float aWater;
       uniform vec3 uLamp;
-      varying vec3 vUv;
+      varying vec4 vUv;
       varying vec3 vTint;
       ${AIR_GLSL}
       void main() {
@@ -149,12 +149,12 @@ function haloMesh(ctx: RenderContext, count: number): { mesh: Mesh; lamps: Insta
         }
         vec3 clear = throughAir(vec3(1.0), cameraPosition, world) - throughAir(vec3(0.0), cameraPosition, world);
         vTint = uLamp * aLamp.w * clear * (position.z < 0.5 ? 1.0 : 0.55);
-        vUv = vec3(position.xy, position.z + dot(lamp.xz, vec2(0.37, 0.61)));
+        vUv = vec4(position, fract(dot(lamp.xz, vec2(0.37, 0.61))));
         gl_Position = aLamp.w < 0.003 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(world, 1.0);
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime;
-      varying vec3 vUv;
+      varying vec4 vUv;
       varying vec3 vTint;
       void main() {
         float glow;
@@ -162,7 +162,7 @@ function haloMesh(ctx: RenderContext, count: number): { mesh: Mesh; lamps: Insta
           float r2 = dot(vUv.xy, vUv.xy);
           glow = 0.3 * exp(-r2 * 4.0) + 0.55 * exp(-r2 * 22.0);
         } else {
-          float shimmer = 0.65 + 0.35 * sin(vUv.y * 9.0 - uTime * 2.3 + fract(vUv.z) * 40.0);
+          float shimmer = 0.65 + 0.35 * sin(vUv.y * 9.0 - uTime * 2.3 + vUv.w * 40.0);
           glow = exp(-vUv.x * vUv.x * 5.0) * smoothstep(1.0, 0.3, abs(vUv.y)) * shimmer * 0.45;
         }
         gl_FragColor = vec4(vTint * glow, 1.0);
