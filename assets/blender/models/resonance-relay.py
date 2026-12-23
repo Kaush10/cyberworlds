@@ -46,6 +46,11 @@ def pchip(pairs):
     return f
 
 
+def smooth(t):
+    t = min(max(t, 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
 def spline(ctrl, n):
     pts = [V(p) for p in ctrl]
     pts = [pts[0] * 2 - pts[1]] + pts + [pts[-1] * 2 - pts[-2]]
@@ -114,24 +119,171 @@ def set_materials(obj, mats, pick):
 STEM_Z0, STEM_Z1 = 4.0, 10.1
 DISH_Z = 11.0
 HINGE_Z = 12.5
+# octagonal terrace: apothem of each tier and the height of its paving
+TIERS = [(8.04, 0.45), (6.74, 1.45), (5.45, 2.45)]
+TIDE = (-0.38, 0.22)
+STAIR_W, STAIR_RISE, STAIR_RUN, STAIR_STEPS = 2.6, 0.204, 0.3, 12
+STAIR_OUT = 8.94
+STAIR_IN = STAIR_OUT - STAIR_RUN * STAIR_STEPS
+RAIL_X, RAIL_W = 1.52, 0.42
+
+
+def octagon(apothem):
+    """Corner radius of a regular octagon whose faces sit `apothem` from the centre."""
+    return apothem / math.cos(PI / 8)
+
+
+def side(apothem):
+    return 2 * apothem * math.tan(PI / 8)
+
+
+def stair_line(r):
+    return STAIR_RISE * (STAIR_OUT - r) / STAIR_RUN
+
+
+def build_tiers():
+    """Three worn tiers of one stone: tide-stained foot, darker risers, pale paving behind a kerb."""
+    parts = []
+    turn = (0, 0, 22.5)
+    for i, (apothem, top) in enumerate(TIERS):
+        r = octagon(apothem)
+        bottom = -6.0 if i == 0 else TIERS[i - 1][1] - 0.2
+        rows = [(0, bottom), (r, bottom)]
+        if i == 0:
+            rows += [(r, TIDE[0]), (r, TIDE[1])]
+        inner = octagon(TIERS[i + 1][0]) if i + 1 < len(TIERS) else 4.5 / math.cos(PI / 8)
+        rows += [(r, top - 0.05), (r - 0.04, top), (r - 0.5, top), (inner + 0.25, top), (inner - 0.3, top), (0, top)]
+        body = cw.lathe(rows, "alabaster_dark", 8, name="tier")
+        cw.place(body, rot=turn)
+
+        def pick(poly, i=i, top=top):
+            c = poly.center
+            if poly.normal.z > 0.9:
+                return 1
+            if i == 0 and c.z < TIDE[0]:
+                return 3
+            if i == 0 and c.z < TIDE[1]:
+                return 2
+            return 0
+
+        set_materials(body, ["alabaster_dark", "alabaster", "verdigris", "basalt"], pick)
+        parts.append(body)
+        parts += build_kerb(apothem, top)
+    return parts
+
+
+def build_kerb(apothem, top):
+    """A raised coping along every face of a tier, broken on the four axes where the stairs pass."""
+    parts = []
+    length = side(apothem) + 0.3
+    gap = STAIR_W / 2 + RAIL_W + 0.25
+    for k in range(8):
+        pieces = [(0.0, length)] if k % 2 else [(sign * (gap + length / 2) / 2, length / 2 - gap) for sign in (-1, 1)]
+        for centre, size in pieces:
+            kerb = cw.box((size, 0.34, 0.16), "alabaster", at=(centre, apothem - 0.12, top + 0.06), taper=0.86)
+            cw.place(kerb, rot=(0, 0, 45 * k))
+            parts.append(kerb)
+    return parts
+
+
+def build_stairs():
+    """Four flights rising from the water to the top tier between sloping balustrades."""
+    parts = []
+    for k in range(4):
+        flight = []
+        for i in range(STAIR_STEPS):
+            outer = STAIR_OUT - STAIR_RUN * i
+            depth = outer - STAIR_IN + 0.3
+            z_top = STAIR_RISE * (i + 1)
+            step = cw.box((STAIR_W, depth, z_top + 1.0), "alabaster", at=(0, outer - depth / 2, (z_top - 1.0) / 2))
+            flight.append(step)
+        tide = cw.box((STAIR_W + 2 * RAIL_W + 0.06, 0.06, TIDE[1] - TIDE[0]), "verdigris", at=(0, STAIR_OUT + 0.17, sum(TIDE) / 2))
+        flight.append(tide)
+        for side_x in (-RAIL_X, RAIL_X):
+            flight += build_balustrade(side_x)
+        for obj in flight:
+            cw.place(obj, rot=(0, 0, 90 * k))
+        parts += flight
+    return parts
+
+
+def build_balustrade(x):
+    """A sloping wall with a pale coping, a newel at the water and a newel on the landing."""
+    foot, head = STAIR_OUT + 0.15, STAIR_IN + 0.1
+    low, high = 0.62, stair_line(head) + 0.5
+    outline = [(foot, -1.0), (foot, low), (foot - 0.5, low), (head + 0.45, high), (head, high), (head, -1.0)]
+    wall = cw.prism(outline, RAIL_W, "alabaster_dark", name="balustrade")
+    cw.place(wall, at=(x, 0, 0), rot=(0, 0, 90))
+    cope = [(foot + 0.05, low), (foot + 0.05, low + 0.13), (foot - 0.5, low + 0.13), (head + 0.45, high + 0.13), (head - 0.05, high + 0.13), (head - 0.05, high), (head + 0.45, high), (foot - 0.5, low)]
+    cap = cw.prism(cope, RAIL_W + 0.08, "alabaster", name="coping")
+    cw.place(cap, at=(x, 0, 0), rot=(0, 0, 90))
+    finial = cw.lathe([(0, 0), (0.16, 0), (0.17, 0.05), (0.12, 0.1), (0.13, 0.2), (0.07, 0.28), (0, 0.3)], "bronze", 10, name="finial")
+    cw.place(finial, at=(x, foot - 0.22, low + 0.13))
+    return [wall, cap, finial]
+
+
+def glyph(kind, at, normal, scale=1.0):
+    """A shallow relief sign of the resonance script, carved on a riser."""
+    pieces = []
+    if kind == 0:
+        pieces.append(cw.ring(0.2 * scale, [(-0.03, -0.02), (0.03, -0.02), (0.03, 0.02), (-0.03, 0.02)], "alabaster", 12, name="glyph"))
+        pieces.append(cw.box((0.05 * scale, 0.62 * scale, 0.04), "alabaster", name="glyph"))
+    elif kind == 1:
+        for r in (0.12, 0.24):
+            pieces.append(cw.ring(r * scale, [(-0.025, -0.02), (0.025, -0.02), (0.025, 0.02), (-0.025, 0.02)], "alabaster", 8, arc=(0.0, PI), name="glyph"))
+        pieces.append(cw.box((0.07 * scale, 0.07 * scale, 0.04), "alabaster", at=(0, -0.14 * scale, 0), name="glyph"))
+    else:
+        for dx, dy in ((-0.16, -0.1), (0.16, -0.1), (0, 0.16)):
+            pieces.append(cw.box((0.08 * scale, 0.08 * scale, 0.04), "alabaster", at=(dx * scale, dy * scale, 0), name="glyph"))
+        pieces.append(cw.box((0.5 * scale, 0.045 * scale, 0.04), "alabaster", at=(0, -0.26 * scale, 0), name="glyph"))
+    for piece in pieces:
+        orient(piece, at, normal)
+    return pieces
+
+
+def build_glyphs():
+    parts = []
+    for tier, (apothem, top) in enumerate(TIERS[1:], start=1):
+        z = top - 0.5
+        half = side(apothem) / 2
+        for k in range(8):
+            a = math.radians(45 * k)
+            out, along = V((-math.sin(a), math.cos(a), 0)), V((math.cos(a), math.sin(a), 0))
+            if k % 2:
+                offsets = (-half * 0.55, 0.0, half * 0.55)
+            elif tier == 1:
+                offsets = (-(half + STAIR_W / 2 + RAIL_W) / 2 - 0.1, (half + STAIR_W / 2 + RAIL_W) / 2 + 0.1)
+            else:
+                continue
+            for j, u in enumerate(offsets):
+                at = out * (apothem + 0.005) + along * u + V((0, 0, z))
+                parts += glyph((k + j + tier) % 3, at, out, 0.9)
+    return parts
+
+
+def build_ruin():
+    """Fallen paving: tiles lying askew on the terrace and in the shallows, with the gaps they left."""
+    parts = []
+    tiles = [
+        # x, y, z, pitch, roll, yaw (deg)
+        (3.6, 7.25, 0.45, 0, 4, 23),
+        (-7.3, 2.9, 0.45, 3, 0, -12),
+        (-2.6, -7.35, 0.45, 0, -3, 51),
+        (2.4, -6.0, 1.45, 0, 2, -31),
+        (6.2, -5.9, 0.04, -14, 6, 38),
+        (-8.5, -3.0, -0.02, 22, -9, 17),
+    ]
+    for x, y, z, pitch, roll, yaw in tiles:
+        tile = cw.box((0.62, 0.62, 0.1), "alabaster", bevel_width=0.02, segments=1)
+        cw.place(tile, at=(x, y, z + 0.05), rot=(pitch, roll, yaw))
+        parts.append(tile)
+    for x, y, z in ((3.1, 7.4, 0.45), (-7.0, 3.8, 0.45), (3.4, -5.8, 1.45), (-3.3, -7.0, 0.45)):
+        parts.append(cw.box((0.6, 0.6, 0.03), "basalt", at=(x, y, z + 0.004)))
+    return parts
 
 
 def build_plinth():
-    parts = []
-    oct_turn = (0, 0, 22.5)
-    tiers = [
-        # material, radius, z0, z1
-        ("basalt", 8.7, -6.0, 0.45),
-        ("basalt", 7.3, 0.45, 1.45),
-        ("basalt", 5.9, 1.45, 2.45),
-    ]
-    for mat, r, z0, z1 in tiers:
-        c = r * 0.035
-        body = cw.lathe([(0, z0), (r, z0), (r, z1 - c - 0.12), (r - c, z1 - 0.12), (r - c, z1 - 0.1), (0, z1 - 0.1)], mat, 8, closed=False, name="tier")
-        cw.place(body, rot=oct_turn)
-        cap = cw.lathe([(0, z1 - 0.14), (r + 0.12, z1 - 0.14), (r + 0.16, z1 - 0.06), (r + 0.08, z1), (0, z1)], "alabaster", 8, name="cap")
-        cw.place(cap, rot=oct_turn)
-        parts += [body, cap]
+    parts = build_tiers() + build_stairs() + build_glyphs() + build_ruin()
     drum = [(0, 2.4), (4.5, 2.4), (4.5, 2.62), (4.32, 2.7), (4.25, 2.8), (4.25, 3.85), (4.4, 3.92), (4.4, 4.05), (0, 4.05)]
     parts.append(cw.lathe(drum, "alabaster", 64, name="drum"))
     for z in (2.68, 3.98):
@@ -140,22 +292,6 @@ def build_plinth():
     for z in (3.05, 3.3, 3.55):
         parts.append(cw.ring(4.25, [(-0.02, -0.025), (0.035, -0.025), (0.035, 0.025), (-0.02, 0.025)], "glow", 40, name="staff_line"))
         cw.place(parts[-1], at=(0, 0, z))
-    # stairs climbing the tiers at the four quarters
-    for k in range(4):
-        steps = []
-        for i in range(8):
-            z_top = 0.45 + 0.25 * (i + 1)
-            depth = 7.3 - i * 0.175 - (0.0 if i < 4 else 0.0)
-            run = 7.9 - 0.36 * i
-            steps.append(cw.box((2.6, 0.5, z_top - 0.2), "alabaster_dark", at=(0, run, (z_top + 0.2) / 2)))
-        for s in steps:
-            cw.place(s, rot=(0, 0, 90 * k))
-        parts += steps
-        cheek = cw.box((0.35, 3.2, 2.2), "basalt", at=(1.48, 7.0, 1.3), bevel_width=0.04, segments=1)
-        cheek2 = cw.box((0.35, 3.2, 2.2), "basalt", at=(-1.48, 7.0, 1.3), bevel_width=0.04, segments=1)
-        for s in (cheek, cheek2):
-            cw.place(s, rot=(0, 0, 90 * k))
-        parts += [cheek, cheek2]
     return parts
 
 
@@ -212,24 +348,38 @@ INNER = pchip([(HINGE_Z + 0.1, 1.98), (14.0, 2.3), (15.8, 2.42), (17.8, 2.15), (
 OUTER_TOP, INNER_TOP = 26.6, 21.7
 
 
-def petal(profile, z0, z1, half, thick, rows=30, cols=9, keel=0.09, name="petal"):
-    """One petal centred on +X: alabaster outside, basalt inside, carved keel and edges."""
+def petal_q(z, z0, z1):
+    """Inverse of the row spacing used by `petal`: 0 at the hinge, 1 at the tip."""
+    return 1 - max(0.0, 1 - (z - z0) / (z1 - z0)) ** 0.8
+
+
+def curl(q, amount):
+    return amount * smooth((q - 0.66) / 0.34) ** 2
+
+
+def thickness(q, p, thick):
+    """Full at the keel, thin at the edges and the tip."""
+    return (thick * (1 - 0.7 * q**2) + 0.04) * (1 - 0.78 * abs(p) ** 2.2)
+
+
+def petal(profile, z0, z1, half, thick, flare, rows=30, cols=9, keel=0.09, name="petal"):
+    """One petal centred on +X: alabaster outside, basalt inside, carved keel, thin edges, flared tip."""
     outer, inner = [], []
     for i in range(rows + 1):
         q = i / rows
         z = z0 + (z1 - z0) * (1 - (1 - q) ** 1.25)
         r = profile(z)
-        th = thick * (1 - 0.7 * q**2) + 0.04
+        out = curl(q, flare)
         env = math.sin(PI * min(q / 0.08, 1) * 0.5) * (1 - q**3)
         for j in range(cols + 1):
             p = -1 + 2 * j / cols
             phi = half * p
             bulge = 1 + 0.025 * (1 - p * p) + keel * env * math.exp(-((p / 0.16) ** 2)) / max(r, 0.4)
-            edge = 1 - 0.045 * abs(p) ** 6
-            ro = r * bulge * edge
-            ri = max(r - th, 0.0) * (1 - 0.02 * abs(p) ** 6)
-            outer.append(V((ro * math.cos(phi), ro * math.sin(phi), z)))
-            inner.append(V((ri * math.cos(phi), ri * math.sin(phi), z - th * 0.15)))
+            ro = r * bulge * (1 - 0.045 * abs(p) ** 6) + out * (1 - 0.25 * p * p)
+            ri = max(r - thickness(q, p, thick), 0.0) * (1 - 0.02 * abs(p) ** 6) + out * (1 - 0.25 * p * p)
+            zo = z - 0.35 * out
+            outer.append(V((ro * math.cos(phi), ro * math.sin(phi), zo)))
+            inner.append(V((ri * math.cos(phi), ri * math.sin(phi), zo - thickness(q, p, thick) * 0.15)))
     cols1 = cols + 1
     faces = cw.grid_faces(rows + 1, cols1)
     off = len(outer)
@@ -238,7 +388,6 @@ def petal(profile, z0, z1, half, thick, rows=30, cols=9, keel=0.09, name="petal"
     ring += [rows * cols1 + j for j in range(cols - 1, -1, -1)] + [i * cols1 for i in range(rows - 1, 0, -1)]
     rim = [(ring[k], ring[(k + 1) % len(ring)], off + ring[(k + 1) % len(ring)], off + ring[k]) for k in range(len(ring))]
     obj = cw.mesh(outer + inner, faces + faces_in + rim, "alabaster", name)
-    n_out, n_in = len(faces), len(faces_in)
     set_materials(obj, ["alabaster", "basalt", "alabaster_dark"], lambda poly: 0)
     # classify after normals are recalculated: outward-facing = alabaster
     for poly in obj.data.polygons:
@@ -250,39 +399,57 @@ def petal(profile, z0, z1, half, thick, rows=30, cols=9, keel=0.09, name="petal"
     return obj
 
 
-def surface_line(profile, z0, z1, phi, offset, count, inward=False):
+def surface_line(radius, z0, z1, phi, count, inward=False):
+    """Points along a petal surface at angle phi, from `radius(z) -> (r, z_shift)`, with normals."""
     pts, nrm = [], []
     for i in range(count):
         z = z0 + (z1 - z0) * i / (count - 1)
-        r = profile(z) + offset
-        dz = 0.01
-        dr = (profile(z + dz) - profile(z - dz)) / (2 * dz)
+        r, dz_shift = radius(z)
+        e = 0.01
+        dr = (radius(z + e)[0] - radius(z - e)[0]) / (2 * e)
         n = V((math.cos(phi), math.sin(phi), -dr)).normalized()
-        pts.append(V((r * math.cos(phi), r * math.sin(phi), z)))
+        pts.append(V((r * math.cos(phi), r * math.sin(phi), z + dz_shift)))
         nrm.append(-n if inward else n)
     return pts, nrm
 
 
 def build_petal(outer_whorl):
     if outer_whorl:
-        profile, z0, z1, half, thick, hinge_r = OUTER, HINGE_Z, OUTER_TOP, math.radians(29.2), 0.34, 2.45
+        profile, z0, z1, half, thick, hinge_r, flare = OUTER, HINGE_Z, OUTER_TOP, math.radians(29.2), 0.34, 2.45, 0.42
     else:
-        profile, z0, z1, half, thick, hinge_r = INNER, HINGE_Z + 0.1, INNER_TOP, math.radians(28.8), 0.24, 1.98
-    parts = [petal(profile, z0, z1, half, thick, rows=18 if outer_whorl else 14, cols=6, keel=0.09 if outer_whorl else 0.06)]
-    top = z1 - (2.2 if outer_whorl else 1.6)
-    # brass edge beads on the outer face and a glow keel line
-    for p in (-0.93, 0.93):
-        pts, nrm = surface_line(profile, z0 + 0.25, top, half * p, 0.0, 10)
-        parts.append(strip(pts, nrm, inlay_section(0.09, 0.07, 0.06), "brass", "edge"))
+        profile, z0, z1, half, thick, hinge_r, flare = INNER, HINGE_Z + 0.1, INNER_TOP, math.radians(28.8), 0.24, 1.98, 0.3
+    parts = [petal(profile, z0, z1, half, thick, flare, rows=17 if outer_whorl else 14, cols=8, keel=0.09 if outer_whorl else 0.06)]
+
+    def outside(p):
+        def radius(z):
+            q = petal_q(z, z0, z1)
+            out = curl(q, flare) * (1 - 0.25 * p * p)
+            return profile(z) + out, -0.35 * out
+
+        return radius
+
+    def inside(p):
+        def radius(z):
+            q = petal_q(z, z0, z1)
+            out = curl(q, flare) * (1 - 0.25 * p * p)
+            return max(profile(z) - thickness(q, p, thick) - 0.01, 0.05) + out, -0.35 * out - thickness(q, p, thick) * 0.15
+
+        return radius
+
+    top = z1 - (2.0 if outer_whorl else 1.5)
+    # slim brass beads along the outer edges and a glow keel line
+    for p in (-0.9, 0.9):
+        pts, nrm = surface_line(outside(p), z0 + 0.25, top, half * p, 12)
+        parts.append(strip(pts, nrm, inlay_section(0.06, 0.04, 0.05), "brass", "edge"))
     if outer_whorl:
-        pts, nrm = surface_line(lambda z: profile(z) * (1 + 0.09 / max(profile(z), 0.4)) if z < top else profile(z), z0 + 0.6, top - 0.6, 0.0, 0.0, 10)
-        parts.append(strip(pts, nrm, inlay_section(0.07, 0.05, 0.05), "glow", "keel_glow"))
-    # glowing veins inside, revealed when the bud opens
-    th = thick
-    for p, reach in ((0.0, 0.9), (-0.5, 0.72), (0.5, 0.72)):
-        zt = z0 + (z1 - z0) * reach * 0.86
-        pts, nrm = surface_line(lambda z: max(profile(z) - th * (1 - 0.7 * ((z - z0) / (z1 - z0)) ** 2) - 0.04, 0.05), z0 + 0.5, zt, half * p, 0.0, 9, inward=True)
-        parts.append(strip(pts, nrm, inlay_section(0.07, 0.05, 0.05), "glow", "vein"))
+        keel_r = lambda z: (profile(z) * (1 + 0.09 / max(profile(z), 0.4)), 0.0)
+        pts, nrm = surface_line(keel_r, z0 + 0.6, top - 0.8, 0.0, 10)
+        parts.append(strip(pts, nrm, inlay_section(0.06, 0.045, 0.05), "glow", "keel_glow"))
+    # fine glowing veins inside, revealed when the bud opens
+    for p, reach in ((0.0, 0.9), (-0.36, 0.8), (0.36, 0.8), (-0.7, 0.62), (0.7, 0.62)):
+        zt = z0 + (z1 - z0) * reach * 0.88
+        pts, nrm = surface_line(inside(p), z0 + 0.45, zt, half * p, 9, inward=True)
+        parts.append(strip(pts, nrm, inlay_section(0.034, 0.028, 0.03), "glow", "vein"))
     # bronze hinge knuckle at the base
     knuckle = cw.lathe([(0, -0.5), (0.16, -0.5), (0.2, -0.42), (0.2, 0.42), (0.16, 0.5), (0, 0.5)], "bronze", 12, name="knuckle")
     cw.place(knuckle, at=(hinge_r + 0.05, 0, z0 + 0.12), rot=(90, 0, 0))
@@ -307,9 +474,9 @@ def ring_profile(w=0.36, h=0.5):
 
 def build_ring(key):
     radius, mat, gems, (t0, t1), _ = RING_SPECS[key]
-    parts = [cw.ring(radius, ring_profile(), mat, 72, name="ring_body")]
-    parts.append(cw.ring(radius + 0.135, cw.circle(0.04, 4), "glow", 64, name="ring_glow"))
-    parts.append(cw.ring(radius + 0.18, cw.circle(0.03, 4), "brass" if mat != "brass" else "bronze", 64, name="ring_bead"))
+    parts = [cw.ring(radius, ring_profile(), mat, 60, name="ring_body")]
+    parts.append(cw.ring(radius + 0.135, cw.circle(0.04, 4), "glow", 48, name="ring_glow"))
+    parts.append(cw.ring(radius + 0.18, cw.circle(0.03, 4), "brass" if mat != "brass" else "bronze", 48, name="ring_bead"))
     cw.place(parts[-1], at=(0, 0, 0.2))
     # graduated limb on the upper face over part of the circle
     for i, deg in enumerate(range(t0, t1, 5)):
@@ -367,7 +534,17 @@ def build_core():
 
 def rest_height(radius, tilt_deg, half_h=0.25):
     floor = DISH_Z + 0.02 + 0.02 * (radius - 2)
-    return floor + half_h + radius * math.sin(math.radians(abs(tilt_deg))) + 0.03
+    return floor + half_h + radius * math.sin(math.radians(abs(tilt_deg))) + 0.1
+
+
+# The rings stay concentric, so nested they can never touch. They level, rise clear of the
+# closed bud and park above it; only then does the bud bloom and the core climb; last, they
+# settle around the core into their gimbal orbits.
+RISE = {"a": (0.1, 0.38), "b": (0.08, 0.36), "c": (0.06, 0.34)}
+STACK = {"a": 29.4, "b": 28.6, "c": 27.8}
+AWAKE = {"a": (34, 58, 20), "b": (72, 0, 38), "c": (16, 10, 0)}
+REST = {"a": (2.5, -4.0, 0), "b": (-3.5, 2.0, 0), "c": (1.5, 3.0, 0)}
+BLOOM = {True: (0.4, 0.78, 60), False: (0.46, 0.84, 36)}
 
 
 def main():
@@ -398,13 +575,11 @@ def main():
         ring.parent = mount
         mounts[key], rings[key] = mount, ring
 
-    awake = {"a": (34, 58, 20), "b": (72, 0, 38), "c": (16, 10, 0)}
-    rest = {"a": (2.5, -4.0, 0), "b": (-3.5, 2.0, 0), "c": (1.5, 3.0, 0)}
     for key in "abc":
         mounts[key].location = (0, 0, CORE_AWAKE)
-        mounts[key].rotation_euler = [math.radians(v) for v in awake[key]]
+        mounts[key].rotation_euler = [math.radians(v) for v in AWAKE[key]]
     for obj, whorl, angle in petals:
-        obj.rotation_euler = (0, math.radians(60 if whorl else 36), math.radians(angle))
+        obj.rotation_euler = (0, math.radians(BLOOM[whorl][2]), math.radians(angle))
     bpy.context.view_layer.update()
 
     meshes = [body, core] + [p[0] for p in petals] + list(rings.values())
@@ -414,8 +589,7 @@ def main():
 
     poses = {}
     for obj, whorl, angle in petals:
-        full = 60 if whorl else 36
-        start, end = (0.24, 0.8) if whorl else (0.3, 0.86)
+        start, end, full = BLOOM[whorl]
         mid = start + (end - start) * 0.45
         poses[obj] = [
             (0.0, {"rotation_euler": (0, 0, angle)}),
@@ -426,32 +600,33 @@ def main():
         ]
     poses[core] = [
         (0.0, {"location": (0, 0, CORE_REST), "rotation_euler": (0, 0, 0)}),
-        (0.44, {"location": (0, 0, CORE_REST + 0.2), "rotation_euler": (0, 0, 10)}),
+        (0.48, {"location": (0, 0, CORE_REST + 0.2), "rotation_euler": (0, 0, 10)}),
         (0.9, {"location": (0, 0, CORE_AWAKE + 0.25), "rotation_euler": (0, 0, 80)}),
         (1.0, {"location": (0, 0, CORE_AWAKE), "rotation_euler": (0, 0, 90)}),
     ]
-    stack = {"a": 29.4, "b": 28.6, "c": 27.8}
-    lift = {"a": (0.14, 0.42), "b": (0.09, 0.37), "c": (0.04, 0.32)}
     for key in "abc":
-        radius = RING_SPECS[key][0]
-        offset = {"a": (0.1, -0.06), "b": (-0.12, 0.05), "c": (0.06, 0.14)}[key]
-        z_rest = rest_height(radius, max(abs(v) for v in rest[key]))
-        t_lift, t_top = lift[key]
+        z_rest = rest_height(RING_SPECS[key][0], max(abs(v) for v in REST[key]))
+        t_lift, t_top = RISE[key]
         poses[mounts[key]] = [
-            (0.0, {"location": (offset[0], offset[1], z_rest), "rotation_euler": rest[key]}),
-            (t_lift, {"location": (offset[0] * 0.5, offset[1] * 0.5, z_rest + 0.35), "rotation_euler": (0, 0, 0)}),
-            (t_top, {"location": (0, 0, stack[key]), "rotation_euler": (0, 0, 0)}),
-            (0.56, {"location": (0, 0, stack[key] - 0.3), "rotation_euler": tuple(v * 0.15 for v in awake[key])}),
-            (0.92, {"location": (0, 0, CORE_AWAKE + 0.1), "rotation_euler": tuple(v * 1.03 for v in awake[key])}),
-            (1.0, {"location": (0, 0, CORE_AWAKE), "rotation_euler": awake[key]}),
+            (0.0, {"location": (0, 0, z_rest), "rotation_euler": REST[key]}),
+            (t_lift, {"location": (0, 0, z_rest + 0.3), "rotation_euler": (0, 0, 0)}),
+            (t_top, {"location": (0, 0, STACK[key]), "rotation_euler": (0, 0, 0)}),
+            (0.8, {"location": (0, 0, STACK[key]), "rotation_euler": (0, 0, 0)}),
+            (0.94, {"location": (0, 0, CORE_AWAKE + 0.1), "rotation_euler": tuple(v * 1.03 for v in AWAKE[key])}),
+            (1.0, {"location": (0, 0, CORE_AWAKE), "rotation_euler": AWAKE[key]}),
         ]
     cw.clip("awaken", poses, seconds=1.0)
 
     for yaw in (0, 45):
-        for r, z0, z1 in ((8.7, -6.0, 0.45), (7.3, 0.45, 1.45), (5.9, 1.45, 2.45), (4.3, 2.45, 4.05)):
-            side = 2 * r * math.cos(PI / 8)
-            cw.collide_box((0, 0, (z0 + z1) / 2), (side, side, z1 - z0), yaw=yaw)
+        for i, (apothem, top) in enumerate(TIERS):
+            bottom = -6.0 if i == 0 else TIERS[i - 1][1]
+            cw.collide_box((0, 0, (bottom + top) / 2), (2 * apothem, 2 * apothem, top - bottom), yaw=yaw)
+        cw.collide_box((0, 0, 3.225), (8.6, 8.6, 1.65), yaw=yaw)
         cw.collide_box((0, 0, DISH_Z), (12.0, 12.0, 0.8), yaw=yaw)
+    for k in range(4):
+        reach = (STAIR_OUT + 0.15 - TIERS[0][0]) / 2
+        centre = Matrix.Rotation(math.radians(90 * k), 3, "Z") @ V((0, TIERS[0][0] + reach, -0.2))
+        cw.collide_box(centre, (STAIR_W + 2 * RAIL_W + 0.4, 2 * reach, 1.9), yaw=90 * k)
     cw.collide_capsule((0, 0, STEM_Z0 + 2.0), (0, 0, HINGE_Z - 2.0), 2.0)
     cw.export("resonance-relay")
 
