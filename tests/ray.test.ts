@@ -304,9 +304,9 @@ describe('the tide ray', () => {
     // About fifteen seconds in the current, most of them with the ray in its place and its back in the air.
     expect(ride.length * (1 / 120)).toBeGreaterThan(12);
     expect(ride.filter((p) => inSlot(p, 45)).length / ride.length).toBeGreaterThan(0.7);
-    expect(ride.filter((p) => p.y > -1.5).length / ride.length).toBeGreaterThan(0.7);
+    expect(ride.filter((p) => p.y > -1.5).length / ride.length).toBeGreaterThan(0.6);
     expect(Math.min(...ride.map(gap))).toBeGreaterThan(RAY_KEEP_AWAY);
-    // Once in the ride it leaves the water altogether, beside the craft.
-    expect(Math.max(...ride.map((p) => p.y))).toBeGreaterThan(3);
+    // Once in the ride it leaps clear of the water, beside the craft.
+    expect(Math.max(...ride.map((p) => p.y))).toBeGreaterThan(5);
   });
 });

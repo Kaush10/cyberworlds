@@ -63,8 +63,13 @@ const HOLD_SECONDS = 2.8;
 const DRIFT_SECONDS = 3.2;
 /** A shot starts letting go this long before its focus runs out. */
 const RELEASE_SECONDS = 3.2;
-/** Seconds of hard steering that hand the camera back. */
-const INSIST_SECONDS = 0.25;
+/**
+ * Steering past a gentle correction hands the camera back: a firm tap or two is enough, however briefly each is held,
+ * while the slight trims of someone watching the shot are left alone. Counted in seconds of full lock.
+ */
+const INSIST = { gentle: 0.4, enough: 0.15 };
+/** Fastest the frame may turn, rad/s, and the lens change, degrees/s, as a dismissed shot swings home: prompt, never a whip. */
+const RELEASE = { turn: 4, zoom: 30 };
 /** Steps between checks that the subject is still in sight. */
 const SIGHT_EVERY = 12;
 
@@ -164,6 +169,8 @@ export class ChaseCamera {
   private readonly anchorY: Spring;
   private readonly fov = spring(58);
   private readonly tilt = spring(0);
+  /** The frame's roll, which leans with the skiff's bank but eases, so reversing a turn never whips the horizon. */
+  private readonly horizon = spring(0);
   private readonly lead = { x: spring(0), z: spring(0) };
   private readonly pull = spring(0);
   /** The last vista the craft came near; kept after it leaves, so the pull fades out instead of cutting off. */
@@ -262,7 +269,8 @@ export class ChaseCamera {
     this.view.look.y = anchor.y - Math.sin(pitch) * ahead + 2.2 + Math.tan(this.tilt.value) * (ahead + reach) * flat;
     this.view.look.z = anchor.z - Math.cos(yaw) * flat * ahead + this.lead.z.value;
     this.view.fov = this.fov.value;
-    this.view.roll = craft.roll * lerp(0.1, 0.24, lift);
+    stepSpring(this.horizon, craft.roll * lerp(0.1, 0.24, lift), 3.5, dt);
+    this.view.roll = this.horizon.value;
   }
 }
 
@@ -295,6 +303,8 @@ class Ending {
   private readonly heading = spring(0);
   private readonly elevation = spring(0);
   private readonly lens = spring(58);
+  /** What is left of the bank the frame came in with. */
+  private readonly roll = spring(0);
   private since = 0;
   private from = 0;
   private line: EndingLine = { gate: vec(), home: vec(), outside: 1 };
@@ -327,6 +337,8 @@ class Ending {
     this.elevation.velocity = 0;
     this.lens.value = view.fov;
     this.lens.velocity = 0;
+    this.roll.value = view.roll;
+    this.roll.velocity = 0;
     this.since = 0;
     this.line = line;
     for (const a of [this.aside.x, this.aside.y, this.aside.z]) a.value = a.velocity = 0;
@@ -384,7 +396,9 @@ class Ending {
     stepSpring(this.heading, lerp((g.lo + g.hi) / 2, Math.max(spare, (g.lo + g.hi) / 2), 0.7 * g.sights), rate, dt);
     stepSpring(this.elevation, (g.low + g.high) / 2, rate, dt);
     stepSpring(this.lens, fov, 1.2, dt);
+    stepSpring(this.roll, 0, 1.3, dt);
     aimView(out, eye.x, eye.y, eye.z, toSkiff + this.heading.value, skiffUp + this.elevation.value, this.lens.value);
+    out.roll = this.roll.value;
   }
 
   /**
@@ -444,11 +458,17 @@ export class Director {
   /** Unwrapped differences from the chase, so a shot straight behind never flips sides mid-swing. */
   private turn = 0;
   private gaze = 0;
+  /** Degrees between the shot's lens and the chase's. */
+  private zoom = 0;
+  /** Which side the sweep into play swings out to, chosen once so weaving under it never flips the camera across. */
+  private departSide = 0;
   /** Where the last shot was looking when a new focus took over from it. */
   private readonly carry: { from: Vec3 | null; point: Vec3 } = { from: null, point: vec() };
   /** How far the gaze has gone over to whatever is passing, and where that was last seen. */
   private readonly glance = { weight: spring(0), at: vec() };
   private readonly orbit = spring(0);
+  /** How far the shot stands from the skiff, eased so it never rushes in or out as the craft passes its subject. */
+  private reach = spring(20);
   /** Half the shot's vertical field of view, radians, eased so the lens never pumps. */
   private lens = spring(0.5);
   /** Which way round the skiff the shot stands, chosen for a clear sight of the subject. */
@@ -539,6 +559,7 @@ export class Director {
 
   private enter(phase: Phase, craft: Craft, line: EndingLine): void {
     if (phase === 'epilogue') this.ending.begin(this.view, this.motion, craft, line);
+    if (phase === 'departing') this.departSide = 0;
     this.returning = this.phase === 'epilogue' && phase === 'playing';
     if (this.returning) {
       const p = this.view.position;
@@ -551,13 +572,11 @@ export class Director {
   private blend(a: Pose, b: Pose, w: number, depart: number): void {
     const out = this.blended;
     this.turn += wrapAngle(b.bearing - a.bearing - this.turn);
-    this.gaze += wrapAngle(b.heading - a.heading - this.gaze);
     // While the shot owns the frame outright, the chase can circle freely beneath it; take up any whole turns then,
     // where it cannot be seen, so letting go always swings the short way home.
-    if (w > 1 - 1e-6) {
-      this.turn = wrapAngle(this.turn);
-      this.gaze = wrapAngle(this.gaze);
-    }
+    if (w > 1 - 1e-6) this.turn = wrapAngle(this.turn);
+    // The gaze goes round with the eye: unwound on its own it can take the other way, and the skiff falls behind the lens.
+    this.gaze = this.turn + wrapAngle(b.heading - b.bearing - (a.heading - a.bearing));
     out.bearing = a.bearing + this.turn * w;
     out.reach = lerp(a.reach, b.reach, w);
     out.rise = lerp(a.rise, b.rise, w);
@@ -565,11 +584,12 @@ export class Director {
     out.elevation = lerp(a.elevation, b.elevation, w);
     out.distance = lerp(a.distance, b.distance, w);
     out.fov = lerp(a.fov, b.fov, w);
+    this.zoom = Math.abs(b.fov - a.fov);
     out.roll = lerp(a.roll, b.roll, w);
     if (depart < 0) return;
     // The sweep into play swings out alongside the skiff and drops low to show it off, then settles in behind.
     const bump = Math.sin(Math.PI * smootherstep(depart)) ** 2;
-    const side = Math.sign(this.turn) || 1;
+    const side = (this.departSide ||= Math.sign(this.turn) || 1);
     out.bearing += side * 0.8 * bump;
     out.reach *= 1 - 0.22 * bump;
     out.rise -= 1.1 * bump;
@@ -589,10 +609,11 @@ export class Director {
     toPose(this.mooring, anchor, this.blended);
     const a = this.shotPose;
     const b = this.blended;
+    const off = lerpAngle(a.heading - a.bearing, b.heading - b.bearing, w);
     a.bearing = lerpAngle(a.bearing, b.bearing, w);
     a.reach = lerp(a.reach, b.reach, w);
     a.rise = lerp(a.rise, b.rise, w);
-    a.heading = lerpAngle(a.heading, b.heading, w);
+    a.heading = a.bearing + off;
     a.elevation = lerp(a.elevation, b.elevation, w);
     a.distance = lerp(a.distance, b.distance, w);
     a.fov = lerp(a.fov, b.fov, w);
@@ -611,14 +632,25 @@ export class Director {
       this.dismissed = false;
       this.insist = 0;
     }
-    this.insist = Math.abs(cue.steer) > 0.7 ? this.insist + dt : Math.max(0, this.insist - dt * 2);
-    if (focus && (Math.abs(cue.look.yaw) + Math.abs(cue.look.pitch) > 0.04 || this.insist > INSIST_SECONDS)) this.dismissed = true;
+    this.insist += (Math.max(Math.abs(cue.steer) - INSIST.gentle, 0) / (1 - INSIST.gentle)) * dt;
+    if (focus && (Math.abs(cue.look.yaw) + Math.abs(cue.look.pitch) > 0.04 || this.insist > INSIST.enough)) this.dismissed = true;
 
     const wanted = focus && !this.dismissed && focus.left > RELEASE_SECONDS ? 1 : 0;
     // A shot that has swung far round the skiff lets go more slowly, so the swing home never whips.
-    const rate = this.dismissed ? 10 : cue.steady ? 2 : wanted ? 3.6 : lerp(2.8, 1.4, smoothstep(0.8, 2.6, Math.max(Math.abs(this.turn), Math.abs(this.gaze))));
-    stepSpring(this.engage.lead, wanted, rate, dt);
-    stepSpring(this.engage.value, this.engage.lead.value, rate, dt);
+    const swing = Math.max(Math.abs(this.turn), Math.abs(this.gaze), 0.1);
+    if (this.dismissed) {
+      // Handed back at once and at a steady pace, however far round the shot had swung: the frame starts turning home
+      // within a tenth of a second and never faster than RELEASE allows.
+      const lead = this.engage.lead;
+      const pace = Math.min(RELEASE.turn / swing, RELEASE.zoom / Math.max(this.zoom, 1));
+      lead.value = Math.max(0, Math.min(lead.value, this.engage.value.value) - pace * dt);
+      lead.velocity = 0;
+      stepSpring(this.engage.value, lead.value, 12, dt);
+    } else {
+      const rate = cue.steady ? 2 : wanted ? 3.6 : lerp(2.8, 1.4, smoothstep(0.8, 2.6, swing));
+      stepSpring(this.engage.lead, wanted, rate, dt);
+      stepSpring(this.engage.value, this.engage.lead.value, rate, dt);
+    }
     const engaged = clamp(this.engage.value.value, 0, 1);
     if (!this.framing || (engaged < 1e-3 && !wanted)) {
       this.framing = focus;
@@ -649,6 +681,7 @@ export class Director {
     this.orbit.value = Math.atan2(this.view.position.x - anchor.x, this.view.position.z - anchor.z);
     this.orbit.velocity = 0;
     this.lens = spring((this.view.fov * RAD) / 2);
+    this.reach = spring(Math.hypot(this.view.position.x - anchor.x, this.view.position.z - anchor.z));
     this.sight.turn = 0.42;
     this.sight.side = spring(0.42);
     this.sight.hidden = 0;
@@ -663,7 +696,8 @@ export class Director {
 
     // Stand on the far side of the skiff from the subject, a little off the line so both read, and on whichever side
     // has a clear sight of it.
-    const reach = lerp(clamp(50 - away, 11, 28), 20, t);
+    stepSpring(this.reach, lerp(clamp(50 - away, 11, 28), 20, t), 1.2, dt);
+    const reach = this.reach.value;
     const y = anchor.y + lerp(-1.1, 0.6, t);
     if (++this.sight.tick % SIGHT_EVERY === 0) this.lookAround(anchor, reach, y, at, solids, SIGHT_EVERY * dt);
     stepSpring(this.sight.side, this.sight.turn * lerp(1, 0.62, t), 1.3, dt);
@@ -675,21 +709,31 @@ export class Director {
     // Split the frame: whichever of the skiff and the subject is higher takes the top, the lens just wide enough for
     // both. Every limit is a clamp of a continuous value, so the framing glides however the two move.
     const skiff = Math.atan2(craft.y + 0.6 - y, Math.hypot(craft.x - x, craft.z - z));
-    const sight = Math.atan2(sy - y, Math.hypot(sx - x, sz - z));
+    const ground = Math.hypot(sx - x, sz - z);
+    const rise = Math.atan2(sy - y, ground);
+    // A subject the eye is passing close by sweeps across the view too fast to frame, so it lets the skiff have the
+    // frame; one high overhead has no bearing worth turning for, and its bearing spins as the eye passes beneath it.
+    const interest = smoothstep(6, 18, Math.hypot(ground, sy - y));
+    const level = Math.cos(rise) ** 2 * interest;
+    const sight = skiff + (rise - skiff) * interest;
     const above = smoothstep(-0.12, 0.12, sight - skiff);
     const skiffAt = lerp(0.3, -0.6, above);
     const sightAt = lerp(-0.5, 0.45, above);
     const toSkiff = Math.atan2(craft.x - x, craft.z - z);
     const toSight = toSkiff + wrapAngle(Math.atan2(sx - x, sz - z) - toSkiff);
     // Wide enough across, too, for an assumed landscape frame, with the gaze a little nearer the subject.
-    const across = Math.atan(Math.tan(Math.min(Math.abs(toSight - toSkiff) * 0.65, 1.3)) / 1.5);
+    const across = Math.atan(Math.tan(Math.min(Math.abs(toSight - toSkiff) * 0.65 * level, 1.3)) / 1.5);
     const [low, high] = steady ? [50, 62] : [34, 74];
     const upright = Math.abs(sight - skiff) / Math.max(Math.abs(sightAt - skiffAt), 0.5);
     stepSpring(this.lens, clamp(Math.max(upright, Math.min(across, 0.45)), (low * RAD) / 2, (high * RAD) / 2), 2.2, dt);
     const half = this.lens.value;
     const framed = clamp(skiff - skiffAt * half, sight - 0.8 * half, sight + 0.8 * half);
     const elevation = clamp(framed, skiff - 0.85 * half, skiff + 0.85 * half);
-    aimView(this.shot, x, y, z, lerp(toSkiff, toSight, 0.55), elevation, (half * 2) / RAD);
+    // Whatever the subject asks, the skiff stays inside the middle of the frame, so the player never loses it. The
+    // sine eases the lean toward a subject swinging round behind the eye back onto the skiff instead of flipping across.
+    const keep = Math.atan(Math.tan(half) * 1.5 * 0.62);
+    const heading = toSkiff + clamp(0.55 * level * Math.sin(toSight - toSkiff), -keep, keep);
+    aimView(this.shot, x, y, z, heading, elevation, (half * 2) / RAD);
   }
 
   /** Swings to the other side of the skiff, or further round, once stone has hidden the subject for a moment. */

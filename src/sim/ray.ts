@@ -253,6 +253,8 @@ export class TideRay implements RayPose {
   private rested = 0;
   /** Seconds into the ride's leap, or -1. */
   private hop = -1;
+  /** Still under water on the way up, from the end of the dip until it breaks the surface. */
+  private surging = false;
   private hopped = false;
   private greeted = false;
   private launched = false;
@@ -705,7 +707,6 @@ export class TideRay implements RayPose {
 
   /** Dips, surges up through the surface, hangs on spread wings beside the craft, and slides back in. */
   private leapOnTheRide(dt: number): void {
-    const was = this.hop;
     this.hop += dt;
     if (this.hop < HOP.dip) {
       this.heave.value = this.y;
@@ -715,8 +716,8 @@ export class TideRay implements RayPose {
       this.vy = this.heave.velocity;
       return;
     }
-    if (this.y < 0 && (this.vy > 0 || was < HOP.dip + 0.05) && this.y > -6 && this.vy < HOP.launch) {
-      // Under water, still on the way up.
+    this.surging &&= this.y < 0;
+    if (this.surging) {
       this.vy = approach(this.vy, HOP.launch, HOP.thrust * dt);
     } else if (this.y >= 0) {
       this.vy -= GRAVITY * HOP.glide * dt;
@@ -861,6 +862,7 @@ export class TideRay implements RayPose {
     if (this.hopped || this.hop >= 0 || !mid || this.ride < HOP.after || placed < 0.9 || this.y < -1.5 || this.danger(this.yaw) > 0.02) return;
     this.hopped = true;
     this.hop = 0;
+    this.surging = true;
   }
 
   /** Turn bias away from shallows, stone and the craft, from probes ahead and to either side. */
