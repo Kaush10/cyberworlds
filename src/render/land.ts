@@ -109,12 +109,18 @@ struct Ground {
 /** Metres of world this pixel spans along each axis, measured before any branch: detail finer than this fades out. */
 vec3 span;
 
-/** Slope of an asymmetric ripple across its crests, faded out before it can alias. */
+/** The heading of the second ripple train, a little off the wind. */
+const vec2 VEERED = vec2(0.587, 0.81);
+
+/**
+ * Slope of a ripple across its crests, leaning downwind and faded out before it can alias. The heading must be the same
+ * everywhere: turned from place to place, it would swing the crests by their distance from the origin and pack them
+ * into whorls. The warp is what makes them wander.
+ */
 float ripple(vec2 xz, vec2 dir, float wavelength, float warp) {
-  float phase = dot(xz, dir) / wavelength + warp;
+  float a = 6.2832 * (dot(xz, dir) / wavelength + warp);
   float fade = 1.0 - smoothstep(0.2, 0.5, dot(abs(dir), span.xz) / wavelength);
-  float f = fract(phase);
-  return (f < 0.7 ? 1.0 / 0.7 : -1.0 / 0.3) * smoothstep(0.0, 0.08, f) * smoothstep(1.0, 0.92, f) * fade;
+  return (1.6 * cos(a + 0.5 * sin(a)) + 0.39) * fade;
 }
 
 /** Distance to the nearest edge of a drifting cell network. */
@@ -367,17 +373,18 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
   // Sand underfoot: ripples, wind-scoured hollows, and a strandline of shells, pebbles and weed.
   float sandy = (1.0 - rockMask) * (1.0 - laid) * (1.0 - smoothstep(0.0, 0.3, cover));
   if (sandy > 0.0 && depth < 12.0) {
-    float warp = vnoise(xz / 3.0) * 1.8 + n1 * 2.5;
+    float warp = vnoise(xz / 3.0) * 1.1 + n1 * 2.5;
     float patches = smoothstep(0.25, 0.65, vnoise(xz / 14.0 + 3.0));
     // Two ripple trains a little apart in heading, so crests fork and rejoin as they do on a real bar.
-    vec2 turned = normalize(WIND + vec2(-WIND.y, WIND.x) * (vnoise(xz / 23.0) - 0.5) * 0.9);
     float train = smoothstep(0.3, 0.7, vnoise(xz / 9.0 + 5.0));
-    float tidal = mix(ripple(xz, WIND, 0.8, warp), ripple(xz, turned, 0.62, warp * 1.3), train) * under * (1.0 - smoothstep(5.0, 12.0, depth)) * (1.0 - seagrass);
+    float tidal = mix(ripple(xz, WIND, 0.8, warp), ripple(xz, VEERED, 0.62, warp * 1.3), train) * under * (1.0 - smoothstep(5.0, 12.0, depth)) * (1.0 - seagrass);
+    // Each crest runs a few metres along and dies out, rather than ruling the bed from end to end.
+    tidal *= smoothstep(0.25, 0.7, vnoise(vec2(dot(xz, WIND) / 1.3, dot(xz, vec2(-WIND.y, WIND.x)) / 3.4)));
     // Dry sand: fine wind ripples in patches, their crests breaking and forking, smooth slip faces between them.
     float blownOn = smoothstep(lap + 0.35, lap + 0.9, h) * smoothstep(0.42, 0.68, vnoise(xz / 5.5 + 9.0)) * (0.55 + 0.45 * paint.z);
-    float blown = ripple(xz, turned, 0.17, warp * 2.2) * blownOn * smoothstep(0.25, 0.6, vnoise(xz * 1.3 + 2.0));
+    float blown = ripple(xz, VEERED, 0.17, warp * 2.2) * blownOn * smoothstep(0.25, 0.6, vnoise(xz * 1.3 + 2.0));
     // A tilt of the normal: minus the slope of the little surface each of these adds.
-    vec2 tilt = WIND * -(tidal * 0.05 * patches) - turned * blown * 0.02;
+    vec2 tilt = WIND * -(tidal * 0.05 * patches) - VEERED * blown * 0.02;
     // Grit lags in the lee of each crest, so the ripples still read when the sun is behind the eye.
     ground *= 1.0 + 0.025 * blown;
     // Soft swells a few metres across, slip faces and hollows between: never a plaster dome, never a ploughed field.
