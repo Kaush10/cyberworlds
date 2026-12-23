@@ -70,7 +70,7 @@ const RELEASE_SECONDS = 3.2;
  */
 const INSIST = { gentle: 0.4, enough: 0.15 };
 /** Fastest the frame may turn, rad/s, and the lens change, degrees/s, as a dismissed shot swings home: prompt, never a whip. */
-const RELEASE = { turn: 3.5, zoom: 30 };
+const RELEASE = { turn: 3.6, zoom: 30 };
 /** Steps between checks that the subject is still in sight. */
 const SIGHT_EVERY = 12;
 
@@ -657,7 +657,7 @@ export class Director {
       const pace = Math.min(RELEASE.turn / swing, RELEASE.zoom / Math.max(this.zoom, 1));
       lead.value = Math.max(0, Math.min(lead.value, this.engage.value.value) - pace * dt);
       lead.velocity = 0;
-      stepSpring(this.engage.value, lead.value, 12, dt);
+      stepSpring(this.engage.value, lead.value, 16, dt);
     } else {
       const rate = cue.steady ? 2 : wanted ? 3.6 : lerp(2.8, 1.4, smoothstep(0.8, 2.6, swing));
       stepSpring(this.engage.lead, wanted, rate, dt);
