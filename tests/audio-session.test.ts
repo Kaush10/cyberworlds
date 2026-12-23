@@ -20,7 +20,7 @@ let restore: () => void;
 beforeAll(() => (restore = installFakeAudio()));
 afterAll(() => restore());
 
-/** Ten minutes of play: skimming, soaring and diving in a loop, pulses, three relays, the gate, the crossing, the epilogue. */
+/** Minutes of play: skimming, soaring and diving in a loop, pulses, three relays, the gate, the crossing, the epilogue. */
 function session(minutes: number, onSample: (t: number, live: number) => void) {
   const ctx = new FakeContext();
   const engine = createAudioEngine(ctx as unknown as BaseAudioContext, ctx.destination as unknown as AudioNode);
@@ -62,21 +62,30 @@ function session(minutes: number, onSample: (t: number, live: number) => void) {
     engine.update(frame);
     engine.pump();
     ctx.advance(step);
-    if (i % 200 === 0) onSample(t, ctx.live);
+    if (i % 100 === 0) onSample(t, ctx.live);
   }
   return ctx;
 }
 
-describe('a ten-minute session', () => {
-  it('never leaks nodes: the live graph stays bounded and flat once the epilogue settles', () => {
+/** Least-squares slope of live nodes against seconds. */
+function slope(samples: [number, number][]): number {
+  const n = samples.length;
+  const mt = samples.reduce((a, [t]) => a + t, 0) / n;
+  const ml = samples.reduce((a, [, l]) => a + l, 0) / n;
+  const cov = samples.reduce((a, [t, l]) => a + (t - mt) * (l - ml), 0);
+  const varT = samples.reduce((a, [t]) => a + (t - mt) ** 2, 0);
+  return cov / varT;
+}
+
+describe('a long session', () => {
+  it('never leaks nodes: ten minutes through the whole journey, then the epilogue holds level', () => {
     const samples: [number, number][] = [];
-    const ctx = session(10, (t, live) => samples.push([t, live]));
+    const ctx = session(16, (t, live) => samples.push([t, live]));
     const peak = Math.max(...samples.map(([, live]) => live));
-    console.log(JSON.stringify(samples.filter((_, i) => i % 3 === 0)), ctx.created);
-    const epilogue = samples.filter(([t]) => t >= 510).map(([, live]) => live);
+    const epilogue = samples.filter(([t]) => t >= 510);
     expect(peak).toBeLessThan(900);
-    expect(Math.max(...epilogue) - Math.min(...epilogue)).toBeLessThan(250);
-    // Thousands of voices came and went; nearly all of them were collected.
-    expect(ctx.created).toBeGreaterThan(5 * peak);
-  }, 60000);
+    // A voice that leaves even one node behind grows the graph by most of a node a second.
+    expect(Math.abs(slope(epilogue))).toBeLessThan(0.08);
+    expect(ctx.created).toBeGreaterThan(10 * peak);
+  }, 120000);
 });

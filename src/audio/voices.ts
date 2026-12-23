@@ -190,13 +190,16 @@ export function glassBow(rig: Rig, out: AudioNode, t: number, hz: number, vel: n
   const { ctx } = rig;
   const amp = new GainNode(ctx, { gain: 0 });
   const p = panner(rig, pan);
+  const levels: GainNode[] = [];
   const sources = [
     [hz, 1],
     [hz * 1.0021, 0.8],
     [hz * 2.003, 0.12],
   ].map(([f, level]) => {
     const osc = new OscillatorNode(ctx, { frequency: f! });
-    osc.connect(new GainNode(ctx, { gain: level! })).connect(amp);
+    const gain = new GainNode(ctx, { gain: level! });
+    osc.connect(gain).connect(amp);
+    levels.push(gain);
     osc.start(t);
     return osc;
   });
@@ -204,7 +207,7 @@ export function glassBow(rig: Rig, out: AudioNode, t: number, hz: number, vel: n
   amp.gain.setTargetAtTime(vel, t, 0.14);
   amp.gain.setTargetAtTime(0, t + hold, 0.45);
   amp.connect(p).connect(out);
-  retire(rig, sources, [amp, p], t + hold + 3);
+  retire(rig, sources, [...levels, amp, p], t + hold + 3);
 }
 
 export interface BowedOptions {
