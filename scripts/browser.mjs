@@ -52,6 +52,11 @@ export function watch(page, problems) {
 
 export const ready = (page) => page.waitForFunction(() => window.__cyberworlds?.ready, null, { timeout: 45000 });
 export const read = (page) => page.evaluate(() => window.__cyberworlds.read());
+/** Lets the world itself run for some seconds: a busy machine plays it slower than the clock on the wall. */
+export const sail = async (page, seconds) => {
+  const until = (await read(page)).time + seconds;
+  await page.waitForFunction((t) => window.__cyberworlds.read().time >= t, until, { timeout: 20000 });
+};
 
 /** Seeds the slot the game itself writes, as if this journey had been saved here. */
 export const resumeFrom = (page, { awake = [false, false, false], craft, quality = 'high' }) =>

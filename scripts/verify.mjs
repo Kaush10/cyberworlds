@@ -3,7 +3,7 @@
 //   npm run build && npm run verify
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { KeyPilot, launch, read, ready, resumeFrom, shut, watch } from './browser.mjs';
+import { KeyPilot, launch, read, ready, resumeFrom, sail, shut, watch } from './browser.mjs';
 import { serveDist } from './serve.mjs';
 
 const OUT = path.resolve('tmp', 'verify');
@@ -86,21 +86,21 @@ const arrival = () =>
     await page.waitForFunction(() => window.__cyberworlds.read().phase === 'playing', null, { timeout: 8000 });
     const start = await read(page);
     await pilot.hold(['KeyW']);
-    await page.waitForTimeout(3000);
+    await sail(page, 3);
     const skim = await read(page);
     const travelled = Math.hypot(skim.craft.x - start.craft.x, skim.craft.z - start.craft.z);
     check('skim: the skiff runs across the water', travelled > 45 && skim.craft.skim > 0.9 && skim.craft.unfurl < 0.2, `${travelled.toFixed(0)} m in 3 s, ${skim.speed.toFixed(0)} m/s`);
 
     await pilot.hold(['KeyW', 'Space']);
-    await page.waitForTimeout(2600);
+    await sail(page, 2.6);
     const soar = await read(page);
     check('soar: lifts off and spreads its wings', soar.craft.height > 12 && soar.craft.unfurl > 0.85, `${soar.craft.height.toFixed(0)} m up`);
     await pilot.hold(['KeyW', 'ShiftLeft']);
     let deepest = Infinity;
     let landed = null;
-    for (let i = 0; i < 90 && !landed; i++) {
+    for (let s = soar; !landed && s.time - soar.time < 5; ) {
       await page.waitForTimeout(40);
-      const s = await read(page);
+      s = await read(page);
       deepest = Math.min(deepest, s.craft.height);
       if (s.craft.skim > 0.95) landed = s;
     }
@@ -260,7 +260,7 @@ const phone = () =>
       };
       await send('touchStart', [{ x: 90, y: 660, id: 1 }]);
       await send('touchMove', [{ x: 90, y: 600, id: 1 }]);
-      await page.waitForTimeout(3000);
+      await sail(page, 3);
       const moved = await read(page);
       check('phone: a thumb flies the skiff', Math.hypot(moved.craft.x - start.craft.x, moved.craft.z - start.craft.z) > 30);
 
@@ -278,14 +278,14 @@ const phone = () =>
       // The left thumb keeps steering while the right one holds rise.
       const rise = await centre('.deck-key.rise');
       await send('touchStart', [{ x: 90, y: 600, id: 1 }, { x: rise.x, y: rise.y, id: 2 }]);
-      await page.waitForTimeout(2200);
+      await sail(page, 2.2);
       const climbed = await read(page);
       await send('touchEnd', []);
       check('phone: two thumbs steer and climb at once', climbed.craft.height > 8 && climbed.speed > 10, `${climbed.craft.height.toFixed(0)} m up at ${climbed.speed.toFixed(0)} m/s`);
 
       // Beside a sleeping relay the pulse instrument asks for a thumb, and one tap wakes it.
       await page.evaluate(() => window.__cyberworlds.place({ x: -372, y: 0.4, z: 258, yaw: 0.86, vx: 0, vz: 0 }));
-      await page.waitForTimeout(400);
+      await sail(page, 0.4);
       const asking = await page.evaluate(() => document.querySelector('.deck-key.pulse').hasAttribute('data-cue'));
       await tapAt(await centre('.deck-key.pulse'));
       const woke = await page
