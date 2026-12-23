@@ -200,6 +200,18 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
     }
   }
 
+  // A line that stops: at its end the body steps off onto the floor there and stands, rather than running on past it.
+  const ran = ctx.nearest;
+  if (b.mode === 'run' && ran?.stop) {
+    const n = nearestOnLine(ran, poseOf(state, ran.part), v3(b.x, b.y, b.z));
+    if (n.s >= lineLength(ran) - 1.5) {
+      Object.assign(b, { mode: 'skim', vx: 0, vy: 0, vz: 0, freed: 0 });
+      b.engage.value = 0;
+      b.runDir = undefined;
+      b.runPace = undefined;
+    }
+  }
+
   // Mirror the body for the world.
   v.at = v3(b.x, b.y, b.z);
   v.vel = v3(b.vx, b.vy, b.vz);

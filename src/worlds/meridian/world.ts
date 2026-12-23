@@ -3,7 +3,8 @@ import { capture, type WorldSave } from '../../sim/world/save';
 import { createWorld, newState, type World } from '../../sim/world/step';
 import { apply, v3 } from '../../sim/world/space';
 import type { WorldState } from '../../sim/world/types';
-import { buildMeridian, STATION_TOP, type SlatInfo } from './plan';
+import { bayPoint, LANDING_X, QUAY, uOfX } from './bay';
+import { buildMeridian, GIMBAL, stationTop, type SlatInfo } from './plan';
 import { afterRestart, meridianStory, returnTo, TORN, type MeridianScene } from './story';
 
 export type MeridianPlan = ReturnType<typeof buildMeridian>;
@@ -47,12 +48,15 @@ export function restoreMeridian(world: MeridianWorld, save: WorldSave, journeyNo
     afterRestart(plan, state);
     state.story.act = 'after';
     state.poses = world.frame.poses(state.angles, state.free, state.poses);
-    place(70, 2001.6, -20, 'ring');
-  } else if (beats.has('seat') || beats.has('crown')) place(70, 2001.6, -20, 'ring');
-  else if (beats.has('wound') || beats.has('bays')) place(1370, STATION_TOP + 1.5, -20, 'ring');
-  else if (beats.has('foot-top')) place(1430, 111.5, -100, 'foot-e');
-  else if (beats.has('descendants') || beats.has('drive-broke')) place(1420, 3.5, -141, 'foot-e');
-  else if (beats.has('shards')) place(600, 1.5, -330);
+    place(20, GIMBAL.y, GIMBAL.z, 'governor');
+  } else if (beats.has('seat') || beats.has('crown')) place(20, GIMBAL.y, GIMBAL.z, 'governor');
+  else if (beats.has('wound') || beats.has('bays')) {
+    const at = stationTop(1380);
+    place(at.x, at.y, at.z, 'ring');
+  } else if (beats.has('descendants') || beats.has('drive-broke')) {
+    const at = bayPoint(uOfX(LANDING_X) + 18, 30, QUAY + 1.5);
+    place(at.x, at.y, at.z);
+  } else if (beats.has('shards')) place(600, 1.5, -700);
   if (beats.has('drive-broke')) {
     state.scene.driveLocked = true;
     state.gone.add(TORN);

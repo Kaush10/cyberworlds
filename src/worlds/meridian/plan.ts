@@ -1,86 +1,50 @@
-import { DEG, rng, smooth, v3, type Vec3 } from '../../sim/world/space';
+import { add, DEG, rng, scale, v3, type Vec3 } from '../../sim/world/space';
 import type { Ear, Link, Part, Place, RunLine, Solid, WorldPlan } from '../../sim/world/types';
+import { BAY, bayPoint, baySolids, beamEnd, LANDING_X, QUAY, ribLines, ROUTE_RIB, uOfX } from './bay';
+import { innerHalf, MULLIONS, onRing, RING, ringOf, rowAt, TEAR, tearEnd, TILT_NOW } from './ring';
+
+export { LEAN_AFTER, LEAN_NOW, levelAt, MULLIONS, onRing, RING, ringOf, ROW_PITCH, TILT_AFTER, TILT_NOW } from './ring';
 
 /**
- * World I, the Glass Meridian, as data. Numbers from `world-1.md`; the design pages use z north, so every north
- * there is -z here. The ring is written standing upright and turned to its 4 degrees by its angle.
+ * World I, the Glass Meridian, as data: what is there and where, nothing of how it looks. Numbers from `world-1.md`
+ * ("The lean" and "The bay of ribs" win) and the harbour drawing. North there is -z here.
+ *
+ * Everything on the ring is written in ring space (x, s, n: see `ring.ts`) and turned by the ring's tilt. Everything
+ * that stands in the world near the ring is placed from ring space through `onRing` at the present lean, so a change of
+ * lean is one number there.
  */
 
-export const RING = { centreY: 500, outer: 1500, inner: 1410, depth: 90, width: 120 } as const;
-/** The ring leans back (crown north) by this now, and by RESTARTED after the restart. */
-export const TILT_NOW = -4 * DEG;
-export const TILT_AFTER = -22 * DEG;
-export const ROW_PITCH = 32;
 export const SLAT = { depth: 28, thick: 1.6 } as const;
-export const MULLIONS = [-1200, -900, -600, -300, 0, 300, 600, 900, 1200];
-/** One lamp for each year that was left. */
+/** One lamp for each year that was left; they hang on the rim's underside, over the harbour. */
 export const LAMP_COUNT = 412;
 export const LIT_NOW = 23;
 const LAMP_STEP = 14 / 1490;
 const LAMP_END = 109.5 * DEG;
-/** The bay rows the player turns into a stair, and the angles that make it one. */
-export const BAY_ROWS = [720, 752, 784];
-/** The bay blades set upright: their cross edges stack into a ladder up the wound's edge. */
-export const STAIR = [90 * DEG, 90 * DEG, 90 * DEG];
-export const JAM = { row: 1200, rest: 25 * DEG, open: 90 * DEG } as const;
-export const SEAT_AT = v3(0, 2001.5, 16);
-export const EYE_AT = v3(0, 2004, 28);
-export const STATION_TOP = 700;
-export const FOOT_E = { x: 1430, top: 110, half: v3(160, 55, 130) } as const;
-export const PINION_EYE = v3(1716, 16, -121);
-export const RAMP_PIVOT = v3(330, -0.5, -262);
-/** The ring's slats as the restart sets them: on edge, one sheet. */
+/** The three rows just under the tear, between the east rim and M+900. */
+export const BAY_ROWS = [530, 562, 594];
+/** The blade between the tear's lip and M+900: set flat in the lens, its frame carries a run west to the mullion. */
+export const KEY = { row: 594, x0: 903, rest: 20 * DEG } as const;
+/** The slat jammed across M+900 at the tear's upper lip: held edge-on it lets the climb by. */
+export const JAM = { row: 1426, rest: 25 * DEG, open: 90 * DEG } as const;
+/** The ring's slats as the restart sets them: in the plane of the lens, one sheet. */
 export const SET_ANGLE = 90 * DEG;
+/** The station on the tear's lower lip, level in the world: x from, x to, up the plane, off it. */
+export const STATION = { x0: 1290, x1: 1395, s: 616, n: 5 } as const;
+/** The governor house hangs from a gimbal off the crown and so stays level at any lean. Ring space. */
+export const GIMBAL = v3(0, 2015, 80);
+/** The house's floor is this far under the gimbal's axis; the way in runs along the axis. */
+const FLOOR_UNDER = 1.6;
+/** In the house's own space (the ring's, upright): the lean-board seat facing south, and the governor's glass eye. */
+export const SEAT_AT = v3(0, GIMBAL.y - FLOOR_UNDER + 0.5, GIMBAL.z + 16);
+export const EYE_AT = v3(0, GIMBAL.y - FLOOR_UNDER + 3, GIMBAL.z + 27);
+/** The drive's ear on the pinion house on the east horn's north face, reached by water. */
+export const PINION_EYE = v3(1600, 16, -272);
+export const RAMP_PIVOT = v3(620, -0.5, -500);
 
-export const innerHalf = (y: number): number => Math.sqrt(Math.max(0, RING.inner ** 2 - (y - RING.centreY) ** 2));
-/** The cradle's height along |x|: one smooth curve, always steeper, from the lip to the horn. */
-export function cradleHeight(ax: number): number {
-  const xs = [700, 1000, 1250, 1430, 1660, 1700];
-  const hs = [4, 25, 60, 110, 260, 260];
-  if (ax <= xs[0]!) return 4;
-  for (let i = 1; i < xs.length; i++)
-    if (ax <= xs[i]!) {
-      const t = (ax - xs[i - 1]!) / (xs[i]! - xs[i - 1]!);
-      return hs[i - 1]! + (hs[i]! - hs[i - 1]!) * t * t * (3 - 2 * t) * 0.4 + (hs[i]! - hs[i - 1]!) * t * 0.6;
-    }
-  return 260;
-}
-/** The north wall's faces at sea level: the outer follows the lip, the inner opens to the 170 m slot where the rim leans. */
-const cradleInner = (ax: number): number => -213 + 128 * Math.min(1, Math.max(0, (ax - 700) / 730));
-export const cradleTopZ = (ax: number): number => (-225 + cradleInner(ax)) / 2;
-
-/** One cradle as boxes: north and south walls stepping up along x, and the horn's sheer outer end. */
-function cradle(side: 1 | -1): Solid[] {
-  const out: Solid[] = [];
-  const outer = -225;
-  for (let ax = 700; ax < 1700; ax += 25) {
-    const mid = ax + 12.5;
-    const zin = cradleInner(mid);
-    const width = zin - outer;
-    for (const zs of [1, -1]) {
-      const z = (zs * (outer + zin)) / 2;
-      // The top follows the curve as a slope, so the edge can be run.
-      const a = v3(side * ax, cradleHeight(ax), z);
-      const b = v3(side * (ax + 25), cradleHeight(ax + 25), z);
-      const hollow = zs === 1 && side === 1 && mid > 1330 && mid < 1530;
-      const h = Math.max(a.y, b.y);
-      out.push(plank(a, b, width, hollow ? h - 40 : h + 8));
-      // The hollow of the north face: low down by the observing ledge the wall stands back behind the ledge.
-      if (hollow) out.push(box(v3(side * mid, 20, (-128 + zin) / 2), v3(25.5, 40, zin + 128), 'stone'));
-    }
-    // Arched buttresses on the north face, one every 75 m, shrinking toward the lip. Drawn only: they stand off the route.
-    if (ax % 75 === 0 && side === 1) out.push(box(v3(side * mid, cradleHeight(mid) * 0.45, -232), v3(8, cradleHeight(mid) * 0.9, 14), 'stone', undefined, true));
-  }
-  // The horn's sheer outer end, and the bearing block between the walls where the rim passes through.
-  out.push(box(v3(side * 1430, 50, 0), v3(160, 120, 170), 'stone'));
-  return out;
-}
-
-const ringPoint = (r: number, theta: number, z: number): Vec3 => v3(r * Math.sin(theta), RING.centreY + r * Math.cos(theta), z);
-
-/** Where lamp i stands on the ring's north face; lamp 0 at the west foot, the last at the east. */
+/** Where lamp i hangs on the rim's underside; lamp 0 at the west, the last at the east, by the sea. */
 export function lampAt(i: number): Vec3 {
-  return ringPoint(1490, LAMP_END - (LAMP_COUNT - 1 - i) * LAMP_STEP, -61);
+  const theta = LAMP_END - (LAMP_COUNT - 1 - i) * LAMP_STEP;
+  return v3(1490 * Math.sin(theta), RING.centreY + 1490 * Math.cos(theta), -61);
 }
 
 export interface SlatInfo {
@@ -91,25 +55,44 @@ export interface SlatInfo {
   column: string;
 }
 
-const box = (at: Vec3, size: Vec3, look?: string, rot?: Vec3, ghost?: boolean): Solid => {
-  const s: Solid = { at, size };
-  if (look) s.look = look;
-  if (rot) s.rot = rot;
-  if (ghost) s.ghost = true;
-  return s;
-};
+const box = (at: Vec3, size: Vec3, is: string, rot?: Vec3): Solid => (rot ? { at, size, rot, is } : { at, size, is });
+/** A box laid in ring space but standing level in the world at the present lean. */
+const levelBox = (at: Vec3, size: Vec3, is: string): Solid => box(at, size, is, v3(-TILT_NOW, 0, 0));
+/** A box in the world laid along the ring's plane as it rests now: centre and size in ring space. */
+const alongRing = (at: Vec3, size: Vec3, is: string): Solid => box(onRing(at.x, at.y, at.z), size, is, v3(TILT_NOW, 0, 0));
+/** A point `up` metres above a level surface laid in ring space, written in ring space. */
+const above = (p: Vec3, up: number): Vec3 => add(p, scale(ringOf(v3(0, 1, 0)), up));
+/** Ring space, 1.6 m over the station's floor at x: where the Voyager rides on it. */
+export const stationTop = (x: number): Vec3 => above(v3(x, STATION.s, STATION.n), 1 + 1.6);
 
-/** A plank from a to b (both on its top surface), `width` across, as a turned box. */
-function plank(a: Vec3, b: Vec3, width: number, thick = 1.5, look = 'stone'): Solid {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const dz = b.z - a.z;
-  const lengthH = Math.hypot(dx, dz);
-  const length = Math.hypot(lengthH, dy);
-  const yaw = Math.atan2(-dz, dx);
-  const pitch = Math.atan2(dy, lengthH);
-  const mid = v3((a.x + b.x) / 2, (a.y + b.y) / 2 - thick / 2 / Math.cos(pitch), (a.z + b.z) / 2);
-  return box(mid, v3(length, thick, width), look, v3(0, yaw, pitch));
+/** The horn: free stone east of the saddle, up to 260, with its swept point. */
+function hornHeight(ax: number): number {
+  if (ax < 1660) return 120 + 140 * Math.sin(((ax - 1520) / 140) * (Math.PI / 2));
+  if (ax < 1720) return 260;
+  return 260 - 230 * ((ax - 1720) / 130) ** 1.6;
+}
+function cradleEnd(side: 1 | -1): Solid[] {
+  const out: Solid[] = [];
+  // The saddle: a sloped stone seat under the rim, 6 m under its underside at the present lean, never in its way.
+  out.push(alongRing(v3(side * 1457.5, 80, -80), v3(125, 80, 28), 'saddle'));
+  for (let ax = 1520; ax < 1850; ax += 25) {
+    const h = Math.max(hornHeight(ax), hornHeight(ax + 25));
+    out.push(box(v3(side * (ax + 12.5), h / 2 - 6, -45), v3(25.5, h + 12, 390), 'horn'));
+  }
+  out.push(box(v3(side * 1512, 0, 0), v3(6, 220, 220), 'bull-gear'));
+  return out;
+}
+
+/** How wide the way turns from the mullion up the rim's inner face, metres. */
+const TURN = 26;
+
+function bezier(a: Vec3, b: Vec3, c: Vec3, d: Vec3, steps: number): Vec3[] {
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const t = i / steps;
+    const u = 1 - t;
+    const at = (k: 'x' | 'y' | 'z') => u * u * u * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t * t * t * d[k];
+    return v3(at('x'), at('y'), at('z'));
+  });
 }
 
 export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
@@ -118,201 +101,178 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   const lines: RunLine[] = [];
   const ears: Ear[] = [];
   const random = rng(1931);
+  const jag = rng(11);
+  const near90 = () => SET_ANGLE + (random() + random() + random() - 1.5) * 8 * DEG;
 
-  // The ring: rim in 4 degree segments, mullions, spine, and the stations on its inner face.
+  // The ring: rim in 4 degree segments, mullions (standing proud of the glass on the sky side), and the spine.
   const ring: Solid[] = [];
   for (let i = 0; i < 90; i++) {
     const theta = i * 4 * DEG;
-    const c = ringPoint(RING.outer - RING.depth / 2, theta, 0);
-    ring.push(box(c, v3(104, RING.depth, RING.width), c.y < 0 ? 'sunk' : 'rim', v3(0, 0, -theta)));
+    const r = RING.outer - RING.depth / 2;
+    ring.push(box(v3(r * Math.sin(theta), RING.centreY + r * Math.cos(theta), 0), v3(104, RING.depth, RING.width), 'rim', v3(0, 0, -theta)));
   }
   for (const x of MULLIONS) {
     const h = Math.sqrt(RING.inner ** 2 - x ** 2);
-    let bottom = RING.centreY - h + 2;
-    const top = RING.centreY + h - 2;
-    const wide = x === 0 ? 14 : 6;
-    if (x === 1200) bottom = 704; // snapped at +700: only the upper piece hangs from the rim
-    ring.push(box(v3(x, (bottom + top) / 2, 0), v3(wide, top - bottom, x === 0 ? 10 : 6), x === 0 ? 'spine' : 'metal'));
+    const bottom = RING.centreY - h + 2;
+    // M+1200 is snapped at the tear's lip: only its lower length stands.
+    const top = x === 1200 ? 640 : RING.centreY + h - 2;
+    ring.push(box(v3(x, (bottom + top) / 2, 0), v3(x === 0 ? 14 : 6, top - bottom, 8), x === 0 ? 'spine' : 'mullion'));
   }
-  // The stump of M+1200 under the sea, and the shoe station at the wound's edge.
-  ring.push(box(v3(1200, -120, 0), v3(6, 240, 6), 'metal'));
-  ring.push(box(v3(1350, STATION_TOP - 3, 5), v3(100, 6, 90), 'metal'));
-  // The kicker: a shoe ledge that bends a run from the station up onto the face of the first bay blade, set upright.
-  ring.push(plank(v3(1330, STATION_TOP, 25), v3(1330, 706.5, 9), 8, 1.5, 'metal'));
+  // The station on the tear's lip, level, and the arm the way into the governor house runs along.
+  const station = v3((STATION.x0 + STATION.x1) / 2, STATION.s, STATION.n);
+  ring.push(levelBox(station, v3(STATION.x1 - STATION.x0, 2, 14), 'station'));
+  ring.push(levelBox(above(v3(76, GIMBAL.y, GIMBAL.z), -FLOOR_UNDER - 1), v3(60, 2, 12), 'gimbal-arm'));
   parts.push({ id: 'ring', pivot: { at: v3(0, 0, 0), axis: v3(1, 0, 0) }, angle: TILT_NOW, solids: ring });
 
-  // The governor house on the crown, with the seat facing south down the lens axis.
+  // The governor house, written upright in ring space about its gimbal; the story keeps it level.
+  const g = GIMBAL;
+  const floor = g.y - FLOOR_UNDER;
   const house: Solid[] = [
-    box(v3(0, 2039, 0), v3(90, 2, 60), 'metal'),
-    box(v3(0, 2020, -29), v3(90, 40, 2), 'metal'),
-    box(v3(-44, 2020, 0), v3(2, 40, 60), 'metal'),
-    box(v3(44, 2020, -20), v3(2, 40, 20), 'metal'),
-    box(v3(44, 2020, 20), v3(2, 40, 20), 'metal'),
-    box(v3(44, 2031, 0), v3(2, 18, 20), 'metal'),
-    box(v3(-24, 2020, 29), v3(42, 40, 2), 'metal'),
-    box(v3(24, 2020, 29), v3(42, 40, 2), 'metal'),
-    box(v3(0, 2035, 29), v3(6, 10, 2), 'metal'),
-    box(v3(-22, 2026, -8), v3(4, 50, 50), 'wheel', undefined, true),
-    box(v3(SEAT_AT.x, 2001, SEAT_AT.z), v3(3, 1, 6), 'seat', v3(0.5, 0, 0), true),
-    box(v3(EYE_AT.x, EYE_AT.y, EYE_AT.z + 0.5), v3(3, 3, 0.5), 'eye', undefined, true),
-    box(v3(0, 2006, 30.5), v3(12, 12, 1), 'crownlamp', undefined, true),
+    box(v3(0, floor - 1, g.z), v3(90, 2, 60), 'house-floor'),
+    box(v3(0, floor + 40, g.z), v3(90, 2, 60), 'house-roof'),
+    box(v3(0, floor + 20, g.z - 29), v3(90, 40, 2), 'house-wall'),
+    box(v3(-44, floor + 20, g.z), v3(2, 40, 60), 'house-wall'),
+    box(v3(44, floor + 20, g.z - 20), v3(2, 40, 20), 'house-wall'),
+    box(v3(44, floor + 20, g.z + 20), v3(2, 40, 20), 'house-wall'),
+    box(v3(44, floor + 29, g.z), v3(2, 22, 20), 'house-wall'),
+    box(v3(-24, floor + 20, g.z + 29), v3(42, 40, 2), 'house-wall'),
+    box(v3(24, floor + 20, g.z + 29), v3(42, 40, 2), 'house-wall'),
+    box(v3(0, floor + 34, g.z + 29), v3(6, 12, 2), 'house-wall'),
   ];
-  parts.push({ id: 'governor', parent: 'ring', solids: house });
+  parts.push({ id: 'governor', parent: 'ring', pivot: { at: g, axis: v3(1, 0, 0) }, angle: -TILT_NOW, solids: house });
   links.push({ a: 'ring', b: 'governor', metres: 0 });
   ears.push({ id: 'governor', part: 'governor', at: EYE_AT, job: 'restart', latchSeconds: 8, hold: 14, seat: 'lean-board', tone: 196 });
 
-  // The slats: a row every 32 m, between mullions and the rim. The lower east lens is gone.
+  // The slats: a row every 32 m between mullions and the rim. The tear takes each row's east end, raggedly.
   const slats: SlatInfo[] = [];
-  for (let k = 0; k < 59; k++) {
-    const y = 16 + k * ROW_PITCH;
+  for (let k = 0; k < 64; k++) {
+    const y = rowAt(k);
     const half = innerHalf(y) - 3;
     if (half < 40) continue;
+    const torn = tearEnd(y);
+    const end = torn === null ? Infinity : torn + (jag() * 2 - 1) * TEAR.jag;
     const edges = [-half, ...MULLIONS.filter((m) => Math.abs(m) < half - 30), half];
     for (let c = 0; c < edges.length - 1; c++) {
       const x0 = edges[c]! + 3;
-      const x1 = edges[c + 1]! - 3;
-      if (x1 - x0 < 30) continue;
+      const x1 = Math.min(edges[c + 1]! - 3, end);
+      if (x1 - x0 < 20) continue;
       const mid = (x0 + x1) / 2;
-      if (y < 700 && x0 >= 597) continue; // the wound
       const column = `c${Math.round(edges[c]!)}`;
       const id = `slat-${y}-${column}`;
       slats.push({ id, row: y, x0, x1, column });
-      let angle = random() * Math.PI;
-      if (y > 1000 && y < 1190 && x0 > 590 && x0 < 1210) angle = random() * 20 * DEG; // a floor to land on below the jam
       const bay = BAY_ROWS.indexOf(y);
-      if (bay >= 0 && x0 > 1200) angle = [100, 20, 160][bay]! * DEG;
-      if ((y === 784 || y === 752) && x0 > 900 && x0 < 1000) angle = 90 * DEG; // hanging open: a clear way west from the ladder's top
-      if (y === JAM.row && x0 > 900 && x0 < 1000) angle = JAM.rest;
-      parts.push({
-        id,
-        parent: 'ring',
-        pivot: { at: v3(mid, y, 0), axis: v3(1, 0, 0) },
-        angle,
-        solids: [box(v3(mid, y, 0), v3(x1 - x0, SLAT.thick, SLAT.depth), 'glass')],
-      });
+      const key = y === KEY.row && Math.round(x0) === KEY.x0;
+      const jam = y === JAM.row && Math.round(x0) === 903;
+      let angle = near90();
+      // The bays: open blades between M+1200 and M+900. East of M+1200 they lie shut, a roof over the route's beam.
+      if (bay >= 0 && x0 > 900) angle = x0 > 1200 ? SET_ANGLE + (random() - 0.5) * 6 * DEG : [60, 130, 0][bay]! * DEG;
+      if (key) angle = KEY.rest;
+      if (jam) angle = JAM.rest;
+      parts.push({ id, parent: 'ring', pivot: { at: v3(mid, y, 0), axis: v3(1, 0, 0) }, angle, solids: [box(v3(mid, y, 0), v3(x1 - x0, SLAT.thick, SLAT.depth), 'slat')] });
       links.push({ a: 'ring', b: id, metres: 4 });
       // Its two shoes, and its top frame on both long edges (east to west), a rail to run.
-      // The bay shoes must answer from anywhere on the station floor, up to 120 m below the third row.
-      ears.push({ id: `${id}-e`, part: id, at: v3(x1 - 3, y, 0), job: y === JAM.row && x0 > 900 && x0 < 1000 ? 'jam' : 'slat', hold: bay >= 0 && x0 > 1200 ? 120 : 90 });
-      ears.push({ id: `${id}-w`, part: id, at: v3(x0 + 3, y, 0), job: y === JAM.row && x0 > 900 && x0 < 1000 ? 'jam' : 'slat', hold: y === JAM.row && x0 > 900 && x0 < 1000 ? 420 : 90 });
+      // The bay shoes answer from anywhere on the station, up to 120 m away; the jam's west shoe from far down M+900.
+      const job = jam ? 'jam' : 'slat';
+      ears.push({ id: `${id}-e`, part: id, at: v3(x1 - 3, y, 0), job, hold: bay >= 0 && x0 > 900 ? 120 : 90 });
+      ears.push({ id: `${id}-w`, part: id, at: v3(x0 + 3, y, 0), job, hold: jam ? 420 : 90 });
+      // The key blade's frame stops short of M+900, so a body running it is handed on to the mullion, not into it.
+      const west = key ? x0 + 45 : x0 + 1;
       for (const side of [-1, 1])
-        lines.push({ id: `${id}-rail${side < 0 ? 'n' : 's'}`, part: id, points: [v3(x1 - 1, y + 2.3, side * 13), v3(x0 + 1, y + 2.3, side * 13)], width: 1.6 });
-      if (bay >= 0 && x0 > 1200) lines.push({ id: `${id}-cross`, part: id, points: [v3(1330, y + 4, 13), v3(1330, y + 4, -13)], width: 4 });
+        lines.push({ id: `${id}-rail${side < 0 ? 'n' : 's'}`, part: id, points: [v3(x1 - 1, y + 2.3, side * 13), v3(west, y + 2.3, side * 13)], width: 1.6 });
     }
   }
 
-  // Three slats at the wound's edge hang by one end and turn slowly; no link reaches them.
+  // Three blades at the tear's lower lip, west of M+900, hang by one end under the glass and turn slowly; no link reaches them.
   for (let i = 0; i < 3; i++) {
-    const x = 700 + i * 160;
-    const id = `hanging-${i}`;
-    parts.push({ id, parent: 'ring', pivot: { at: v3(x, 690, 0), axis: v3(0, 0, 1) }, angle: -(78 + i * 5) * DEG, solids: [box(v3(x + 140, 690, 0), v3(280, SLAT.thick, SLAT.depth), 'glass')] });
+    const x = 610 + i * 95;
+    parts.push({ id: `hanging-${i}`, parent: 'ring', pivot: { at: v3(x, 612, 0), axis: hangAxis }, angle: 90 * DEG, solids: [box(v3(x + 120, 612, 0), v3(240, SLAT.thick, SLAT.depth), 'slat')] });
   }
 
-  // The lamp band: a groove beside the lamps on the north face, from the foot to the wound's edge, then onto the station.
-  const band: Vec3[] = [];
-  for (let deg = 104.86; deg >= 82.2; deg -= 0.5) band.push(ringPoint(1482, deg * DEG, -63.5));
-  // Past the rim's inner corner before it turns in, then onto the station.
-  band.push(v3(1384, 701.6, -63.5), v3(1376, STATION_TOP + 1.6, -36), v3(1366, STATION_TOP + 1.6, -30));
-  lines.push({ id: 'band', part: 'ring', points: band, width: 3, stop: true });
-  lines.push({ id: 'kicker', part: 'ring', points: [v3(1330, STATION_TOP + 1.6, 45), v3(1330, STATION_TOP + 1.6, 25), v3(1330, 708.1, 9.4), v3(1330, 710.8, 6), v3(1330, 712.5, 4)], width: 8 });
-  // Up mullion M+900, then the stepped ledge on the inner face to the crown and over onto its top.
-  lines.push({ id: 'm900', part: 'ring', points: [v3(900, 730, -6.2), v3(900, RING.centreY + Math.sqrt(RING.inner ** 2 - 900 ** 2) - 8, -6.2)], width: 2 });
-  const rim: Vec3[] = [];
-  // It leaves the mullion and swings out along the inner face, clear of the blade ends.
-  const rimFrom = Math.asin(900 / 1404) / DEG;
-  for (let deg = rimFrom; deg >= 2.5; deg -= 1) rim.push(ringPoint(1404, deg * DEG, -6 - 34 * smooth(Math.min(1, (rimFrom - deg) / 3))));
-  rim.push(v3(60, 1903, -40), v3(60, 1903, -64), v3(60, 2002, -64), v3(66, 2001.6, -36), v3(70, 2001.6, -20));
+  // The station: a stop at its east end. The kick: from it west, over the stump of M+1200, onto the key blade's frame.
+  const top = stationTop;
+  lines.push({ id: 'station', part: 'ring', points: [top(STATION.x0 + 4), top(STATION.x1 - 6)], width: 10, stop: true });
+  const keyRail = v3(1196, KEY.row + 13, 2.3);
+  lines.push({ id: 'kick', part: 'ring', points: [top(STATION.x1 - 10), top(STATION.x0 + 2), v3(1250, 618, 10), v3(1215, 616, 10.5), v3(1190, keyRail.y + 2, 5), v3(1165, keyRail.y, keyRail.z)], width: 6 });
+  // Up mullion M+900 on its sky side, from the key blade's frame to its top, through the open tear.
+  const mTop = RING.centreY + Math.sqrt(RING.inner ** 2 - 900 ** 2) - 6;
+  const turnUp = Array.from({ length: 10 }, (_, i) => v3(900 + TURN * (1 - Math.sin(i * 10 * DEG)), keyRail.y + TURN * (1 - Math.cos(i * 10 * DEG)), 3.5 + (4 * i) / 9));
+  lines.push({ id: 'm900', part: 'ring', points: [v3(1000, keyRail.y, keyRail.z), v3(950, keyRail.y, keyRail.z), ...turnUp, v3(900, mTop - 50, 7.5)], width: 2 });
+  // The rim: up the inner face, over onto the sky face, along it to the crown, and in along the gimbal's axis.
+  // It starts under the end of M+900's line, so the climb is handed on to it, and turns up the face and over its edge wide.
+  const rim: Vec3[] = [v3(900, mTop - 90, 7.5)];
+  for (let a = 0; a <= 90; a += 7.5) rim.push(v3(900, mTop + 1 - TURN + TURN * Math.sin(a * DEG), 7.5 + TURN - TURN * Math.cos(a * DEG)));
+  const from = Math.asin(900 / 1460) / DEG;
+  const edge = v3(900, mTop + 1, 46);
+  const onArc = (deg: number) => v3(1460 * Math.sin(deg * DEG), RING.centreY + 1460 * Math.cos(deg * DEG), 63.5);
+  const onto = onArc(from - 3);
+  rim.push(...bezier(edge, v3(900, mTop + 1, 98), v3(onto.x + 28, onto.y - 20, 74), onto, 12));
+  const off = 11.5;
+  for (let deg = from - 4; deg > off; deg -= 1) rim.push(onArc(deg));
+  // Off the crown and up beside the house's arm, level with its floor by the time it is over it.
+  rim.push(...bezier(onArc(off), v3(onArc(off).x - 98, onArc(off).y + 19.5, 63.5), v3(160, GIMBAL.y, GIMBAL.z), v3(112, GIMBAL.y, GIMBAL.z), 14), v3(18, GIMBAL.y, GIMBAL.z));
   lines.push({ id: 'rim', part: 'ring', points: rim, width: 4, stop: true });
 
-  // The cradles (replacing the block feet): one swept wall a side that grows out of the basin lip and rises to a horn
-  // outside the rim. Height along x: 4 at 700, 25 at 1000, 60 at 1250, 110 at 1430, 260 at 1660, sheer at 1700.
-  const { top } = FOOT_E;
-  const foot = cradle(1);
-  foot.push(box(v3(1430, -1, -141), v3(180, 6, 22), 'stone')); // observing ledge, 2 m above the sea, in the hollow of the north face
-  foot.push(plank(v3(1430, -0.6, -176), v3(1430, 2, -152), 180)); // the face flares out into the sea and becomes the ledge
-  const ledgeTops = [24, 46, 68, 90];
-  for (const ly of ledgeTops) foot.push(box(v3(1430, ly - 3, -136), v3(200, 6, 12), 'stone', undefined, true));
-  // Doors, seats, hull frames and tool rows: traces of the makers' bodies. Drawn, never collided with.
-  for (let i = 0; i < 40; i++) {
-    const ly = [2, ...ledgeTops][i % 5]!;
-    foot.push(box(v3(1340 + ((i * 37) % 180), ly + 1.8, -130.2), v3(3.6, 2.0, 0.4), 'door', undefined, true));
-  }
-  for (let i = 0; i < 12; i++) foot.push(box(v3(1350 + i * 14, 3, -146), v3(2.6, 1.2, 6), 'seat', v3(0.6, 0, 0), true));
-  for (let i = 0; i < 6; i++) {
-    foot.push(box(v3(1360 + i * 28, 24 + 3, -137), v3(18, 5, 4), 'hull', undefined, true));
-    foot.push(box(v3(1360 + i * 28, 24.2, -133), v3(4, 0.3, 1), 'tools', undefined, true));
-  }
-  foot.push(box(v3(1270, 0, 0), v3(10, 180, 180), 'drum', undefined, true));
-  parts.push({ id: 'foot-e', solids: foot });
-  // A walkway of salvaged plate laid across the bearing gap; the restart tears it.
-  parts.push({ id: 'walkway', parent: 'foot-e', solids: [box(v3(1258, 20, -20), v3(30, 1.5, 6), 'walkway')] });
-  links.push({ a: 'foot-e', b: 'ring', metres: 20 });
+  // The bay of ribs, and the way up the route's rib: over, along its beam, then up through the tear onto the station.
+  const bay = baySolids();
+  const e = ringOf(beamEnd(ROUTE_RIB));
+  const swing = [v3(e.x, 612, -5.5), v3(e.x + 1, 619, -3.5), v3(e.x + 2, 625, 1), v3(e.x + 5, 628.5, 7), v3(e.x + 11, 628, 12), v3(e.x + 19, 624.5, 12.5), v3(e.x + 28, 621, 10.5), v3(STATION.x0 + 1, 618.5, 8), top(STATION.x0 + 6), top(STATION.x0 + 12)];
+  const swingUp = [v3(0, 0, -1), v3(0, -0.3, -1), v3(0, -1, -0.4), v3(0, -0.8, 0.6), v3(0.2, 0, 1), v3(0.3, 0.3, 1), v3(0.2, 0.5, 1), v3(0, 0.64, 0.77), v3(0, 0.64, 0.77), v3(0, 0.64, 0.77)];
+  const ribs = ribLines('bay', ROUTE_RIB, swing.map((p) => onRing(p.x, p.y, p.z)), swingUp.map((d) => norm3(onRing(d.x, d.y, d.z))));
+  lines.push(...ribs);
+  parts.push({ id: 'bay', solids: bay });
+  links.push({ a: 'bay', b: 'ring', metres: 20 });
 
-  parts.push({ id: 'drive-e', solids: [box(v3(1704, 0, 0), v3(6, 220, 220), 'gear'), box(v3(1716, 16, -100), v3(24, 30, 40), 'metal')] });
-  links.push({ a: 'drive-e', b: 'foot-e', metres: 10 });
+  // The saddles and horns that hold the axle, and the drive against the east horn.
+  parts.push({ id: 'cradle-e', solids: cradleEnd(1) });
+  links.push({ a: 'cradle-e', b: 'ring', metres: 20 });
+  parts.push({ id: 'cradle-w', solids: cradleEnd(-1) });
+  links.push({ a: 'cradle-w', b: 'ring', metres: 20 });
+  parts.push({ id: 'drive-e', solids: [box(v3(1600, 16, -255), v3(40, 30, 30), 'pinion-house')] });
+  links.push({ a: 'drive-e', b: 'cradle-e', metres: 10 });
   ears.push({ id: 'drive', part: 'drive-e', at: PINION_EYE, job: 'drive', hold: 45, wet: true, tone: 110 });
+  // A walkway of salvaged plate laid across the bearing gap; the restart tears it.
+  parts.push({ id: 'walkway', parent: 'cradle-e', solids: [box(v3(1400, 12, -30), v3(30, 1.5, 6), 'walkway')] });
 
-  parts.push({ id: 'foot-w', solids: [...cradle(-1), box(v3(-1704, 0, 0), v3(6, 220, 220), 'gear')] });
-  links.push({ a: 'foot-w', b: 'ring', metres: 20 });
-
-  // The basin lip: a cut stone edge 12 wide, 4 above the sea, round the north side; run 1 goes from the shards to the foot.
-  const lip: Solid[] = [box(v3(0, 0, -219), v3(2540, 8, 12), 'stone')];
-  lip.push(plank(v3(1268, 4, -219), v3(1330, 4, -165), 12));
-  lip.push(box(v3(0, 0, 481), v3(2540, 8, 12), 'stone'));
-  for (const sx of [-1, 1]) lip.push(box(v3(sx * 1276, 0, 131), v3(12, 8, 700), 'stone'));
-  parts.push({ id: 'basin', solids: lip });
-  // Run 1: along the lip, then up the cradle's top edge, and round onto the foot of the lamp band.
-  const edge: Vec3[] = [v3(400, 5.6, -219)];
-  for (let x = 700; x <= 1400; x += 50) edge.push(v3(x, cradleHeight(x) + 1.6, cradleTopZ(x)));
-  edge.push(v3(1425, cradleHeight(1425) + 1.6, -150), v3(1430, 113, -110), v3(1430, 115, -80));
-  lines.push({ id: 'lip', part: 'basin', points: edge, width: 12 });
-
-  // The shards: fallen lens in the shallows. One still sits in a fallen mullion shoe and tilts.
+  // The shards: fallen lens in the shallows under the tear. One still sits in a fallen mullion shoe and tilts.
   const shards: Solid[] = [];
   const shardRandom = rng(77);
   let standing = 0;
   for (let i = 0; i < 34; i++) {
-    const x = 250 + shardRandom() * 930;
-    const z = -(300 + shardRandom() * 330);
+    const x = 20 + shardRandom() * 1290;
+    const z = -(480 + shardRandom() * 590);
     const yaw = shardRandom() * Math.PI;
     const kind = i % 6 === 0 && standing < 6 ? 'stand' : shardRandom() < 0.35 ? 'lean' : 'lie';
     if (kind === 'stand') standing++;
     const rot = kind === 'stand' ? v3(Math.PI / 2, yaw, 0) : kind === 'lean' ? v3(0.25 + shardRandom() * 0.2, yaw, 0) : v3(0, yaw, 0);
     const y = kind === 'stand' ? 12 : kind === 'lean' ? -1 : -1.6;
-    shards.push(box(v3(x, y, z), v3(60, 0.8, 28), 'glass', rot));
+    shards.push(box(v3(x, y, z), v3(60, 0.8, 28), 'shard', rot));
     ears.push({ id: `shard-${i}`, part: 'shards', at: v3(x, Math.max(0.5, y), z), job: 'ring', wet: true, tone: 420 + ((i * 53) % 600) });
-    if (i === 0) shards.push(box(v3(x + 18, 2.6, z + 9), v3(5.2, 5.2, 1.2), 'lamp', v3(0, yaw, 0))); // the fallen rim lamp: the measure
+    if (i === 0) shards.push(box(v3(x + 18, 2.6, z + 9), v3(5.2, 5.2, 1.2), 'fallen-lamp', v3(0, yaw, 0)));
   }
   parts.push({ id: 'shards', solids: shards });
-  // The tilting segment: pivot on its long edge in the shoe; tilted, it rises toward the east-south-east.
   const rampYaw = -20 * DEG;
   parts.push({
     id: 'ramp',
     pivot: { at: RAMP_PIVOT, axis: v3(Math.sin(-rampYaw), 0, Math.cos(-rampYaw)) },
     angle: 0,
-    solids: [box(v3(RAMP_PIVOT.x + 14 * Math.cos(rampYaw), -1.1, RAMP_PIVOT.z + 14 * Math.sin(rampYaw)), v3(28, 0.8, 60), 'glass', v3(0, -rampYaw, 0)), box(RAMP_PIVOT, v3(6, 4, 8), 'metal')],
+    solids: [box(v3(RAMP_PIVOT.x + 14 * Math.cos(rampYaw), -1.1, RAMP_PIVOT.z + 14 * Math.sin(rampYaw)), v3(28, 0.8, 60), 'shard', v3(0, -rampYaw, 0)), box(RAMP_PIVOT, v3(6, 4, 8), 'shoe')],
   });
   ears.push({ id: 'ramp', part: 'ramp', at: v3(RAMP_PIVOT.x, 1, RAMP_PIVOT.z), job: 'ramp', hold: 60, wet: true, tone: 330 });
 
-  // The seabed's stone ribs show through the clear shallows.
-  const bed: Solid[] = [];
-  for (let x = -2400; x <= 2400; x += 140) if (Math.abs(x) > 1300) bed.push(box(v3(x, -4, -300), v3(6, 2, 1400), 'rib', undefined, true));
-  for (let z = -1400; z <= 600; z += 140) if (z < -240) bed.push(box(v3(0, -4, z), v3(4800, 2, 6), 'rib', undefined, true));
-  parts.push({ id: 'bed', solids: bed });
-
+  const landing = bayPoint(uOfX(LANDING_X) + 18, 30, QUAY);
   const places: Place[] = [
-    { id: 'shards', at: v3(715, 20, -465), half: v3(520, 40, 230) },
-    { id: 'near-foot', at: v3(1430, 50, -150), half: v3(420, 200, 380) },
-    { id: 'ledge', at: v3(1430, 8, -141), half: v3(95, 8, 14) },
-    { id: 'hulls', at: v3(1430, 12, -150), half: v3(100, 12, 24) },
-    { id: 'foot-top', at: v3(1430, top + 6, 0), half: v3(170, 10, 140) },
-    { id: 'wound', part: 'ring', at: v3(1350, 710, 0), half: v3(70, 30, 70) },
-    { id: 'bays', part: 'ring', at: v3(1150, 765, 0), half: v3(260, 70, 30) },
-    { id: 'house', part: 'governor', at: v3(0, 2015, 0), half: v3(44, 18, 29) },
-    { id: 'crown', part: 'ring', at: v3(0, 2010, 0), half: v3(160, 40, 70) },
+    { id: 'shards', at: v3(665, 20, -775), half: v3(665, 40, 315) },
+    { id: 'harbour', at: v3(BAY.cx, 60, -300), half: v3(470, 80, 160) },
+    { id: 'ledge', at: v3(landing.x, 6, landing.z), half: v3(45, 6, 30) },
+    { id: 'hulls', at: v3(landing.x - 40, 12, landing.z + 20), half: v3(70, 12, 30) },
+    { id: 'lamps', at: v3(1450, 60, -250), half: v3(100, 60, 120) },
+    { id: 'wound', part: 'ring', at: station, half: v3(70, 25, 25) },
+    { id: 'bays', part: 'ring', at: v3(1150, 562, 0), half: v3(250, 50, 30) },
+    { id: 'house', part: 'governor', at: v3(0, floor + 19, g.z), half: v3(44, 19, 29) },
+    { id: 'crown', part: 'ring', at: v3(0, 1990, 60), half: v3(170, 50, 80) },
   ];
 
-  const plan: WorldPlan & { slats: SlatInfo[] } = {
+  return {
     id: 'meridian',
     parts,
     links,
@@ -323,11 +283,17 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
     words: WORDS,
     bound: { at: v3(0, 0, -300), radius: 4000 },
     start: { at: v3(-300, 4000, -2900), yaw: Math.atan2(-(260 + 300), -(-360 + 2900)), mode: 'seed', wings: v3(250, 260, -1050) },
-    sun: norm3(v3(-0.7, Math.tan(7 * DEG), 0.7)),
+    // North-west, 46 degrees north of west, 7 up.
+    sun: norm3(v3(-Math.cos(46 * DEG) * Math.cos(7 * DEG), Math.sin(7 * DEG), -Math.sin(46 * DEG) * Math.cos(7 * DEG))),
     slats,
   };
-  return plan;
 }
+
+/** A blade hung by its west end under the glass: this axis turns it from lying east along the row to hanging down. */
+const hangAxis = (() => {
+  const down = ringOf(v3(0, -1, 0));
+  return norm3(v3(0, -down.z, down.y));
+})();
 
 function norm3(v: Vec3): Vec3 {
   const l = Math.hypot(v.x, v.y, v.z);

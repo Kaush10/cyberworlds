@@ -1,7 +1,8 @@
 import { earAt } from '../../sim/signal/reach';
 import { apply, clamp, DEG, norm, POSE0, qRot, sub, v3, wrap, type Vec3 } from '../../sim/world/space';
 import type { Hands } from '../../sim/world/voyager';
-import { BAY_ROWS, EYE_AT, PINION_EYE, SEAT_AT, STAIR } from './plan';
+import { bayPoint, RIBS, ROUTE_RIB } from './bay';
+import { EYE_AT, KEY, PINION_EYE, SEAT_AT, SET_ANGLE, stationTop, STATION } from './plan';
 import type { MeridianState, MeridianWorld } from './world';
 
 /**
@@ -99,13 +100,14 @@ export class Pilot {
   }
 }
 
-const SHARDS_WAIT = v3(260, 1.5, -360);
-const RAMP_SIDE = v3(290, 1.5, -300);
-const LAUNCH = v3(330 + 14 * Math.cos(20 * DEG), 0, -262 - 14 * Math.sin(20 * DEG));
-/** The ramp rises toward the east-south-east. */
-const LAUNCH_DIR = v3(Math.cos(20 * DEG), 0, Math.sin(20 * DEG));
-const RAMP_START = v3(LAUNCH.x - LAUNCH_DIR.x * 140, 1.5, LAUNCH.z - LAUNCH_DIR.z * 140);
-const DRIVE_WATER = v3(1728, 1.5, -150);
+const SHARDS_WAIT = v3(600, 1.5, -700);
+const RAMP_SIDE = v3(585, 1.5, -470);
+const DRIVE_WATER = v3(1600, 1.5, -300);
+const RIB_U = RIBS[ROUTE_RIB]!;
+/** Off the landing on the water, square to the route's rib, with room to come up to speed. */
+const OFF_LANDING = bayPoint(RIB_U, 110, 1.5);
+const RIB_FOOT = bayPoint(RIB_U, 0, 1.5);
+const KEY_ID = `slat-${KEY.row}-c900`;
 
 const PHASES: Phase[] = [
   { name: 'fall', run: (p) => (p.v.mode === 'seed' ? idle() : 'next') },
@@ -139,8 +141,9 @@ const PHASES: Phase[] = [
       return { ...idle(), signal: true, aim: p.aimAt(p.ear('ramp')) };
     },
   },
-  // Out along the north face of the cradle to its horn, where the drive turns under the water.
-  { name: 'to the drive', run: (p) => p.walk([v3(520, 0, -300), v3(1430, 0, -262), v3(1430, 0, -150), v3(1560, 0, -246), v3(1745, 0, -268), DRIVE_WATER], 'drive', 0.9, 8) },
+  // Into the bay, onto the landing among the people, then out past the lit lamps to the drive on the horn.
+  { name: 'to the harbour', run: (p) => p.walk([v3(900, 0, -430), v3(1200, 0, -330), bayPoint(RIB_U + 40, 40, 0), bayPoint(RIB_U - 10, 30, 0)], 'harbour', 0.8, 8) },
+  { name: 'to the drive', run: (p) => p.walk([bayPoint(RIB_U + 40, 90, 0), v3(1440, 0, -330), v3(1500, 0, -300), DRIVE_WATER], 'drive', 0.9, 8) },
   {
     name: 'hold the drive',
     run: (p) => {
@@ -149,70 +152,39 @@ const PHASES: Phase[] = [
       return { ...idle(), signal: true, aim: p.aimAt(PINION_EYE) };
     },
   },
-  { name: 'back to the shards', run: (p) => p.walk([v3(1745, 0, -268), v3(700, 0, -280), RAMP_SIDE], 'back', 0.9, 10) },
-  { name: 'line up', run: (p) => (p.flat(RAMP_START) < 10 ? 'next' : p.steerTo(RAMP_START, 0.8)) },
+  { name: 'back to the landing', run: (p) => p.walk([v3(1500, 0, -330), OFF_LANDING], 'back', 0.9, 8) },
+  { name: 'face the rib', run: (p) => (p.facing(RIB_FOOT) < 0.04 ? 'next' : p.steerTo(RIB_FOOT, 0.1)) },
   {
-    name: 'face the ramp',
-    run: (p) => (p.facing(LAUNCH) < 0.06 ? 'next' : { ...p.steerTo(LAUNCH, 0.15) }),
-  },
-  {
-    name: 'ramp and lip',
+    name: 'up the rib',
     run: (p) => {
       const v = p.v;
-      if (v.run?.line === 'lip') return 'next';
-      if (p.since > 30) return 'next';
-      if (v.mode === 'skim' && p.since < 12) return p.steerTo(add(LAUNCH, scaleV(LAUNCH_DIR, 200)), 1);
-      // In the air: down onto the lip, along it.
-      const target = v3(Math.max(v.at.x + 60, 520), 4, -219);
-      const leap = v.mode === 'lift' && v.at.y > 12 && p.press() ? false : v.mode === 'fold' && v.at.y < 9 && p.press();
-      return p.steerTo(target, 1, { leap });
-    },
-  },
-  {
-    name: 'the climb',
-    run: (p) => {
-      const v = p.v;
-      if (p.state.inside.has('wound') && !v.run && v.since > 1 && Math.hypot(v.vel.x, v.vel.z) < 3) return 'next';
+      if (p.state.inside.has('wound') && !v.run && v.since > 0.5 && Math.hypot(v.vel.x, v.vel.z) < 3) return 'next';
       if (v.run) return { ...idle(), throttle: 1 };
       // Stepped off onto the station: brake to a stop.
       if (p.state.inside.has('wound')) return { ...idle(), throttle: Math.hypot(v.vel.x, v.vel.z) > 1 ? -1 : 0 };
       if (v.at.y > 20) return idle();
-      if (p.since > 90) return 'next';
-      return p.steerTo(v3(v.at.x + 200, 0, -229), 1);
+      if (p.since > 60) return 'next';
+      return p.steerTo(RIB_FOOT, 1);
     },
   },
-  ...BAY_ROWS.map(
-    (row, i): Phase => ({
-      name: `set row ${row}`,
-      run: (p) => {
-        const id = p.world.plan.slats.find((s) => s.row === row && s.x0 > 1200)!.id;
-        const angle = (((p.state.angles.get(id) ?? 0) % Math.PI) + Math.PI) % Math.PI;
-        const want = STAIR[i]!;
-        if (Math.abs(angle - want) < 6 * DEG) return p.since > 0.3 ? 'next' : idle();
-        return { ...idle(), signal: true, aim: p.aimAt(p.ear(`${id}-e`)) };
-      },
-    }),
-  ),
-  { name: 'to the kicker', run: (p) => (p.flat(p.ring(v3(1330, 701.5, 46))) < 4 ? 'next' : p.steerTo(p.ring(v3(1330, 701.5, 46)), 0.4)) },
-  { name: 'face north', run: (p) => (p.facing(p.ring(v3(1330, 701.5, 0))) < 0.05 ? 'next' : p.steerTo(p.ring(v3(1330, 701.5, 0)), 0.05)) },
+  { name: 'to the west end', run: (p) => (p.flat(p.ring(stationTop(STATION.x0 + 14))) < 4 ? 'next' : p.steerTo(p.ring(stationTop(STATION.x0 + 14)), 0.35)) },
   {
-    name: 'the ladder',
+    name: 'set the key blade',
     run: (p) => {
-      const v = p.v;
-      if (v.run) return { ...idle(), throttle: 1 };
-      if (p.since > 20) return 'next';
-      return p.since > 3 && v.mode === 'lift' ? 'next' : { ...idle(), throttle: 1 };
+      const angle = (((p.state.angles.get(KEY_ID) ?? 0) % Math.PI) + Math.PI) % Math.PI;
+      if (Math.abs(angle - SET_ANGLE) < 6 * DEG) return p.since > 0.3 ? 'next' : idle();
+      return { ...idle(), signal: true, aim: p.aimAt(p.ear(`${KEY_ID}-e`)) };
     },
   },
+  { name: 'to the east end', run: (p) => (p.flat(p.ring(stationTop(STATION.x1 - 6))) < 4 ? 'next' : p.steerTo(p.ring(stationTop(STATION.x1 - 6)), 0.4)) },
+  { name: 'face west', run: (p) => (p.facing(p.ring(stationTop(STATION.x0))) < 0.04 ? 'next' : p.steerTo(p.ring(stationTop(STATION.x0)), 0.05)) },
   {
-    name: 'glide to the mullion',
+    name: 'the kick',
     run: (p) => {
       const v = p.v;
       if (v.run?.line === 'm900') return 'next';
-      if (p.since > 60) return 'next';
-      // North of the hanging mullion and the open blades, then in to the groove.
-      const lane = p.ring(v3(Math.max(900, v.at.x - 80), v.at.y, v.at.x > 960 ? -14 : -6.2));
-      return p.steerTo(lane, 1);
+      if (p.since > 30) return 'next';
+      return { ...idle(), throttle: 1 };
     },
   },
   {
@@ -222,16 +194,18 @@ const PHASES: Phase[] = [
       if (v.run?.line === 'rim') return 'next';
       if (p.since > 60) return 'next';
       const up = qRot((p.state.poses.get('ring') ?? POSE0).q, v3(0, 1, 0));
-      const holding = v.run?.line === 'm900';
+      // Past the key blade's reach (its shoes answer from 120 m), so only the jam far above hears the signal.
+      const holding = v.run?.line === 'm900' && v.at.y > 560;
       return { ...idle(), throttle: 1, signal: holding, ...(holding ? { aim: up } : {}) };
     },
   },
-  { name: 'the inner rim', run: (p) => (p.v.run ? idle() : p.v.since > 0.5 ? 'next' : idle()) },
+  { name: 'the rim', run: (p) => (p.v.run ? { ...idle(), throttle: 1 } : p.v.since > 0.5 ? 'next' : idle()) },
   {
     name: 'into the house',
     run: (p) => {
       if (p.v.mode === 'seat') return 'next';
-      return p.walk([p.ring(v3(64, 2001.5, 0)), p.ring(v3(30, 2001.5, 0)), p.ring(v3(SEAT_AT.x, SEAT_AT.y, SEAT_AT.z))], 'house', 0.35, 4);
+      if (p.since > 40) return 'next';
+      return p.walk([p.on('governor', v3(SEAT_AT.x, SEAT_AT.y, SEAT_AT.z - 8)), p.on('governor', SEAT_AT)], 'house', 0.3, 3);
     },
   },
   {
@@ -243,10 +217,3 @@ const PHASES: Phase[] = [
   },
   { name: 'depart', run: (p) => (p.state.story.beats.has('departed') ? 'next' : { ...idle(), leap: p.press() }) },
 ];
-
-function add(a: Vec3, b: Vec3): Vec3 {
-  return v3(a.x + b.x, a.y + b.y, a.z + b.z);
-}
-function scaleV(a: Vec3, s: number): Vec3 {
-  return v3(a.x * s, a.y * s, a.z * s);
-}

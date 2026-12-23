@@ -26,7 +26,7 @@ export interface MeridianPicture {
   heard: readonly Sound[];
   /** The crown lamp (0..1) and the beam it throws (0..1). */
   crown: { lamp: number; beam: number };
-  /** The ring's tilt, radians: -4 degrees now, -22 after the restart. */
+  /** The ring's tilt, radians: -50 degrees now, -10 after the restart. */
   tilt: number;
 }
 

@@ -25,9 +25,11 @@ export interface Solid {
   size: Vec3;
   /** Euler turn of the box, radians: X, then Z, then Y (heading last). */
   rot?: Vec3;
-  /** Drawn but never collided with: glass the Voyager would only bounce off, haze cards. */
+  /** What it is in the world: 'rim', 'rib', 'beam', 'quay'. A name, not a look: the picture decides how it looks. */
+  is?: string;
+  /** Kept for the first grey stage; World I no longer sets it. */
   ghost?: boolean;
-  /** A tag the picture may read: 'glass', 'lamp', 'stone', 'metal'. */
+  /** Kept for the first grey stage; World I no longer sets it. */
   look?: string;
 }
 
@@ -57,6 +59,8 @@ export interface RunLine {
   width: number;
   /** At its end the Voyager steps off onto the surface there and stops, instead of flying on. */
   stop?: boolean;
+  /** At each point, the way out from the surface the line is laid on: the Voyager rides with its belly the other way. */
+  up?: Vec3[];
 }
 
 export type JobId = string;

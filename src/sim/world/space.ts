@@ -76,6 +76,11 @@ export function qRot(q: Quat, v: Vec3): Vec3 {
 /** Euler angles in radians, applied X, then Z, then Y: tip and pitch first, heading last. */
 export const qEuler = (e: Vec3): Quat => qMul(qAxis(v3(0, 1, 0), e.y), qMul(qAxis(v3(0, 0, 1), e.z), qAxis(v3(1, 0, 0), e.x)));
 
+/** The X-Z-Y Euler turn (as `qEuler` reads it) that carries the unit axes onto an orthonormal basis X, Y, Z. */
+export function eulerOf(X: Vec3, Y: Vec3, Z: Vec3): Vec3 {
+  return v3(Math.atan2(-Z.y, Y.y), Math.atan2(-X.z, X.x), Math.asin(clamp(X.y, -1, 1)));
+}
+
 export const POSE0: Pose = Object.freeze({ p: v3(), q: QI }) as Pose;
 export const apply = (pose: Pose, v: Vec3): Vec3 => add(qRot(pose.q, v), pose.p);
 export const unapply = (pose: Pose, v: Vec3): Vec3 => qRot(qConj(pose.q), sub(v, pose.p));

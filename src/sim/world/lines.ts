@@ -9,6 +9,8 @@ interface LinePath {
   total: number;
   centre: Vec3;
   radius: number;
+  /** Where the centre stands in the world, for the pose it was last asked at. */
+  at?: { pose: Pose; centre: Vec3 };
 }
 
 const paths = new WeakMap<RunLine, LinePath>();
@@ -48,7 +50,10 @@ export function along(line: RunLine, pose: Pose, s: number): { at: Vec3; dir: Ve
 /** Quick test: can the line come within `reach` of a world point at all? */
 export function lineNear(line: RunLine, pose: Pose, at: Vec3, reach: number): boolean {
   const p = path(line);
-  return dist(apply(pose, p.centre), at) <= p.radius + reach;
+  if (p.at?.pose !== pose) p.at = { pose, centre: apply(pose, p.centre) };
+  const c = p.at.centre;
+  const r = p.radius + reach;
+  return (c.x - at.x) ** 2 + (c.y - at.y) ** 2 + (c.z - at.z) ** 2 <= r * r;
 }
 
 /** Nearest place on a line to a world point: distance along it, gap, and direction there. */

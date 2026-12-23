@@ -19,7 +19,7 @@ it.skipIf(!process.env.SECS)('debug pilot', () => {
     if (state.time >= next) {
       next += Number(process.env.EVERY ?? 5);
       const v = state.voyager;
-      console.log(`${state.time.toFixed(0)}s ${pilot.name} | ${v.mode} ${v.touch.medium}:${v.touch.part ?? ''} run=${v.run?.line ?? ''} at=(${v.at.x.toFixed(0)},${v.at.y.toFixed(1)},${v.at.z.toFixed(0)}) v=${Math.hypot(v.vel.x, v.vel.y, v.vel.z).toFixed(1)} act=${state.story.act} slats=${[720, 752, 784].map((r) => (((state.angles.get(`slat-${r}-c1200`) ?? 0) * 180) / Math.PI).toFixed(1)).join(",")}`);
+      console.log(`${state.time.toFixed(0)}s ${pilot.name} | ${v.mode} ${v.touch.medium}:${v.touch.part ?? ''} run=${v.run?.line ?? ''} at=(${v.at.x.toFixed(0)},${v.at.y.toFixed(1)},${v.at.z.toFixed(0)}) v=${Math.hypot(v.vel.x, v.vel.y, v.vel.z).toFixed(1)} act=${state.story.act} key=${(((state.angles.get("slat-594-c900") ?? 0) * 180) / Math.PI).toFixed(1)}`);
     }
   }
   console.log(pilot.log.map((l) => `${l.at.toFixed(0)} ${l.phase}`).join('\n'));

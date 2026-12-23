@@ -17,6 +17,10 @@ interface Box {
   wq: Quat;
   wat: Vec3;
   radius: number;
+  /** The grid cells it is filed under. */
+  cells?: { x0: number; x1: number; z0: number; z1: number };
+  /** The last question that looked at it. */
+  stamp: number;
 }
 
 export interface Hit {
@@ -28,99 +32,131 @@ export interface Hit {
 }
 
 const CELL = 64;
+const TALL = CELL * 6;
 
 export class Frame {
   readonly order: Part[];
+  /** Where each part's parent stands in `order`; -1 for none. */
+  private readonly parents: number[];
   readonly byId = new Map<PartId, Part>();
-  private boxes: Box[] = [];
-  private grid = new Map<number, number[]>();
-  private tall: number[] = [];
-  private seen: Pose[] = [];
-  private goneSeen = -1;
+  private byPart = new Map<PartId, Box[]>();
+  private grid = new Map<number, Box[]>();
+  /** Boxes too long to file: every question asks them. */
+  private tall: Box[] = [];
+  /** The pose each part was last filed at; undefined for a part that is gone. */
+  private seen = new Map<PartId, Pose | undefined>();
+  private stamp = 0;
 
   constructor(readonly plan: WorldPlan) {
     for (const part of plan.parts) this.byId.set(part.id, part);
     const depth = (p: Part): number => (p.parent ? 1 + depth(this.byId.get(p.parent)!) : 0);
     this.order = [...plan.parts].sort((a, b) => depth(a) - depth(b));
+    this.parents = this.order.map((p) => (p.parent ? this.order.findIndex((q) => q.id === p.parent) : -1));
     for (const part of plan.parts)
       for (const solid of part.solids) {
         if (solid.ghost) continue;
         const half = v3(solid.size.x / 2, solid.size.y / 2, solid.size.z / 2);
-        this.boxes.push({ part: part.id, solid, q: solid.rot ? qEuler(solid.rot) : { x: 0, y: 0, z: 0, w: 1 }, at: solid.at, half, wq: { x: 0, y: 0, z: 0, w: 1 }, wat: solid.at, radius: Math.hypot(half.x, half.y, half.z) });
+        const box: Box = { part: part.id, solid, q: solid.rot ? qEuler(solid.rot) : { x: 0, y: 0, z: 0, w: 1 }, at: solid.at, half, wq: { x: 0, y: 0, z: 0, w: 1 }, wat: solid.at, radius: Math.hypot(half.x, half.y, half.z), stamp: 0 };
+        const own = this.byPart.get(part.id);
+        if (own) own.push(box);
+        else this.byPart.set(part.id, [box]);
+        if (box.radius > TALL) this.tall.push(box);
       }
   }
 
-  private memo = new Map<PartId, { parent: Pose; angle: number; pose: Pose }>();
+  /** What each part's pose was last worked out from, in `order`, and the map it was last written to. */
+  private memo: { parent: Pose | undefined; angle: number; pose: Pose }[] = [];
+  private memoOut?: Map<PartId, Pose>;
 
   /** World pose of every part from its angle, its parent and any free fall. A part that did not move keeps its pose object. */
   poses(angles: Map<PartId, number>, free: Map<PartId, FreeBody>, out = new Map<PartId, Pose>()): Map<PartId, Pose> {
-    for (const part of this.order) {
-      const loose = free.get(part.id);
+    const fresh = this.memoOut !== out;
+    this.memoOut = out;
+    for (let i = 0; i < this.order.length; i++) {
+      const part = this.order[i]!;
+      const m = (this.memo[i] ??= { parent: undefined, angle: NaN, pose: POSE0 });
+      const was = m.pose;
+      const loose = free.size > 0 ? free.get(part.id) : undefined;
       if (loose) {
-        out.set(part.id, loose.pose);
-        continue;
+        m.pose = loose.pose;
+        m.parent = undefined;
+      } else {
+        const up = this.parents[i]!;
+        const parent = up < 0 ? POSE0 : this.memo[up]!.pose;
+        const angle = part.pivot ? (angles.get(part.id) ?? part.angle ?? 0) : 0;
+        if (m.parent !== parent || m.angle !== angle) {
+          m.parent = parent;
+          m.angle = angle;
+          m.pose = part.pivot && angle !== 0 ? compose(parent, about(part.pivot.at, part.pivot.axis, angle)) : parent;
+        }
       }
-      const parent = part.parent ? (out.get(part.parent) ?? POSE0) : POSE0;
-      const angle = angles.get(part.id) ?? part.angle ?? 0;
-      const m = this.memo.get(part.id);
-      if (m && m.parent === parent && m.angle === angle) {
-        out.set(part.id, m.pose);
-        continue;
-      }
-      const pose = part.pivot && angle !== 0 ? compose(parent, about(part.pivot.at, part.pivot.axis, angle)) : parent;
-      this.memo.set(part.id, { parent, angle, pose });
-      out.set(part.id, pose);
+      if (fresh || m.pose !== was) out.set(part.id, m.pose);
     }
     return out;
   }
 
-  /** Re-files every box by where it stands now. Cheap enough to do whenever anything moved. */
+  /** Re-files the boxes of every part that moved, came or went since the last call, and leaves the rest where they are. */
   refresh(poses: Map<PartId, Pose>, gone: Set<PartId>): void {
-    let same = this.seen.length === poses.size && this.goneSeen === gone.size;
-    let i = 0;
-    for (const pose of poses.values()) {
-      if (this.seen[i] !== pose) same = false;
-      this.seen[i++] = pose;
+    for (const [id, pose] of poses) {
+      const now = gone.has(id) ? undefined : pose;
+      if (this.seen.has(id) && this.seen.get(id) === now) continue;
+      this.seen.set(id, now);
+      for (const box of this.byPart.get(id) ?? []) this.file(box, now);
     }
-    this.seen.length = i;
-    if (same) return;
-    this.goneSeen = gone.size;
-    this.grid.clear();
-    this.tall = [];
-    this.boxes.forEach((box, i) => {
-      if (gone.has(box.part)) {
-        box.radius = -1;
-        return;
+  }
+
+  /** Files one box under the grid cells it now covers; with no pose it is taken out of the world. */
+  private file(box: Box, pose: Pose | undefined): void {
+    if (!pose) {
+      this.unfile(box);
+      box.radius = -1;
+      return;
+    }
+    const r = (box.radius = Math.hypot(box.half.x, box.half.y, box.half.z));
+    box.wq = qMul(pose.q, box.q);
+    box.wat = apply(pose, box.at);
+    if (r > TALL) return;
+    const x0 = Math.floor((box.wat.x - r) / CELL);
+    const x1 = Math.floor((box.wat.x + r) / CELL);
+    const z0 = Math.floor((box.wat.z - r) / CELL);
+    const z1 = Math.floor((box.wat.z + r) / CELL);
+    const c = box.cells;
+    if (c && c.x0 === x0 && c.x1 === x1 && c.z0 === z0 && c.z1 === z1) return;
+    this.unfile(box);
+    box.cells = { x0, x1, z0, z1 };
+    for (let cx = x0; cx <= x1; cx++)
+      for (let cz = z0; cz <= z1; cz++) {
+        const key = cx * 100003 + cz;
+        const list = this.grid.get(key);
+        if (list) list.push(box);
+        else this.grid.set(key, [box]);
       }
-      box.radius = Math.hypot(box.half.x, box.half.y, box.half.z);
-      const pose = poses.get(box.part) ?? POSE0;
-      box.wq = qMul(pose.q, box.q);
-      box.wat = apply(pose, box.at);
-      const r = box.radius;
-      if (r > CELL * 6) {
-        this.tall.push(i);
-        return;
+  }
+
+  private unfile(box: Box): void {
+    const c = box.cells;
+    if (!c) return;
+    for (let cx = c.x0; cx <= c.x1; cx++)
+      for (let cz = c.z0; cz <= c.z1; cz++) {
+        const list = this.grid.get(cx * 100003 + cz)!;
+        list.splice(list.indexOf(box), 1);
       }
-      for (let cx = Math.floor((box.wat.x - r) / CELL); cx <= Math.floor((box.wat.x + r) / CELL); cx++)
-        for (let cz = Math.floor((box.wat.z - r) / CELL); cz <= Math.floor((box.wat.z + r) / CELL); cz++) {
-          const key = cx * 100003 + cz;
-          let list = this.grid.get(key);
-          if (!list) this.grid.set(key, (list = []));
-          list.push(i);
-        }
-    });
+    delete box.cells;
   }
 
   private near(x0: number, z0: number, x1: number, z1: number, visit: (box: Box) => void): void {
-    const seen = new Set<number>();
+    const stamp = ++this.stamp;
     for (let cx = Math.floor(Math.min(x0, x1) / CELL); cx <= Math.floor(Math.max(x0, x1) / CELL); cx++)
-      for (let cz = Math.floor(Math.min(z0, z1) / CELL); cz <= Math.floor(Math.max(z0, z1) / CELL); cz++)
-        for (const i of this.grid.get(cx * 100003 + cz) ?? []) {
-          if (seen.has(i)) continue;
-          seen.add(i);
-          visit(this.boxes[i]!);
+      for (let cz = Math.floor(Math.min(z0, z1) / CELL); cz <= Math.floor(Math.max(z0, z1) / CELL); cz++) {
+        const list = this.grid.get(cx * 100003 + cz);
+        if (!list) continue;
+        for (const box of list) {
+          if (box.stamp === stamp) continue;
+          box.stamp = stamp;
+          visit(box);
         }
-    for (const i of this.tall) visit(this.boxes[i]!);
+      }
+    for (const box of this.tall) visit(box);
   }
 
   /** Every box a sphere overlaps, with the push that frees it, deepest first. */
