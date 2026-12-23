@@ -18,7 +18,7 @@ export type Triple = [number, number, number];
  * How a moving node moves: its model-space pose through the model's clip, sampled evenly from start to end as
  * column-major 4x4 matrices (one frame if it has no clip), and the rate in rad/s it spins about its own up axis.
  */
-export interface Mover {
+interface Mover {
   frames: readonly (readonly number[])[];
   spin?: number;
 }

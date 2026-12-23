@@ -34,7 +34,7 @@ export interface Focus {
 }
 
 /** What the director is told each step besides the craft. */
-export interface Cue {
+interface Cue {
   phase: Phase;
   /** Seconds since the phase began. */
   since: number;
@@ -174,7 +174,7 @@ function between(a: Vec3, b: Vec3, t: number, c: Vec3, out: Vec3): Vec3 {
 }
 
 /** Third-person rig. Angles, distance and height are critically damped; position follows from them. */
-export class ChaseCamera {
+class ChaseCamera {
   /** Where the rig would put the eye, before stone and water have their say. */
   readonly view = newView();
   /** The smoothed point on the craft the rig orbits. */

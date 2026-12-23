@@ -34,7 +34,7 @@ vec3 lensResponse(vec2 uv, vec3 sun) {
   return sun * seen * (0.02 * exp(-d * 9.0) + 0.0012 * exp(-d * 2.0));
 }`;
 
-export interface Lens {
+interface Lens {
   readonly uniforms: { uLens: { value: Texture }; uSunUv: { value: Vector2 }; uLensGain: { value: number }; uAspect: { value: number } };
   render(depth: Texture): void;
   dispose(): void;

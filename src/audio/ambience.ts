@@ -1,6 +1,7 @@
 import type { AudioFrame, RealmScore } from './contract';
 import { chordLadder, createRng, degreeHz, pick, pitchClass } from './theory';
 import { createChannel, follow, glass, lfo, noiseSource, noiseSweep, struck, transient, type Rig } from './voices';
+import { clamp01 } from '../sim/math';
 
 /**
  * The world around the skiff. Continuous layers all read one shared noise source through their own filters:
@@ -8,12 +9,11 @@ import { createChannel, follow, glass, lfo, noiseSource, noiseSweep, struck, tra
  * the hum of thermals near the spires and the singing of a current. Event layers sit on top: the foil unfurling
  * in cloth and brass, distant gulls and the small bells of lanterns once the realm is awake.
  */
-export interface Ambience {
+interface Ambience {
   update(frame: AudioFrame, time: number): void;
   setHarmony(score: RealmScore, chord: readonly number[], time: number): void;
 }
 
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
 export function createAmbience(rig: Rig, out: AudioNode, seed: number): Ambience {
   const { ctx } = rig;

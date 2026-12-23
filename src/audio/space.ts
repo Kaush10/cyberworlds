@@ -5,7 +5,7 @@ import { transient, type Rig } from './voices';
  * Where a sound is, as an ear hears it: quieter, duller, later and more of the hall the further away it is,
  * panned by its bearing from the way the listener faces, and as wide as the thing is from here.
  */
-export interface Hearing {
+interface Hearing {
   distance: number;
   /** -1 hard left, 1 hard right. */
   pan: number;

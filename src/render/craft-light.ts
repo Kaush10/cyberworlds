@@ -20,7 +20,7 @@ import { clamp, damp, lerp, noise2, smoothstep } from '../sim/math';
 import { AIR_GLSL, airUniforms, DEPTH_GLSL } from './atmosphere';
 import { LAYER, onLayer, type RenderContext, type RenderFrame } from './contract';
 
-export interface CraftLight {
+interface CraftLight {
   /** Emissive strength of the hull's crystals and light strips. */
   hullGlow: { value: number };
   /** Emissive strength of the lantern's core. */

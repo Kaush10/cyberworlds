@@ -16,7 +16,7 @@ import { damp, smoothstep } from '../sim/math';
 import { AIR_GLSL, airUniforms } from './atmosphere';
 import { LAYER, onLayer, type RenderContext, type RenderFrame } from './contract';
 
-export interface Trails {
+interface Trails {
   update(frame: RenderFrame, dt: number): void;
   dispose(): void;
 }

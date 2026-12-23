@@ -87,10 +87,10 @@ function hold(button: HTMLButtonElement, heard: () => void, onPress?: () => void
   };
 }
 
-export type DeckShow = 'none' | 'flight' | 'menu';
+type DeckShow = 'none' | 'flight' | 'menu';
 
 /** Which instruments are asking for a thumb: rise until the pilot has first left the water, pulse whenever one would be answered. */
-export interface DeckCue {
+interface DeckCue {
   rise: boolean;
   pulse: boolean;
 }
@@ -171,10 +171,6 @@ export class TouchDeck {
     this.rise.release();
     this.dive.release();
     this.pulse.release();
-  }
-
-  dispose(): void {
-    this.root.remove();
   }
 }
 

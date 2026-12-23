@@ -49,7 +49,3 @@ export const CODA_CHORDS: readonly (readonly number[])[] = [
 
 /** First bar of each phrase. */
 export const PHRASE_STARTS: readonly number[] = [0, 3, 6, 9];
-
-export function themeBar(bar: number): ThemeNote[] {
-  return THEME.filter((note) => note.bar === bar);
-}

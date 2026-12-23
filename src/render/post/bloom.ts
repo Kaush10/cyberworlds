@@ -74,7 +74,7 @@ void main() {
   gl_FragColor = vec4(mix(texture(uDetail, vUv).rgb, tent / 16.0, uScatter), 1.0);
 }`;
 
-export interface Bloom {
+interface Bloom {
   /** Half resolution glow. Its energy equals what `overThreshold` takes from the frame. */
   readonly texture: Texture;
   render(color: Texture, exposure: number): void;

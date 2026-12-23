@@ -31,13 +31,13 @@ export interface Stack {
 }
 
 /** Water the bed must stay deep under: a stream's path and its half width. */
-export interface Lane {
+interface Lane {
   path: readonly { x: number; z: number }[];
   radius: number;
 }
 
 /** A circle on the bed: a foundation that sand and silt have drifted against. */
-export interface Footing {
+interface Footing {
   x: number;
   z: number;
   radius: number;
@@ -53,7 +53,7 @@ export type Landform =
   | { kind: 'range'; path: readonly { x: number; z: number }[]; width: number; height: number; /** Sea cliff along its shore. */ cliff: number }
   | { kind: 'ruin'; x: number; z: number; size: number; height: number; yaw: number };
 
-export interface Shore {
+interface Shore {
   islets: readonly Islet[];
   stacks: readonly Stack[];
   lanes: readonly Lane[];

@@ -7,7 +7,7 @@ import { bowed, createChannel, createFlute, createVowelBank, drum, glassBow, has
  * The band: plays arranged notes on physical-sounding instruments. The solo flute is always present;
  * each relay's stem is a bus that fades in when the relay wakes and carries the instruments it brought.
  */
-export interface Band {
+interface Band {
   setLevels(levels: readonly number[], time: number): void;
   play(note: Note, time: number, beat: number, score: RealmScore): void;
   /** 0..1: how high the skiff soars. Above the water the flute is shadowed by bowed glass an octave up. */

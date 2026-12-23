@@ -22,7 +22,7 @@ export interface Panel {
   box: Box3;
 }
 
-export interface Scarf {
+interface Scarf {
   update(frame: RenderFrame, dt: number): void;
   dispose(): void;
 }

@@ -29,7 +29,7 @@ import { setWavePhases, waveUniforms } from './waves';
  */
 
 export const FALL = { sheet: 0, thread: 1, drop: 2, mist: 3 } as const;
-export type Fall = (typeof FALL)[keyof typeof FALL];
+type Fall = (typeof FALL)[keyof typeof FALL];
 
 /** Per kind: width range in metres, life range and trail length in seconds. */
 const KINDS: Record<Fall, { width: [number, number]; life: [number, number]; trail: [number, number] }> = {
@@ -63,7 +63,7 @@ vec3 waterLight(vec3 world, float fine) {
   return sky * mix(0.95, 0.75, fine) + uSunColor * (mix(0.3, 0.1, fine) + 0.35 * max(uSunDir.y, 0.0) + forward);
 }`;
 
-export interface RayWater {
+interface RayWater {
   update(now: number): void;
   /** Lets go one airborne particle of `kind` at a point with a velocity; `size` scales its width. */
   pour(kind: Fall, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, now: number): void;

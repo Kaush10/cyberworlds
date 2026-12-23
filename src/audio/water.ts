@@ -7,7 +7,7 @@ import { hasRoom, noiseSource, noiseSweep, panner, retire, type Rig } from './vo
  */
 const MUSIC_RESERVE = 24;
 
-export interface DropOptions {
+interface DropOptions {
   /** How far the pitch leaps as the bubble collapses. */
   rise?: number;
   /** Seconds for the leap. */
@@ -33,7 +33,7 @@ export function drop(rig: Rig, out: AudioNode, t: number, hz: number, vel: numbe
   retire(rig, [osc], [amp, p], t + 0.05 + tau * 10);
 }
 
-export interface RainOptions {
+interface RainOptions {
   seconds: number;
   gain: number;
   /** Spread of the drops across the stereo field. */

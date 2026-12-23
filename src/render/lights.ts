@@ -93,7 +93,7 @@ export interface Glow {
   b: number;
 }
 
-export interface Glows extends Slots {
+interface Glows extends Slots {
   /** Writes slot i, and its reflection in the sea at `mirror` times the intensity. */
   set(i: number, glow: Glow, mirror: number): void;
 }
@@ -199,7 +199,7 @@ export interface Strand {
   b: number;
 }
 
-export interface Strands extends Slots {
+interface Strands extends Slots {
   set(i: number, strand: Strand, mirror: number): void;
 }
 
@@ -338,7 +338,7 @@ export interface Pool {
   b: number;
 }
 
-export interface Pools extends Slots {
+interface Pools extends Slots {
   set(i: number, pool: Pool): void;
 }
 

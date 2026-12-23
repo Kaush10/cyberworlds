@@ -111,9 +111,7 @@ void main() {
   // Lit air adds sunlight; shadowed air takes the fog's glow back out without shifting hue.
   c = shaft > 0.0 ? c + uSunColor * shaft : c * max(1.0 - luma(uSunColor) * -shaft / max(luma(c), 1e-4), 0.35);
   #endif
-  #if BLOOM
   c += uBloomStrength * (texture(uBloom, vUv).rgb - overThreshold(c, uExposure));
-  #endif
   c += lensResponse(vUv, uSunColor);
   vec3 display = encodeSrgb(grade(filmic(contrast(c * uExposure)), vUv));
   gl_FragColor = vec4(display, dot(display, vec3(0.299, 0.587, 0.114)));

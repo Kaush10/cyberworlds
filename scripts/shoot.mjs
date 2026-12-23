@@ -9,8 +9,8 @@
 //     --dist           serve the built ./dist instead of the dev server
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { chromium } from 'playwright';
 import { createServer, preview } from 'vite';
+import { launch } from './browser.mjs';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -33,11 +33,7 @@ const server = values.dist
   : await (await createServer({ logLevel: 'error', server: { port: 0, hmr: false, watch: null } })).listen();
 const { port } = server.httpServer.address();
 
-const browser = await chromium.launch({
-  headless: true,
-  channel: 'chromium',
-  args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'],
-});
+const browser = await launch();
 let failed = false;
 try {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: Number(values.dpr) });

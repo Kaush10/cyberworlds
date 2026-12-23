@@ -53,7 +53,7 @@ void main() {
   gl_FragColor = vec4(sum / total, coc);
 }`;
 
-export interface FocusPass {
+interface FocusPass {
   /** Half resolution defocused frame. */
   readonly texture: Texture;
   /** For the composite: x focus distance, y strength (0 when off), and the blur limit in full-resolution pixels. */

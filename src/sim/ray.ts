@@ -27,7 +27,7 @@ export interface RayEvent {
   amount: number;
 }
 
-export type RayMode = 'dormant' | 'waking' | 'swimming';
+type RayMode = 'dormant' | 'waking' | 'swimming';
 
 /** Everything the renderer needs to draw it, and to blend between two steps. */
 export interface RayPose {
@@ -52,7 +52,7 @@ export const RAY_KEEP_AWAY = 30;
 /** Height of the ray's centre while its back plates and shrine cut the surface. */
 export const RAY_CRUISE_Y = -0.6;
 /** Asleep it hovers this far down: the shrine's roof just under the surface, the body a shadow beneath. */
-export const RAY_SLEEP_Y = -4.2;
+const RAY_SLEEP_Y = -4.2;
 /** Where it starts easing aside from the craft. */
 const YIELD = 50;
 

@@ -6,6 +6,7 @@ export interface Vec3 {
 
 export const vec = (x = 0, y = 0, z = 0): Vec3 => ({ x, y, z });
 export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+export const clamp01 = (v: number): number => clamp(v, 0, 1);
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 export function smoothstep(lo: number, hi: number, v: number): number {

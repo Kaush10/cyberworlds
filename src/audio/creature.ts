@@ -3,13 +3,14 @@ import { hear, place, type Placed } from './space';
 import { chordLadder, createRng, degreeHz, hashSeed, pick, type Rng } from './theory';
 import { follow, noiseSource, noiseSweep, retire, thump, VOWELS, type Rig, type Vowel } from './voices';
 import { boil, drop, rain } from './water';
+import { clamp01 } from '../sim/math';
 
 /**
  * The tide ray's voice: a 38 m body stirring on the sea floor, breaking the surface, falling back, and its song.
  * Every sound is placed where the ray was when it made it. Calls are generated fresh each time from the chord
  * the score is on, so they are always in key and no two are alike, and its calf may answer an octave above.
  */
-export interface Creature {
+interface Creature {
   /** Plays a moment and returns when it reaches the listener and when it has died away. */
   play(moment: RayMoment, at: Point, amount: number, t: number, listener: Listener, harmony: Harmony): Window;
   /**
@@ -40,7 +41,6 @@ const WASH_REACH = 240;
 /** Seconds between murmurs while it is near, at the least and at the most. */
 const MURMUR = { least: 22, most: 40, reach: 160 } as const;
 
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 /** Seconds a phrase sounds for, its breath and tail included. */
 const length = (units: readonly Unit[]) => units[units.length - 1]!.at + units[units.length - 1]!.dur + 1.5;
 

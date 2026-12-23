@@ -14,7 +14,7 @@ import { AIR_GLSL, airUniforms, DEPTH_GLSL } from './atmosphere';
 import type { Shared } from './contract';
 
 /** Seconds of air time. It only moves with the frame's dt, so Photo Mode freezes every creature and mote. */
-export type Clock = { value: number };
+type Clock = { value: number };
 
 export type Uniforms = Record<string, IUniform>;
 

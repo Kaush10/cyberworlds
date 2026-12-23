@@ -11,7 +11,7 @@ export interface Group {
   send: GainNode;
 }
 
-export interface Master {
+interface Master {
   music: Group;
   foley: Group;
   cues: Group;

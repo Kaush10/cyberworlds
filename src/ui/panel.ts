@@ -23,7 +23,7 @@ export function closeButton(label: string, onClose: () => void, className = ''):
  * Lets a column scroll when the screen is too small for it, and says so: the edge with more beyond it
  * fades softly instead of cutting a line in half.
  */
-export function scrolling(node: HTMLElement): () => void {
+function scrolling(node: HTMLElement): () => void {
   node.classList.add('scroller');
   const mark = () => {
     const more = node.scrollHeight - node.clientHeight;

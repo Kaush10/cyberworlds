@@ -3,7 +3,7 @@
  * their notes wait in a time-ordered queue, and each note is handed to the synth only when it is
  * inside the look-ahead window, so nodes are never created long before they sound.
  */
-export interface Scheduler {
+interface Scheduler {
   start(time: number, barLength: number, onBar: (bar: number, time: number) => void): void;
   stop(): void;
   at(time: number, run: (time: number) => void): void;

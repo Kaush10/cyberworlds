@@ -21,7 +21,7 @@ interface Press {
   start: number;
 }
 
-export interface PointerHooks {
+interface PointerHooks {
   command(c: Command): void;
   heard(device: Device, deliberate: boolean): void;
   scene(): Scene;
@@ -72,17 +72,6 @@ export class Pointers {
     this.stick.end();
     this.deck.drawStick(this.stick);
     this.take();
-  }
-
-  dispose(): void {
-    this.release();
-    this.surface.removeEventListener('pointerdown', this.down);
-    this.surface.removeEventListener('pointermove', this.move);
-    this.surface.removeEventListener('pointerup', this.up);
-    this.surface.removeEventListener('pointercancel', this.cancel);
-    this.surface.removeEventListener('lostpointercapture', this.cancel);
-    this.surface.removeEventListener('wheel', this.wheel);
-    this.surface.removeEventListener('contextmenu', this.menu);
   }
 
   private readonly down = (e: PointerEvent): void => {

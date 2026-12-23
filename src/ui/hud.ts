@@ -1,6 +1,6 @@
 import { BUTTONS, KEYS } from '../input/bindings';
 import type { GameEvent } from '../sim/game';
-import { wrapAngle } from '../sim/math';
+import { smoothstep, wrapAngle } from '../sim/math';
 import type { Bearing, UiState } from './contract';
 import { el, Flag, svg } from './dom';
 import { keyName, padName } from './keymap';
@@ -18,11 +18,6 @@ const TURN_RATE = 0.35;
 const TURN_LINGER = 2.4;
 const PULSE_GLYPH = { keyboard: keyName(KEYS.pulse), gamepad: padName(BUTTONS.pulse) } as const;
 const RETIRED_KEY = 'cyberworlds.pulses';
-
-const smooth = (edge0: number, edge1: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-};
 
 const GLYPHS: Record<Bearing['kind'], string> = {
   relay: '<circle class="g-line" r="5.2"/><circle class="g-core" r="1.9"/>',
@@ -200,8 +195,8 @@ export function createHud(root: HTMLElement) {
         }
         seen.add(b.id);
         const side = Math.abs(b.angle);
-        const inField = smooth(FIELD, FIELD * 0.82, side);
-        const near = smooth(760, 340, b.distance);
+        const inField = smoothstep(FIELD, FIELD * 0.82, side);
+        const near = smoothstep(760, 340, b.distance);
         if (inField === 0 || near === 0) {
           mark.hide();
           continue;
@@ -209,7 +204,7 @@ export function createHud(root: HTMLElement) {
         onArc(Math.max(-FIELD, Math.min(FIELD, b.angle)), at);
         const settled = b.kind === 'gate' ? !b.lit || state.world.gate === 'crossed' : b.lit;
         mark.place(at.x, at.y, at.turn, inField * near * (settled ? 0.55 : 1), b);
-        if (!settled) wanted = Math.max(wanted, inField * smooth(420, 260, b.distance));
+        if (!settled) wanted = Math.max(wanted, inField * smoothstep(420, 260, b.distance));
       }
       for (const [id, mark] of marks) if (!seen.has(id)) mark.hide();
 

@@ -10,7 +10,7 @@ import { rain } from './water';
  * the astrolabe rising out of the lagoon, a thermal opening, the sky current running out, the gate's rings
  * swinging home round a film that opens, and the breath the world holds at the crossing.
  */
-export interface Wonders {
+interface Wonders {
   /** A relay's answer from `at`. Returns the window the music should make room in, if any. */
   relay(index: number, at: Point, t: number, listener: Listener, score: RealmScore): Window | null;
   gate(at: Point, t: number, listener: Listener, score: RealmScore): void;
@@ -23,9 +23,9 @@ export interface Wonders {
  * Seconds into the astrolabe's 14 s `awaken` clip, as monuments.ts eases it, at which each part arrives
  * (r1-sunken-astrolabe.py): the assembly starts to lift, then the heart, core, rete and limb each turn into place.
  */
-export const ASTROLABE = { lifts: 2.26, middle: 7.47, centre: 11.26, heart: 7.94, core: 9.12, rete: 10.45, limb: 12.11 } as const;
+const ASTROLABE = { lifts: 2.26, middle: 7.47, centre: 11.26, heart: 7.94, core: 9.12, rete: 10.45, limb: 12.11 } as const;
 /** The gate's 9 s `open` clip (meridian-gate.py): when each ring starts to swing and when it seats in the ring's plane. */
-export const GATE_RINGS = [
+const GATE_RINGS = [
   { swings: 0, seats: 4.8 },
   { swings: 2.44, seats: 6.06 },
   { swings: 3.65, seats: 7.92 },

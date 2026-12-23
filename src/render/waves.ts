@@ -6,7 +6,7 @@ import { Sea, type SeaDefinition } from '../sim/sea';
  * `surfacePoint` mirrors the vertex shader's displacement on the CPU so tests can hold the two together.
  */
 
-export interface WaveUniforms {
+interface WaveUniforms {
   /** kx, kz, amplitude, push. */
   uWave: { value: Vector4[] };
   /** dx, dz, wavelength, felt (1 or 0). */
@@ -33,7 +33,7 @@ export function setWavePhases(sea: Sea, time: number, phases: Float32Array): voi
  * A square map of the realm. Texel centres sit at origin + (i + 0.5) * span / size. Plain data, so a worker can bake it
  * and hand it over; `seaMapTexture` uploads it.
  */
-export interface SeaMap {
+interface SeaMap {
   /** x, z of the lower corner, and the side in metres. */
   bounds: Vector4;
   /** swell, ground, openness, distance offshore, for the CPU: the agreement test and the mirror's choice of what to draw. */

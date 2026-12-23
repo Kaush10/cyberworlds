@@ -28,7 +28,7 @@ const RING = {
 const WORD = 'CYBERWORLDS';
 const GAP = 10;
 
-export interface Wordmark {
+interface Wordmark {
   node: SVGSVGElement;
   /** Every stroke in drawing order. Each has a path length of 1. */
   strokes: readonly SVGPathElement[];

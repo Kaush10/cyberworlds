@@ -6,7 +6,7 @@ import { chordLadder, createRng, hashSeed, pick, pitchClass, type Rng } from './
  * so the whole score can be read, tested and checked for repetition without a sound card.
  */
 
-export type Voice = 'flute' | 'harp' | 'choir' | 'glass' | 'bell' | 'doum' | 'tak' | 'ghost';
+type Voice = 'flute' | 'harp' | 'choir' | 'glass' | 'bell' | 'doum' | 'tak' | 'ghost';
 
 /** The bus a note plays on: the solo voice that is always there, or the stem of the relay that brought it. */
 export type Part = 'solo' | 'water' | 'resonance' | 'sky';
@@ -37,7 +37,7 @@ export interface Ensemble {
  * `answer` hands it to the newest instrument while the flute echoes from far off, `fragment` remembers two
  * phrases of it, and `rest` leaves only the harmony breathing.
  */
-export type Pass = 'theme' | 'low' | 'answer' | 'fragment' | 'rest';
+type Pass = 'theme' | 'low' | 'answer' | 'fragment' | 'rest';
 
 const PLANS: readonly (readonly Pass[])[] = [
   ['theme', 'rest', 'fragment', 'rest', 'low', 'rest'],
@@ -51,7 +51,7 @@ function planLength(e: Ensemble): number {
   return (e.finale ? FINALE : PLANS[awakeCount(e)]!).length;
 }
 
-export function awakeCount(e: Ensemble): number {
+function awakeCount(e: Ensemble): number {
   return Number(e.water) + Number(e.resonance) + Number(e.sky);
 }
 
@@ -60,7 +60,7 @@ export function passAt(pass: number, e: Ensemble): Pass {
   return plan[pass % plan.length]!;
 }
 
-export interface BarContext {
+interface BarContext {
   /** Bars since the current section began. */
   bar: number;
   chord: readonly number[];
@@ -161,13 +161,13 @@ export function arrangeCodaBar(bar: number, chord: readonly number[], modeSize: 
 }
 
 /** Highest chord tone a third to a sixth below the melody, or a plain third if none fits. */
-export function harmonyBelow(degree: number, chord: readonly number[], modeSize: number): number {
+function harmonyBelow(degree: number, chord: readonly number[], modeSize: number): number {
   const options = chordLadder(chord, modeSize, degree - 5, degree - 2);
   return options.at(-1) ?? degree - 2;
 }
 
 /** Lowest chord tone a third to a fifth above the melody: a descant. */
-export function harmonyAbove(degree: number, chord: readonly number[], modeSize: number): number {
+function harmonyAbove(degree: number, chord: readonly number[], modeSize: number): number {
   return chordLadder(chord, modeSize, degree + 2, degree + 4)[0] ?? degree + 2;
 }
 

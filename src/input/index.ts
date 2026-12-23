@@ -80,9 +80,8 @@ export function createInput(surface: HTMLElement, command: (c: Command) => void)
     pointers.release();
     deck.release();
   };
-  const hidden = () => document.hidden && release();
   addEventListener('blur', release);
-  document.addEventListener('visibilitychange', hidden);
+  document.addEventListener('visibilitychange', () => document.hidden && release());
   // Turning the phone moves every point under the thumbs, so a gesture held across it would steer from the wrong place.
   screen.orientation?.addEventListener('change', release);
 
@@ -199,15 +198,6 @@ export function createInput(surface: HTMLElement, command: (c: Command) => void)
     rumble(strength: number, ms: number) {
       if (devices.device === 'gamepad') pads.rumble(clamp(strength, 0, 1), ms);
       else if (devices.device === 'touch') navigator.vibrate?.(Math.round(ms * clamp(strength, 0, 1)));
-    },
-
-    dispose() {
-      removeEventListener('blur', release);
-      document.removeEventListener('visibilitychange', hidden);
-      screen.orientation?.removeEventListener('change', release);
-      keys.dispose();
-      pointers.dispose();
-      deck.dispose();
     },
   };
 }

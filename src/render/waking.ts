@@ -5,7 +5,7 @@ import type { World } from '../sim/world';
 export const BLOOM_SECONDS = 6;
 export const STONE_SECONDS = 2.2;
 /** Stands for "woke long ago": anything already awake when the realm was loaded, so nothing replays. */
-export const SETTLED = 60;
+const SETTLED = 60;
 const ASLEEP = -1;
 
 /** How far through its `awaken` clip a relay is, `seconds` after waking: monuments.ts eases the clip the same way. */

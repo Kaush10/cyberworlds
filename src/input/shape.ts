@@ -50,7 +50,7 @@ export function radial(x: number, y: number, deadzone: number, expo: number, out
 export const trigger = (v: number, deadzone: number): number => clamp((v - deadzone) / (1 - deadzone), 0, 1);
 
 /** The player's free look, layered on the chase camera. */
-export interface LookState {
+interface LookState {
   yaw: number;
   pitch: number;
   /** Seconds the craft has been moving since the player last touched the look. */
@@ -150,7 +150,7 @@ export class FloatingStick {
  * Touch flies on one thumb: holding the stick cruises, pushing up opens the throttle fully and
  * pulling down brakes. `y` is the shaped stick height, -1..1.
  */
-export const CRUISE = 0.72;
+const CRUISE = 0.72;
 export const cruiseThrottle = (y: number): number => (y >= 0 ? CRUISE + (1 - CRUISE) * y : CRUISE + (1 + CRUISE) * y);
 
 /**

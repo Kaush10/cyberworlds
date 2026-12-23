@@ -24,7 +24,7 @@ export const OVERSCAN = 1.12;
 const TWIN_TRIANGLES = 20000;
 
 /** The water's reflection camera, and the choice of what is worth drawing through it. */
-export interface Mirror {
+interface Mirror {
   /** Clip space of the mirror camera mapped to 0..1, for looking the reflection up. */
   readonly matrix: Matrix4;
   /** Renders the opaque layer mirrored in the waterline into `target`. */

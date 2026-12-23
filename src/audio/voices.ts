@@ -148,7 +148,7 @@ function play(rig: Rig, out: AudioNode, t: number, buffer: AudioBuffer, rate: nu
   retire(rig, [src], [amp, p], t + buffer.duration / rate);
 }
 
-export interface GlassOptions {
+interface GlassOptions {
   attack?: number;
   decay?: number;
   pan?: number;
@@ -210,7 +210,7 @@ export function glassBow(rig: Rig, out: AudioNode, t: number, hz: number, vel: n
   retire(rig, sources, [...levels, amp, p], t + hold + 3);
 }
 
-export interface BowedOptions {
+interface BowedOptions {
   attack: number;
   hold: number;
   release: number;
@@ -283,7 +283,7 @@ export function thump(rig: Rig, out: AudioNode, t: number, hz: number, vel: numb
   retire(rig, [osc], [amp], t + 0.05 + tau * 8);
 }
 
-export interface NoiseSweepOptions {
+interface NoiseSweepOptions {
   type: BiquadFilterType;
   from: number;
   to: number;
@@ -341,7 +341,7 @@ export const VOWELS = {
 
 export type Vowel = keyof typeof VOWELS;
 
-export interface VowelBank {
+interface VowelBank {
   input: GainNode;
   vibrato: [AudioNode, AudioNode];
   setVowel(vowel: Vowel, time: number, tau: number): void;
@@ -376,7 +376,7 @@ export function createVowelBank(rig: Rig, out: AudioNode, vowel: Vowel, gain: nu
   };
 }
 
-export interface Flute {
+interface Flute {
   /** `dur` in seconds, `gain` linear, `expression` 0..1 for how much the note sings out. Notes that follow on within a breath are slurred. */
   note(time: number, hz: number, dur: number, gain: number, expression: number): void;
 }

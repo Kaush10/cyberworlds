@@ -28,7 +28,7 @@ Realm I, *The Glass Meridian*, is complete. Six more realms are charted on the R
 
 ## Working on it
 
-Needs Node 20 or newer.
+Needs Node 20.19 or newer.
 
 ```sh
 npm ci

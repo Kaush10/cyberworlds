@@ -7,7 +7,7 @@ type Samples = Float32Array<ArrayBuffer>;
  * through a one-pole low-pass whose cutoff falls over time so the tail darkens as it fades.
  * Sparse early reflections sit in the first 90 ms. Each channel is scaled to unit energy.
  */
-export function buildImpulse(sampleRate: number, seconds: number, seed: number): [Samples, Samples] {
+function buildImpulse(sampleRate: number, seconds: number, seed: number): [Samples, Samples] {
   const length = Math.round(sampleRate * seconds);
   const channels: [Samples, Samples] = [new Float32Array(length), new Float32Array(length)];
   channels.forEach((data, ch) => {
@@ -34,7 +34,7 @@ export function buildImpulse(sampleRate: number, seconds: number, seed: number):
   return channels;
 }
 
-export interface Reverb {
+interface Reverb {
   input: GainNode;
   output: GainNode;
 }

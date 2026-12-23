@@ -27,8 +27,8 @@ const BLOOM_STRENGTH = 0.07;
 export function createPost(ctx: RenderContext): Post {
   const { renderer, profile, shared } = ctx;
   const quad = new Quad(renderer);
-  const shafts = profile.shafts > 0 && profile.shadow > 0 ? createShafts(ctx, quad) : null;
-  const bloom = profile.bloom ? createBloom(quad) : null;
+  const shafts = profile.shafts > 0 ? createShafts(ctx, quad) : null;
+  const bloom = createBloom(quad);
   const lens = createLens(ctx, quad);
   const defocus = createFocus(ctx, quad);
   const graded = halfFloatTarget();
@@ -39,7 +39,7 @@ export function createPost(ctx: RenderContext): Post {
       uColor: { value: null },
       uDepth: { value: null },
       uShafts: { value: shafts?.texture ?? null },
-      uBloom: { value: bloom?.texture ?? null },
+      uBloom: { value: bloom.texture },
       uDefocus: { value: defocus.texture },
       uClip: shared.uClip,
       uSunColor: shared.uSunColor,
@@ -50,7 +50,7 @@ export function createPost(ctx: RenderContext): Post {
       ...lens.uniforms,
       ...defocus.uniforms,
     },
-    { SHAFTS: shafts ? 1 : 0, BLOOM: bloom ? 1 : 0 },
+    { SHAFTS: shafts ? 1 : 0 },
   );
   const edge = pass(EDGE, { uSource: { value: graded.texture }, uTexel: { value: new Vector2() }, uFrame: { value: 0 } });
   const c = composite.uniforms;
@@ -62,7 +62,7 @@ export function createPost(ctx: RenderContext): Post {
       const autoClear = renderer.autoClear;
       renderer.autoClear = false;
       shafts?.render(depth);
-      bloom?.render(color, exposure);
+      bloom.render(color, exposure);
       lens.render(depth);
       defocus.render(color, depth, this.focus);
       c.uColor!.value = color;
@@ -75,14 +75,14 @@ export function createPost(ctx: RenderContext): Post {
     },
     setSize(width, height) {
       shafts?.setSize(width, height);
-      bloom?.setSize(width, height);
+      bloom.setSize(width, height);
       defocus.setSize(width, height);
       graded.setSize(width, height);
       edge.uniforms.uTexel!.value.set(1 / width, 1 / height);
     },
     dispose() {
       shafts?.dispose();
-      bloom?.dispose();
+      bloom.dispose();
       lens.dispose();
       defocus.dispose();
       composite.dispose();

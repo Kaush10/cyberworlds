@@ -8,7 +8,6 @@ import { createGrass } from './grass';
 import { LAND_GLSL } from './land-glsl';
 import type { LandTiles } from './land-mesh';
 import LandWorker from './land-worker?worker';
-import type { Surfaces } from './surfaces';
 
 const IDENTITY = new Matrix4();
 
@@ -32,7 +31,7 @@ export async function buildLand(realmId: string, detail: number): Promise<Entry[
 }
 
 /** The seabed, islets and mainland, and what grows on them. */
-export function createLand(ctx: RenderContext, _surfaces: Surfaces, flora: Model, tiles: readonly Entry[]): Piece {
+export function createLand(ctx: RenderContext, flora: Model, tiles: readonly Entry[]): Piece {
   const material = landMaterial(ctx);
   const land = new Batch(ctx, material, tiles);
   land.castShadow = true;

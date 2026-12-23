@@ -2115,7 +2115,6 @@ body {
 
 .failure :is(h1, p),
 .title-line,
-.echo-lines,
 .arrival-line,
 .legend-line {
   text-wrap: balance;

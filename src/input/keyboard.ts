@@ -17,7 +17,7 @@ function claimedBy(target: EventTarget | null, code: string): boolean {
   return ACTIVATES.has(code) && target.closest('button, a[href], summary, [role="button"], [role="slider"]') !== null;
 }
 
-export interface KeyboardHooks {
+interface KeyboardHooks {
   command(c: Command): void;
   heard(device: Device, deliberate: boolean): void;
   scene(): Scene;
@@ -39,11 +39,6 @@ export class Keyboard {
 
   release(): void {
     this.held.clear();
-  }
-
-  dispose(): void {
-    removeEventListener('keydown', this.down);
-    removeEventListener('keyup', this.up);
   }
 
   private readonly down = (e: KeyboardEvent): void => {

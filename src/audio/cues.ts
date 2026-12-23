@@ -2,8 +2,9 @@ import type { AudioCue, RealmScore } from './contract';
 import { chordLadder, createRng, degreeHz, initialVoicing, pitchClass, voiceLead } from './theory';
 import { bowed, createChannel, createVowelBank, drum, glass, glassBow, noiseSweep, struck, thump, type Rig } from './voices';
 import { drop } from './water';
+import { clamp01 } from '../sim/math';
 
-export interface CueHarmony {
+interface CueHarmony {
   score: RealmScore;
   chord: readonly number[];
   /** When a composed moment arrives, on the downbeat the music restarts from. */
@@ -11,9 +12,9 @@ export interface CueHarmony {
 }
 
 /** The score's own cues. The tide ray speaks through creature.ts. */
-export type ScoreCue = Exclude<AudioCue, { kind: 'ray' }>;
+type ScoreCue = Exclude<AudioCue, { kind: 'ray' }>;
 
-export interface Cues {
+interface Cues {
   play(cue: ScoreCue, time: number, harmony: CueHarmony): void;
 }
 
@@ -147,7 +148,6 @@ export function createCues(rig: Rig, out: AudioNode): Cues {
   };
 }
 
-const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
 /**
  * The hull landing: a low body for the weight of it, the burst of displaced water, a spray that hangs and

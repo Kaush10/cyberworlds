@@ -58,7 +58,7 @@ export const FAN_REACH = 0.46;
 export const FAN_RUN_DRAG = 0.3;
 
 /** A landing: where and how hard the hull struck, and how it was moving. */
-export interface Crown {
+interface Crown {
   born: number;
   x: number;
   z: number;
@@ -108,7 +108,7 @@ const thrown: Flight = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
 const rising: Flight = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
 
 /** Like `fly`, for water the air holds differently on its run (`run`) and on its climb (`climb`). */
-export function flyHeld(out: Flight, from: Flight, run: number, climb: number, t: number): Flight {
+function flyHeld(out: Flight, from: Flight, run: number, climb: number, t: number): Flight {
   fly(rising, from, climb, GRAVITY, t);
   fly(out, from, run, GRAVITY, t);
   out.y = rising.y;
@@ -165,7 +165,7 @@ const CROWNS = 2;
 const FAN = CROWNS * 2;
 const SLOTS = FAN + 2;
 
-export interface Sheets {
+interface Sheets {
   /** Starts a landing; returns it so the caller can tear beads off its lip. */
   crown(x: number, z: number, water: number, fx: number, fz: number, vx: number, vz: number, amount: number, now: number): Crown;
   /** Reshapes every live sheet. `left` and `right` are how hard each chine's fan is throwing, 0..1. */

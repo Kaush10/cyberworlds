@@ -4,7 +4,7 @@ import type { RenderContext } from '../contract';
 import { halfFloatTarget, pass, type Quad, scaled } from './quad';
 
 /** Shafts are marched at this fraction of the frame and brought back up by depth in the composite. */
-export const SHAFT_DIVISOR = 2;
+const SHAFT_DIVISOR = 2;
 
 /** Three keeps the per-cascade view depths on a field its types do not declare. */
 const cascadesOf = (shadow: RenderContext['sun']['shadow']) => (shadow as unknown as { _cascadeData: Vector4[] })._cascadeData;
@@ -103,7 +103,7 @@ void main() {
   gl_FragColor = vec4(sum / total, centre.g, 0.0, 1.0);
 }`;
 
-export interface Shafts {
+interface Shafts {
   /** Low resolution signed in-scatter of sunlight in red, the view depth it was marched to in green. */
   readonly texture: Texture;
   readonly size: Vector2;

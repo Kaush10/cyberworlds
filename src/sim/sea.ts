@@ -2,7 +2,7 @@ import { lerp, smoothstep } from './math';
 
 const GRAVITY = 9.81;
 
-export interface Wave {
+interface Wave {
   /** Radians, direction of travel in the xz plane. */
   heading: number;
   length: number;
@@ -20,7 +20,7 @@ export interface SeaDefinition {
   shelter: { x: number; z: number; inner: number; outer: number };
 }
 
-export interface WaveTerm {
+interface WaveTerm {
   kx: number;
   kz: number;
   omega: number;

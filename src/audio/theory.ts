@@ -79,7 +79,7 @@ export function gridFor(score: RealmScore): Grid {
   return { beat, beatsPerBar, bar, barsPerChord: Math.max(1, Math.round(score.chordSeconds / bar)) };
 }
 
-export function chordIndexAtBar(score: RealmScore, grid: Grid, bar: number): number {
+function chordIndexAtBar(score: RealmScore, grid: Grid, bar: number): number {
   return Math.floor(bar / grid.barsPerChord) % score.chords.length;
 }
 

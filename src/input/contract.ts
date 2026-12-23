@@ -33,5 +33,4 @@ export interface Input {
   readonly device: 'keyboard' | 'gamepad' | 'touch';
   /** A short buzz on the device in hand, where it can. `strength` 0..1. */
   rumble(strength: number, ms: number): void;
-  dispose(): void;
 }
