@@ -66,12 +66,15 @@ def reset(seed=7):
             bsdf.inputs["Emission Strength"].default_value = emit
 
 
-def mesh(verts, faces, mat, name="part"):
+def mesh(verts, faces, mat, name="part", recalc=True):
+    """`recalc` False keeps the given winding, for open shells whose outside cannot be guessed."""
     data = bpy.data.meshes.new(name)
     data.from_pydata([tuple(v) for v in verts], [], faces)
     data.materials.append(bpy.data.materials[mat])
     obj = bpy.data.objects.new(name, data)
     bpy.context.scene.collection.objects.link(obj)
+    if not recalc:
+        return obj
     bm = bmesh.new()
     bm.from_mesh(data)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
@@ -255,8 +258,9 @@ def mirror_x(obj):
 
 
 def delete(*objs):
-    for obj in objs:
-        bpy.data.objects.remove(obj, do_unlink=True)
+    meshes = [o.data for o in objs if o.type == "MESH"]
+    bpy.data.batch_remove(objs)
+    bpy.data.batch_remove([m for m in meshes if m.users == 0])
 
 
 def weld(obj, distance=1e-4):
@@ -279,7 +283,13 @@ def _apply(obj, kind, **settings):
 
 
 def bevel(obj, width, segments=2, angle=30):
-    return _apply(obj, "BEVEL", width=width, segments=segments, limit_method="ANGLE", angle_limit=math.radians(angle))
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    edges = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > math.radians(angle)]
+    bmesh.ops.bevel(bm, geom=edges, offset=width, segments=segments, profile=0.5, affect="EDGES", clamp_overlap=True)
+    bm.to_mesh(obj.data)
+    bm.free()
+    return obj
 
 
 def cut(target, *cutters):
@@ -297,14 +307,45 @@ def subdivide_smooth(obj, levels=1):
 def join(objs, name, origin=(0, 0, 0), parent=None):
     """Merge parts into one node. World-space placement is kept; `origin` becomes the pivot."""
     objs = [o for o in objs if o]
-    with bpy.context.temp_override(active_object=objs[0], object=objs[0], selected_editable_objects=objs, selected_objects=objs):
-        bpy.ops.object.join()
-    obj = objs[0]
-    obj.name = obj.data.name = name
+    if any(o.data.color_attributes for o in objs):
+        with bpy.context.temp_override(active_object=objs[0], object=objs[0], selected_editable_objects=objs, selected_objects=objs):
+            bpy.ops.object.join()
+        obj = objs[0]
+        obj.name = obj.data.name = name
+    else:
+        obj = _merge(objs, name)
     obj.data.transform(Matrix.Translation(-Vector(origin)))
     obj.location = Vector(origin) - (Vector(parent.matrix_world.translation) if parent else Vector())
     obj.parent = parent
     bpy.context.view_layer.update()
+    return obj
+
+
+def _merge(objs, name):
+    """Join unfinished parts through bmesh: the operator slows down with every object in the scene."""
+    mats, bm = [], bmesh.new()
+    for o in objs:
+        slots = []
+        for m in o.data.materials:
+            if m not in mats:
+                mats.append(m)
+            slots.append(mats.index(m))
+        nv, nf = len(bm.verts), len(bm.faces)
+        bm.from_mesh(o.data)
+        bm.verts.ensure_lookup_table()
+        bm.faces.ensure_lookup_table()
+        if o.matrix_world != Matrix.Identity(4):
+            bmesh.ops.transform(bm, matrix=o.matrix_world, verts=bm.verts[nv:])
+        for f in bm.faces[nf:]:
+            f.material_index = slots[f.material_index]
+    data = bpy.data.meshes.new(name)
+    bm.to_mesh(data)
+    bm.free()
+    for m in mats:
+        data.materials.append(m)
+    obj = bpy.data.objects.new(name, data)
+    bpy.context.scene.collection.objects.link(obj)
+    delete(*objs)
     return obj
 
 
@@ -327,11 +368,11 @@ def socket(name, at, parent=None, **extras):
 # ---------------------------------------------------------------- finishing
 
 
-def finish(objs, max_edge=None, smooth_angle=38, ao_distance=8.0, ao_samples=48, floor=None):
+def finish(objs, max_edge=None, smooth_angle=38, ao_distance=8.0, ao_samples=48, floor=None, unseen=()):
     """Final surface pass: density for vertex shading, hard edges, then baked vertex colour.
 
     `max_edge` splits edges longer than that many metres so occlusion has vertices to live on.
-    `floor` adds a temporary occluding plane at that height.
+    `floor` adds a temporary occluding plane at that height. `unseen` objects cast no occlusion here.
     """
     for obj in objs:
         bm = bmesh.new()
@@ -350,7 +391,11 @@ def finish(objs, max_edge=None, smooth_angle=38, ao_distance=8.0, ao_samples=48,
         bm.to_mesh(obj.data)
         bm.free()
         _apply(obj, "WEIGHTED_NORMAL", keep_sharp=True, weight=60)
+    for obj in unseen:
+        obj.hide_render = True
     _shade(objs, ao_distance, ao_samples, floor)
+    for obj in unseen:
+        obj.hide_render = False
 
 
 def _shade(objs, distance, samples, floor):
