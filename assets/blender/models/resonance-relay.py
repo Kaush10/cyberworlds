@@ -489,7 +489,7 @@ def build_ring(key):
     # gem settings on the outer face
     for deg in gems:
         bezel = cw.lathe([(0, 0), (0.17, 0), (0.17, 0.06), (0.12, 0.1), (0, 0.1)], "bronze", 12, name="bezel")
-        gem = cw.crystal(0.1, 0.26, sides=6, waist=0.3, jitter=0.0, name="gem")
+        gem = cw.crystal(0.1, 0.26, "crystal_heart", sides=6, waist=0.3, jitter=0.0, name="gem")
         cw.place(gem, at=(0, 0, 0.02))
         for g in (bezel, gem):
             cw.place(g, at=(radius + 0.17, 0, 0), rot=(0, 90, deg))
@@ -517,13 +517,13 @@ def build_core():
     for i in range(sides):
         j = (i + 1) % sides
         faces += [(0, 1 + j, 1 + i), (1 + i, 1 + j, 1 + sides + i), (1 + j, 1 + sides + j, 1 + sides + i), (1 + sides + i, 1 + sides + j, top)]
-    core = cw.mesh(verts, faces, "crystal", "core_gem")
+    core = cw.mesh(verts, faces, "crystal_heart", "core_gem")
     halo = cw.ring(1.34, cw.circle(0.06, 6), "brass", 32, name="halo")
     cw.place(halo, at=(0, 0, -0.88))
     shards = []
     for k in range(5):
         a = math.tau * k / 5 + 0.3
-        s = cw.crystal(0.26, 1.1 + 0.15 * (k % 2), sides=5, waist=0.35, jitter=0.0, name="shard")
+        s = cw.crystal(0.26, 1.1 + 0.15 * (k % 2), "crystal_heart", sides=5, waist=0.35, jitter=0.0, name="shard")
         cw.place(s, at=(1.2 * math.cos(a), 1.2 * math.sin(a), -1.1), rot=(math.degrees(math.sin(a)) * -0.5 - 20 * math.sin(a), 20 * math.cos(a), 0))
         shards.append(s)
     return [core, halo] + shards

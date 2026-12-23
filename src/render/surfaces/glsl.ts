@@ -8,6 +8,9 @@ export const VERTEX_PARS = /* glsl */ `
 varying vec3 vWorld;
 varying vec3 vObj;
 varying vec3 vObjN;
+#ifdef CW_CRYSTAL
+varying mat3 vCwFrame;
+#endif
 `;
 
 export const VERTEX_MAIN = /* glsl */ `
@@ -26,6 +29,10 @@ vec3 cwN = objectNormal;
 vWorld = (cwModel * cwP).xyz;
 vObj = cwP.xyz * vec3(length(cwModel[0].xyz), length(cwModel[1].xyz), length(cwModel[2].xyz));
 vObjN = cwN;
+#ifdef CW_CRYSTAL
+// Object to world rotation, so a stone's inner cut turns with it.
+vCwFrame = mat3(normalize(cwModel[0].xyz), normalize(cwModel[1].xyz), normalize(cwModel[2].xyz));
+#endif
 `;
 
 export const FRAGMENT_PARS = /* glsl */ `
@@ -39,6 +46,9 @@ uniform vec3 uTint;
 varying vec3 vWorld;
 varying vec3 vObj;
 varying vec3 vObjN;
+#ifdef CW_CRYSTAL
+varying mat3 vCwFrame;
+#endif
 
 // The sun as the lighting loop saw it: shadowed radiance and view-space direction.
 vec3 cwSunLight = vec3(0.0);
@@ -342,22 +352,123 @@ void cwFoil(inout CwSurface s, CwIn i) {
 #endif
 
 #ifdef CW_CRYSTAL
-/** Light living deep inside glass: a core seen face-on, veils drifting through it, a rim, a faint refracted sky. */
+// The cut inside a stone: the 6 vertex axes of an icosahedron and the 10 of a dodecahedron, both ends of each.
+const vec3 CW_CUT[16] = vec3[16](
+  vec3(0.0, 0.5257311, 0.8506508), vec3(0.0, -0.5257311, 0.8506508), vec3(0.5257311, 0.8506508, 0.0),
+  vec3(-0.5257311, 0.8506508, 0.0), vec3(0.8506508, 0.0, 0.5257311), vec3(0.8506508, 0.0, -0.5257311),
+  vec3(0.5773503), vec3(-0.5773503, 0.5773503, 0.5773503), vec3(0.5773503, -0.5773503, 0.5773503),
+  vec3(0.5773503, 0.5773503, -0.5773503), vec3(0.0, 0.3568221, 0.9341724), vec3(0.0, -0.3568221, 0.9341724),
+  vec3(0.3568221, 0.9341724, 0.0), vec3(-0.3568221, 0.9341724, 0.0), vec3(0.9341724, 0.0, 0.3568221),
+  vec3(0.9341724, 0.0, -0.3568221));
+// The warm white light living at the centre; the look's emissive is the body it fills and its tint the cool rim.
+const vec3 CW_HEARTLIGHT = vec3(1.0, 0.84, 0.6);
+
+/** The inner facet a ray inside the stone meets: its normal, and a level that tells it from its neighbours. */
+vec4 cwFacet(vec3 d, float seed) {
+  float best = -1.0;
+  float id = 0.0;
+  vec3 n = CW_CUT[0];
+  for (int k = 0; k < 16; k++) {
+    float c = dot(d, CW_CUT[k]);
+    if (abs(c) > best) {
+      best = abs(c);
+      n = CW_CUT[k] * sign(c);
+      id = float(k) * 2.0 + step(c, 0.0);
+    }
+  }
+  return vec4(n, fract(id * 0.618034 + seed));
+}
+
+/**
+ * Rock crystal with light living in it. The view bends through the facet it meets, crosses the stone and strikes the
+ * cut on the far side, then once more: each outer facet shows its own shard of a mosaic that slides as the eye moves.
+ * Asleep the stone is clouded and dark, holding only the sky. Waking, light arrives at its heart and fills it outward:
+ * a warm core, a sea-glass body that deepens where the stone is thick, cool rims, sparks of sun broken into colour.
+ * With CW_HEART the light gathers at the node's origin, as seen through the bent view, and fades along rays reaching
+ * past CW_HEART metres from it.
+ */
 void cwCrystal(inout CwSurface s, CwIn i, vec3 V, vec3 N) {
   float ndv = saturate(dot(N, V));
+  mat3 toObj = transpose(vCwFrame);
+  vec3 vo = toObj * normalize(cameraPosition - i.wp);
+  vec3 no = toObj * i.nW;
+  // Each stone turns its cut its own way, so neighbours never sparkle in step.
+  float turn = i.tone * 6.2831853;
+  mat3 cut = mat3(cos(turn), 0.0, sin(turn), 0.0, 1.0, 0.0, -sin(turn), 0.0, cos(turn));
+  vec3 rt = refract(-vo, no, 0.645);
+  // Shallow facets bend the view too little to reach a new part of the cut, so each outer facet also has its own level.
+  float own = cwHash(floor(no * 5.0 + 0.5) + i.tone * 17.0);
+  vec4 f1 = cwFacet(cut * rt, i.tone + own * 0.5);
+  vec3 r1 = reflect(rt, transpose(cut) * f1.xyz);
+  float mosaic = mix(0.12, 1.0, smoothstep(0.15, 1.0, f1.w));
+  #ifndef CW_LOW
+  vec4 f2 = cwFacet(cut * r1, i.tone + 0.41);
+  mosaic *= mix(0.35, 1.25, f2.w);
+  #endif
+
+  float veil = smoothstep(0.25, 0.75, texture(uNoise, vec2(dot(i.p.xz, vec2(0.21, 0.17)), i.p.y * 0.12 - uTime * 0.012)).r);
+  // The look's emissive is what one unit of stone lets through, so thick stone is deeper in colour.
+  vec3 body = pow(emissive, vec3(1.0 + 1.6 * mix(0.35, 1.0, ndv)));
+  float rim = pow(1.0 - ndv, 3.0);
+
+  #ifdef CW_HEART
+  // Lit as its sculpture opens, not before: it rides up through the water or out of the bud first.
+  float wake = smoothstep(0.45, 0.85, uWake);
+  float r = length(i.p);
+  // How close the bent view passes to the centre, against the stone's own size, so any heart of any scale glows.
+  float pass = dot(rt, i.p) < 0.0 ? length(cross(i.p, rt)) / max(r, 1e-3) : 1.0;
+  float fall = exp(-max(r - CW_HEART, 0.0) / (CW_HEART * 1.4));
+  // From afar the facets merge, so the light inside spreads and strengthens to keep reading as a light.
+  float far = smoothstep(0.04, 0.4, i.fp);
+  float core = exp(-pass * pass * mix(12.0, 4.0, far)) * fall * (1.0 + far);
+  float front = mix(CW_HEART * 0.8, CW_HEART * 3.2, smoothstep(0.35, 0.9, wake));
+  float lit = 1.0 - smoothstep(front - 3.0, front + 1.0, r);
+  float crest = exp(-pow((r - front) / 2.5, 2.0)) * step(CW_HEART, r) * (1.0 - smoothstep(0.85, 1.0, wake));
+  float ray = smoothstep(CW_HEART, CW_HEART * 1.3, r);
+  float travel = pow(0.5 + 0.5 * sin(r * 0.32 - uTime * 0.8), 8.0) * ray;
+  #else
   float wake = smoothstep(0.0, 1.0, uWake);
-  float breathe = 0.8 + 0.2 * sin(uTime * 1.3 + i.wp.y * 0.21);
-  float level = mix(0.04, CW_GLOW, wake) * mix(1.0, breathe, wake);
-  float veil = texture(uNoise, vec2(dot(i.p.xz, vec2(0.21, 0.17)), i.p.y * 0.12 - uTime * 0.015)).r;
-  vec3 core = mix(emissive * emissive, vec3(1.0), pow(ndv, 4.0) * 0.5) * (0.05 + 1.3 * pow(ndv, 2.5)) * (0.55 + 0.9 * veil);
-  vec3 rim = emissive * pow(1.0 - ndv, 4.0) * 0.8;
-  s.albedo = diffuse * 0.04;
-  s.rough = 0.04;
+  float core = pow(ndv, 5.0);
+  float fall = 1.0;
+  float lit = 1.0;
+  float crest = 0.0;
+  float ray = 0.0;
+  float travel = 0.0;
+  #endif
+  // The core kindles first and flares as it catches; the body fills from it; the rims come last.
+  float kindle = smoothstep(0.0, 0.35, wake);
+  float flare = 1.0 + 1.5 * kindle * (1.0 - smoothstep(0.35, 0.7, wake));
+  float filled = smoothstep(0.2, 0.65, wake);
+  float rims = smoothstep(0.5, 0.9, wake);
+
+  float breathe = 1.0 + 0.12 * sin(uTime * 1.1 + i.tone * 6.2831853);
+  // The cut breaks the core into facets too, so it reads as light inside a stone rather than a lamp.
+  vec3 light = CW_HEARTLIGHT * core * mix(0.5, 1.6, mosaic) * kindle * flare
+    + body * mosaic * (0.45 + 0.8 * veil) * fall * filled * (1.0 - 0.5 * core)
+    + uTint * rim * 0.4 * rims
+    + CW_HEARTLIGHT * (ray * (0.3 + 0.3 * mosaic) * filled + travel * 0.4 + crest * 1.6) * fall;
+  // Asleep, one ember still turns over at the very centre.
+  float ember = 0.05 * (1.0 - wake) * (0.5 + 0.5 * sin(uTime * 0.7 + i.tone * 6.2831853));
+
+  // Clouded and smoky asleep, clear and dark-bodied awake: what colour it has then is light, not paint.
+  // Its clouds hang inside, a little way along the bent view, so they slide behind the facets as the eye moves.
+  vec3 deep = i.p + rt * 0.25;
+  float cloud = smoothstep(0.3, 0.75, textureLod(uNoise, deep.xy * 0.28 + deep.z * 0.2, 2.0).g * 0.7 + veil * 0.3);
+  vec3 sleeping = body * 0.1 + diffuse * 0.35 * cloud * (0.4 + 0.6 * mosaic);
+  s.albedo = mix(sleeping, diffuse * 0.015, wake);
+  s.rough = mix(0.08, 0.035, wake);
   s.metal = 0.0;
-  s.emissive = (core + rim) * level + CW_PULSE * cwPulse(i.wp) * 0.5;
-  #ifdef ENVMAP_TYPE_CUBE_UV
-  vec3 through = refract(inverseTransformDirection(-V, viewMatrix), i.nW, 0.66);
-  s.emissive += textureCubeUV(envMap, envMapRotation * through, 0.15).rgb * uTint * ndv * 0.5;
+  s.emissive = light * CW_GLOW * lit * breathe + CW_HEARTLIGHT * core * ember + CW_PULSE * cwPulse(i.wp) * 0.5;
+  #ifndef CW_LOW
+  vec3 sun = toObj * uSunDir;
+  // Clear stone held up against the sun fills with it.
+  s.emissive += body * uSunColor * pow(saturate(dot(-vo, sun)), 6.0) * mosaic * 0.25;
+  // Each inner facet breaks the sun into its own colour.
+  vec3 hue = 0.6 + 0.4 * cos(6.2831853 * (f1.w + vec3(0.0, 0.33, 0.67)));
+  s.emissive += uSunColor * hue * pow(saturate(dot(r1, sun)), 400.0) * (0.3 + 0.5 * f1.w) * mix(0.3, 1.0, wake);
+  // Light inside a stone has mostly come down from the sky, whichever way the last facet sends it.
+  vec3 sky = mix(uHorizon, uMid, 1.0 - exp(-abs((vCwFrame * r1).y) * 5.5));
+  s.emissive += sky * pow(emissive, vec3(2.0)) * (0.1 + 0.18 * mosaic) * mix(3.0, 1.0, wake);
   #endif
 }
 #endif
@@ -456,6 +567,11 @@ CwIn cwI;
 cwI.p = vObj;
 cwI.on = normalize(vObjN);
 cwI.wp = vWorld;
+#ifdef CW_CRYSTAL
+// Cut stone is flat between its edges, however the mesh was smoothed: each facet flashes whole.
+vec3 cwFacetN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+normal = dot(cwFacetN, normal) < 0.0 ? -cwFacetN : cwFacetN;
+#endif
 cwI.nW = inverseTransformDirection(normal, viewMatrix);
 // At a silhouette the pixel centre can lie outside the triangle, where the bake extrapolates below zero and the light turns negative.
 vec3 cwBake = clamp(vColor.rgb, 0.0, 1.0);
