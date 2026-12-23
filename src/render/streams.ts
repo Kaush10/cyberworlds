@@ -1,6 +1,6 @@
 import { BackSide, BufferAttribute, DataTexture, FloatType, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, RGBAFormat, Vector4 } from 'three';
 import type { IsOpen, Stream } from '../sim/flow';
-import { random, type Vec3 } from '../sim/math';
+import { random, smoothstep, type Vec3 } from '../sim/math';
 import { type AirKit, fxMaterial, ribbon, type Uniforms } from './airkit';
 import { LAYER, onLayer, type Piece, type RenderContext } from './contract';
 
@@ -9,10 +9,10 @@ const STEP = 4;
 /** Long drifters bend with the path; short ones are a single quad. */
 const SEGMENTS = { long: 24, short: 1 };
 /** How fast a newly opened stream sweeps into being along its path, m/s. */
-const SWEEP = { sky: 190, water: 120 };
+const SWEEP = { sky: 120, water: 120 };
 
 /** What drifts along a stream. Each kind has its own shape and motion in the shader. */
-const KIND = { thread: 0, feather: 1, petal: 2, glint: 3, silk: 4 } as const;
+const KIND = { wisp: 0, petal: 1, glint: 2 } as const;
 
 interface Kind {
   kind: number;
@@ -25,14 +25,12 @@ interface Kind {
 }
 
 const SKY: readonly Kind[] = [
-  { kind: KIND.silk, perMetre: 0.035, length: [70, 170], speed: [28, 52], width: [1.4, 3.6], long: true },
-  { kind: KIND.thread, perMetre: 0.3, length: [10, 34], speed: [40, 90], width: [0.03, 0.07], long: true },
-  { kind: KIND.feather, perMetre: 0.3, length: [0.45, 0.8], speed: [24, 50], width: [0.12, 0.2], long: false },
-  { kind: KIND.glint, perMetre: 0.5, length: [0.12, 0.2], speed: [30, 70], width: [0.1, 0.16], long: false },
+  { kind: KIND.wisp, perMetre: 0.05, length: [50, 110], speed: [22, 40], width: [7, 14], long: true },
+  { kind: KIND.glint, perMetre: 1.6, length: [0.25, 0.4], speed: [26, 48], width: [0.25, 0.4], long: false },
 ];
 const WATER: readonly Kind[] = [
-  { kind: KIND.petal, perMetre: 0.32, length: [0.22, 0.34], speed: [4, 8], width: [0.14, 0.22], long: false },
-  { kind: KIND.glint, perMetre: 0.22, length: [0.08, 0.14], speed: [6, 12], width: [0.08, 0.12], long: false },
+  { kind: KIND.petal, perMetre: 0.1, length: [0.22, 0.34], speed: [4, 8], width: [0.14, 0.22], long: false },
+  { kind: KIND.glint, perMetre: 0.06, length: [0.08, 0.14], speed: [6, 12], width: [0.08, 0.12], long: false },
 ];
 
 /** A smoothed path resampled at even arc length: xyz positions and unit tangents. */
@@ -82,8 +80,15 @@ function lay(path: readonly Vec3[]): { points: Float32Array; tangents: Float32Ar
   return { points, tangents, length };
 }
 
+/** Distance from a point to the nearest baked sample of a path. */
+function nearest(points: Float32Array, p: Vec3): number {
+  let best = Infinity;
+  for (let i = 0; i < points.length; i += 3) best = Math.min(best, (points[i]! - p.x) ** 2 + (points[i + 1]! - p.y) ** 2 + (points[i + 2]! - p.z) ** 2);
+  return Math.sqrt(best);
+}
+
 /** Two rows per stream: positions, then tangents. Read with texelFetch, so no float filtering is needed. */
-function bake(streams: readonly Stream[]): { texture: DataTexture; lengths: number[] } {
+function bake(streams: readonly Stream[]): { texture: DataTexture; lengths: number[]; points: Float32Array[] } {
   const laid = streams.map((s) => lay(s.path));
   const width = Math.max(...laid.map((l) => l.points.length / 3));
   const data = new Float32Array(width * streams.length * 2 * 4);
@@ -95,7 +100,7 @@ function bake(streams: readonly Stream[]): { texture: DataTexture; lengths: numb
   });
   const texture = new DataTexture(data, width, streams.length * 2, RGBAFormat, FloatType);
   texture.needsUpdate = true;
-  return { texture, lengths: laid.map((l) => l.length) };
+  return { texture, lengths: laid.map((l) => l.length), points: laid.map((l) => l.points) };
 }
 
 const PATH_GLSL = /* glsl */ `
@@ -106,6 +111,10 @@ uniform vec4 uStream[STREAMS];
 vec3 streamLight(vec3 view) {
   float sun = min(phaseHG(dot(view, uSunDir), 0.5), 4.0);
   return uSunColor * (0.2 + 0.08 * sun) + skyRadiance(vec3(0.0, 1.0, 0.0)) * 0.6 + uHorizon * 0.3;
+}
+/** A sky river leaves the crown as a narrow spout and opens out over its first stretch. */
+float pour(float s) {
+  return 0.35 + 0.65 * smoothstep(0.0, 160.0, s);
 }
 vec3 pathAt(int k, float s, out vec3 tangent) {
   float x = clamp(s, 0.0, uStream[k].x) / float(STEP);
@@ -163,17 +172,10 @@ function drifters(kit: AirKit, streams: readonly Stream[], lengths: number[], un
         float seed = aB.y;
         vec3 p;
         if (st.w > 0.5) {
-          // Braided around the centre line, turning slowly as it flows.
-          float ang = seed + s * 0.011 + uClock * 0.1;
-          float r = aB.x * st.z * 0.85;
-          if (kind == ${KIND.silk}) {
-            ang = seed + s * 0.006 + uClock * 0.04;
-            r = st.z * (0.5 + 0.4 * aB.x);
-          }
-          if (kind == ${KIND.feather}) {
-            ang += sin(uClock * 1.7 + seed * 9.0) * 0.25;
-            r += sin(uClock * 2.3 + seed * 5.0) * 0.8;
-          }
+          // Three braids winding slowly round the centre line as they flow.
+          float braid = floor(fract(seed * 7.31) * 3.0);
+          float ang = braid * 2.0944 + (s - uClock * 34.0) * 0.022 + (fract(seed * 3.3) - 0.5) * 0.9;
+          float r = st.z * 0.42 * pour(s) * (0.6 + 0.8 * aB.x);
           p = base + (side * cos(ang) + up * sin(ang)) * r;
         } else {
           float lane = (aB.x * 2.0 - 1.0) * (fract(seed * 3.7) < 0.5 ? -1.0 : 1.0);
@@ -190,16 +192,6 @@ function drifters(kit: AirKit, streams: readonly Stream[], lengths: number[], un
         if (kind == ${KIND.petal}) {
           float tilt = 0.6 + 0.5 * sin(uClock * 1.1 + seed * 13.0);
           across = side * cos(tilt) + up * sin(tilt);
-        } else if (kind == ${KIND.silk}) {
-          // Lies on the river's tube like cloth, twisting gently as it flows.
-          float ang = seed + s * 0.006 + uClock * 0.04;
-          vec3 round = -side * sin(ang) + up * cos(ang);
-          vec3 radial = side * cos(ang) + up * sin(ang);
-          float twist = 0.6 * sin(s * 0.018 + seed * 3.0 + uClock * 0.3);
-          across = round * cos(twist) + radial * sin(twist);
-        } else if (kind == ${KIND.feather}) {
-          float flutter = sin(uClock * 4.0 + seed * 17.0);
-          across = normalize(cross(tangent, toCam) + up * flutter * 0.6);
         } else {
           across = normalize(cross(tangent, toCam) + vec3(1e-4));
         }
@@ -209,9 +201,13 @@ function drifters(kit: AirKit, streams: readonly Stream[], lengths: number[], un
         // A bright front runs ahead as a stream sweeps into being.
         float front = st.y < st.x ? exp(-pow((st.y - s) / 40.0, 2.0)) : 0.0;
         float fade = smoothstep(0.0, 30.0, s) * (1.0 - smoothstep(st.x - 40.0, st.x, s));
-        float reach = (1.0 - smoothstep(st.w > 0.5 ? 350.0 : 250.0, st.w > 0.5 ? 1100.0 : 600.0, dist)) * smoothstep(1.5, kind == ${KIND.thread} ? 30.0 : kind == ${KIND.feather} ? 12.0 : kind == ${KIND.silk} ? 10.0 : 4.0, dist);
-        vGlow = shown * fade * keep * reach * (1.0 + 4.0 * front);
-        vAlpha = shown * fade * reach;
+        float reach = (1.0 - smoothstep(st.w > 0.5 ? 900.0 : 250.0, st.w > 0.5 ? 1900.0 : 600.0, dist)) * smoothstep(1.5, 4.0, dist);
+        // Cloud wisps face the eye; seen end-on, or close by, they would read as streaks, so they give way.
+        if (kind == ${KIND.wisp}) reach *= smoothstep(0.25, 0.65, length(cross(tangent, view))) * smoothstep(20.0, 80.0, dist);
+        // On the water they keep out of the eye: thin near the camera, thinner still at speed.
+        float quiet = st.w > 0.5 ? 1.0 : smoothstep(3.0, 16.0, dist) * (1.0 - 0.6 * smoothstep(12.0, 35.0, length(uCraftVel)) * (1.0 - smoothstep(20.0, 60.0, dist)));
+        vGlow = shown * fade * keep * reach * quiet * (1.0 + 4.0 * front);
+        vAlpha = shown * fade * reach * quiet;
         vKind = kind;
         vUv = vec2(u, position.y);
         vColor = (kind == ${KIND.petal} ? airLight(view, 0.5) : streamLight(view)) * airClear(cameraPosition, p);
@@ -227,29 +223,21 @@ function drifters(kit: AirKit, streams: readonly Stream[], lengths: number[], un
         float u = vUv.x;
         float v = vUv.y;
         vec3 warm = mix(vec3(0.86, 0.92, 1.0), vec3(1.0, 0.86, 0.66), uAwaken);
-        if (vKind == ${KIND.thread}) {
-          float across = exp(-v * v * 3.5);
-          float along = smoothstep(0.0, 0.04, u) * pow(1.0 - u, 1.6);
-          gl_FragColor = vec4(vColor * warm * across * along * vGlow * 0.4, 0.0);
+        if (vKind == ${KIND.wisp}) {
+          float across = exp(-v * v * 2.5);
+          float along = pow(sin(3.14159 * u), 1.5);
+          float flow = 0.6 + 0.4 * sin(u * 9.0 - uClock * 1.2 + v * 2.0);
+          gl_FragColor = vec4(vColor * warm * across * along * flow * vGlow * 0.07, 0.0);
         } else if (vKind == ${KIND.glint}) {
           float d = length(vec2(u * 2.0 - 1.0, v));
           float spark = exp(-d * d * 4.0);
           gl_FragColor = vec4(vColor * warm * spark * vGlow * 2.2, 0.0);
-        } else if (vKind == ${KIND.silk}) {
-          float across = smoothstep(1.0, 0.35, abs(v)) * (0.75 + 0.25 * cos(v * 9.0));
-          float along = pow(sin(3.14159 * u), 0.9);
-          float flow = 0.55 + 0.45 * sin(u * 14.0 - uClock * 2.2 + v * 1.5);
-          gl_FragColor = vec4(vColor * warm * across * along * flow * vGlow * 0.11, 0.0);
         } else {
-          // A leaf-shaped silhouette with a fine spine.
+          // A petal: a leaf-shaped silhouette, sea-green asleep, rose once the realm wakes.
           float outline = pow(sin(3.14159 * u), 0.6);
-          float shape = smoothstep(outline, outline * 0.7, abs(v));
-          float spine = vKind == ${KIND.feather} ? 1.0 - 0.35 * exp(-v * v * 60.0) : 1.0;
-          vec3 albedo = vKind == ${KIND.petal} ? mix(vec3(0.82, 0.86, 0.9), vec3(1.0, 0.8, 0.72), uAwaken) : vec3(0.95, 0.93, 0.88);
-          float a = shape * vAlpha * (vKind == ${KIND.petal} ? 0.85 : 0.4);
-          // Thin vanes glow when the sun is behind them.
-          float rim = vKind == ${KIND.feather} ? 1.6 : 1.0;
-          gl_FragColor = vec4(vColor * albedo * spine * a * rim * (0.75 + 0.25 * vGlow), a);
+          float a = smoothstep(outline, outline * 0.7, abs(v)) * vAlpha * 0.6;
+          vec3 albedo = mix(vec3(0.5, 0.66, 0.64), vec3(0.95, 0.62, 0.5), uAwaken);
+          gl_FragColor = vec4(vColor * albedo * a * (0.75 + 0.25 * vGlow), a);
         }
       }`,
   });
@@ -293,7 +281,6 @@ function rivers(kit: AirKit, streams: readonly Stream[], uniforms: Uniforms): Me
       varying vec3 vAxis;
       varying vec3 vTangent;
       varying float vS;
-      varying float vAround;
       flat varying int vK;
       void main() {
         int k = int(aStream);
@@ -304,11 +291,10 @@ function rivers(kit: AirKit, streams: readonly Stream[], uniforms: Uniforms): Me
         vec3 side = normalize(cross(tangent, vec3(0.0, 1.0, 0.0)));
         vec3 up = cross(side, tangent);
         float a = position.y * 6.2832;
-        vWorld = axis + (side * cos(a) + up * sin(a)) * st.z * 1.25;
+        vWorld = axis + (side * cos(a) + up * sin(a)) * st.z * 1.25 * pour(s);
         vAxis = axis;
         vTangent = tangent;
         vS = s;
-        vAround = a;
         vK = k;
         gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
       }`,
@@ -318,31 +304,64 @@ function rivers(kit: AirKit, streams: readonly Stream[], uniforms: Uniforms): Me
       varying vec3 vAxis;
       varying vec3 vTangent;
       varying float vS;
-      varying float vAround;
       flat varying int vK;
+      uniform float uInside[STREAMS];
+      float erfApprox(float x) {
+        x = clamp(x, -3.0, 3.0);
+        return tanh(1.1284 * x + 0.1009 * x * x * x);
+      }
+      /**
+       * Light gathered between l0 and l1 along a view ray through a soft line of light of width w running along the
+       * river. o is the eye's offset from that line across the river, u the unit direction the ray crosses it in,
+       * and across how fast it does. Exact, and smooth all the way to a ray running straight down the river.
+       */
+      float lineLight(vec3 o, vec3 u, float across, float l0, float l1, float w) {
+        float a = dot(o, u);
+        float miss = exp(-max(dot(o, o) - a * a, 0.0) / (w * w));
+        if (across < 0.02) return miss * (l1 - l0) * exp(-pow(a + 0.5 * (l0 + l1) * across, 2.0) / (w * w));
+        return miss * w * 0.8862 / across * (erfApprox((a + l1 * across) / w) - erfApprox((a + l0 * across) / w));
+      }
       void main() {
         vec4 st = uStream[vK];
-        vec3 rd = normalize(vWorld - cameraPosition);
+        vec3 toFrag = vWorld - cameraPosition;
+        float l1 = length(toFrag);
+        vec3 rd = toFrag / l1;
         vec3 t = normalize(vTangent);
-        vec3 n = cross(rd, t);
-        float across = length(n);
-        // Nearest the ray comes to the river's centre line, and how much river it passes through.
-        float d = abs(dot(cameraPosition - vAxis, n)) / max(across, 1e-3);
-        float sigma = st.z * 0.42;
-        float run = sigma * 1.7725 / max(across, sigma * 1.7725 / 170.0);
-        // Riding inside, the air right around the craft stays clear and the river glows on ahead.
-        vec3 off = cameraPosition - vAxis;
-        float inside = 1.0 - smoothstep(st.z * 0.9, st.z * 1.8, length(off - t * dot(off, t)));
-        float ahead = mix(1.0, smoothstep(30.0, 170.0, run), inside);
-        float light = exp(-d * d / (sigma * sigma)) * run * ahead * ahead;
-        float glow = 1.0 - exp(-light * mix(0.04, 0.02, inside));
-        float f1 = sin(vS * 0.031 - uClock * 2.4 + vAround * 2.0);
-        float f2 = sin(vS * 0.013 - uClock * 1.1 - vAround * 3.0 + 1.7);
-        float filaments = 0.7 + 0.18 * f1 + 0.12 * f2;
+        vec3 o = cameraPosition - vAxis;
+        o -= t * dot(o, t);
+        vec3 perp = rd - t * dot(rd, t);
+        float across = length(perp);
+        vec3 u = perp / max(across, 1e-4);
+        float w = pour(vS);
+        float sigma = st.z * 0.42 * w;
+        // Where the ray enters this stretch of tube. The air within a few tens of metres of the eye stays clear,
+        // so riding inside the river never fogs the view.
+        float a = dot(o, u);
+        float radius = st.z * 1.25 * w;
+        float l0 = (-a - sqrt(max(radius * radius - dot(o, o) + a * a, 0.0))) / max(across, 1e-4);
+        l0 = clamp(max(l0, 25.0), l1 - 400.0, l1);
+        float core = lineLight(o, u, across, l0, l1, sigma);
+        // Three braids of sunlit air twisting round the core as they pour downstream. Seen end-on from inside
+        // they would converge like speed lines, so there they give way to the glow ahead.
+        vec3 side = normalize(cross(t, vec3(0.0, 1.0, 0.0)));
+        vec3 up = cross(side, t);
+        float flow = vS - uClock * 34.0;
+        float strand = st.z * 0.1 * w;
+        float braids = 0.0;
+        for (int b = 0; b < 3; b++) {
+          float phi = float(b) * 2.0944 + flow * 0.022;
+          vec3 q = (side * cos(phi) + up * sin(phi)) * sigma;
+          braids += lineLight(o - q, u, across, l0, l1, strand) * (0.65 + 0.35 * sin(flow * 0.045 + float(b) * 2.0));
+        }
+        float inside = uInside[vK];
+        braids *= mix(1.0, smoothstep(0.35, 0.8, across), inside);
+        float glow = 1.0 - exp(-(core * 0.25 + braids * 2.6) * mix(0.1, 0.03, inside));
         float shown = 1.0 - smoothstep(st.y - 60.0, st.y, vS);
-        float ends = smoothstep(0.0, 60.0, vS) * (1.0 - smoothstep(st.x - 80.0, st.x, vS));
-        vec3 tint = mix(vec3(0.78, 0.95, 1.0), vec3(1.0, 0.86, 0.64), clamp(light / (sigma * 4.0), 0.0, 1.0));
-        vec3 color = streamLight(rd) * tint * glow * filaments * shown * ends * 0.7;
+        float ends = smoothstep(0.0, 40.0, vS) * (1.0 - smoothstep(st.x - 80.0, st.x, vS));
+        // A bright front runs ahead as the river draws itself in.
+        float front = st.y < st.x ? exp(-pow((st.y - vS) / 50.0, 2.0)) : 0.0;
+        vec3 tint = mix(vec3(0.85, 0.95, 1.0), vec3(1.0, 0.84, 0.6), clamp(braids / (strand * 4.0), 0.0, 1.0));
+        vec3 color = streamLight(rd) * tint * glow * shown * ends * (1.0 + 2.0 * front);
         gl_FragColor = vec4(color * airClear(cameraPosition, mix(cameraPosition, vAxis, 0.5)), 0.0);
       }`,
   });
@@ -355,16 +374,19 @@ function rivers(kit: AirKit, streams: readonly Stream[], uniforms: Uniforms): Me
 export function createStreams(ctx: RenderContext, kit: AirKit, isOpen: IsOpen): Piece {
   const streams = ctx.realm.streams;
   if (streams.length === 0) return { update: () => {}, dispose: () => {} };
-  const { texture, lengths } = bake(streams);
+  const { texture, lengths, points } = bake(streams);
   const state = streams.map((s, k) => new Vector4(lengths[k], isOpen(s.opens) ? lengths[k] : 0, s.radius, s.medium === 'sky' ? 1 : 0));
-  const uniforms = { uPath: { value: texture }, uStream: { value: state } };
+  const inside = streams.map(() => 0);
+  const uniforms = { uPath: { value: texture }, uStream: { value: state }, uInside: { value: inside } };
   const parts = [drifters(kit, streams, lengths, uniforms, true), drifters(kit, streams, lengths, uniforms, false), rivers(kit, streams, uniforms)].filter((m): m is Mesh => m !== null);
   for (const part of parts) ctx.scene.add(onLayer(part, LAYER.fx));
   return {
-    update({ dt }) {
+    update({ dt, view }) {
+      const eye = view.position;
       streams.forEach((s, k) => {
         const v = state[k]!;
         v.y = isOpen(s.opens) ? Math.min(v.x, v.y + SWEEP[s.medium] * dt) : 0;
+        inside[k] = 1 - smoothstep(s.radius * 0.6, s.radius * 1.1, nearest(points[k]!, eye));
       });
     },
     dispose() {

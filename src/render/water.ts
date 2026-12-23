@@ -270,21 +270,18 @@ void main() {
   float wind = mix(0.12, 1.0, open) * mix(0.3, 1.2, gust) * (0.85 + 0.3 * uAwaken);
 
   StreamSample stream = streamAt(vRest);
-  float threads = 0.0;
+  // Silk: long thin ribbons of light and shadow lying in the current, meandering as they slide downstream.
+  float silk = 0.0;
   if (stream.strength > 0.0) {
-    // Long glassy ribbons sliding downstream, bending as they go, with foam drawn out into threads.
     float drift = stream.along - uTime * stream.push * 0.45;
-    float lines = stream.across * 0.32 + (vnoise(vec2(stream.across * 0.09, drift * 0.012)) - 0.5) * 3.0;
-    float streak = smoothstep(0.2, 0.75, vnoise(vec2(stream.across * 0.45, drift * 0.022)));
-    float resolve = 1.0 - smoothstep(0.2, 0.9, footprint);
-    vec2 across = vec2(-stream.dir.y, stream.dir.x);
-    float band = smoothstep(0.15, 0.85, sin(lines * 6.2831853) * 0.5 + 0.5) * streak;
-    vec2 q = vec2(stream.across * 2.4, drift * 0.22);
-    float combed = vnoise(q + vec2(0.3, 0.0)) - vnoise(q - vec2(0.3, 0.0));
-    slope += across * (sin(lines * 6.2831853) * 0.06 * streak + combed * 0.35 * band) * stream.strength * resolve;
-    variance += (1.0 - resolve) * 0.002 * stream.strength;
-    float thread = texture(uLace, vec2(stream.across * 0.09, drift * 0.011)).r;
-    threads = smoothstep(0.955, 0.995, thread) * streak * stream.strength * 0.45 * resolve;
+    float lane = (stream.across + (vnoise(vec2(stream.across * 0.05, drift * 0.016)) - 0.5) * 8.0) / 6.5;
+    float run = smoothstep(0.3, 0.8, vnoise(vec2(floor(lane) * 3.7, drift * 0.012))) * stream.strength;
+    float x = (fract(lane) - 0.5) * 6.5;
+    vec2 normal = vec2(-stream.dir.y, stream.dir.x);
+    float fine = 1.0 - smoothstep(0.25, 1.6, max(abs(dot(dFdx(vRest), normal)), abs(dot(dFdy(vRest), normal))));
+    float ribbon = mix(0.1, exp(-x * x * 1.3) - 0.6 * exp(-(x - 1.4) * (x - 1.4) * 0.9), fine);
+    silk = ribbon * run * smoothstep(3.0, 30.0, dist);
+    slope += normal * x * exp(-x * x * 1.3) * run * fine * 0.04;
     wind *= 1.0 - 0.85 * stream.strength;
   }
 
@@ -366,6 +363,8 @@ void main() {
   refracted += uWaterShallow * uSunColor * against * (0.1 + 0.22 * uAwaken) * swell;
 
   vec3 color = mix(refracted, reflected, fresnel) + sun;
+  color = mix(color, color * (1.0 - 0.18 * uWaterShallow / max(uWaterShallow.g, 1e-3)), max(-silk, 0.0))
+    + uWaterShallow * light * max(silk, 0.0) * 0.3;
 
   // Foam: lapping at the shore, clinging to whatever breaks the surface, lace in the wake, caps on folding crests.
   float depth = vWorld.y - ground;
@@ -380,7 +379,7 @@ void main() {
   float coverage = max(max(shore, swash), contact) + caps + wake.w * wake.w * 0.75;
   float pattern = mix(fine.r, lace.r, 0.35);
   float foam = smoothstep(1.0 - coverage, 1.2 - coverage, pattern) * mix(0.6, 1.0, min(coverage, 1.0));
-  foam = max(mix(foam, coverage * 0.6, smoothstep(0.2, 2.0, footprint)), threads);
+  foam = mix(foam, coverage * 0.6, smoothstep(0.2, 2.0, footprint));
   vec3 foamLight = uSunColor * (0.35 + 0.65 * NoL) * 0.55 + (uZenith + uMid + uHorizon) * 0.42;
   color = mix(color, vec3(0.9, 0.93, 0.92) * foamLight, clamp(foam, 0.0, 1.0) * 0.92);
 

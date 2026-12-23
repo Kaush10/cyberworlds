@@ -24,6 +24,18 @@ describe.each(REALMS.filter((r) => r.world).map((r) => [r.name, r.world!] as con
     }
   });
 
+  it('walk each water stream as one evenly spaced procession', () => {
+    realm.streams.forEach((s, i) => {
+      if (s.medium !== 'water') return;
+      const lamps = waymarks.filter((w) => w.stream === i && isLantern(w.kind)).sort((a, b) => a.along - b.along);
+      for (let k = 1; k < lamps.length; k++) {
+        const gap = Math.hypot(lamps[k]!.at.x - lamps[k - 1]!.at.x, lamps[k]!.at.z - lamps[k - 1]!.at.z);
+        expect(gap, `${s.id} lamp ${k}`).toBeGreaterThan(30);
+        expect(gap, `${s.id} lamp ${k}`).toBeLessThan(120);
+      }
+    });
+  });
+
   it('light every water stream from its start to its end', () => {
     realm.streams.forEach((s, i) => {
       if (s.medium !== 'water') return;

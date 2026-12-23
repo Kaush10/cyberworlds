@@ -62,16 +62,13 @@ const SET_PIECES: Partial<Record<RealmId, readonly { kind: WaymarkKind; x: numbe
   ],
 };
 
-/** The rhythm of the lantern road. Distances in metres. */
+/** The rhythm of the lantern procession. Distances in metres. */
 const ROAD = {
   /** Lanterns stand this far inside the stream's edge, where its pull fades. */
   inside: 2.5,
-  /** Spacing of pairs on a straight and through a bend. */
-  straight: 36,
-  bend: 22,
-  /** Pairs in a phrase, and the open water left between phrases. */
-  phrase: 3,
-  rest: 130,
+  /** Spacing in single file on a straight, closing up through a bend so the line describes the curve. */
+  straight: 78,
+  bend: 46,
   /** A bend is felt this far before and after its corner. */
   reach: 45,
   /** Turn in radians that counts as a full bend. */
@@ -87,7 +84,7 @@ interface Road {
   /** Arc length at each point. */
   at: readonly number[];
   length: number;
-  /** Arc length and turn angle at each interior corner. */
+  /** Arc length and turn angle at each interior corner; the turn is positive to the right. */
   corners: readonly { s: number; turn: number }[];
 }
 
@@ -98,7 +95,7 @@ function road(path: readonly Vec3[]): Road {
   for (let i = 1; i + 1 < path.length; i++) {
     const a = Math.atan2(path[i]!.x - path[i - 1]!.x, path[i]!.z - path[i - 1]!.z);
     const b = Math.atan2(path[i + 1]!.x - path[i]!.x, path[i + 1]!.z - path[i]!.z);
-    corners.push({ s: at[i]!, turn: Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))) });
+    corners.push({ s: at[i]!, turn: -Math.atan2(Math.sin(b - a), Math.cos(b - a)) });
   }
   return { points: path, at, length: at[at.length - 1]!, corners };
 }
@@ -124,7 +121,7 @@ function headingAt(r: Road, s: number): { x: number; z: number } {
 /** 0 on a straight, 1 deep in a bend. */
 function bendAt(r: Road, s: number): number {
   let bend = 0;
-  for (const c of r.corners) bend = Math.max(bend, (c.turn / ROAD.fullTurn) * (1 - smoothstep(0, ROAD.reach, Math.abs(s - c.s))));
+  for (const c of r.corners) bend = Math.max(bend, (Math.abs(c.turn) / ROAD.fullTurn) * (1 - smoothstep(0, ROAD.reach, Math.abs(s - c.s))));
   return clamp(bend, 0, 1);
 }
 
@@ -145,7 +142,7 @@ export function streamDistance(stream: Stream, x: number, z: number): number {
 const yawAlong = (dir: { x: number; z: number }): number => Math.atan2(-dir.x, -dir.z);
 
 /**
- * Every waymark of a realm: lantern pairs along the banks of each water stream, mooring posts at each stream's mouth,
+ * Every waymark of a realm: a single file of lanterns along each water stream, mooring posts at each stream's mouth,
  * and the realm's hand-set fragments. Candidates that would stand on land, in stone, in a stream's course or on top of
  * another waymark are left out, so the result is always sailable. `stone` holds the realm's monuments.
  */
@@ -160,8 +157,10 @@ export function placeWaymarks(realm: RealmDefinition, stone: Solids): readonly W
     if (water.some((s) => streamDistance(s, x, z) < s.radius * keep)) return false;
     return placed.every((w) => Math.hypot(w.at.x - x, w.at.z - z) > room + ROOM[w.kind] + 2);
   };
-  const add = (kind: WaymarkKind, x: number, z: number, yaw: number, stream = -1, along = 0, keep = 1.05) => {
-    if (fits(kind, x, z, keep)) placed.push({ kind, at: { x, y: 0, z, yaw, scale: 1 }, stream, along });
+  const add = (kind: WaymarkKind, x: number, z: number, yaw: number, stream = -1, along = 0, keep = 1.05): boolean => {
+    if (!fits(kind, x, z, keep)) return false;
+    placed.push({ kind, at: { x, y: 0, z, yaw, scale: 1 }, stream, along });
+    return true;
   };
 
   for (const piece of SET_PIECES[realm.id] ?? []) add(piece.kind, piece.x, piece.z, piece.yaw);
@@ -178,23 +177,19 @@ export function placeWaymarks(realm: RealmDefinition, stone: Solids): readonly W
       const post = bank(0, side, stream.radius + 5);
       add('mooring_post', post.x, post.z, post.yaw, index, 0);
     }
-    let s = 12;
-    let gate = 0;
-    while (s < r.length - 8) {
-      const bend = bendAt(r, s);
-      const step = lerp(ROAD.straight, ROAD.bend, bend);
-      const kind: WaymarkKind = gate === 0 ? 'lantern_heron' : 'lantern_lotus';
-      for (const [side, ahead] of [[-1, 0], [1, step / 2]] as const) {
-        if (s + ahead > r.length - 4) continue;
-        const p = bank(s + ahead, side, stream.radius - ROAD.inside);
-        add(kind, p.x, p.z, p.yaw, index, (s + ahead) / r.length, LANTERN_KEEP);
+    // The procession keeps to the bank on the inside of the stream's turns, where the eye follows the curve,
+    // stepping across only when stone or shallows leave no room. A heron leads it out and stands at its end.
+    const inner: -1 | 1 = r.corners.reduce((sum, c) => sum + c.turn, 0) >= 0 ? 1 : -1;
+    const stations: number[] = [];
+    for (let s = 12; s < r.length - 30; s += lerp(ROAD.straight, ROAD.bend, bendAt(r, s))) stations.push(s);
+    stations.push(r.length - 10);
+    stations.forEach((s, i) => {
+      const kind: WaymarkKind = i === 0 || i === stations.length - 1 ? 'lantern_heron' : 'lantern_lotus';
+      for (const side of [inner, -inner as -1 | 1]) {
+        const p = bank(s, side, stream.radius - ROAD.inside);
+        if (add(kind, p.x, p.z, p.yaw, index, s / r.length, LANTERN_KEEP)) break;
       }
-      gate++;
-      if (gate >= ROAD.phrase && bendAt(r, s + step) < 0.3) {
-        s += step + ROAD.rest;
-        gate = 0;
-      } else s += step;
-    }
+    });
   });
   return placed;
 }
