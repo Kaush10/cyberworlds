@@ -96,6 +96,16 @@ const TERRAIN = shore({
   mainland: { from: 1580, open: { x: -0.703, z: -0.711 } },
 });
 
+/**
+ * After the crossing: a wide climbing wheel out beyond the gate, home past its eastern shoulder with the low sun behind,
+ * between the east spire and the astrolabe's turning rings, then down onto the water to rest facing the arch.
+ */
+const HOMEWARD = [
+  vec(20, 66, -860), vec(90, 80, -935), vec(185, 86, -950), vec(255, 84, -880), vec(275, 80, -760), vec(250, 76, -600),
+  vec(215, 70, -450), vec(205, 62, -300), vec(215, 48, -140), vec(215, 30, 0), vec(195, 10, 70), vec(160, 0.4, 110),
+  vec(138, 0.4, 165), vec(108, 0.4, 270),
+];
+
 const CONDUITS: readonly Placement[] = [at(330, -40, -0.6, 0.4, 0.34), at(560, 20, -0.6, 1.9, 0.34), at(585, -235, -0.6, 3.1, 0.34)];
 
 const obelisk = (id: string, node: 'a' | 'b' | 'c', x: number, z: number, yaw: number, wakes: Gate = 0): Structure => {
@@ -219,7 +229,7 @@ export const glassMeridian: RealmDefinition = {
       },
     },
   ],
-  gate: { at: GATE, centre: 56, radius: 60 },
+  gate: { at: GATE, centre: 56, radius: 60, homeward: HOMEWARD },
   streams: STREAMS,
   thermals: [
     { id: 'south', x: 168, z: 398, radius: 46, top: 268, lift: 27, opens: 'always' },

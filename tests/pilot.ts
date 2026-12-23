@@ -26,7 +26,7 @@ export const openSea = (over: Partial<RealmDefinition> = {}): RealmDefinition =>
     streams: [],
     thermals: [],
     vistas: [],
-    gate: { at: { x: 0, y: 0, z: 9000, yaw: 0, scale: 1 }, centre: 56, radius: 60 },
+    gate: { at: { x: 0, y: 0, z: 9000, yaw: 0, scale: 1 }, centre: 56, radius: 60, homeward: [{ x: 0, y: 60, z: 9100 }] },
     ...over,
   }) as unknown as RealmDefinition;
 

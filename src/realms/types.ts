@@ -50,6 +50,8 @@ export interface GateDefinition {
   /** Ring centre above the base, and the clear radius, before scale. */
   centre: number;
   radius: number;
+  /** The line the skiff is flown home along once it has crossed, from just beyond the gate to its mooring. */
+  homeward: readonly Vec3[];
 }
 
 /** Where the camera steps back to let a monument breathe. */

@@ -3,7 +3,7 @@ import type { UiActions, UiState } from './contract';
 import { button, el, Flag, replay } from './dom';
 
 /** Seconds into the epilogue before its card is offered, so the crossing is watched first. */
-const EPILOGUE_AFTER = 3;
+const EPILOGUE_AFTER = 18;
 
 /** The realm's numeral, name and line drift in once the camera has settled behind the skiff, then go. */
 export function createArrival(root: HTMLElement) {
