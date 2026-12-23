@@ -1,7 +1,9 @@
+import { BUTTONS, KEYS } from '../input/bindings';
 import type { GameEvent } from '../sim/game';
+import { wrapAngle } from '../sim/math';
 import type { Bearing, UiState } from './contract';
 import { el, Flag, svg } from './dom';
-import { PULSE_GLYPH } from './keymap';
+import { keyName, padName } from './keymap';
 
 /** Half the bearing span the arc shows, in radians. */
 const FIELD = 1.2;
@@ -10,6 +12,11 @@ const TOP = 14;
 /** Rise, in metres, above which a glyph carries a tick. */
 const TICK_RISE = 16;
 const RETIRE_AFTER = 3;
+/** A heading changing faster than this, in radians per second, is a turn the compass should answer. */
+const TURN_RATE = 0.35;
+/** Seconds the compass lingers once a turn has settled. */
+const TURN_LINGER = 2.4;
+const PULSE_GLYPH = { keyboard: keyName(KEYS.pulse), gamepad: padName(BUTTONS.pulse) } as const;
 const RETIRED_KEY = 'cyberworlds.pulses';
 
 const smooth = (edge0: number, edge1: number, x: number) => {
@@ -118,6 +125,9 @@ export function createHud(root: HTMLElement) {
   let last = performance.now();
   let used = readRetired();
   let glyph = '';
+  let heading = NaN;
+  let swing = 0;
+  let turning = 0;
 
   const layout = () => {
     width = arc.clientWidth;
@@ -158,7 +168,18 @@ export function createHud(root: HTMLElement) {
         pulseKey.textContent = key;
         pulse.classList.toggle('is-pad', state.device === 'gamepad');
       }
-      if (!flying || width === 0) return;
+      if (!flying || width === 0) {
+        heading = NaN;
+        return;
+      }
+
+      // The arc answers a turn: it rises while the heading swings, lingers a moment, then leaves the picture.
+      // The swing is smoothed over a quarter second, so one uneven frame cannot read as a turn.
+      const yaw = state.craft.yaw;
+      const step = Number.isNaN(heading) ? 0 : Math.abs(wrapAngle(yaw - heading));
+      heading = yaw;
+      swing += step * 4 - swing * Math.min(1, dt * 4);
+      turning = swing > TURN_RATE ? TURN_LINGER : Math.max(0, turning - dt);
 
       // The ticks turn with the craft, so the arc reads as an instrument rather than a sticker.
       const turned = ((-state.craft.yaw * 180) / Math.PI / (FIELD * 2 * 57.2958)) * length;
@@ -188,11 +209,12 @@ export function createHud(root: HTMLElement) {
         onArc(Math.max(-FIELD, Math.min(FIELD, b.angle)), at);
         const settled = b.kind === 'gate' ? !b.lit || state.world.gate === 'crossed' : b.lit;
         mark.place(at.x, at.y, at.turn, inField * near * (settled ? 0.55 : 1), b);
-        if (!settled) wanted = Math.max(wanted, inField * smooth(560, 280, b.distance));
+        if (!settled) wanted = Math.max(wanted, inField * smooth(420, 260, b.distance));
       }
       for (const [id, mark] of marks) if (!seen.has(id)) mark.hide();
 
-      presence += (wanted - presence) * Math.min(1, dt * 1.6);
+      if (turning > 0) wanted = Math.max(wanted, Math.min(1, turning / 0.6));
+      presence += (wanted - presence) * Math.min(1, dt * (wanted > presence ? 3 : 0.9));
       const alpha = Math.round(presence * 40) / 40;
       if (alpha !== written) {
         written = alpha;

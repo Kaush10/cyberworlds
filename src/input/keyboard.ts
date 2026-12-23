@@ -1,9 +1,13 @@
+import { KEYS } from './bindings';
 import type { Command } from './contract';
 import type { Device, Scene } from './shape';
 
-const MOVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight']);
-const COMMANDS: Readonly<Record<string, Command>> = { KeyE: 'pulse', KeyP: 'photo', KeyM: 'atlas', KeyC: 'codex', Escape: 'menu' };
-const PHOTO = new Set(['KeyQ', 'KeyR', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract']);
+const MOVE = new Set<string>([...KEYS.ahead, ...KEYS.astern, ...KEYS.port, ...KEYS.starboard, ...KEYS.rise, ...KEYS.dive]);
+const COMMANDS: Readonly<Record<string, Command>> = Object.fromEntries(
+  (['pulse', 'photo', 'atlas', 'codex', 'menu'] as const).flatMap((c) => KEYS[c].map((code) => [code, c])),
+);
+const PHOTO = new Set<string>([...KEYS.closer, ...KEYS.farther, ...KEYS.wider, ...KEYS.longer, ...KEYS.shutter]);
+const SHUTTER = new Set<string>(KEYS.shutter);
 const ACTIVATES = new Set(['Space', 'Enter', 'NumpadEnter']);
 
 /** Whether the focused element needs this key for itself: text and range inputs take every key, buttons take Space and Enter. */
@@ -57,6 +61,7 @@ export class Keyboard {
     this.held.add(code);
     const command = COMMANDS[code];
     if (scene === 'title' && (MOVE.has(code) || code === 'Enter')) this.hooks.command('begin');
+    else if (scene === 'photo' && SHUTTER.has(code)) this.hooks.command('shutter');
     else if (command) this.hooks.command(command);
   };
 

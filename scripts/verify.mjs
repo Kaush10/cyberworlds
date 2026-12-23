@@ -226,6 +226,31 @@ const phone = () =>
       await send('touchEnd', []);
       const moved = await read(page);
       check('phone: a thumb flies the skiff', Math.hypot(moved.craft.x - start.craft.x, moved.craft.z - start.craft.z) > 30);
+
+      // Held either way, every panel must fit or scroll to each of its controls, and never show a keycap to a finger.
+      await page.locator('.deck-menu').tap();
+      await page.waitForFunction(() => window.__cyberworlds.read().panel === 'menu', null, { timeout: 3000 });
+      const faults = [];
+      for (const size of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+        await page.setViewportSize(size);
+        for (const panel of ['menu', 'atlas', 'codex']) {
+          await page.evaluate((p) => window.__cyberworlds.open(p), panel);
+          await page.waitForTimeout(500);
+          const fault = await page.evaluate(() => {
+            const open = document.querySelector('.panel.is-shown');
+            const caps = [...open.querySelectorAll('kbd')].filter((k) => k.offsetParent !== null).length;
+            const lost = [...open.querySelectorAll('button')].filter((c) => {
+              c.scrollIntoView({ block: 'nearest' });
+              const r = c.getBoundingClientRect();
+              return r.top < -1 || r.left < -1 || r.bottom > innerHeight + 1 || r.right > innerWidth + 1;
+            });
+            open.querySelector('.scroller').scrollTop = 0;
+            return caps || lost.length ? `${caps} keycaps, out of reach: ${lost.map((b) => b.textContent || b.getAttribute('aria-label')).join(', ')}` : '';
+          });
+          if (fault) faults.push(`${panel} at ${size.width}x${size.height}: ${fault}`);
+        }
+      }
+      check('phone: panels fit or scroll to every control, with no keycaps', faults.length === 0, faults.slice(0, 2).join(' | '));
     },
   );
 
