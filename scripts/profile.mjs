@@ -6,7 +6,8 @@
 //
 // Passes: shadow0 and shadow1 are the sun's cascades, opaque the main opaque layer, mirror the water's
 // reflection, copy the depth hand-over, sea and fx the layers drawn over it, post everything after.
-// "toggled" is the frame's GPU time saved when that piece alone is hidden.
+// GPU columns are the 20th percentile of the sampled frames, since other work on a shared GPU only adds time.
+// The last line of each view is the frame's GPU time saved when that piece alone is hidden.
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { createServer } from 'vite';
@@ -151,6 +152,11 @@ async function sample(page, n) {
       const s = [...xs].sort((a, b) => a - b);
       return s.length ? s[Math.floor(s.length / 2)] : 0;
     };
+    // Other work on a shared GPU only ever adds time, so the quiet frames are the honest ones.
+    const quiet = (xs) => {
+      const s = [...xs].sort((a, b) => a - b);
+      return s.length ? s[Math.floor(s.length / 5)] : 0;
+    };
     const timed = frames.filter((f) => !f.disjoint && Object.keys(f.gpu).length > 0);
     const labels = [...new Set(frames.flatMap((f) => Object.keys(f.passes)))];
     const passes = Object.fromEntries(
@@ -160,7 +166,7 @@ async function sample(page, n) {
           calls: median(frames.map((f) => f.passes[l]?.calls ?? 0)),
           tris: median(frames.map((f) => f.passes[l]?.tris ?? 0)),
           cpu: median(frames.map((f) => f.passes[l]?.cpu ?? 0)),
-          gpu: median(timed.map((f) => f.gpu[l] ?? 0)),
+          gpu: quiet(timed.map((f) => f.gpu[l] ?? 0)),
         },
       ]),
     );
@@ -168,7 +174,7 @@ async function sample(page, n) {
     for (const key of new Set(frames.flatMap((f) => Object.keys(f.pieces)))) {
       pieces[key] = { calls: median(frames.map((f) => f.pieces[key]?.calls ?? 0)), tris: median(frames.map((f) => f.pieces[key]?.tris ?? 0)) };
     }
-    const gpuTotal = median(timed.map((f) => Object.values(f.gpu).reduce((a, b) => a + b, 0)));
+    const gpuTotal = quiet(timed.map((f) => Object.values(f.gpu).reduce((a, b) => a + b, 0)));
     return { passes, pieces, gpuTotal, cpuTotal: median(frames.map((f) => f.cpuTotal)), timedFrames: timed.length };
   }, n);
 }
