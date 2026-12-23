@@ -22,10 +22,9 @@ SIL Open Font License 1.1, below.
 
 Music of World I (public/music/world-1), rendered from recorded instruments in:
   Versilian Studios Chamber Orchestra 2, Community Edition (VSCO 2 CE), https://github.com/sgossner/VSCO-2-CE
-    solo violin, violin, viola and cello sections, solo contrabass, flute, F horn, glockenspiel
+    violin, viola and cello sections, solo contrabass, F horn
   Versilian Community Sample Library (VCSL), https://github.com/sgossner/VCSL
-    concert harp, wine glasses, bowed and soft-mallet vibraphone, hand chimes, tubular bells,
-    frame drum, darbuka, small shaker, finger cymbals
+    grand piano, pipe organ, wine glasses, bowed vibraphone, bowed psaltery, gong, tubular bells, claves
 Both libraries are dedicated to the public domain under Creative Commons CC0 1.0 Universal
 (https://creativecommons.org/publicdomain/zero/1.0/). No notice is required; it is kept here with thanks.
 

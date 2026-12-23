@@ -223,9 +223,13 @@ def env_curve(n: int, points: list[tuple[float, float]]) -> np.ndarray:
 
 
 def render_note(inst: Instrument, midi: float, vel: float, dur: float, rng: np.random.Generator, *,
-                legato_in=False, release=None, swell=0.0, bright=1.0) -> np.ndarray:
-    """One performed note as a stereo buffer. `dur` is the held time in seconds before the release begins."""
-    s = inst.choose(midi, vel, rng)
+                legato_in=False, release=None, swell=0.0, bright=1.0, slow=0) -> np.ndarray:
+    """One performed note as a stereo buffer. `dur` is the held time in seconds before the release begins.
+
+    `slow` plays a recording `slow` octaves above at a fraction of its speed: the same pitch, but the bow,
+    the vibrato and the breath all stretched, as if the instrument were the size of the place.
+    """
+    s = inst.choose(midi + 12 * slow, vel, rng)
     ratio = 2 ** ((midi - s.note) / 12)
     # Recordings are evened out, then the performed dynamic sets the level: about 26 dB from pp to ff.
     gain = (0.1 / s.level) * 10 ** ((-26 * (1 - vel) ** 1.15) / 20)

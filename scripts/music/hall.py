@@ -44,8 +44,9 @@ def early(pan: float, depth: float, seed: int) -> np.ndarray:
     return ir
 
 
-def hall_ir(seconds=5.5, t60=(4.6, 4.0, 3.4, 2.4, 1.4), predelay=0.028, seed=7) -> np.ndarray:
-    """A long, warm hall: decorrelated noise, each band decaying at its own rate, with a soft onset."""
+def hall_ir(seconds=13.0, t60=(10.5, 8.5, 6.5, 3.8, 1.9), predelay=0.07, seed=7) -> np.ndarray:
+    """The inside of something three kilometres wide: decorrelated noise, each band dying at its own rate,
+    the lows lingering longest, with a slow onset so no wall is near."""
     rng = np.random.default_rng(seed)
     n = int(seconds * SR)
     t = np.arange(n) / SR
@@ -61,11 +62,23 @@ def hall_ir(seconds=5.5, t60=(4.6, 4.0, 3.4, 2.4, 1.4), predelay=0.028, seed=7) 
             sos = butter(4, [lo, hi], 'bandpass', fs=SR, output='sos')
         band = sosfilt(sos, noise, axis=0)
         out += band * np.exp(-6.91 * t / rt)[:, None]
-    onset = np.clip(t / 0.08, 0, 1) ** 1.5
+    onset = np.clip(t / 0.25, 0, 1) ** 1.5
     out *= onset[:, None]
     out = np.concatenate([np.zeros((int(predelay * SR), 2), np.float32), out])
     out /= np.sqrt(np.sum(out ** 2) / 2)
     return out.astype(np.float32)
+
+
+def resonate(x: np.ndarray, freqs: list[float], t60: float) -> np.ndarray:
+    """The structure ringing: feedback combs tuned to its own low tones, each decaying over `t60` seconds."""
+    out = np.zeros_like(x)
+    for f in freqs:
+        d = int(round(SR / f))
+        g = 10 ** (-3 * d / (SR * t60))
+        a = np.zeros(d + 1)
+        a[0], a[d] = 1, -g
+        out += lfilter([1 - g], a, x, axis=0).astype(np.float32)
+    return lowpass(out / len(freqs), 900)
 
 
 def convolve(x: np.ndarray, ir: np.ndarray) -> np.ndarray:
