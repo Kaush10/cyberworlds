@@ -40,3 +40,7 @@ npm run verify          # plays the built site with real input in headless Chrom
 npm run build:models    # rebuilds public/models, needs Blender 5.3 as `blender` or $BLENDER
 npm run build:paintings # repaints the world seen through the gate
 ```
+
+## Credits
+
+Built on [three.js](https://threejs.org), with [Draco](https://github.com/google/draco) and [meshoptimizer](https://github.com/zeux/meshoptimizer). Set in [Forum](https://fonts.google.com/specimen/Forum) and [Jost](https://fonts.google.com/specimen/Jost). Their licences are in [public/licenses.txt](public/licenses.txt).
