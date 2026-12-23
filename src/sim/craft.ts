@@ -288,9 +288,11 @@ function stepSpeed(c: Craft, flow: FlowSample, diving: number, fx: number, fz: n
   c.vx = fx * ahead - fz * side;
   c.vz = fz * ahead + fx * side;
   if (flow.current > 0) {
-    const pace = 26 * flow.current * dt * (1 - brake);
-    c.vx += flow.dir.x * pace * 0.4;
-    c.vz += flow.dir.z * pace * 0.4;
+    // The current takes a drifting or crossing hull along with it, up to the speed a hull running with it would have.
+    const along = c.vx * flow.dir.x + c.vz * flow.dir.z;
+    const pull = 10.4 * flow.current * (1 - brake) * clamp((target - along) / 12, 0, 1) * dt;
+    c.vx += flow.dir.x * pull;
+    c.vz += flow.dir.z * pull;
     c.vy += (flow.dir.y * Math.max(ahead, 0) - c.vy) * Math.min(1, flow.current * 1.6 * dt) * (1 - c.skim) * (1 - diving);
   }
 }

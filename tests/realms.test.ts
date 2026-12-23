@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { REALMS } from '../src/realms/registry';
 import { Flow, newFlow } from '../src/sim/flow';
 import { Game } from '../src/sim/game';
-import { vec } from '../src/sim/math';
+import { vec, type Vec3 } from '../src/sim/math';
 import { newHit } from '../src/sim/solids';
 import { Pilot } from './pilot';
 
@@ -60,6 +60,23 @@ describe.each(REALMS.filter((r) => r.world).map((r) => [r.name, r.world!] as con
         const z = at.z + Math.cos((turn * Math.PI) / 12) * 42;
         expect(all.sample(vec(x, 1, z), 1, () => true, out).current).toBeLessThan(0.05);
       }
+    }
+  });
+
+  it('carries the skiff along its currents briskly, but slowly enough to look around', () => {
+    for (const stream of realm.streams.filter((s) => s.medium === 'water')) {
+      const riding = game();
+      const pilot = new Pilot(riding);
+      riding.world.relays.forEach((r) => (r.phase = 'awake'));
+      const [from, next] = stream.path as [Vec3, Vec3];
+      Object.assign(riding.craft, { x: from.x, y: 0.4, z: from.z, yaw: Math.atan2(from.x - next.x, from.z - next.z) });
+      let top = 0;
+      for (const p of stream.path.slice(1)) {
+        pilot.seek(vec(p.x, 1, p.z), 40, 30);
+        top = Math.max(top, Math.hypot(riding.craft.vx, riding.craft.vz));
+      }
+      expect(top, stream.id).toBeGreaterThan(48);
+      expect(top, stream.id).toBeLessThan(64);
     }
   });
 
