@@ -378,7 +378,7 @@ export function createBeacons(ctx: RenderContext, clock: WakeClock): Piece {
     toward(pool, awake, span(t, R + 3, R + 8));
     pools.set(i, pool);
 
-    // The column leaps into the clouds with the release, then thins to a soft beacon readable across the realm.
+    // The column leaps into the clouds with the release, then sinks to a soft flame of light standing over the relay.
     const climb = easeOut((t - R) / 0.8);
     const thin = span(t, R + 0.8, R + 6);
     strand.from.x = strand.to.x = core.x;
@@ -388,11 +388,11 @@ export function createBeacons(ctx: RenderContext, clock: WakeClock): Piece {
     strand.lift = 0;
     strand.drawn = climb;
     strand.head = 3 * (1 - climb);
-    strand.width = t < R ? 0 : lerp(7 * s * span(t, R, R + 0.25), 2.2, thin);
+    strand.width = t < R ? 0 : lerp(7 * s * span(t, R, R + 0.25), 6, thin);
     strand.minPixels = 4;
-    strand.fade = lerp(COLUMN_HEIGHT * 0.4, 240, thin);
+    strand.fade = lerp(COLUMN_HEIGHT * 0.4, 55, thin);
     strand.reach = 2200;
-    strand.intensity = t < R ? 0 : lerp(2.2, 0.34, thin);
+    strand.intensity = t < R ? 0 : lerp(2.2, 0.26, thin);
     mixRgb(BREATH, awake, thin, strand);
     strands.set(i, strand, 0.3 * (1 - thin));
 
