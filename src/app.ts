@@ -263,6 +263,7 @@ export class App {
       bearings,
       canWake: this.canWake,
       photo: this.photo,
+      device: this.input.device,
     };
   }
 
