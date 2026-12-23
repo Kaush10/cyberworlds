@@ -1,15 +1,18 @@
 import {
-  ACESFilmicToneMapping, AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, DirectionalLight, Fog,
-  Group, HemisphereLight, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshStandardMaterial, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry,
-  Points, PointsMaterial, Scene, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector3, WebGLRenderer, type Material,
+  ACESFilmicToneMapping, AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, BufferGeometry, CapsuleGeometry, CatmullRomCurve3, Color, CylinderGeometry,
+  DirectionalLight, DoubleSide, ExtrudeGeometry, FogExp2, Group, HemisphereLight, InstancedBufferAttribute, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D,
+  Path, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, Scene, Shape, SphereGeometry, SpotLight, SRGBColorSpace, TorusGeometry,
+  TubeGeometry, Vector3, WebGLRenderer, type Material,
 } from 'three';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { FloatingStick, slew } from '../../src/input/shape';
-import type { Helm } from '../../src/sim/skiff';
-import { FEELS } from '../../src/sim/tunings';
+import type { Glance } from '../../src/sim/follow';
+import { PARTS, placed, type ShellPose } from '../../src/sim/shell';
+import { handsAtRest, type Hands, type VoyagerEvent } from '../../src/sim/voyager';
 import { Autopilot, FILM_START } from './autopilot';
-import type { Course } from './course';
+import { CHANNEL, HATCH, SHAFT, WALL, type Box, type Course } from './course';
 import { KEY_STEER } from './flyers';
-import { FeelRun, helmAtRest, type Pose, type RunEvent } from './run';
+import { FeelRun, type Body } from './run';
 
 const params = new URLSearchParams(location.search);
 const film = params.has('film');
@@ -20,312 +23,441 @@ renderer.setPixelRatio(film ? 1 : Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.toneMapping = ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
 
 const scene = new Scene();
-const SKY = new Color(0xa9dcef);
-scene.background = SKY;
-scene.fog = new Fog(0xc9e6ee, 60, 260);
-const camera = new PerspectiveCamera(54, innerWidth / innerHeight, 0.1, 800);
+const HAZE = new Color(0x8d969c);
+scene.background = HAZE;
+scene.fog = new FogExp2(HAZE, 0.0011);
+const camera = new PerspectiveCamera(54, innerWidth / innerHeight, 0.3, 6000);
 
-scene.add(new HemisphereLight(0xdff3ff, 0xe0b48a, 1.4));
-const sun = new DirectionalLight(0xfff0d8, 2.6);
-sun.position.set(-60, 90, 40);
+scene.add(new HemisphereLight(0xb9c4cc, 0x2a2e31, 1.25));
+const sun = new DirectionalLight(0xffe6c8, 3.2);
+const SUN_DIR = new Vector3(-0.55, 0.42, 0.72).normalize();
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
-Object.assign(sun.shadow.camera, { left: -115, right: 115, top: 115, bottom: -115, near: 1, far: 260 });
-sun.shadow.bias = -0.0004;
-scene.add(sun);
+Object.assign(sun.shadow.camera, { left: -260, right: 260, top: 260, bottom: -260, near: 1, far: 1600 });
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.6;
+scene.add(sun, sun.target);
 
-/** The course in plain coloured blocks. */
-function buildCourse(c: Course): { rings: Mesh[]; lights: Mesh[]; motes: Points; streaks: Points } {
-  const mats = new Map<number, Material>();
-  const mat = (color: number) => mats.get(color) ?? (mats.set(color, new MeshLambertMaterial({ color })), mats.get(color)!);
-  const box = new BoxGeometry(1, 1, 1);
-  for (const b of c.boxes) {
-    const m = new Mesh(box, mat(b.color));
-    m.scale.set(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0);
-    m.position.set((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2);
-    m.castShadow = b.kind !== 'quay';
+// ---------- the course ----------
+
+const stone = new MeshStandardMaterial({ color: 0x8b9196, roughness: 0.92, metalness: 0 });
+const darkStone = new MeshStandardMaterial({ color: 0x5d6267, roughness: 0.95 });
+const box = new BoxGeometry(1, 1, 1);
+
+function addBox(b: Box, mat: Material = stone): Mesh {
+  const m = new Mesh(box, mat);
+  m.scale.set(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0);
+  m.position.set((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2);
+  m.castShadow = m.receiveShadow = true;
+  scene.add(m);
+  return m;
+}
+
+/** A slab of wall `thick` deep along the segment a→b on the plan, from y0 to y1, pushed `off` metres to its left. */
+function slab(a: { x: number; z: number }, b: { x: number; z: number }, off: number, thick: number, y0: number, y1: number, trim = 0): void {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const l = Math.hypot(dx, dz);
+  const nx = -dz / l;
+  const nz = dx / l;
+  const len = l - trim;
+  const m = new Mesh(box, stone);
+  m.scale.set(thick, y1 - y0, len);
+  m.position.set(a.x + (dx / l) * (len / 2) + nx * off, (y0 + y1) / 2, a.z + (dz / l) * (len / 2) + nz * off);
+  m.rotation.y = Math.atan2(dx, dz);
+  m.castShadow = m.receiveShadow = true;
+  scene.add(m);
+}
+
+/** A plan shape extruded upward from y0 by `height`. Plan points are (x, z). */
+function extrudeUp(shape: Shape, y0: number, height: number): Mesh {
+  const g = new ExtrudeGeometry(shape, { depth: height, bevelEnabled: false, curveSegments: 48 });
+  g.rotateX(-Math.PI / 2);
+  const m = new Mesh(g, stone);
+  m.position.y = y0;
+  m.castShadow = m.receiveShadow = true;
+  scene.add(m);
+  return m;
+}
+const rect = (x0: number, z0: number, x1: number, z1: number) => {
+  const s = new Shape();
+  s.moveTo(x0, -z0);
+  s.lineTo(x1, -z0);
+  s.lineTo(x1, -z1);
+  s.lineTo(x0, -z1);
+  s.lineTo(x0, -z0);
+  return s;
+};
+const circle = (x: number, z: number, r: number) => {
+  const p = new Path();
+  p.absarc(x, -z, r, 0, Math.PI * 2, true);
+  return p;
+};
+
+function buildCourse(c: Course): { slits: Mesh[]; beam: Mesh<CylinderGeometry, MeshBasicMaterial> } {
+  const { top, south, north, gap, foot } = WALL;
+  addBox(c.west);
+  // The east block: solid above the channel, hollowed by the shaft; below, only the faces and the channel's walls.
+  const upper = rect(gap, north, 1600, south);
+  upper.holes.push(circle(SHAFT.x, SHAFT.z, SHAFT.r));
+  extrudeUp(upper, CHANNEL.top, top - CHANNEL.top);
+  const portal = { z0: -40 - CHANNEL.width / 2, z1: -40 + CHANNEL.width / 2 };
+  addBox({ x0: gap, x1: gap + 8, y0: foot, y1: CHANNEL.top, z0: north, z1: portal.z0 });
+  addBox({ x0: gap, x1: gap + 8, y0: foot, y1: CHANNEL.top, z0: portal.z1, z1: south });
+  addBox({ x0: gap, x1: 1600, y0: foot, y1: CHANNEL.top, z0: south - 8, z1: south });
+  addBox({ x0: gap, x1: 1600, y0: foot, y1: CHANNEL.top, z0: north, z1: north + 8 });
+  const P = CHANNEL.points;
+  for (let k = 0; k < P.length - 1; k++)
+    for (const side of [-1, 1]) slab(P[k]!, P[k + 1]!, side * (CHANNEL.width / 2 + 4), 8, foot, CHANNEL.top, k === P.length - 2 ? SHAFT.r * 0.75 : 0);
+  // Round the bends, so the outer corners close.
+  const post = new CylinderGeometry(CHANNEL.width / 2 + 8, CHANNEL.width / 2 + 8, CHANNEL.top - foot, 32, 1, true);
+  for (const p of P.slice(1, -1)) {
+    const m = new Mesh(post, new MeshStandardMaterial({ color: 0x8b9196, roughness: 0.92, side: BackSide }));
+    m.position.set(p.x, (CHANNEL.top + foot) / 2, p.z);
     m.receiveShadow = true;
     scene.add(m);
-    if (b.kind === 'house') {
-      // A roof band and a row of dark windows, so height and scale read at a glance.
-      const roof = new Mesh(box, mat(0x9a5a48));
-      roof.scale.set(b.x1 - b.x0 + 0.4, 0.5, b.z1 - b.z0 + 0.4);
-      roof.position.set((b.x0 + b.x1) / 2, b.y1 + 0.25, (b.z0 + b.z1) / 2);
-      roof.castShadow = true;
-      scene.add(roof);
-      for (let y = b.y0 + 2.4; y < b.y1 - 1.5; y += 3.2) {
-        const band = new Mesh(box, mat(0x4a5d6e));
-        band.scale.set(b.x1 - b.x0 + 0.06, 1.1, b.z1 - b.z0 + 0.06);
-        band.position.set((b.x0 + b.x1) / 2, y, (b.z0 + b.z1) / 2);
-        const inner = new Mesh(box, mat(b.color));
-        inner.scale.set(b.x1 - b.x0 + 0.1, 1.1, (b.z1 - b.z0) * 0.6);
-        inner.position.copy(band.position);
-        const inner2 = new Mesh(box, mat(b.color));
-        inner2.scale.set((b.x1 - b.x0) * 0.6, 1.1, b.z1 - b.z0 + 0.1);
-        inner2.position.copy(band.position);
-        scene.add(band, inner, inner2);
-      }
-    }
   }
-  const cyl = new CylinderGeometry(1, 1, 1, 24);
-  for (const p of c.posts) {
-    const m = new Mesh(cyl, mat(p.color));
+  // The shaft: a drum open toward the channel at its foot, closed above.
+  const into = Math.atan2(P[P.length - 2]!.x - SHAFT.x, P[P.length - 2]!.z - SHAFT.z);
+  const open = 1.7;
+  const drumMat = new MeshStandardMaterial({ color: 0x8b9196, roughness: 0.9, side: BackSide });
+  const low = new Mesh(new CylinderGeometry(SHAFT.r, SHAFT.r, CHANNEL.top - foot, 64, 1, true, into + open / 2, Math.PI * 2 - open), drumMat);
+  low.position.set(SHAFT.x, (CHANNEL.top + foot) / 2, SHAFT.z);
+  scene.add(low);
+  const towerShape = rect(SHAFT.x - SHAFT.tower, SHAFT.z - SHAFT.tower, SHAFT.x + SHAFT.tower, SHAFT.z + SHAFT.tower);
+  towerShape.holes.push(circle(SHAFT.x, SHAFT.z, SHAFT.r));
+  extrudeUp(towerShape, top - 2, SHAFT.top - top + 2);
+  for (const b of c.boxes) addBox(b, b.y1 - b.y0 < 40 ? darkStone : stone);
+  const pillar = new CylinderGeometry(1, 1, 1, 24);
+  for (const p of c.pillars) {
+    const m = new Mesh(pillar, stone);
     m.scale.set(p.r, p.y1 - p.y0, p.r);
     m.position.set(p.x, (p.y0 + p.y1) / 2, p.z);
-    m.castShadow = true;
+    m.castShadow = m.receiveShadow = true;
     scene.add(m);
-    if (p.kind === 'buoy') {
-      const top = new Mesh(new SphereGeometry(p.r * 1.1, 16, 12), mat(0xffffff));
-      top.position.set(p.x, p.y1, p.z);
-      scene.add(top);
-    }
-    if (p.kind === 'tower') {
-      for (let y = 6; y < p.y1; y += 8) {
-        const band = new Mesh(cyl, mat(0xe3b55f));
-        band.scale.set(p.r + 0.3, 0.8, p.r + 0.3);
-        band.position.set(p.x, y, p.z);
-        scene.add(band);
-      }
+  }
+
+  // Hatches, 4 m: the measure, near at hand and as specks far up the faces.
+  const hatch = new InstancedMesh(new BoxGeometry(HATCH, HATCH, 0.5), new MeshStandardMaterial({ color: 0x2c2d2e, roughness: 0.7, metalness: 0.3 }), c.hatches.length);
+  const o = new Object3D();
+  c.hatches.forEach((h, i) => {
+    o.position.set(h.x + h.nx * 0.1, h.y + HATCH / 2, h.z + h.nz * 0.1);
+    o.rotation.set(0, Math.atan2(h.nx, h.nz), 0);
+    o.updateMatrix();
+    hatch.setMatrixAt(i, o.matrix);
+  });
+  hatch.receiveShadow = true;
+  hatch.instanceColor = new InstancedBufferAttribute(new Float32Array(c.hatches.length * 3).fill(0.17), 3);
+  scene.add(hatch);
+  hatchMesh = hatch;
+
+  // Slits of daylight in the channel's ceiling.
+  const slitMat = new MeshBasicMaterial({ color: 0xfff1da });
+  const slits = c.slits.map((s) => {
+    const m = new Mesh(new BoxGeometry(CHANNEL.width - 4, 0.2, 2.5), slitMat);
+    m.position.set(s.x, s.y - 0.1, s.z);
+    scene.add(m);
+    return m;
+  });
+  for (let k = 0; k < P.length - 1; k++) {
+    const yaw = Math.atan2(P[k + 1]!.x - P[k]!.x, P[k + 1]!.z - P[k]!.z) + Math.PI / 2;
+    slits.forEach((m) => {
+      const near = Math.abs((m.position.x - P[k]!.x) * (P[k + 1]!.z - P[k]!.z) - (m.position.z - P[k]!.z) * (P[k + 1]!.x - P[k]!.x)) < 400;
+      if (near) m.rotation.y = yaw;
+    });
+  }
+
+  // The shaft of light, falling from its open top.
+  const beam = new Mesh(
+    new CylinderGeometry(SHAFT.r * 0.75, SHAFT.r * 0.92, SHAFT.top + 4, 48, 1, true),
+    new MeshBasicMaterial({ color: 0xffe9c4, transparent: true, opacity: 0.12, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, fog: false }),
+  );
+  beam.position.set(SHAFT.x, SHAFT.top / 2, SHAFT.z);
+  scene.add(beam);
+
+  // The cable, and the mooring at home with its small light.
+  const cable = new Mesh(new TubeGeometry(new CatmullRomCurve3(c.cable.map((p) => new Vector3(p.x, p.y, p.z))), 400, 0.5, 6), new MeshStandardMaterial({ color: 0x3a3836, roughness: 0.6, metalness: 0.5 }));
+  cable.castShadow = true;
+  scene.add(cable);
+  addBox({ x0: c.home.x - 1, x1: c.home.x + 1, y0: -6, y1: 4, z0: c.home.z - 1, z1: c.home.z + 1 }, darkStone);
+  const lamp = new Mesh(new SphereGeometry(0.7, 16, 10), new MeshBasicMaterial({ color: 0xffd9a0 }));
+  lamp.position.set(c.home.x, 4.8, c.home.z);
+  scene.add(lamp);
+
+  const water = new Reflector(new PlaneGeometry(8000, 8000), { color: 0x59636a, textureWidth: film ? 1920 : innerWidth * Math.min(devicePixelRatio, 2), textureHeight: film ? 1080 : innerHeight * Math.min(devicePixelRatio, 2) });
+  water.rotation.x = -Math.PI / 2;
+  scene.add(water);
+  return { slits, beam };
+}
+
+let hatchMesh: InstancedMesh | null = null;
+const world = buildCourse(run.course);
+
+/** Speed of a signal through what carries it, m/s, and how far it reaches. */
+const THROUGH = { air: { speed: 340, reach: 400 }, water: { speed: 1500, reach: 3000 }, structure: { speed: 5000, reach: 1e9 } };
+const waves: { x: number; y: number; z: number; at: number; through: keyof typeof THROUGH }[] = [];
+const ring = new Mesh(new TorusGeometry(1, 0.012, 6, 128), new MeshBasicMaterial({ color: 0xffe8c0, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }));
+ring.rotation.x = Math.PI / 2;
+scene.add(ring);
+/**
+ * The signal made visible: a pulse runs out through what the Voyager touches at that medium's speed, and every hatch
+ * it reaches lights for a moment; through structure the whole connected wall answers at once. A carrier keeps them lit.
+ */
+function signals(b: Body, events: readonly VoyagerEvent[]): void {
+  for (const e of events) {
+    if (e.kind === 'pulse') {
+      waves.push({ x: b.x, y: b.y, z: b.z, at: run.time, through: e.through });
+      voyager.flash();
     }
   }
-  const water = new Mesh(new PlaneGeometry(400, 400), new MeshStandardMaterial({ color: 0x2e9aa6, roughness: 0.18, metalness: 0.15, transparent: true, opacity: 0.88 }));
-  water.rotation.x = -Math.PI / 2;
-  water.receiveShadow = true;
-  scene.add(water);
-  const bed = new Mesh(new PlaneGeometry(400, 400), new MeshLambertMaterial({ color: 0x175a66 }));
-  bed.rotation.x = -Math.PI / 2;
-  bed.position.y = -3;
-  scene.add(bed);
-
-  const ringMat = new MeshBasicMaterial({ color: 0x9ff7ff, transparent: true, opacity: 0.9 });
-  const rings = c.rings.map((r) => {
-    const m = new Mesh(new TorusGeometry(r.r, 0.16, 8, 48), ringMat.clone());
-    m.position.set(r.x, r.y, r.z);
-    m.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), new Vector3(r.dx, r.dy, r.dz));
-    scene.add(m);
-    return m;
+  const now = run.time;
+  while (waves.length && now - waves[0]!.at > 6) waves.shift();
+  const last = waves[waves.length - 1];
+  if (last && last.through !== 'structure') {
+    const r = (now - last.at) * THROUGH[last.through].speed * (last.through === 'water' ? 0.25 : 0.5);
+    ring.scale.setScalar(Math.max(r, 0.01));
+    ring.position.set(last.x, last.through === 'water' ? 0.05 : last.y, last.z);
+    ring.rotation.x = last.through === 'water' ? Math.PI / 2 : 0;
+    (ring.material as MeshBasicMaterial).opacity = Math.max(0, 0.9 - (now - last.at) * 0.5);
+  } else (ring.material as MeshBasicMaterial).opacity = 0;
+  if (!hatchMesh) return;
+  const colors = hatchMesh.instanceColor!;
+  run.course.hatches.forEach((h, i) => {
+    let lit = 0;
+    for (const w of waves) {
+      const d = Math.hypot(h.x - w.x, h.y - w.y, h.z - w.z);
+      const t = THROUGH[w.through];
+      if (d > t.reach || (w.through === 'water' && h.y > 12)) continue;
+      const since = now - w.at - d / t.speed;
+      if (since > 0) lit = Math.max(lit, Math.exp(-since * 1.2) * (1 - since / 3));
+    }
+    if (b.carrier && b.touching === 'structure') lit = Math.max(lit, 0.55);
+    const v = 0.17 + lit * 2.2;
+    colors.setXYZ(i, v, v * 0.85, v * 0.6);
   });
-  const lightGeo = new SphereGeometry(0.28, 12, 8);
-  const lightMat = new MeshBasicMaterial({ color: 0xffe9a0 });
-  const lights = c.lights.map((l) => {
-    const m = new Mesh(lightGeo, lightMat);
-    m.position.set(l.x, l.y, l.z);
-    scene.add(m);
-    return m;
-  });
-  // Rising air shows as motes drifting up; the rush as streaks running along the water.
-  const motes = points(c.lifts.reduce((n, l) => n + Math.round(l.r * 18), 0), 0xffffff, 0.35);
-  const streaks = points(260, 0xe8ffff, 0.3);
-  scene.add(motes, streaks);
-  return { rings, lights, motes, streaks };
+  colors.needsUpdate = true;
 }
 
-function points(n: number, color: number, size: number): Points {
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(n * 3), 3));
-  return new Points(g, new PointsMaterial({ color, size, transparent: true, opacity: 0.8, depthWrite: false, blending: AdditiveBlending }));
-}
+// ---------- the Voyager ----------
 
-/** The boat and its pilot in blocks, posed from the simulation. */
-function buildSkiff(): { group: Group; apply(p: Pose, t: number): void } {
+/** Simple stand-ins for the five parts, placed and sized by the form blend and moved by their offsets. */
+function buildVoyager(): { group: Group; apply(b: Body, s: ShellPose): void; flash(): void } {
   const group = new Group();
-  const hullMat = new MeshLambertMaterial({ color: 0x24477a });
-  const trim = new MeshLambertMaterial({ color: 0xd9a441 });
-  const cloth = new MeshLambertMaterial({ color: 0x2f8f7f });
-  const skin = new MeshLambertMaterial({ color: 0xf2d0b0 });
-  const scarf = new MeshLambertMaterial({ color: 0xd8483a });
-  const add = (parent: Group, geo: BufferGeometry, m: Material, x: number, y: number, z: number) => {
-    const mesh = new Mesh(geo, m);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = true;
-    parent.add(mesh);
-    return mesh;
-  };
   const body = new Group();
   group.add(body);
-  add(body, new BoxGeometry(1.25, 0.45, 3.2), hullMat, 0, 0.2, 0.3);
-  const bow = add(body, new ConeGeometry(0.62, 1.4, 4), hullMat, 0, 0.2, -1.95);
-  bow.rotation.set(-Math.PI / 2, Math.PI / 4, 0);
-  bow.scale.set(1, 1, 0.5);
-  add(body, new BoxGeometry(1.3, 0.08, 3.25), trim, 0, 0.45, 0.3);
-  const pilot = new Group();
-  pilot.position.set(0, 0.45, 0.6);
-  body.add(pilot);
-  const hips = new Group();
-  pilot.add(hips);
-  add(hips, new BoxGeometry(0.42, 0.75, 0.3), new MeshLambertMaterial({ color: 0x3b3550 }), 0, 0.38, 0);
-  const torso = new Group();
-  torso.position.y = 0.78;
-  hips.add(torso);
-  add(torso, new BoxGeometry(0.5, 0.62, 0.32), cloth, 0, 0.31, 0);
-  add(torso, new BoxGeometry(0.54, 0.14, 0.36), scarf, 0, 0.6, 0);
-  const head = new Group();
-  head.position.y = 0.7;
-  torso.add(head);
-  add(head, new BoxGeometry(0.3, 0.32, 0.3), skin, 0, 0.16, 0);
-  add(head, new BoxGeometry(0.32, 0.12, 0.32), new MeshLambertMaterial({ color: 0x2b1d18 }), 0, 0.33, 0.02);
-  const oar = new Group();
-  oar.position.set(0, 0.45, 0);
-  torso.add(oar);
-  add(oar, new BoxGeometry(0.06, 0.06, 3.4), new MeshLambertMaterial({ color: 0x8a6a4a }), 0.55, -0.2, 0.6);
-  add(oar, new BoxGeometry(0.05, 0.36, 0.7), trim, 0.55, -0.2, 2.2);
-  // The wing that opens for a glide, and a small sail that fills for a surge.
-  const wing = new Group();
-  wing.position.set(0, 2.3, 0.3);
-  body.add(wing);
-  const wingMat = new MeshLambertMaterial({ color: 0xf6e7c8, side: 2 });
-  add(wing, new BoxGeometry(6, 0.05, 1.5), wingMat, 0, 0, 0);
-  add(wing, new BoxGeometry(0.05, 1.7, 0.05), trim, 0, -0.85, 0);
-  const sail = new Group();
-  sail.position.set(0, 0.45, -0.7);
-  body.add(sail);
-  add(sail, new CylinderGeometry(0.04, 0.04, 2.2, 6), trim, 0, 1.1, 0);
-  const canvas = add(sail, new BoxGeometry(0.04, 1.6, 1.1), new MeshLambertMaterial({ color: 0xffd7a8 }), 0, 1.25, 0.6);
-
+  const shellMat = new MeshStandardMaterial({ color: 0xd9dde2, roughness: 0.32, metalness: 0.1, side: DoubleSide });
+  const keelMat = new MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.28, metalness: 0.2 });
+  const coreMat = new MeshStandardMaterial({ color: 0xe8ebef, roughness: 0.25, metalness: 0.05, emissive: 0x1a1c1f });
+  const core = new Mesh(new SphereGeometry(0.6, 40, 28), coreMat);
+  core.castShadow = true;
+  // The slit: a short upright stroke of light on the core, and the beam it throws where it looks.
+  const slitMat = new MeshBasicMaterial({ color: 0xffe2b0 });
+  const slit = new Mesh(new CapsuleGeometry(0.035, 0.14, 6, 12), slitMat);
+  core.add(slit);
+  const beam = new SpotLight(0xffe6c0, 0, 160, 0.32, 0.6, 1.4);
+  const aim = new Object3D();
+  core.add(beam, aim);
+  beam.target = aim;
+  // A petal: a thin crescent blade, a third of an ellipsoid shell pointed at both ends,
+  // hollow toward local +x, fitted to a unit box so the form's sizes scale it exactly.
+  const petalGeo = new SphereGeometry(0.5, 48, 24, -Math.PI / 3, (2 * Math.PI) / 3);
+  petalGeo.rotateX(Math.PI / 2);
+  petalGeo.computeBoundingBox();
+  const pb = petalGeo.boundingBox!;
+  petalGeo.translate(-(pb.min.x + pb.max.x) / 2, -(pb.min.y + pb.max.y) / 2, -(pb.min.z + pb.max.z) / 2);
+  petalGeo.scale(1 / (pb.max.x - pb.min.x), 1 / (pb.max.y - pb.min.y), 1 / (pb.max.z - pb.min.z));
+  const keelGeo = new SphereGeometry(0.5, 32, 12);
+  const parts = {
+    core,
+    portPetal: new Mesh(petalGeo, shellMat),
+    starboardPetal: new Mesh(petalGeo, shellMat),
+    upperKeel: new Mesh(keelGeo, keelMat),
+    lowerKeel: new Mesh(keelGeo, keelMat),
+  };
+  for (const m of Object.values(parts)) {
+    m.rotation.order = 'YXZ';
+    m.castShadow = true;
+    body.add(m);
+  }
+  let flash = 0;
   return {
     group,
-    apply(p, t) {
-      group.position.set(p.x, p.y, p.z);
-      group.rotation.set(0, p.yaw, 0);
-      body.rotation.set(p.pitch, 0, p.roll, 'YXZ');
-      // The pilot leans into the turn, crouches to push and to brace, looks where they will go.
-      hips.rotation.z = p.lean - p.roll * 0.5;
-      hips.position.y = -p.crouch * 0.28;
-      torso.rotation.x = -p.crouch * 0.5 - (p.stroke < 0.42 ? Math.sin((p.stroke / 0.42) * Math.PI) * 0.25 : 0);
-      head.rotation.y = p.look;
-      // The oar sweeps back through the water in the drive and floats forward to the catch.
-      const sweep = p.stroke < 0.42 ? -0.6 + (p.stroke / 0.42) * 1.2 : 0.6 - ((p.stroke - 0.42) / 0.58) * 1.2;
-      oar.rotation.set(p.stroke < 0.42 ? 0.15 : -0.1, sweep * (p.air > 0 ? 0.2 : 1), 0);
-      const open = Math.max(0, Math.min(1, p.glide));
-      wing.scale.set(Math.max(open, 0.001), 1, Math.max(open, 0.001));
-      wing.visible = open > 0.02;
-      wing.rotation.z = -p.roll * 0.3;
-      canvas.scale.z = 1 + p.surging * 0.8;
-      canvas.position.x = p.surging * 0.25 + Math.sin(t * 9) * 0.02 * p.surging;
+    flash: () => (flash = 1),
+    apply(b, s) {
+      group.position.set(b.x, b.y, b.z);
+      group.rotation.set(0, b.yaw, 0);
+      body.rotation.set(b.pitch, 0, b.roll, 'YXZ');
+      const fl = s.form.flight;
+      for (const part of PARTS) {
+        const m = parts[part];
+        const { at, size } = placed(s, part);
+        const o = s.offsets[part];
+        m.position.set(at[0], at[1], at[2]);
+        if (part === 'core') continue;
+        if (part === 'portPetal' || part === 'starboardPetal') {
+          // Open toward the core on the water and at rest, open to the sky as a wing.
+          const base = part === 'portPetal' ? fl * (Math.PI / 2) : Math.PI - fl * (Math.PI / 2);
+          m.rotation.set(o.pitch, o.yaw, base + o.roll, 'YXZ');
+          m.scale.set(size[0] + (size[1] - size[0]) * fl, size[1] + (size[0] - size[1]) * fl, size[2]);
+        } else {
+          m.rotation.set(o.pitch, o.yaw, o.roll, 'YXZ');
+          m.scale.set(size[0], size[1], size[2]);
+        }
+      }
+      // The core's own rotation turns the slit to where it looks.
+      const r = 0.6;
+      const cy = Math.cos(s.slit.pitch);
+      const dx = -Math.sin(s.slit.yaw) * cy;
+      const dz = -Math.cos(s.slit.yaw) * cy;
+      const dy = Math.sin(s.slit.pitch);
+      slit.position.set(dx * r, dy * r, dz * r);
+      slit.lookAt(core.localToWorld(new Vector3(dx * 2, dy * 2, dz * 2)));
+      slit.rotateX(Math.PI / 2);
+      slit.scale.set(0.6 + s.slit.width * 0.8, 0.5 + s.slit.width, 0.6 + s.slit.width * 0.8);
+      aim.position.set(dx * 10, dy * 10, dz * 10);
+      beam.position.set(dx * 0.55, dy * 0.55, dz * 0.55);
+      flash = Math.max(0, flash - 0.05);
+      const g = Math.min(1, s.slit.glow + flash + (b.carrier ? 0.3 : 0));
+      slitMat.color.setRGB(0.25 + g, 0.2 + g * 0.7, 0.12 + g * 0.45);
+      beam.intensity = g * 700 * (0.4 + s.slit.width * 0.6);
+      coreMat.emissive.setScalar(0.04 + 0.08 * g);
     },
   };
 }
 
-/** Spray and splashes: a pool of droplets thrown from the hull. */
+const voyager = buildVoyager();
+scene.add(voyager.group);
+
+// ---------- water thrown, and motes in the air to feel speed by ----------
+
+function points(n: number, color: number, size: number, opacity = 0.8): Points {
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(n * 3).fill(-9999), 3));
+  return new Points(g, new PointsMaterial({ color, size, transparent: true, opacity, depthWrite: false, sizeAttenuation: true }));
+}
+
 class Spray {
-  readonly points: Points;
-  private readonly pos: Float32Array;
-  private readonly vel: Float32Array;
-  private readonly life: Float32Array;
+  readonly points = points(2400, 0xdfe6ea, 0.18, 0.75);
+  private readonly pos = this.points.geometry.getAttribute('position').array as Float32Array;
+  private readonly vel = new Float32Array(2400 * 3);
+  private readonly life = new Float32Array(2400);
   private next = 0;
-  constructor(private readonly n = 1400) {
-    this.points = points(n, 0xffffff, 0.14);
-    (this.points.material as PointsMaterial).blending = 1;
-    (this.points.material as PointsMaterial).opacity = 0.9;
-    this.pos = this.points.geometry.getAttribute('position').array as Float32Array;
-    this.vel = new Float32Array(n * 3);
-    this.life = new Float32Array(n);
-    this.pos.fill(-999);
+  constructor() {
     scene.add(this.points);
   }
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, jitter: number): void {
-    const i = this.next++ % this.n;
+    const i = this.next++ % 2400;
     this.pos.set([x, y, z], i * 3);
     this.vel.set([vx + (Math.random() - 0.5) * jitter, vy + Math.random() * jitter, vz + (Math.random() - 0.5) * jitter], i * 3);
-    this.life[i] = 0.7 + Math.random() * 0.5;
+    this.life[i] = 0.6 + Math.random() * 0.6;
   }
   step(dt: number): void {
-    for (let i = 0; i < this.n; i++) {
+    for (let i = 0; i < 2400; i++) {
       if (this.life[i]! <= 0) continue;
       this.life[i]! -= dt;
-      this.vel[i * 3 + 1]! -= 12 * dt;
+      this.vel[i * 3 + 1]! -= 11 * dt;
       for (let k = 0; k < 3; k++) this.pos[i * 3 + k]! += this.vel[i * 3 + k]! * dt;
-      if (this.life[i]! <= 0 || this.pos[i * 3 + 1]! < -0.2) {
+      if (this.life[i]! <= 0 || this.pos[i * 3 + 1]! < -0.3) {
         this.life[i] = 0;
-        this.pos[i * 3 + 1] = -999;
+        this.pos[i * 3 + 1] = -9999;
       }
     }
     this.points.geometry.getAttribute('position').needsUpdate = true;
   }
 }
-
-const world = buildCourse(run.course);
-const skiff = buildSkiff();
-scene.add(skiff.group);
 const spray = new Spray();
-const hud = document.getElementById('hud')!;
+const MOTES = 1800;
+const motes = points(MOTES, 0xe9e2d4, 0.14, 0.55);
+const motePos = motes.geometry.getAttribute('position').array as Float32Array;
+for (let i = 0; i < MOTES * 3; i++) motePos[i] = (Math.sin(i * 91.7) * 0.5 + 0.5) * 120;
+scene.add(motes);
+const shaftMotes = points(900, 0xfff0d0, 0.5, 0.7);
+scene.add(shaftMotes);
 
-/** Water thrown by what the boat does: a curtain off a dug-in edge, a burst on landing, a swirl at each stroke. */
-function splash(p: Pose, events: readonly RunEvent[], dt: number): void {
-  const fx = -Math.sin(p.yaw);
-  const fz = -Math.cos(p.yaw);
-  const sx = -fz;
-  const sz = fx;
-  const outward = p.roll > 0 ? 1 : -1;
-  const n = Math.round(p.spray * 220 * dt + (p.speed > 6 && p.air === 0 ? 30 * dt : 0));
-  for (let i = 0; i < n; i++) {
-    const back = 0.2 + Math.random() * 1.6;
-    const side = outward * 0.7;
-    spray.emit(p.x - fx * back + sx * side, 0.15, p.z - fz * back + sz * side, sx * outward * (2 + p.spray * 4) - fx * p.speed * 0.2, 1.5 + p.spray * 3.5, sz * outward * (2 + p.spray * 4) - fz * p.speed * 0.2, 1.2);
+function splash(b: Body, events: readonly VoyagerEvent[], dt: number): void {
+  const fx = -Math.sin(b.yaw);
+  const fz = -Math.cos(b.yaw);
+  const onWater = b.y < 2.5 && b.y > 0.3 && b.support > 0.6;
+  if (onWater && b.speed > 3) {
+    const n = Math.round((b.speed * 4 + b.engage * 120) * dt);
+    for (let i = 0; i < n; i++) {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const back = 1.5 + Math.random() * 1.5;
+      spray.emit(b.x - fx * back - fz * side * 1.2, 0.1, b.z - fz * back + fx * side * 1.2, -fz * side * (1 + b.speed * 0.05) + fx * b.speed * 0.25, 0.8 + b.speed * 0.04, fx * side * (1 + b.speed * 0.05) + fz * b.speed * 0.25, 0.8);
+    }
   }
   for (const e of events) {
-    const burst = e.kind === 'splash' ? 120 * e.amount : e.kind === 'leap' ? 60 : e.kind === 'stroke' ? 10 : e.kind === 'graze' ? 40 * e.amount : e.kind === 'surge' ? 50 : 0;
+    const burst = e.kind === 'touch' ? 160 * e.amount : e.kind === 'plunge' ? 260 * e.amount : e.kind === 'leap' ? 70 : e.kind === 'graze' ? 50 * e.amount : 0;
+    if (b.y > 3 && e.kind !== 'graze') continue;
     for (let i = 0; i < burst; i++) {
       const a = Math.random() * Math.PI * 2;
-      const r = e.kind === 'stroke' ? 0.4 : 1.8;
-      const ox = e.kind === 'stroke' ? fx * -1.9 + sx * 0.7 : 0;
-      const oz = e.kind === 'stroke' ? fz * -1.9 + sz * 0.7 : 0;
-      spray.emit(p.x + ox + Math.cos(a) * r, 0.1, p.z + oz + Math.sin(a) * r, Math.cos(a) * 3, 2.5 + Math.random() * 3, Math.sin(a) * 3, 1.5);
+      spray.emit(b.x + Math.cos(a) * 1.6, Math.max(0.1, b.y - 0.6), b.z + Math.sin(a) * 1.6, Math.cos(a) * 3 + fx * b.speed * 0.3, 2 + Math.random() * 3, Math.sin(a) * 3 + fz * b.speed * 0.3, 1.5);
     }
   }
   spray.step(dt);
 }
 
-const motesPos = world.motes.geometry.getAttribute('position').array as Float32Array;
-const streakPos = world.streaks.geometry.getAttribute('position').array as Float32Array;
 function animateAir(t: number): void {
-  let i = 0;
-  for (const l of run.course.lifts) {
-    const n = Math.round(l.r * 18);
-    for (let k = 0; k < n; k++, i++) {
-      const a = k * 2.399;
-      const r = l.r * Math.sqrt((k * 0.618) % 1) * 0.8;
-      motesPos.set([l.x + Math.cos(a + t * 0.3) * r, ((k * 3.7 + t * l.speed * 0.6) % l.top), l.z + Math.sin(a + t * 0.3) * r], i * 3);
+  // Motes fill a box round the eye and wrap, so the air itself streams past at speed.
+  const c = camera.position;
+  const S = 120;
+  for (let i = 0; i < MOTES; i++) {
+    for (let k = 0; k < 3; k++) {
+      const centre = k === 0 ? c.x : k === 1 ? c.y : c.z;
+      let p = motePos[i * 3 + k]!;
+      p = (((p - centre + S / 2) % S) + S) % S + centre - S / 2;
+      motePos[i * 3 + k] = p;
     }
+    if (motePos[i * 3 + 1]! < 0.3) motePos[i * 3 + 1]! += S * 0.5;
   }
-  world.motes.geometry.getAttribute('position').needsUpdate = true;
-  const s = run.course.streams[0]!;
-  for (let k = 0; k < 260; k++) {
-    const x = s.x0 + 3 + ((k * 7.31) % (s.x1 - s.x0 - 6));
-    const span = s.z1 - s.z0;
-    const z = s.z1 - (((k * 13.7 + t * s.speed * 1.1) % span) + span) % span;
-    streakPos.set([x, 0.08, z], k * 3);
+  motes.geometry.getAttribute('position').needsUpdate = true;
+  const sp = shaftMotes.geometry.getAttribute('position').array as Float32Array;
+  for (let i = 0; i < 900; i++) {
+    const a = i * 2.399 + t * 0.15;
+    const r = SHAFT.r * 0.85 * Math.sqrt((i * 0.618) % 1);
+    sp[i * 3] = SHAFT.x + Math.cos(a) * r;
+    sp[i * 3 + 1] = (i * 0.29 + t * 9) % (SHAFT.top + 10);
+    sp[i * 3 + 2] = SHAFT.z + Math.sin(a) * r;
   }
-  world.streaks.geometry.getAttribute('position').needsUpdate = true;
-  world.rings.forEach((m, i) => m.scale.setScalar(1 + Math.sin(t * 2 + i) * 0.04));
-  world.lights.forEach((m, i) => {
-    m.visible = run.taken[i]! <= run.time;
-    m.position.y = run.course.lights[i]!.y + Math.sin(t * 2.4 + i * 0.7) * 0.12;
-  });
+  shaftMotes.geometry.getAttribute('position').needsUpdate = true;
+  world.beam.material.opacity = 0.1 + 0.02 * Math.sin(t * 0.7);
 }
 
-function render(dt: number, events: readonly RunEvent[]): void {
-  const { pose, view } = run.sample();
-  skiff.apply(pose, run.time);
-  splash(pose, events, dt);
-  animateAir(run.time);
+// ---------- the frame ----------
+
+const hud = document.getElementById('hud')!;
+const lookDir = new Vector3();
+function render(dt: number, events: readonly VoyagerEvent[]): void {
+  const { body, shell, view } = run.sample();
+  voyager.apply(body, shell);
+  signals(body, events);
+  splash(body, events, dt);
   camera.fov = view.fov;
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   camera.position.set(view.position.x, view.position.y, view.position.z);
   camera.lookAt(view.look.x, view.look.y, view.look.z);
-  camera.rotateZ(view.roll);
+  animateAir(run.time);
+  // The sun's shadow follows the Voyager.
+  sun.target.position.set(body.x, body.y, body.z);
+  sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 800);
+  lookDir.set(0, 0, 0);
   renderer.render(scene, camera);
   const f = run.feel.tuning.name;
-  hud.innerHTML = film ? `<b>${f}</b>` : `<b>${f}</b> &nbsp; 1 calm · 2 lively · 3 daring<br>W row (tap on the beat) · A/D steer · Space leap, hold to glide · Shift surge · R restart`;
+  const speed = `${Math.round(body.speed)} m/s`;
+  hud.innerHTML = film
+    ? `<b>${f}</b> &nbsp; ${speed} &nbsp; ${body.mode} · ${body.touching} &nbsp; <i>${shell.mood}</i>`
+    : `<b>${f}</b> &nbsp; ${speed} &nbsp; ${body.mode} · ${body.touching} &nbsp; <i>${shell.mood}</i><br>1 calm · 2 lively · 3 daring<br>W go · A/D steer · Space leap; in the air fold, again to spread; on a run jump off · Shift or click: signal (tap a pulse, hold a carrier) · right-drag look · R restart`;
 }
 
 // ---------- hands ----------
+
 const keys = new Set<string>();
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
@@ -338,67 +470,89 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 addEventListener('resize', () => renderer.setSize(innerWidth, innerHeight));
 
+const glance: Glance = { yaw: 0, pitch: 0 };
 const stick = new FloatingStick(70);
-const touch = { leap: false, surge: false };
+const touch = { leap: false, signal: false };
+let mouseSignal = false;
 let stickId: number | null = null;
-const pads = [document.getElementById('leap')!, document.getElementById('surge')!];
+let lookId: number | null = null;
+let lookAt = { x: 0, y: 0 };
+addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') document.body.classList.add('touch');
   const t = e.target as HTMLElement;
   if (t.id === 'leap') touch.leap = true;
-  else if (t.id === 'surge') touch.surge = true;
+  else if (t.id === 'signal') touch.signal = true;
   else if (t.dataset.feel) run.choose(Number(t.dataset.feel));
-  else if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.6 && stickId === null) {
+  else if (e.pointerType === 'mouse' && e.button === 0) mouseSignal = true;
+  else if (e.pointerType === 'touch' && e.clientX < innerWidth * 0.45 && stickId === null) {
     stickId = e.pointerId;
     stick.start(e.clientX, e.clientY);
+  } else if (lookId === null && (e.pointerType !== 'mouse' || e.button === 2)) {
+    lookId = e.pointerId;
+    lookAt = { x: e.clientX, y: e.clientY };
   }
 });
-addEventListener('pointermove', (e) => e.pointerId === stickId && stick.move(e.clientX, e.clientY));
+addEventListener('pointermove', (e) => {
+  if (e.pointerId === stickId) stick.move(e.clientX, e.clientY);
+  if (e.pointerId === lookId) {
+    glance.yaw -= (e.clientX - lookAt.x) * 0.005;
+    glance.pitch -= (e.clientY - lookAt.y) * 0.004;
+    lookAt = { x: e.clientX, y: e.clientY };
+  }
+});
 const lift = (e: PointerEvent) => {
   const t = e.target as HTMLElement;
-  if (t === pads[0]) touch.leap = false;
-  if (t === pads[1]) touch.surge = false;
+  if (t.id === 'leap') touch.leap = false;
+  if (t.id === 'signal') touch.signal = false;
+  if (e.pointerType === 'mouse' && e.button === 0) mouseSignal = false;
   if (e.pointerId === stickId) {
     stickId = null;
     stick.end();
   }
+  if (e.pointerId === lookId) lookId = null;
 };
 addEventListener('pointerup', lift);
 addEventListener('pointercancel', lift);
 
-const helm = helmAtRest();
+const hands = handsAtRest();
 let keySteer = 0;
-function readHands(dt: number): Helm {
+function readHands(dt: number): Hands {
   const on = (...codes: string[]) => (codes.some((c) => keys.has(c)) ? 1 : 0);
   keySteer = slew(keySteer, on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft'), dt, KEY_STEER);
   const pad = navigator.getGamepads?.().find((g) => g?.connected);
   const dead = (v: number) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88);
-  const padSteer = pad ? dead(pad.axes[0] ?? 0) : 0;
-  const padRow = pad?.buttons[7]?.value ?? 0;
-  helm.steer = Math.max(-1, Math.min(1, keySteer + padSteer + stick.value.x));
-  helm.throttle = Math.max(on('KeyW', 'ArrowUp'), padRow, stick.active && stick.value.y > 0.35 ? 1 : 0) - Math.max(on('KeyS', 'ArrowDown'), stick.value.y < -0.6 ? 1 : 0, pad?.buttons[6]?.pressed ? 1 : 0);
-  helm.leap = on('Space') === 1 || touch.leap || pad?.buttons[0]?.pressed === true;
-  helm.surge = on('ShiftLeft', 'ShiftRight') === 1 || touch.surge || pad?.buttons[2]?.pressed === true || pad?.buttons[5]?.pressed === true;
-  return helm;
+  hands.steer = Math.max(-1, Math.min(1, keySteer + (pad ? dead(pad.axes[0] ?? 0) : 0) + stick.value.x));
+  const padY = pad ? -dead(pad.axes[1] ?? 0) : 0;
+  const go = Math.max(on('KeyW', 'ArrowUp'), padY > 0.3 ? 1 : 0, pad?.buttons[5]?.pressed ? 1 : 0, stick.active ? 1 : 0);
+  const brake = Math.max(on('KeyS', 'ArrowDown'), padY < -0.5 ? 1 : 0, pad?.buttons[6]?.value ?? 0, stick.active && stick.value.y < -0.6 ? 1 : 0);
+  hands.throttle = go - brake;
+  hands.leap = on('Space') === 1 || touch.leap || pad?.buttons[0]?.pressed === true;
+  // The signal sits where a finger can hold it through a run or a glide: Shift under the little finger, the mouse, a trigger.
+  hands.signal = on('ShiftLeft', 'ShiftRight', 'KeyE') === 1 || mouseSignal || touch.signal || (pad?.buttons[7]?.value ?? 0) > 0.4;
+  if (pad) {
+    glance.yaw -= dead(pad.axes[2] ?? 0) * 2.4 * dt;
+    glance.pitch -= dead(pad.axes[3] ?? 0) * 1.6 * dt;
+  }
+  return hands;
 }
 
 // ---------- the loop, or the film ----------
+
 if (film) {
   const pilot = new Autopilot();
   Object.assign(window, {
     feel: {
       start(feel: number) {
         run.choose(feel);
-        run.reset(FILM_START);
-        const c = FEELS[feel]!.tuning.cruise;
-        run.skiff.vx = -Math.sin(FILM_START.yaw) * c;
-        run.skiff.vz = -Math.cos(FILM_START.yaw) * c;
+        run.reset(FILM_START, run.feel.tuning.cruise);
+        pilot.restart();
       },
       frame(dt: number) {
         const events = run.advance(dt, pilot.read(run));
         render(dt, events);
-        const { view } = run.sample();
-        return { t: run.time, view: JSON.parse(JSON.stringify(view)), x: run.skiff.x, y: run.skiff.y, z: run.skiff.z, yaw: run.skiff.yaw, speed: Math.hypot(run.skiff.vx, run.skiff.vz) };
+        const { view, body, shell } = run.sample();
+        return { t: run.time, view: JSON.parse(JSON.stringify(view)), body: { ...body }, shell: structuredClone(shell), stage: pilot.stage, tipped: run.camera.tipped };
       },
     },
   });
@@ -407,9 +561,12 @@ if (film) {
   const loop = (now: number) => {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
-    const events = run.advance(dt, readHands(dt));
+    const events = run.advance(dt, readHands(dt), glance);
+    glance.yaw = glance.pitch = 0;
     render(dt, events);
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
 }
+
+

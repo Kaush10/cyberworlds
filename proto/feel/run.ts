@@ -1,157 +1,143 @@
-import { Follow } from '../../src/sim/follow';
+import { Follow, type Glance } from '../../src/sim/follow';
 import { STEP } from '../../src/sim/game';
-import { lerp, lerpAngle, type Vec3 } from '../../src/sim/math';
-import { gust, newSkiff, stepSkiff, type Helm, type Skiff, type SkiffEvent, type Waters } from '../../src/sim/skiff';
+import { lerp, lerpAngle } from '../../src/sim/math';
+import { FORMS, newShell, PARTS, stepShell, type Shell, type ShellPose } from '../../src/sim/shell';
+import { newVoyager, speedOf, stepVoyager, type Hands, type Medium, type Mode, type Voyager, type VoyagerEvent, type World } from '../../src/sim/voyager';
 import { FEELS, type Feel } from '../../src/sim/tunings';
-import { copyView, newView, blendView, type View } from '../../src/sim/view';
-import { buildCourse, threads, watersOf, type Course } from './course';
+import { blendView, copyView, newView, type View } from '../../src/sim/view';
+import { buildCourse, worldOf, type Course } from './course';
 
-export type RunEvent = SkiffEvent | { kind: 'ring'; index: number } | { kind: 'light'; index: number };
-
-/** What the renderer draws for one frame, blended between the last two steps. */
-export interface Pose {
+/** What the renderer draws of the body for one frame, blended between the last two steps. */
+export interface Body {
   x: number;
   y: number;
   z: number;
   yaw: number;
-  roll: number;
   pitch: number;
-  glide: number;
-  stroke: number;
-  spray: number;
-  rush: number;
-  surging: number;
-  lean: number;
-  look: number;
-  crouch: number;
+  roll: number;
   speed: number;
   air: number;
+  engage: number;
+  support: number;
+  mode: Mode;
+  touching: Medium;
+  carrier: boolean;
 }
 
-const poseOf = (s: Skiff, out: Pose): Pose => {
-  out.x = s.x;
-  out.y = s.y;
-  out.z = s.z;
-  out.yaw = s.yaw;
-  out.roll = s.roll.value;
-  out.pitch = s.pitch.value;
-  out.glide = s.glide.value;
-  out.stroke = Math.min(s.stroke, 1);
-  out.spray = s.spray;
-  out.rush = s.rush;
-  out.surging = s.surging > 0 ? 1 : 0;
-  out.lean = s.pilot.lean.value;
-  out.look = s.pilot.look.value;
-  out.crouch = s.pilot.crouch.value;
-  out.speed = Math.hypot(s.vx, s.vz);
-  out.air = s.air;
+const bodyOf = (v: Voyager, out: Body): Body => {
+  out.x = v.x;
+  out.y = v.y;
+  out.z = v.z;
+  out.yaw = v.yaw;
+  out.pitch = v.pitch.value;
+  out.roll = v.roll.value;
+  out.speed = speedOf(v);
+  out.air = v.air;
+  out.engage = v.engage.value;
+  out.support = v.support;
+  out.mode = v.mode;
+  out.touching = v.touching;
+  out.carrier = v.signal.carrier !== null;
   return out;
 };
-const newPose = (): Pose => ({ x: 0, y: 0, z: 0, yaw: 0, roll: 0, pitch: 0, glide: 0, stroke: 1, spray: 0, rush: 0, surging: 0, lean: 0, look: 0, crouch: 0, speed: 0, air: 0 });
+const newBody = (): Body => ({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 0, air: 0, engage: 0, support: 1, mode: 'skim', touching: 'water', carrier: false });
+const copyShell = (s: ShellPose, out: ShellPose): ShellPose => {
+  Object.assign(out.form, s.form);
+  for (const p of PARTS) Object.assign(out.offsets[p], s.offsets[p]);
+  Object.assign(out.slit, s.slit);
+  out.mood = s.mood;
+  return out;
+};
+const newShellPose = (): ShellPose => structuredClone(newShell().pose);
 
-export const helmAtRest = (): Helm => ({ steer: 0, throttle: 0, leap: false, surge: false });
+/** Blends two shell poses, part by part. */
+function blendShell(a: ShellPose, b: ShellPose, t: number, out: ShellPose): ShellPose {
+  for (const f of FORMS) out.form[f] = lerp(a.form[f], b.form[f], t);
+  for (const p of PARTS) for (const k of ['x', 'y', 'z', 'yaw', 'pitch', 'roll'] as const) out.offsets[p][k] = lerp(a.offsets[p][k], b.offsets[p][k], t);
+  for (const k of ['yaw', 'pitch', 'width', 'glow'] as const) out.slit[k] = lerp(a.slit[k], b.slit[k], t);
+  out.mood = b.mood;
+  return out;
+}
 
-/** The feel course on the game's fixed clock: boat, camera, rings and lights. Pure; no DOM. */
+const still: Glance = { yaw: 0, pitch: 0 };
+
+/** The course on the game's fixed clock: the Voyager, its shell and the camera. Pure; no DOM. */
 export class FeelRun {
   readonly course: Course;
-  readonly waters: Waters;
-  skiff!: Skiff;
+  readonly world: World;
+  voyager!: Voyager;
+  shell!: Shell;
   camera!: Follow;
   feel: Feel;
   time = 0;
-  /** Seconds each light stays dark after it is taken. */
-  readonly taken: number[];
-  readonly events: RunEvent[] = [];
+  readonly events: VoyagerEvent[] = [];
   private debt = 0;
-  private readonly before = newPose();
-  private readonly after = newPose();
-  private readonly frame = newPose();
-  private readonly viewBefore = newView();
-  private readonly viewFrame = newView();
-  private readonly last: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly glance: Glance = { yaw: 0, pitch: 0 };
+  private readonly before = { body: newBody(), shell: newShellPose(), view: newView() };
+  private readonly frame = { body: newBody(), shell: newShellPose(), view: newView() };
 
   constructor(feel = 1, course = buildCourse()) {
     this.course = course;
-    this.waters = watersOf(course);
+    this.world = worldOf(course);
     this.feel = FEELS[feel]!;
-    this.taken = course.lights.map(() => 0);
     this.reset();
   }
 
-  reset(at = this.course.spawn): void {
-    this.skiff = newSkiff(at.x, at.z, at.yaw);
-    this.camera = new Follow(this.skiff, this.feel.framing, this.feel.tuning.cruise);
-    poseOf(this.skiff, this.after);
-    poseOf(this.skiff, this.before);
-    copyView(this.camera.view, this.viewBefore);
+  reset(at = this.course.spawn, speed = 0): void {
+    this.voyager = newVoyager(at.x, at.z, at.yaw, this.world.floor(at.x, at.z, 1e4));
+    this.voyager.vx = -Math.sin(at.yaw) * speed;
+    this.voyager.vz = -Math.cos(at.yaw) * speed;
+    this.shell = newShell();
+    this.camera = new Follow(this.voyager, this.feel.framing, this.feel.tuning.cruise, this.feel.tuning.run);
+    bodyOf(this.voyager, this.before.body);
+    copyShell(this.shell.pose, this.before.shell);
+    copyView(this.camera.view, this.before.view);
     this.debt = 0;
   }
 
   /** Switches feel in place, without a cut. */
   choose(feel: number): void {
     this.feel = FEELS[feel]!;
-    this.camera.retune(this.feel.framing, this.feel.tuning.cruise);
+    this.camera.retune(this.feel.framing, this.feel.tuning.cruise, this.feel.tuning.run);
   }
 
-  advance(elapsed: number, helm: Helm): readonly RunEvent[] {
+  /** Runs whole steps for the time elapsed. The hand's glance is spent on the first of them. */
+  advance(elapsed: number, hands: Hands, glance: Glance = still): readonly VoyagerEvent[] {
     this.events.length = 0;
+    this.glance.yaw += glance.yaw;
+    this.glance.pitch += glance.pitch;
     this.debt += Math.min(elapsed, 0.1);
     while (this.debt >= STEP) {
       this.debt -= STEP;
-      this.step(helm);
+      this.step(hands, this.glance);
+      this.glance.yaw = this.glance.pitch = 0;
     }
     return this.events;
   }
 
-  step(helm: Helm): void {
-    const s = this.skiff;
-    poseOf(s, this.before);
-    copyView(this.camera.view, this.viewBefore);
+  step(hands: Hands, glance: Glance = still): void {
+    const v = this.voyager;
+    bodyOf(v, this.before.body);
+    copyShell(this.shell.pose, this.before.shell);
+    copyView(this.camera.view, this.before.view);
     this.time += STEP;
-    this.last.x = s.x;
-    this.last.y = s.y;
-    this.last.z = s.z;
-    stepSkiff(s, helm, this.waters, this.feel.tuning, STEP, (e) => this.events.push(e));
-    this.course.rings.forEach((r, index) => {
-      if (!threads(r, this.last, s)) return;
-      gust(s, r.dx, r.dy, r.dz, r.speed, r.up);
-      this.events.push({ kind: 'ring', index });
-    });
-    this.course.lights.forEach((l, index) => {
-      if (this.taken[index]! > this.time) return;
-      if (Math.hypot(l.x - s.x, l.y - s.y - 0.8, l.z - s.z) > 2.6) return;
-      this.taken[index] = this.time + 25;
-      // A light is a small breath of way: following them is flying well, never a chore.
-      const speed = Math.hypot(s.vx, s.vz);
-      const cap = this.feel.tuning.rhythmCruise + 2;
-      if (speed > 1 && speed < cap) {
-        const k = Math.min(speed + 0.5, cap) / speed;
-        s.vx *= k;
-        s.vz *= k;
-      }
-      this.events.push({ kind: 'light', index });
-    });
-    this.camera.step(s, this.waters, STEP);
-    poseOf(s, this.after);
+    stepVoyager(v, hands, this.world, this.feel.tuning, STEP, (e) => this.events.push(e));
+    this.camera.step(v, this.world, glance, STEP);
+    stepShell(this.shell, v, hands.steer, this.course.sights, this.camera.towering, STEP);
   }
 
-  sample(): { pose: Pose; view: View } {
+  sample(): { body: Body; shell: ShellPose; view: View } {
     const t = this.debt / STEP;
-    const a = this.before;
-    const b = this.after;
     const f = this.frame;
-    for (const k of Object.keys(b) as (keyof Pose)[]) f[k] = lerp(a[k], b[k], t);
-    f.yaw = lerpAngle(a.yaw, b.yaw, t);
-    blendView(this.viewBefore, this.camera.view, t, this.viewFrame);
-    return { pose: f, view: this.viewFrame };
+    const a = this.before;
+    const b = bodyOf(this.voyager, newBody());
+    for (const k of ['x', 'y', 'z', 'pitch', 'roll', 'speed', 'air', 'engage', 'support'] as const) f.body[k] = lerp(a.body[k], b[k], t);
+    f.body.yaw = lerpAngle(a.body.yaw, b.yaw, t);
+    f.body.mode = b.mode;
+    f.body.touching = b.touching;
+    f.body.carrier = b.carrier;
+    blendShell(a.shell, this.shell.pose, t, f.shell);
+    blendView(a.view, this.camera.view, t, f.view);
+    return f;
   }
 }
-
-/** Open, still water with nothing in it: for measuring the boat alone. */
-export const openWater: Waters = {
-  water: () => 0,
-  solid: (_x, _y, _z, out) => ((out.distance = 1e9), out),
-  floor: () => 0,
-  lift: () => 0,
-  current: (_x, _z, out) => ((out.x = 0), (out.z = 0), out),
-};

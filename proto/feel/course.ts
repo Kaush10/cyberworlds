@@ -1,15 +1,14 @@
-import type { Hit } from '../../src/sim/solids';
-import type { Waters } from '../../src/sim/skiff';
 import { clamp, smoothstep, type Vec3 } from '../../src/sim/math';
+import type { Hit } from '../../src/sim/solids';
+import type { Sight } from '../../src/sim/shell';
+import type { RailHit, World } from '../../src/sim/voyager';
 
 /**
- * A canal quarter in plain blocks, 200 m across, for judging feel where things pass close by. A ring canal 20 m wide
- * runs round four islands parted by a cross of canals, with a tower where they meet. South: a slalom of buoys.
- * East: the rush, where the current carries you. North: rising air and wind rings between high bridges. West: tight
- * piers to glance off. Lights are strung along the lines that fly best. +Z is south, +X east.
+ * The feel course at true size, in plain grey blocks. +Z is south, -Z north; the Voyager starts on open dark water
+ * facing north. Ahead stands a wall 200 m high and 400 m thick, cut by a gap 60 m wide. Inside the gap a portal
+ * opens east into a channel that runs about a kilometre inside the wall to a shaft of light 250 m high. Out of the
+ * top, a cable runs to the edge of the wall and down to the water near where you started.
  */
-
-export type Kind = 'quay' | 'house' | 'bridge' | 'pier' | 'buoy' | 'tower' | 'post';
 
 export interface Box {
   x0: number;
@@ -18,190 +17,177 @@ export interface Box {
   y1: number;
   z0: number;
   z1: number;
-  kind: Kind;
-  color: number;
 }
 
-/** An upright cylinder. */
-export interface Post {
+export interface Pillar {
   x: number;
   z: number;
   r: number;
   y0: number;
   y1: number;
-  kind: Kind;
-  color: number;
 }
 
-/** A wind ring: pass through it and the wind takes you along its axis. */
-export interface Ring extends Vec3 {
-  /** Unit axis, the way the wind blows through it. */
-  dx: number;
-  dy: number;
-  dz: number;
-  r: number;
-  speed: number;
-  up: number;
+/** A run line: points, the share of run speed each allows, and how near it carries. */
+export interface Rail {
+  points: Vec3[];
+  pace: number[];
+  inner: number;
+  outer: number;
+  /** A channel carries at any height inside it; a cable only near its own height. */
+  flat: boolean;
 }
 
-/** A column of rising air. */
-export interface Lift {
-  x: number;
-  z: number;
-  r: number;
-  top: number;
-  speed: number;
+/** A 4 m hatch on a face: its centre and the way the face looks. */
+export interface Hatch extends Vec3 {
+  nx: number;
+  nz: number;
 }
 
-/** A stretch of canal whose water flows. */
-export interface Stream {
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
-  dx: number;
-  dz: number;
-  speed: number;
-}
+export const WALL = { top: 200, south: 140, north: -260, gap: 30, foot: -40 };
+export const CHANNEL = { width: 36, top: 44, points: [{ x: 20, z: -40 }, { x: 300, z: -40 }, { x: 560, z: 20 }, { x: 820, z: 0 }, { x: 1040, z: -40 }] };
+export const SHAFT = { x: 1040, z: -40, r: 26, top: 250, tower: 40 };
+export const HATCH = 4;
+/** The cable's far end: a mooring column standing in deep water, high enough to fold from. */
+export const MOORING = { x: 120, z: 470, top: 42 };
+/** The Voyager rides a cable this far under it. */
+export const CABLE_BELOW = 3;
 
 export interface Course {
+  west: Box;
+  east: Box;
+  tower: Box;
+  /** Smaller solids: ribs on the gap's faces, a fallen block, gantries, a mast. */
   boxes: Box[];
-  posts: Post[];
-  rings: Ring[];
-  lifts: Lift[];
-  streams: Stream[];
-  lights: Vec3[];
+  pillars: Pillar[];
+  rails: Rail[];
+  cable: Vec3[];
+  hatches: Hatch[];
+  /** Light slits in the channel's ceiling, as points along it. */
+  slits: Vec3[];
+  sights: Sight[];
+  /** The mooring the cable ends on, over deep water: the place to fold and drop. */
+  mooring: Pillar;
+  home: Vec3;
   spawn: { x: number; z: number; yaw: number };
 }
 
-export const RING = { inner: 56, outer: 76, centre: 66 };
-const CROSS = 12;
-const QUAY_TOP = 1;
-const PALETTE = [0xe8c9a0, 0xd98b6a, 0xb8d0c8, 0xf0e0c0, 0xc97b84, 0x9fb6d6, 0xe3b55f, 0xd7c4e8];
-
-const rand = (() => {
-  let a = 7;
-  return () => {
-    a = (a * 16807) % 2147483647;
-    return a / 2147483647;
-  };
-})();
-
-function island(boxes: Box[], x0: number, x1: number, z0: number, z1: number, low = false): void {
-  boxes.push({ x0, x1, y0: -3, y1: QUAY_TOP, z0, z1, kind: 'quay', color: 0xcbb89a });
-  // Houses set back from the quay edge, in rows, of varied height: a crowded middle distance.
-  const set = 2.5;
-  const w = x1 - x0 - 2 * set;
-  const d = z1 - z0 - 2 * set;
-  const nx = Math.max(1, Math.round(w / 11));
-  const nz = Math.max(1, Math.round(d / 11));
-  for (let i = 0; i < nx; i++)
-    for (let k = 0; k < nz; k++) {
-      const edge = i === 0 || k === 0 || i === nx - 1 || k === nz - 1;
-      if (!edge) continue;
-      const bx0 = x0 + set + (w / nx) * i + 0.6;
-      const bz0 = z0 + set + (d / nz) * k + 0.6;
-      const h = low ? 4 + rand() * 4 : 6 + rand() * 14;
-      boxes.push({ x0: bx0, x1: bx0 + w / nx - 1.2, y0: QUAY_TOP, y1: QUAY_TOP + h, z0: bz0, z1: bz0 + d / nz - 1.2, kind: 'house', color: PALETTE[Math.floor(rand() * PALETTE.length)]! });
-    }
-}
-
-const bridgeX = (boxes: Box[], x: number, z0: number, z1: number, low: number, width = 5): void => {
-  boxes.push({ x0: x - width / 2, x1: x + width / 2, y0: low, y1: low + 1, z0, z1, kind: 'bridge', color: 0xf2ead8 });
-};
-const bridgeZ = (boxes: Box[], z: number, x0: number, x1: number, low: number, width = 5): void => {
-  boxes.push({ x0, x1, y0: low, y1: low + 1, z0: z - width / 2, z1: z + width / 2, kind: 'bridge', color: 0xf2ead8 });
+const along = (a: { x: number; z: number }, b: { x: number; z: number }, t: number, off = 0) => {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const l = Math.hypot(dx, dz);
+  return { x: a.x + dx * t - (dz / l) * off, z: a.z + dz * t + (dx / l) * off };
 };
 
 export function buildCourse(): Course {
+  const { top, south, north, gap, foot } = WALL;
+  const west: Box = { x0: -1600, x1: -gap, y0: foot, y1: top, z0: north, z1: south };
+  const east: Box = { x0: gap, x1: 1600, y0: foot, y1: top, z0: north, z1: south };
+  const tower: Box = { x0: SHAFT.x - SHAFT.tower, x1: SHAFT.x + SHAFT.tower, y0: top - 2, y1: SHAFT.top, z0: SHAFT.z - SHAFT.tower, z1: SHAFT.z + SHAFT.tower };
   const boxes: Box[] = [];
-  const posts: Post[] = [];
-  const { inner, outer, centre } = RING;
-  // The outer frame, closing the world at 100 m.
-  for (const [x0, x1, z0, z1] of [
-    [-100, -30, -100, -outer], [-22, 100, -100, -outer], [-100, 40, outer, 100], [48, 100, outer, 100],
-    [-100, -outer, -outer, -8], [-100, -outer, 0, outer], [outer, 100, -outer, 20], [outer, 100, 28, outer],
-  ] as const)
-    island(boxes, x0, x1, z0, z1);
-  // Little dead-end inlets in the frame, closed at the back.
-  for (const [x0, x1, z0, z1] of [[-30, -22, -100, -92], [40, 48, 92, 100], [-100, -92, -8, 0], [92, 100, 20, 28]] as const)
-    boxes.push({ x0, x1, y0: -3, y1: 12, z0, z1, kind: 'house', color: 0xc97b84 });
-  // Four inner islands; low houses near the crossing so the tower's spiral clears them early.
-  island(boxes, -inner, -CROSS, -inner, -CROSS, true);
-  island(boxes, CROSS, inner, -inner, -CROSS);
-  island(boxes, -inner, -CROSS, CROSS, inner);
-  island(boxes, CROSS, inner, CROSS, inner, true);
-
-  // Bridges: low ones to pass under, high ones over the north canal to glide beneath.
-  bridgeX(boxes, -20, inner - 0.5, outer + 0.5, 4.2);
-  bridgeX(boxes, 24, inner - 0.5, outer + 0.5, 4.2, 4);
-  bridgeX(boxes, 32, -outer - 0.5, -inner + 0.5, 14);
-  bridgeX(boxes, 8, -outer - 0.5, -inner + 0.5, 14);
-  bridgeZ(boxes, -40, -outer - 0.5, -inner + 0.5, 4.2);
-  bridgeZ(boxes, 30, inner - 0.5, outer + 0.5, 4.6);
-  bridgeZ(boxes, -34, -CROSS - 0.5, CROSS + 0.5, 4.2);
-  bridgeZ(boxes, 30, -CROSS - 0.5, CROSS + 0.5, 4.2);
-  bridgeX(boxes, 34, -CROSS - 0.5, CROSS + 0.5, 4.2);
-  // A low bridge over the west canal.
-  boxes.push({ x0: -outer - 0.5, x1: -inner + 0.5, y0: 4.2, y1: 5.2, z0: 20, z1: 25, kind: 'bridge', color: 0xf2ead8 });
-
-  // West canal: piers from both quays, close enough to glance off.
-  for (let i = 0; i < 5; i++) {
-    const z = -40 + i * 16;
-    const west = i % 2 === 0;
-    boxes.push({ x0: west ? -outer : -inner - 6.5, x1: west ? -outer + 6.5 : -inner, y0: -2, y1: 0.9, z0: z, z1: z + 2.2, kind: 'pier', color: 0x8a6a4a });
-    posts.push({ x: west ? -outer + 6.8 : -inner - 6.8, z: z + 1.1, r: 0.35, y0: -2, y1: 2.6, kind: 'post', color: 0x6b4f37 });
+  const portal = { z0: -40 - CHANNEL.width / 2, z1: -40 + CHANNEL.width / 2 };
+  // Ribs down the gap's faces every 60 m, where the wall's load comes down.
+  for (let z = south - 30; z > north; z -= 60) {
+    boxes.push({ x0: -gap, x1: -gap + 3, y0: foot, y1: top, z0: z - 3, z1: z + 3 });
+    if (z + 3 < portal.z0 - 2 || z - 3 > portal.z1 + 2) boxes.push({ x0: gap - 3, x1: gap, y0: foot, y1: top, z0: z - 3, z1: z + 3 });
   }
-  // North-west corner: a pier into the canal.
-  boxes.push({ x0: -50, x1: -48, y0: -2, y1: 0.9, z0: -outer, z1: -outer + 6, kind: 'pier', color: 0x8a6a4a });
+  // A block fallen from high up, lying in the water: the one wound.
+  boxes.push({ x0: -16, x1: 3, y0: foot, y1: 9, z0: 38, z1: 62 });
+  // Gantries across the gap for the eye to measure the height by.
+  boxes.push({ x0: -gap, x1: gap, y0: 26, y1: 29, z0: 92, z1: 97 });
+  boxes.push({ x0: -gap, x1: gap, y0: 120, y1: 126, z0: -150, z1: -142 });
+  // The mast at the wall's edge that carries the cable.
+  const mast = { x: 760, z: south - 6 };
+  boxes.push({ x0: mast.x - 1.5, x1: mast.x + 1.5, y0: top, y1: top + 18, z0: mast.z - 1.5, z1: mast.z + 1.5 });
 
-  // South canal: the slalom.
-  for (let i = 0; i < 9; i++) {
-    const x = -44 + i * 11;
-    posts.push({ x, z: centre + (i % 2 === 0 ? -4 : 4), r: 0.6, y0: -1, y1: 1.3, kind: 'buoy', color: i % 2 === 0 ? 0xff5a36 : 0xffd23f });
-  }
-  // The tower where the canals cross.
-  posts.push({ x: 0, z: 0, r: 4, y0: -3, y1: 46, kind: 'tower', color: 0xf6efe2 });
-
-  // Rising air: round the tower, and a vent at the north-east corner that starts the glide along the north canal.
-  const lifts: Lift[] = [
-    { x: 0, z: 0, r: 15, top: 52, speed: 7 },
-    { x: centre - 1, z: -centre + 4, r: 12, top: 12, speed: 10 },
+  // Columns in the channel, off its axis, to steer round at a run.
+  const P = CHANNEL.points;
+  const pillars: Pillar[] = [
+    { ...along(P[0]!, P[1]!, 0.55, 9), r: 3, y0: foot, y1: CHANNEL.top },
+    { ...along(P[1]!, P[2]!, 0.5, -9), r: 3, y0: foot, y1: CHANNEL.top },
+    { ...along(P[2]!, P[3]!, 0.45, 8), r: 3, y0: foot, y1: CHANNEL.top },
+    { ...along(P[3]!, P[4]!, 0.3, -8), r: 3, y0: foot, y1: CHANNEL.top },
   ];
-  // Wind rings: generous, and they sweep the boat up.
-  const rings: Ring[] = [];
-  const axis = (dx: number, dy: number, dz: number) => {
-    const l = Math.hypot(dx, dy, dz);
-    return { dx: dx / l, dy: dy / l, dz: dz / l };
-  };
-  for (const [x, y] of [[48, 8], [22, 6.5], [-4, 5.5], [-30, 5]] as const) rings.push({ x, y, z: -centre, ...axis(-1, 0, 0), r: 3.6, speed: 18, up: 2.5 });
-  // The spiral round the tower: rising rings, a turn and a climb at a time.
-  for (let i = 0; i < 7; i++) {
-    const a = i * 0.95 + 0.6;
-    const y = 8 + i * 5;
-    const tx = -Math.cos(a);
-    const tz = Math.sin(a);
-    rings.push({ x: Math.sin(a) * 9.5, y, z: Math.cos(a) * 9.5, ...axis(tx, 0.35, tz), r: 3.2, speed: 15, up: 5 });
-  }
-  // The rush: the east canal runs north, fast.
-  const streams: Stream[] = [{ x0: inner, x1: outer, z0: -inner - 4, z1: inner + 4, dx: 0, dz: -1, speed: 9 }];
 
-  // Lights along the best lines: the weave of the slalom, the S of the rush, the glide, the spiral.
-  const lights: Vec3[] = [];
-  for (let x = -50; x <= 46; x += 2.75) lights.push({ x, y: 0.9, z: centre - 4.6 * Math.cos(((x + 44) / 11) * Math.PI) * -1 });
-  for (let z = 52; z >= -50; z -= 4) lights.push({ x: centre + 3.5 * Math.sin((z / 102) * Math.PI * 2), y: 0.9, z });
-  for (let x = 52; x >= -36; x -= 4) {
-    const near = rings.slice(0, 4).reduce((best, r) => (Math.abs(r.x - x) < Math.abs(best.x - x) ? r : best));
-    lights.push({ x, y: Math.max(1, near.y + (x > 45 ? -(x - 45) * 0.8 : 0)), z: -centre });
+  const home = { x: 60, y: 0, z: 560 };
+  // The cable: from the tower's south rim to the mast, then down to a mooring near home.
+  const cable: Vec3[] = [];
+  const spans: [Vec3, Vec3, number][] = [
+    [{ x: SHAFT.x - 8, y: SHAFT.top + 6, z: SHAFT.z + SHAFT.tower - 2 }, { x: mast.x, y: top + 26, z: mast.z }, 4],
+    [{ x: mast.x, y: top + 26, z: mast.z }, { x: MOORING.x, y: MOORING.top + 2, z: MOORING.z }, 30],
+  ];
+  for (const [a, b, sag] of spans)
+    for (let i = cable.length ? 1 : 0; i <= 12; i++) {
+      const t = i / 12;
+      cable.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t - sag * 4 * t * (1 - t), z: a.z + (b.z - a.z) * t });
+    }
+  const lengths = (pts: Vec3[]) => pts.map((_, i) => pts.slice(1, i + 1).reduce((s, p, k) => s + Math.hypot(p.x - pts[k]!.x, p.y - pts[k]!.y, p.z - pts[k]!.z), 0));
+  // The channel carries fully until the last 160 m, then eases you down for the shaft.
+  const channelLine = P.map((p) => ({ x: p.x, y: 1, z: p.z }));
+  const cl = lengths(channelLine);
+  const total = cl[cl.length - 1]!;
+  const channelPace = cl.map((s) => 1 - 0.65 * smoothstep(total - 200, total - 40, s));
+  const cableLen = lengths(cable);
+  const cableTotal = cableLen[cableLen.length - 1]!;
+  const cablePace = cableLen.map((s) => 0.85 + 0.15 * smoothstep(0, 200, s) - 0.45 * smoothstep(cableTotal - 300, cableTotal - 60, s));
+  const rails: Rail[] = [
+    { points: channelLine, pace: channelPace, inner: CHANNEL.width / 2 - 2, outer: CHANNEL.width / 2 + 6, flat: true },
+    { points: cable, pace: cablePace, inner: 10, outer: 22, flat: false },
+  ];
+
+  // Hatches: thick along the waterline and round the portal, thinning upward, as people would have used them.
+  const hatches: Hatch[] = [];
+  const rows = [3, 9, 15, 24, 36, 52, 76, 110, 150];
+  const keep = (x: number, y: number, z: number, k: number) => {
+    const h = Math.abs(Math.sin(x * 12.9898 + y * 78.233 + z * 37.719 + k) * 43758.5453) % 1;
+    return h < 1 - smoothstep(0, 130, y) * 0.85;
+  };
+  for (const y of rows)
+    for (let z = south - 8; z > north + 4; z -= 14) {
+      if (keep(-gap, y, z, 1)) hatches.push({ x: -gap, y, z, nx: 1, nz: 0 });
+      const inPortal = z > portal.z0 - 3 && z < portal.z1 + 3 && y < CHANNEL.top + 3;
+      if (!inPortal && keep(gap, y, z, 2)) hatches.push({ x: gap, y, z, nx: -1, nz: 0 });
+    }
+  for (const y of rows.slice(0, 6))
+    for (let x = -400; x < 600; x += 14) if (Math.abs(x) > gap + 4 && keep(x, y, south, 3)) hatches.push({ x, y, z: south, nx: 0, nz: 1 });
+  // In the channel, a row on each wall at the water and one high up: the measure goes with you.
+  for (let k = 0; k < P.length - 1; k++) {
+    const a = P[k]!;
+    const b = P[k + 1]!;
+    const l = Math.hypot(b.x - a.x, b.z - a.z);
+    const nx = -(b.z - a.z) / l;
+    const nz = (b.x - a.x) / l;
+    for (let s = 20; s < l - 24; s += 22)
+      for (const side of [-1, 1])
+        for (const y of [3, 30]) {
+          const p = along(a, b, s / l, (side * CHANNEL.width) / 2);
+          hatches.push({ x: p.x, y, z: p.z, nx: -nx * side, nz: -nz * side });
+        }
   }
-  for (let i = 0; i < 40; i++) {
-    const a = i * 0.165 + 0.6;
-    lights.push({ x: Math.sin(a) * 9.5, y: 6 + i * 0.83, z: Math.cos(a) * 9.5 });
+  const slits: Vec3[] = [];
+  for (let k = 0; k < P.length - 1; k++) {
+    const l = Math.hypot(P[k + 1]!.x - P[k]!.x, P[k + 1]!.z - P[k]!.z);
+    for (let s = 30; s < l - 10; s += 60) slits.push({ ...along(P[k]!, P[k + 1]!, s / l), y: CHANNEL.top });
   }
-  return { boxes, posts, rings, lifts, streams, lights, spawn: { x: -40, z: centre, yaw: -Math.PI / 2 } };
+  const sights: Sight[] = [
+    { x: 0, y: 90, z: south },
+    { x: -6, y: 9, z: 50, wound: true },
+    { x: gap, y: 20, z: -40 },
+    { x: SHAFT.x, y: SHAFT.top, z: SHAFT.z },
+    { x: mast.x, y: top + 26, z: mast.z },
+    { x: 0, y: 123, z: -146 },
+    { ...home, y: 6 },
+  ];
+  const mooring: Pillar = { x: MOORING.x, z: MOORING.z, r: 2.5, y0: WALL.foot, y1: MOORING.top };
+  pillars.push(mooring);
+  return { mooring, west, east, tower, boxes, pillars, rails, cable, hatches, slits, sights, home, spawn: { x: 0, z: 250, yaw: 0 } };
 }
 
-function boxDistance(b: Box, x: number, y: number, z: number, out: Hit): number {
+// ---------- distance to stone ----------
+
+const tmp: Hit = { distance: 0, nx: 0, ny: 0, nz: 0 };
+const tmp2: Hit = { distance: 0, nx: 0, ny: 0, nz: 0 };
+
+function sdBox(b: Box, x: number, y: number, z: number, out: Hit): number {
   const cx = (b.x0 + b.x1) / 2;
   const cy = (b.y0 + b.y1) / 2;
   const cz = (b.z0 + b.z1) / 2;
@@ -216,99 +202,175 @@ function boxDistance(b: Box, x: number, y: number, z: number, out: Hit): number 
     out.nx = (ox * Math.sign(x - cx)) / outside;
     out.ny = (oy * Math.sign(y - cy)) / outside;
     out.nz = (oz * Math.sign(z - cz)) / outside;
-    return outside;
+    return (out.distance = outside);
   }
   const m = Math.max(qx, qy, qz);
   out.nx = m === qx ? Math.sign(x - cx) : 0;
   out.ny = m === qy && m !== qx ? Math.sign(y - cy) : 0;
   out.nz = m === qz && m !== qx && m !== qy ? Math.sign(z - cz) : 0;
-  return m;
+  return (out.distance = m);
 }
 
-function postDistance(p: Post, x: number, y: number, z: number, out: Hit): number {
-  const dx = x - p.x;
-  const dz = z - p.z;
-  const flat = Math.hypot(dx, dz) || 1e-6;
-  const qr = flat - p.r;
-  const cy = (p.y0 + p.y1) / 2;
-  const qy = Math.abs(y - cy) - (p.y1 - p.y0) / 2;
-  const or = Math.max(qr, 0);
+/** A vertical shape: distance `flat` across in xz with its outward normal, and a height range. */
+function extrude(flat: number, fnx: number, fnz: number, y: number, y0: number, y1: number, out: Hit): number {
+  const cy = (y0 + y1) / 2;
+  const qy = Math.abs(y - cy) - (y1 - y0) / 2;
+  const or = Math.max(flat, 0);
   const oy = Math.max(qy, 0);
   const outside = Math.hypot(or, oy);
   if (outside > 0) {
-    out.nx = ((or / outside) * dx) / flat;
-    out.nz = ((or / outside) * dz) / flat;
+    out.nx = (fnx * or) / outside;
+    out.nz = (fnz * or) / outside;
     out.ny = (oy / outside) * Math.sign(y - cy);
-    return outside;
+    return (out.distance = outside);
   }
-  if (qr > qy) {
-    out.nx = dx / flat;
-    out.nz = dz / flat;
+  if (flat > qy) {
+    out.nx = fnx;
+    out.nz = fnz;
     out.ny = 0;
-    return qr;
+    return (out.distance = flat);
   }
-  out.nx = 0;
-  out.nz = 0;
+  out.nx = out.nz = 0;
   out.ny = Math.sign(y - cy);
-  return qy;
+  return (out.distance = qy);
 }
 
-const scratch: Hit = { distance: 0, nx: 0, ny: 0, nz: 0 };
+function sdPillar(p: Pillar, x: number, y: number, z: number, out: Hit): number {
+  const dx = x - p.x;
+  const dz = z - p.z;
+  const r = Math.hypot(dx, dz) || 1e-6;
+  return extrude(r - p.r, dx / r, dz / r, y, p.y0, p.y1, out);
+}
 
-/** The course as the hull and the camera feel it. */
-export function watersOf(c: Course): Waters {
+function sdChannel(x: number, y: number, z: number, out: Hit): number {
+  const P = CHANNEL.points;
+  let best = Infinity;
+  let nx = 0;
+  let nz = 0;
+  for (let k = 0; k < P.length - 1; k++) {
+    const a = P[k]!;
+    const b = P[k + 1]!;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const t = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
+    const px = x - (a.x + dx * t);
+    const pz = z - (a.z + dz * t);
+    const d = Math.hypot(px, pz);
+    if (d < best) {
+      best = d;
+      nx = px / (d || 1);
+      nz = pz / (d || 1);
+    }
+  }
+  return extrude(best - CHANNEL.width / 2, nx, nz, y, WALL.foot - 10, CHANNEL.top, out);
+}
+
+function sdShaft(x: number, y: number, z: number, out: Hit): number {
+  const dx = x - SHAFT.x;
+  const dz = z - SHAFT.z;
+  const r = Math.hypot(dx, dz) || 1e-6;
+  return extrude(r - SHAFT.r, dx / r, dz / r, y, WALL.foot - 10, SHAFT.top + 60, out);
+}
+
+/** a minus b: the stone of a where b is not. */
+function carve(a: Hit, b: Hit): void {
+  if (-b.distance > a.distance) {
+    a.distance = -b.distance;
+    a.nx = -b.nx;
+    a.ny = -b.ny;
+    a.nz = -b.nz;
+  }
+}
+
+const take = (out: Hit, h: Hit) => {
+  if (h.distance < out.distance) {
+    out.distance = h.distance;
+    out.nx = h.nx;
+    out.ny = h.ny;
+    out.nz = h.nz;
+  }
+};
+
+function nearestOn(points: readonly Vec3[], flat: boolean, x: number, y: number, z: number): { d: number; k: number; t: number } {
+  let best = { d: Infinity, k: 0, t: 0 };
+  for (let k = 0; k < points.length - 1; k++) {
+    const a = points[k]!;
+    const b = points[k + 1]!;
+    const dx = b.x - a.x;
+    const dy = flat ? 0 : b.y - a.y;
+    const dz = b.z - a.z;
+    const t = clamp(((x - a.x) * dx + (flat ? 0 : (y - a.y) * dy) + (z - a.z) * dz) / (dx * dx + dy * dy + dz * dz), 0, 1);
+    const d = Math.hypot(x - (a.x + dx * t), flat ? 0 : y - (a.y + dy * t), z - (a.z + dz * t));
+    if (d < best.d) best = { d, k, t };
+  }
+  return best;
+}
+
+/** The course as the Voyager and the camera feel it. */
+export function worldOf(c: Course): World {
   return {
-    water: () => 0,
     solid(x, y, z, out) {
       out.distance = Infinity;
-      for (const b of c.boxes) {
-        // Cheap reject by the box's bounds before measuring.
-        if (x < b.x0 - out.distance || x > b.x1 + out.distance || z < b.z0 - out.distance || z > b.z1 + out.distance) continue;
-        const d = boxDistance(b, x, y, z, scratch);
-        if (d < out.distance) Object.assign(out, scratch, { distance: d });
+      take(out, (sdBox(c.west, x, y, z, tmp), tmp));
+      sdBox(c.east, x, y, z, tmp);
+      if (tmp.distance < out.distance + 80) {
+        const e = { ...tmp };
+        carve(e, (sdChannel(x, y, z, tmp2), tmp2));
+        carve(e, (sdShaft(x, y, z, tmp2), tmp2));
+        take(out, e);
       }
-      for (const p of c.posts) {
-        const d = postDistance(p, x, y, z, scratch);
-        if (d < out.distance) Object.assign(out, scratch, { distance: d });
+      sdBox(c.tower, x, y, z, tmp);
+      if (tmp.distance < out.distance + 40) {
+        const t = { ...tmp };
+        carve(t, (sdShaft(x, y, z, tmp2), tmp2));
+        take(out, t);
+      }
+      for (const b of c.boxes) {
+        if (x < b.x0 - out.distance || x > b.x1 + out.distance || z < b.z0 - out.distance || z > b.z1 + out.distance || y > b.y1 + out.distance) continue;
+        take(out, (sdBox(b, x, y, z, tmp), tmp));
+      }
+      for (const p of c.pillars) {
+        if (Math.abs(x - p.x) > out.distance + p.r || Math.abs(z - p.z) > out.distance + p.r) continue;
+        take(out, (sdPillar(p, x, y, z, tmp), tmp));
       }
       return out;
     },
     floor(x, z, y) {
       let top = 0;
-      for (const b of c.boxes) if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.y1 <= y && b.y1 > top) top = b.y1;
-      for (const p of c.posts) if (Math.hypot(x - p.x, z - p.z) < p.r && p.y1 <= y && p.y1 > top) top = p.y1;
+      const on = (b: Box) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.y1 <= y + 0.5 && b.y1 > top;
+      if (on(c.west)) top = c.west.y1;
+      if (on(c.east) && !(Math.hypot(x - SHAFT.x, z - SHAFT.z) < SHAFT.r)) top = c.east.y1;
+      if (on(c.tower) && Math.hypot(x - SHAFT.x, z - SHAFT.z) >= SHAFT.r) top = c.tower.y1;
+      for (const b of c.boxes) if (on(b)) top = b.y1;
       return top;
     },
     lift(x, y, z) {
-      let up = 0;
-      for (const l of c.lifts) {
-        const near = 1 - smoothstep(l.r * 0.6, l.r, Math.hypot(x - l.x, z - l.z));
-        up = Math.max(up, l.speed * near * (1 - smoothstep(l.top - 6, l.top, y)));
-      }
-      return up;
+      const r = Math.hypot(x - SHAFT.x, z - SHAFT.z);
+      if (r > SHAFT.r) return 0;
+      return 26 * (1 - smoothstep(SHAFT.r - 8, SHAFT.r, r)) * (1 - smoothstep(SHAFT.top, SHAFT.top + 12, y)) * smoothstep(-1, 3, y);
     },
-    current(x, z, out) {
-      out.x = 0;
-      out.z = 0;
-      for (const s of c.streams) {
-        // Soft at the sides and the ends, so the water takes you up and lets you go.
-        const w = smoothstep(s.x0, s.x0 + 4, x) * (1 - smoothstep(s.x1 - 4, s.x1, x)) * smoothstep(s.z0, s.z0 + 14, z) * (1 - smoothstep(s.z1 - 14, s.z1, z));
-        out.x += s.dx * s.speed * w;
-        out.z += s.dz * s.speed * w;
+    rail(x, y, z, out: RailHit) {
+      out.distance = Infinity;
+      for (const r of c.rails) {
+        if (r.flat && y > CHANNEL.top + 4) continue;
+        const n = nearestOn(r.points, r.flat, x, y, z);
+        if (n.d >= out.distance) continue;
+        const a = r.points[n.k]!;
+        const b = r.points[n.k + 1]!;
+        const dx = b.x - a.x;
+        const dy = r.flat ? 0 : b.y - a.y;
+        const dz = b.z - a.z;
+        const l = Math.hypot(dx, dy, dz);
+        out.distance = n.d;
+        out.tx = dx / l;
+        out.ty = dy / l;
+        out.tz = dz / l;
+        out.y = r.flat ? y : a.y + dy * n.t - CABLE_BELOW;
+        out.pace = r.pace[n.k]! + (r.pace[n.k + 1]! - r.pace[n.k]!) * n.t;
+        out.inner = r.inner;
+        out.outer = r.outer;
       }
       return out;
     },
   };
-}
-
-/** Whether a move from a to b passed through a ring, within a generous reach of its rim. */
-export function threads(r: Ring, a: Vec3, b: Vec3): boolean {
-  const da = (a.x - r.x) * r.dx + (a.y - r.y) * r.dy + (a.z - r.z) * r.dz;
-  const db = (b.x - r.x) * r.dx + (b.y - r.y) * r.dy + (b.z - r.z) * r.dz;
-  if (!(da < 0 && db >= 0)) return false;
-  const t = clamp(da / (da - db), 0, 1);
-  const px = a.x + (b.x - a.x) * t - r.x;
-  const py = a.y + (b.y - a.y) * t - r.y;
-  const pz = a.z + (b.z - a.z) * t - r.z;
-  return Math.hypot(px, py, pz) < r.r + 1.5;
 }

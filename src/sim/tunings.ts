@@ -1,5 +1,5 @@
 import type { Framing } from './follow';
-import type { Tuning } from './skiff';
+import type { Tuning } from './voyager';
 
 export interface Feel {
   tuning: Tuning;
@@ -10,35 +10,35 @@ export interface Feel {
 export const FEELS: readonly Feel[] = [
   {
     tuning: {
-      name: 'calm', cruise: 11, rhythmCruise: 13, surge: 20, surgeSeconds: 1.7, stroke: 1.05, pulse: 0.3,
-      turn: 0.95, lockTurn: 1.55, bite: 9, lean: 0.15, lockLean: 0.3, grip: 4, edgeGrip: 7, digIn: 0.7,
-      drag: { linear: 0.24, quad: 0.012, still: 0.4 }, leap: 6.5, sink: 1.2, glideFloor: 10,
+      name: 'calm', cruise: 14, run: 62, engage: 2.4, turn: 1.25, bite: 11, lean: 0.2, grip: 4.5, accel: 11, coast: 0.55,
+      leap: 8, sink: 2.2, climb: 11, glideFloor: 15,
     },
     framing: {
-      distance: 12, height: 2.6, fov: 50, lead: 0.5, ahead: 16, lookUp: 1.9, roll: 0,
-      breathe: { distance: 0.1, fov: 0.45 }, rush: { distance: 1.6, fov: 8, ahead: 8 },
+      close: { distance: 23, height: 3.8, fov: 52, ahead: 18, lookUp: 1.6 },
+      run: { distance: 19.5, height: 3.6, fov: 62, ahead: 40, lookUp: 1.4 },
+      lead: 0.45, tipUp: 0.24,
     },
   },
   {
     tuning: {
-      name: 'lively', cruise: 13, rhythmCruise: 15.5, surge: 23, surgeSeconds: 1.5, stroke: 0.9, pulse: 0.45,
-      turn: 1.2, lockTurn: 2.0, bite: 11, lean: 0.19, lockLean: 0.38, grip: 4.5, edgeGrip: 8, digIn: 0.55,
-      drag: { linear: 0.22, quad: 0.011, still: 0.35 }, leap: 7.2, sink: 1.5, glideFloor: 12,
+      name: 'lively', cruise: 17, run: 75, engage: 2, turn: 1.5, bite: 13, lean: 0.25, grip: 5, accel: 14, coast: 0.5,
+      leap: 9, sink: 2.6, climb: 13, glideFloor: 18,
     },
     framing: {
-      distance: 11, height: 2.3, fov: 52, lead: 0.6, ahead: 17, lookUp: 1.8, roll: 0.03,
-      breathe: { distance: 0.12, fov: 0.55 }, rush: { distance: 2, fov: 10, ahead: 10 },
+      close: { distance: 22.5, height: 3.6, fov: 54, ahead: 20, lookUp: 1.5 },
+      run: { distance: 19, height: 3.4, fov: 65, ahead: 45, lookUp: 1.3 },
+      lead: 0.55, tipUp: 0.26,
     },
   },
   {
     tuning: {
-      name: 'daring', cruise: 15, rhythmCruise: 16.5, surge: 25, surgeSeconds: 1.4, stroke: 0.8, pulse: 0.55,
-      turn: 1.4, lockTurn: 2.45, bite: 14, lean: 0.24, lockLean: 0.48, grip: 5, edgeGrip: 9.5, digIn: 0.45,
-      drag: { linear: 0.2, quad: 0.01, still: 0.3 }, leap: 8, sink: 1.9, glideFloor: 14,
+      name: 'daring', cruise: 20, run: 88, engage: 1.6, turn: 1.75, bite: 15, lean: 0.3, grip: 5.5, accel: 17, coast: 0.45,
+      leap: 10, sink: 3, climb: 15, glideFloor: 21,
     },
     framing: {
-      distance: 10, height: 2.0, fov: 54, lead: 0.7, ahead: 19, lookUp: 1.7, roll: 0.05,
-      breathe: { distance: 0.14, fov: 0.65 }, rush: { distance: 2.4, fov: 12, ahead: 12 },
+      close: { distance: 22, height: 3.4, fov: 56, ahead: 22, lookUp: 1.4 },
+      run: { distance: 18.5, height: 3.2, fov: 68, ahead: 50, lookUp: 1.2 },
+      lead: 0.65, tipUp: 0.28,
     },
   },
 ];

@@ -1,4 +1,4 @@
-// Plots input against response for version one and each feel of the new boat, and writes the numbers behind them.
+// Plots input against response for version one and each feel of the Voyager, and writes the numbers behind them.
 //
 //   node scripts/feel-plots.mjs <out folder> [film folder]
 //
@@ -45,7 +45,7 @@ function chart(title, xLabel, yLabel, series, { w = 560, h = 300, band } = {}) {
 const thin = (samples, every = 4) => samples.filter((_, i) => i % every === 0);
 
 const { svgs, table } = await withModules(['/proto/feel/v1.ts', '/proto/feel/flyers.ts', '/proto/feel/metrics.ts', '/proto/feel/measure.ts'], (v1, fl, m, me) => {
-  const flyers = [v1.flyV1, fl.flySkiff(0), fl.flySkiff(1), fl.flySkiff(2)];
+  const flyers = [v1.flyV1, fl.flyVoyager(0), fl.flyVoyager(1), fl.flyVoyager(2)];
   const svgs = {};
   const turn = flyers.map((f) => thin(f(m.MANOEUVRES.turn, 14)));
   svgs['turn-rate'] = chart('Turn key held 0.5 s to 3.5 s: turn rate', 'seconds', 'degrees per second', turn.map((r, i) => ({ name: NAMES[i], color: COLORS[NAMES[i]], points: r.map((s) => [s.t, Math.abs(s.yawRate) * DEG]) })), { band: [0.5, 3.5, 'key held'] });
@@ -53,10 +53,10 @@ const { svgs, table } = await withModules(['/proto/feel/v1.ts', '/proto/feel/fly
     const h0 = r.find((s) => s.t >= 0.5).heading;
     return { name: NAMES[i], color: COLORS[NAMES[i]], points: r.filter((s) => s.t >= 0.5 && s.t <= 0.8).map((s) => [s.t - 0.5, Math.abs(me.unwrap([h0, s.heading])[1] - h0) * DEG]) };
   }).concat([{ name: 'visible (1 deg)', color: '#bbb', dash: '4 3', width: 1, points: [[0, 1], [0.3, 1]] }]));
-  svgs['turn-lean'] = chart('Lean of the boat in the same turn', 'seconds', 'degrees', turn.map((r, i) => ({ name: NAMES[i], color: COLORS[NAMES[i]], points: r.map((s) => [s.t, Math.abs(s.roll) * DEG]) })), { band: [0.5, 3.5, 'key held'] });
+  svgs['turn-lean'] = chart('Lean of the Voyager in the same turn', 'seconds', 'degrees', turn.map((r, i) => ({ name: NAMES[i], color: COLORS[NAMES[i]], points: r.map((s) => [s.t, Math.abs(s.roll) * DEG]) })), { band: [0.5, 3.5, 'key held'] });
   svgs['turn-camera'] = chart('Camera against heading in the same turn (+ leads, - trails)', 'seconds', 'degrees', turn.map((r, i) => ({ name: NAMES[i], color: COLORS[NAMES[i]], points: r.map((s) => [s.t, -me.unwrap([0, s.camYaw - s.heading])[1] * DEG]) })), { band: [0.5, 3.5, 'key held'] });
   const launch = flyers.map((f) => thin(f(m.MANOEUVRES.launch, 0), 8));
-  svgs['speed-launch'] = chart('Row key held from rest: speed', 'seconds', 'm/s', launch.map((r, i) => ({ name: NAMES[i], color: COLORS[NAMES[i]], points: r.map((s) => [s.t, s.speed]) })));
+  svgs['speed-launch'] = chart('Go key held from rest: speed', 'seconds', 'm/s', launch.map((r, i) => ({ name: NAMES[i], color: COLORS[NAMES[i]], points: r.map((s) => [s.t, s.speed]) })));
   const coast = flyers.map((f) => thin(f(m.MANOEUVRES.coast, 14), 8));
   svgs['speed-coast'] = chart('Everything let go at cruise: coast', 'seconds', 'm/s', coast.map((r, i) => ({ name: NAMES[i], color: COLORS[NAMES[i]], points: r.map((s) => [s.t, s.speed]) })));
   for (const [key, label] of [['tap', 'a 0.12 s tap'], ['hold', 'a 0.6 s hold'], ['lock', 'a 2 s full lock']]) {
@@ -68,6 +68,20 @@ const { svgs, table } = await withModules(['/proto/feel/v1.ts', '/proto/feel/fly
     }));
   }
   const table = Object.fromEntries(flyers.map((f, i) => [NAMES[i], m.report(f)]));
+  // The same pass along a wall for the camera before this one and this one: the jolt as each pulls in.
+  for (let feel = 0; feel < 3; feel++) {
+    const pass = fl.flyWallPass(feel);
+    const now = me.eyeJolts(pass.now);
+    const before = me.eyeJolts(pass.before);
+    table[NAMES[feel + 1]].wallJerk = now.jerk;
+    table[NAMES[feel + 1]].wallJerkBefore = before.jerk;
+    if (feel === 1) {
+      svgs['wall-jerk'] = chart('Swinging along a 200 m wall, lively: felt jolt of the eye', 'seconds', 'm/s³', [
+        { name: 'camera before', color: COLORS.v1, points: thin(pass.before.map((x, i) => [x.t, before.jerkSeries[i]]), 2) },
+        { name: 'this camera', color: COLORS.lively, points: thin(pass.now.map((x, i) => [x.t, now.jerkSeries[i]]), 2) },
+      ]);
+    }
+  }
   return { svgs, table };
 });
 
@@ -77,7 +91,8 @@ if (filmDir) {
     for (const name of NAMES.slice(1)) {
       const file = path.join(filmDir, `${name}.json`);
       if (!existsSync(file)) continue;
-      const frames = JSON.parse(await readFile(file, 'utf8'));
+      const parsed = JSON.parse(await readFile(file, 'utf8'));
+      const frames = Array.isArray(parsed) ? parsed : parsed.frames;
       const samples = frames.map((f, i) => ({ t: i / 30, px: f.view.position.x, py: f.view.position.y, pz: f.view.position.z, lx: f.view.look.x, ly: f.view.look.y, lz: f.view.look.z, camYaw: Math.atan2(-(f.view.look.x - f.view.position.x), -(f.view.look.z - f.view.position.z)) }));
       const j = me.eyeJolts(samples);
       table[name].filmEyeJerk = j.jerk;
@@ -103,4 +118,4 @@ try {
 }
 const keys = Object.keys(table.v1);
 console.log(['metric', ...NAMES].map((s) => s.padStart(14)).join(''));
-for (const k of [...keys, 'filmEyeJerk', 'filmGazeAccel']) console.log([k, ...NAMES.map((n) => (table[n][k] === undefined ? '-' : table[n][k].toFixed(3)))].map((s) => String(s).padStart(14)).join(''));
+for (const k of [...keys, 'wallJerk', 'wallJerkBefore', 'filmEyeJerk', 'filmGazeAccel']) console.log([k, ...NAMES.map((n) => (table[n][k] === undefined ? '-' : table[n][k].toFixed(3)))].map((s) => String(s).padStart(14)).join(''));
