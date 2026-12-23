@@ -164,16 +164,19 @@ const panels = () =>
     await page.keyboard.press('KeyP');
     check('photo mode: opens', (await panel()) === 'photo');
     const before = await read(page);
+    const yaw = await page.evaluate(() => window.__cyberworlds.app.photo.yaw);
     await page.mouse.move(640, 400);
     await page.mouse.down();
     await page.mouse.move(860, 360, { steps: 8 });
     await page.mouse.up();
     await page.waitForTimeout(300);
     const orbit = await page.evaluate(() => ({ time: window.__cyberworlds.read().time, yaw: window.__cyberworlds.app.photo.yaw }));
-    check('photo mode: the world holds still while the camera orbits', orbit.time === before.time);
-    const download = page.waitForEvent('download', { timeout: 6000 });
-    await page.getByRole('button', { name: /capture|shutter|photograph/i }).click();
-    const file = await (await download).path();
+    check('photo mode: the world holds still while the camera orbits', orbit.time === before.time && Math.abs(orbit.yaw - yaw) > 0.2, `turned ${(orbit.yaw - yaw).toFixed(2)} rad`);
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 6000 }),
+      page.getByRole('button', { name: /capture|shutter|photograph/i }).click({ timeout: 6000 }),
+    ]);
+    const file = await download.path();
     check('photo mode: saves a real PNG', (await stat(file)).size > 80000, `${((await stat(file)).size / 1024).toFixed(0)} KiB`);
     await page.keyboard.press('KeyP');
     check('photo mode: closes', (await panel()) === 'none');
