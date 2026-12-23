@@ -107,10 +107,13 @@ struct Ground {
   float sand;
 };
 
+/** Metres of world this pixel spans along each axis, measured before any branch: detail finer than this fades out. */
+vec3 span;
+
 /** Slope of an asymmetric ripple across its crests, faded out before it can alias. */
 float ripple(vec2 xz, vec2 dir, float wavelength, float warp) {
   float phase = dot(xz, dir) / wavelength + warp;
-  float fade = 1.0 - smoothstep(0.2, 0.5, fwidth(phase));
+  float fade = 1.0 - smoothstep(0.2, 0.5, dot(abs(dir), span.xz) / wavelength);
   float f = fract(phase);
   return (f < 0.7 ? 1.0 / 0.7 : -1.0 / 0.3) * smoothstep(0.0, 0.08, f) * smoothstep(1.0, 0.92, f) * fade;
 }
@@ -139,7 +142,7 @@ float cellEdge(vec2 p, float t) {
 float litter(vec2 xz, float cell, float density, out float kind, out vec2 grad) {
   vec2 q = xz / cell;
   vec2 i = floor(q);
-  float seen = 1.0 - smoothstep(0.12, 0.35, fwidth(q.x));
+  float seen = 1.0 - smoothstep(0.12, 0.35, span.x / cell);
   kind = hash12(i * 1.7 + 3.1);
   grad = vec2(0.0);
   if (seen <= 0.0 || kind > density) return 0.0;
@@ -177,7 +180,7 @@ float prints(vec2 xz) {
     float t = clamp(dot(p, toe), 0.0, 0.042);
     d = min(d, length(p - toe * t));
   }
-  float seen = 1.0 - smoothstep(0.004, 0.012, fwidth(xz.x));
+  float seen = 1.0 - smoothstep(0.004, 0.012, span.x);
   return (1.0 - smoothstep(0.003, 0.007, d)) * seen;
 }
 
@@ -186,7 +189,7 @@ vec3 beds(float h, vec2 xz, vec3 pale, vec3 dark) {
   float drift = vnoise(xz / 170.0) * 1.6 + vnoise(xz / 23.0) * 0.25;
   float thick = smoothstep(0.3, 0.7, vnoise(vec2(h / 31.0 + drift, 0.5)));
   float phase = h / 6.5 + drift * 2.0;
-  float fine = sin(phase * 6.2831) * (1.0 - smoothstep(0.25, 0.8, fwidth(phase)));
+  float fine = sin(phase * 6.2831) * (1.0 - smoothstep(0.25, 0.8, span.y / 6.5 + (span.x + span.z) * 0.03));
   return mix(dark, pale, thick) * (1.0 + 0.1 * fine);
 }
 
@@ -214,6 +217,7 @@ vec3 farLand(vec3 p, vec3 n, vec3 paint, float wake) {
 }
 
 Ground paintGround(vec3 p, vec3 n, vec3 paint) {
+  span = fwidth(p);
   Ground g = Ground(vec3(0.0), 1.0, vec3(0.0), 0.0);
   float wake = smoothstep(0.0, 1.0, uAwaken);
   vec2 xz = p.xz;
@@ -230,9 +234,9 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
   float n2 = vnoise(xz / 2.3);
   float steep = 1.0 - smoothstep(0.5, 0.78, up);
   float strataPhase = h * 0.9 + n1 * 1.2 + broad * 4.0;
-  float strata = mix(sin(strataPhase * 2.4), 0.0, smoothstep(0.3, 1.0, fwidth(strataPhase)));
+  float strata = mix(sin(strataPhase * 2.4), 0.0, smoothstep(0.3, 1.0, span.y * 0.9 + max(span.x, span.z) * 0.2));
   // Sand at three scales: grain and grit underfoot, patches of coarse shell sand across a beach, broad drifts of tone.
-  float grainFade = 1.0 - smoothstep(0.1, 0.5, fwidth(xz.x * 3.0));
+  float grainFade = 1.0 - smoothstep(0.1, 0.5, span.x * 3.0);
   float grain = (vnoise(xz * 3.0) - 0.5) * grainFade;
   float grit = smoothstep(0.45, 0.8, vnoise(xz / 3.7 + 5.0) * 0.7 + n2 * 0.3);
   vec3 dry = mix(vec3(0.6, 0.58, 0.52), vec3(0.8, 0.67, 0.47), wake) * (0.86 + 0.16 * n1 + 0.1 * grain);
@@ -297,11 +301,11 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
       float layer = h / 2.3 + n1 * 0.9 + n2 * 0.25;
       float wander = across + (vnoise(vec2(across * 0.7, h * 1.3)) - 0.5) * 1.4;
       float joint = abs(fract(wander / (3.2 + 2.6 * hash12(vec2(floor(layer), 3.0))) + hash12(vec2(floor(layer), 7.0))) - 0.5);
-      float aa = 1.0 - smoothstep(0.15, 0.5, fwidth(layer));
+      float aa = 1.0 - smoothstep(0.15, 0.5, span.y / 2.3 + max(span.x, span.z) * 0.15);
       float lines = max(smoothstep(0.43, 0.5, abs(fract(layer) - 0.5)), smoothstep(0.475, 0.5, joint) * step(0.7, hash12(vec2(floor(layer), floor(wander / 4.0))))) * aa;
       // Grain and pitting underfoot, faded before it can shimmer.
       vec2 face = vec2(across, h);
-      rock *= 1.0 + (vnoise(face * 3.1) * 0.6 + vnoise(face * 9.0) * 0.4 - 0.5) * 0.3 * (1.0 - smoothstep(0.1, 0.4, fwidth(face.x * 9.0)));
+      rock *= 1.0 + (vnoise(face * 3.1) * 0.6 + vnoise(face * 9.0) * 0.4 - 0.5) * 0.3 * (1.0 - smoothstep(0.1, 0.4, max(span.x, span.z) * 9.0));
       rock *= 1.0 - 0.45 * lines * steep;
       // Each bed weathers to its own shade and grain, so the face reads in horizontal courses from far off.
       float bed = hash12(vec2(floor(layer), 1.0));
@@ -329,7 +333,7 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
     vec3 q = p / 1.4;
     float k0 = vnoise(q.xz + q.y * 0.7);
     vec3 knob = vec3(vnoise(q.xz + vec2(e, 0.0) + q.y * 0.7) - k0, vnoise(q.xz + (q.y + e) * 0.7) - k0, vnoise(q.xz + vec2(0.0, e) + q.y * 0.7) - k0) / e;
-    vec3 rbump = -knob * 0.18 * rockMask * (1.0 - smoothstep(0.1, 0.4, fwidth(q.x)));
+    vec3 rbump = -knob * 0.18 * rockMask * (1.0 - smoothstep(0.1, 0.4, span.x / 1.4));
     g.bump += rbump - n * dot(rbump, n);
   }
 
@@ -341,7 +345,7 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
     vec2 slab = floor(course);
     vec2 joint = abs(fract(course) - 0.5);
     float edge = max(joint.x, joint.y);
-    float aa = 1.0 - smoothstep(0.1, 0.4, fwidth(course.x));
+    float aa = 1.0 - smoothstep(0.1, 0.4, span.x / 1.6);
     float seam = smoothstep(0.44, 0.5, edge) * aa;
     float worn = smoothstep(0.36, 0.5, edge) * aa;
     vec3 stone = mix(vec3(0.68, 0.66, 0.6), vec3(0.84, 0.74, 0.58), wake) * (0.84 + 0.22 * hash12(slab)) * (0.92 + 0.12 * n2);
