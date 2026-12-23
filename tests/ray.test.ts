@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { glassMeridian } from '../src/realms/glass-meridian';
 import { Game } from '../src/sim/game';
+import { vec } from '../src/sim/math';
 import { RAY_KEEP_AWAY, TideRay, type RayEvent, type RaySense } from '../src/sim/ray';
+import { newHit } from '../src/sim/solids';
 import type { GatePhase, RelayPhase } from '../src/sim/world';
+import { Pilot } from './pilot';
 
 const realm = glassMeridian;
 const solids = new Game(realm).solids;
 const DT = 1 / 60;
 const crossing = realm.streams.find((s) => s.id === 'crossing')!.path;
 const reveal = realm.relays[0]!.reveal;
+const sun = { x: realm.sun.x / Math.hypot(realm.sun.x, realm.sun.z), z: realm.sun.z / Math.hypot(realm.sun.x, realm.sun.z) };
+/** The astrolabe's rings and fallen pillars reach about this far from its centre. */
+const RINGS = 165;
 
 type Craft = RaySense['craft'];
 
@@ -61,17 +67,38 @@ function onCrossing(craft: Craft, metres: number, speed: number): void {
   }
 }
 
+/** Ahead of the craft by about a ray's length, out on the side the sun lights, and not so far off it is lost. */
+function inSlot(p: Sample, minimumSpeed: number): boolean {
+  const speed = Math.hypot(p.craft.vx, p.craft.vz);
+  if (speed < minimumSpeed) return false;
+  const ux = p.craft.vx / speed;
+  const uz = p.craft.vz / speed;
+  const dx = p.x - p.craft.x;
+  const dz = p.z - p.craft.z;
+  const ahead = dx * ux + dz * uz;
+  // Left of travel is (uz, -ux); sunny is whichever side the sun is on.
+  const left = dx * uz - dz * ux;
+  const sunnySign = uz * sun.x - ux * sun.z >= 0 ? 1 : -1;
+  const aside = left * sunnySign;
+  return ahead > 12 && ahead < 60 && aside > 10 && aside < 42;
+}
+
 const nearRelay = (craft: Craft) => Object.assign(craft, { x: realm.relays[0]!.at.x + 40, z: realm.relays[0]!.at.z - 30 });
 
 describe('the tide ray', () => {
-  it('sleeps still on the floor near the astrolabe while the first relay sleeps', () => {
+  it('sleeps still just under the surface near the astrolabe, clear of its rings, while the first relay sleeps', () => {
     const s = sense(['dormant', 'dormant', 'dormant']);
     const ray = new TideRay(realm, solids, s);
     const { samples, events } = swim(ray, s, 60, (c, t) => Object.assign(c, { x: -200 + t * 10, z: 80 }));
     expect(events).toEqual([]);
     expect(new Set(samples.map((p) => `${p.x},${p.y},${p.z}`)).size).toBe(1);
-    expect(ray.y).toBeLessThan(-10);
-    expect(Math.hypot(ray.x - reveal.x, ray.z - reveal.z)).toBeLessThan(200);
+    // Shallow enough to read as a shape from the air, deep enough that nothing of it breaks the surface.
+    expect(ray.y).toBeLessThan(-3.5);
+    expect(ray.y).toBeGreaterThan(-6);
+    expect(realm.ground(ray.x, ray.z)).toBeLessThan(ray.y - 4);
+    const fromAstrolabe = Math.hypot(ray.x - reveal.x, ray.z - reveal.z);
+    expect(fromAstrolabe).toBeGreaterThan(RINGS + 30);
+    expect(fromAstrolabe).toBeLessThan(260);
   });
 
   it('breaches once, in the camera’s view and well away from the craft, when the first relay wakes', () => {
@@ -79,17 +106,66 @@ describe('the tide ray', () => {
     nearRelay(s.craft);
     const ray = new TideRay(realm, solids, sense(['dormant', 'dormant', 'dormant']));
     const { samples, events } = swim(ray, s, 40);
-    expect(events.map((e) => e.kind).filter((k) => k !== 'call')).toEqual(['stir', 'breach', 'splash']);
+    expect(events.map((e) => e.moment).filter((k) => k !== 'call')).toEqual(['stir', 'breach', 'splash']);
     const breach = events[1]!;
-    // The reveal camera turns toward the astrolabe for 7.5 s.
-    expect(breach.t).toBeLessThan(5.5);
+    // The reveal camera turns toward the astrolabe for 7.5 s, and the astrolabe has barely begun to rise by 5 s.
+    expect(breach.t).toBeLessThan(4.5);
     expect(events[2]!.t - breach.t).toBeGreaterThan(3.5);
+    const apex = samples.reduce((a, b) => (b.y > a.y ? b : a));
+    expect(apex.t).toBeLessThan(6.5);
+    for (const p of samples.filter((q) => q.t < events[2]!.t)) expect(Math.hypot(p.x - reveal.x, p.z - reveal.z)).toBeGreaterThan(RINGS + 20);
     const c = s.craft;
     const toBreach = Math.atan2(breach.at.x - c.x, breach.at.z - c.z);
     const toReveal = Math.atan2(reveal.x - c.x, reveal.z - c.z);
     expect(Math.abs(toBreach - toReveal)).toBeLessThan(0.35);
     expect(Math.hypot(breach.at.x - c.x, breach.at.z - c.z)).toBeGreaterThan(150);
     expect(Math.max(...samples.map((p) => p.y))).toBeGreaterThan(18);
+  });
+
+  it('breaches in plain sight of the player’s own camera wherever on the relay islet they wake it', () => {
+    const relay = realm.relays[0]!.at;
+    const hit = newHit();
+    const seen = (g: Game) => {
+      const { position: eye, look, fov } = g.sample().view;
+      const r = g.ray!;
+      const dx = r.x - eye.x;
+      const dy = r.y - eye.y;
+      const dz = r.z - eye.z;
+      const d = Math.hypot(dx, dy, dz);
+      const lx = look.x - eye.x;
+      const ly = look.y - eye.y;
+      const lz = look.z - eye.z;
+      const yaw = Math.abs(Math.atan2(Math.sin(Math.atan2(dx, dz) - Math.atan2(lx, lz)), Math.cos(Math.atan2(dx, dz) - Math.atan2(lx, lz))));
+      const pitch = Math.abs(Math.asin(dy / d) - Math.asin(ly / Math.hypot(lx, ly, lz)));
+      // Inside a 16:9 frame, short of its edges.
+      const half = (fov * Math.PI) / 360;
+      if (pitch > half * 0.9 || yaw > Math.atan(Math.tan(half) * 1.6) * 0.9) return false;
+      const n = Math.ceil(d / 4);
+      for (let i = 1; i < n; i++) {
+        const t = i / n;
+        if (solids.nearest(eye.x + dx * t, eye.y + dy * t, eye.z + dz * t, 10, hit).distance < 2) return false;
+      }
+      return true;
+    };
+    for (const [ox, oz] of [[28, 28], [40, -30], [-30, 35], [35, 0], [0, -38]] as const) {
+      const game = new Game(realm);
+      const pilot = new Pilot(game);
+      expect(pilot.seek(vec(relay.x + ox, 1, relay.z + oz), 10, 60)).toBe(true);
+      pilot.fly(1.3, { pulse: true });
+      let rising = false;
+      let flight = 0;
+      let inView = 0;
+      pilot.fly(12, {}, (g) => {
+        const moments = pilot.events.flatMap((e) => (e.kind === 'ray' ? [e.moment] : []));
+        rising = moments.includes('breach') && !moments.includes('splash');
+        if (!rising) return;
+        flight++;
+        if (seen(g)) inView++;
+      });
+      expect(flight).toBeGreaterThan(0);
+      // The rise and the apex always; the last of the fall may slip past the frame's edge as it comes down nearer.
+      expect.soft(inView / flight, `waking from ${ox}, ${oz}`).toBeGreaterThan(0.75);
+    }
   });
 
   it('never lets the craft within 30 m once awake, even when chased', () => {
@@ -147,37 +223,31 @@ describe('the tide ray', () => {
     }
   });
 
-  it('swims beside and ahead of the craft along the opened crossing', () => {
+  it('swims three-quarters ahead of the craft on the sunny side along the opened crossing', () => {
     const s = sense(['awake', 'dormant', 'dormant']);
     nearRelay(s.craft);
     const ray = new TideRay(realm, solids, sense(['dormant', 'dormant', 'dormant']));
     swim(ray, s, 30, (c) => onCrossing(c, 0, 0));
-    const { samples, events } = swim(ray, s, 55, (c, t) => onCrossing(c, t * 18, 18));
+    const { samples, events } = swim(ray, s, 46, (c, t) => onCrossing(c, t * 18, 18));
     // It waits ahead in the stream and calls as the craft comes up.
-    expect(events.filter((e) => e.kind === 'call' && e.t < 10)).toHaveLength(1);
-    const settled = samples.filter((p) => p.t > 25);
+    expect(events.filter((e) => e.moment === 'call' && e.t < 10)).toHaveLength(1);
+    const settled = samples.filter((p) => p.t > 15);
     expect(Math.max(...settled.map(gap))).toBeLessThan(150);
     expect(settled.filter((p) => p.y > -2).length / settled.length).toBeGreaterThan(0.5);
-    // Relative to the craft's heading: metres ahead, and metres to the side.
-    const frame = (p: Sample) => {
-      const ux = p.craft.vx / 18;
-      const uz = p.craft.vz / 18;
-      return { ahead: (p.x - p.craft.x) * ux + (p.z - p.craft.z) * uz, aside: Math.abs((p.x - p.craft.x) * uz - (p.z - p.craft.z) * ux) };
-    };
-    expect(settled.some((p) => frame(p).ahead > 45)).toBe(true);
-    expect(settled.some((p) => Math.abs(frame(p).ahead) < 15 && frame(p).aside > 30)).toBe(true);
+    expect(settled.filter((p) => inSlot(p, 1)).length / settled.length).toBeGreaterThan(0.75);
   });
 
-  it('keeps company with a craft the open stream flings along at full speed', () => {
+  it('keeps its place beside a craft the open stream carries at full speed', () => {
     const s = sense(['awake', 'dormant', 'dormant']);
     const ray = new TideRay(realm, solids, sense(['dormant', 'dormant', 'dormant']));
     swim(ray, s, 30, (c) => onCrossing(c, 0, 0));
     const length = crossing.slice(1).reduce((sum, b, i) => sum + Math.hypot(b.x - crossing[i]!.x, b.z - crossing[i]!.z), 0);
-    const { samples } = swim(ray, s, length / 85, (c, t) => onCrossing(c, t * 85, 85));
+    const { samples } = swim(ray, s, length / 57, (c, t) => onCrossing(c, t * 57, 57));
     const gaps = samples.map(gap).sort((a, b) => a - b);
     expect(gaps[0]).toBeGreaterThan(RAY_KEEP_AWAY);
     expect(gaps[0]).toBeLessThan(70);
-    expect(gaps[Math.floor(gaps.length / 2)]).toBeLessThan(150);
+    expect(gaps[Math.floor(gaps.length / 2)]).toBeLessThan(70);
+    expect(samples.filter((p) => inSlot(p, 1)).length / samples.length).toBeGreaterThan(0.6);
   });
 
   it('circles the gate once every relay is awake, then flies circles in the sky when it opens', () => {
@@ -194,7 +264,7 @@ describe('the tide ray', () => {
     }
     s.gate = 'opening';
     const { samples, events } = swim(ray, s, 90);
-    expect(events.map((e) => e.kind)).toEqual(['call', 'breach']);
+    expect(events.map((e) => e.moment)).toEqual(['call', 'breach']);
     expect(samples.at(-1)!.y).toBeGreaterThan(110);
   });
 
@@ -207,5 +277,35 @@ describe('the tide ray', () => {
       return [ray.x, ray.y, ray.z, ray.yaw, ray.beat];
     };
     expect(run()).toEqual(run());
+  });
+
+  it('rides the crossing beside the pilgrim through the real game, and speaks through its events', () => {
+    const game = new Game(realm);
+    const pilot = new Pilot(game);
+    const relay = realm.relays[0]!.at;
+    expect(pilot.seek(vec(relay.x + 28, 1, relay.z + 28), 22, 60)).toBe(true);
+    pilot.fly(1.3, { pulse: true });
+    expect(game.world.relays[0]!.phase).toBe('awakening');
+    // Watch the reveal, as a player would.
+    pilot.fly(8, {});
+    const ride: Sample[] = [];
+    const watch = (g: Game) => {
+      const c = g.craft;
+      if (g.air.current > 0.5 && Math.hypot(c.vx, c.vz) > 45) {
+        const r = g.ray!;
+        ride.push({ t: g.time, x: r.x, y: r.y, z: r.z, yaw: r.yaw, craft: { ...c }, mode: r.mode });
+      }
+    };
+    for (const p of crossing) pilot.seek(vec(p.x, 1, p.z), 40, 30, watch);
+    const moments = pilot.events.flatMap((e) => (e.kind === 'ray' ? [e.moment] : []));
+    expect(moments.slice(0, 3)).toEqual(['stir', 'breach', 'splash']);
+    expect(moments).toContain('call');
+    // About fifteen seconds in the current, most of them with the ray in its place and its back in the air.
+    expect(ride.length * (1 / 120)).toBeGreaterThan(12);
+    expect(ride.filter((p) => inSlot(p, 45)).length / ride.length).toBeGreaterThan(0.7);
+    expect(ride.filter((p) => p.y > -1.5).length / ride.length).toBeGreaterThan(0.7);
+    expect(Math.min(...ride.map(gap))).toBeGreaterThan(RAY_KEEP_AWAY);
+    // Once in the ride it leaves the water altogether, beside the craft.
+    expect(Math.max(...ride.map((p) => p.y))).toBeGreaterThan(3);
   });
 });

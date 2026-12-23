@@ -1,12 +1,14 @@
-"""Realm 1, The Glass Meridian: the tide ray, a 38 m creature that slept under the harbour.
+"""Realm 1, The Glass Meridian: the tide ray, a 38 m creature that slept under the harbour, and its calf.
 
-Part manta, part instrument. A dark lacquered hide with a pale belly, a spine of worn alabaster
-plates, rows of alabaster keys laid along each wing with bronze inlay between them, thin glow
-lines that brighten as it wakes, scrolled cephalic lobes, a long banded tail ending in a brass
-finial, and a tiny ruined shrine riding on its back, overgrown with moss.
+Part manta, part instrument, and very old. A soft slate hide dappled paler toward the face, thick
+with muscle at the shoulders and thinning to rippled margins, a pale belly, a brow crusted with
+barnacles over a deep glossy eye, a spine of worn alabaster plates, harp strings laid along each
+wing with thin glow lines that brighten as it wakes, scrolled cephalic lobes, a banded tail ending
+in a brass finial, and a tide-worn shrine riding on its back with lanterns people set there long ago.
 
 Head at +Y, centre of the body at the origin. The engine skins it with bones it builds itself
-from vertex positions, so this file exports a static mesh in the gliding rest pose.
+from vertex positions, so this file exports static meshes in the gliding rest pose. The calf is
+modelled at full size; the engine scales it down.
 """
 
 import math
@@ -25,7 +27,7 @@ TAU = math.tau
 cw.reset(seed=38)
 
 HALF = 19.0  # half span
-TAIL = 38.0  # tail tip, metres behind the centre
+TAIL = 26.0  # tail tip, metres behind the centre
 
 parts = []
 
@@ -64,11 +66,17 @@ def pchip(pairs):
 
 # Planform: leading and trailing edge Y against span fraction s = |x| / HALF.
 LE = pchip([(0, 7.4), (0.1, 7.5), (0.2, 7.1), (0.35, 5.9), (0.5, 4.2), (0.65, 2.0), (0.8, -0.7), (0.9, -2.8), (1.0, -5.6)])
-TE = pchip([(0, -9.8), (0.07, -9.3), (0.16, -7.5), (0.3, -5.3), (0.45, -3.8), (0.6, -2.9), (0.75, -2.6), (0.88, -3.3), (1.0, -5.6)])
+_TE = pchip([(0, -9.8), (0.07, -9.3), (0.16, -7.5), (0.3, -5.3), (0.45, -3.8), (0.6, -2.9), (0.75, -2.6), (0.88, -3.3), (1.0, -5.6)])
+
+
+def TE(s):
+    """The trailing edge, worn into soft scallops toward the tips."""
+    return _TE(s) + 0.28 * math.sin(s * TAU * 3.5 + 0.6) * min(1.0, max(0.0, (s - 0.25) / 0.3)) * (1 - s) * 2.2
 
 
 def thickness(s):
-    return 0.12 + 2.3 * math.exp(-((s / 0.2) ** 2)) + 0.5 * (1 - s) ** 2
+    """Deep through the body, the slow muscle carried well out into the wings, thinning to soft margins."""
+    return 0.16 + 2.3 * math.exp(-((s / 0.27) ** 2)) + 1.15 * (1 - s) ** 2.4
 
 
 def droop(s):
@@ -83,11 +91,17 @@ def f_bot(c):
     return c**0.35 * (1 - c) ** 1.2 / 0.3867
 
 
+BROW_X, BROW_Y = 2.85, 6.5
+
+
 def crown(x, y):
-    """The head dome and the low ridge of the spine."""
-    head = 0.55 * math.exp(-((x / 2.4) ** 2) - ((y - 4.0) / 2.8) ** 2)
+    """The head dome, the heavy brow over each eye, the low ridge of the spine and the muscle of the shoulders."""
+    head = 0.8 * math.exp(-((x / 2.6) ** 2) - ((y - 4.2) / 3.0) ** 2)
+    brow = 0.5 * math.exp(-(((abs(x) - BROW_X) / 0.9) ** 2) - ((y - BROW_Y - 0.25) / 0.8) ** 2)
     ridge = 0.3 * math.exp(-((x / 1.1) ** 2)) * max(0.0, 1 - ((y + 1.5) / 8.0) ** 4)
-    return head + ridge
+    s = min(abs(x) / HALF, 1.0)
+    shoulder = 0.42 * math.exp(-(((s - 0.27) / 0.13) ** 2)) * math.exp(-((chord(s, y) - 0.32) / 0.28) ** 2)
+    return head + brow + ridge + shoulder
 
 
 def chord(s, y):
@@ -109,9 +123,8 @@ def bot_z(x, y):
     return droop(s) - 0.36 * thickness(s) * f_bot(chord(s, y))
 
 
-def hide():
+def hide(n=46, m=28):
     """One closed skin over the planform: lacquer above, a pale belly below."""
-    n, m = 46, 28
     stations = [-(1 - i / n) for i in range(n)] + [i / n for i in range(n + 1)]
     cs = [(1 - math.cos(math.pi * j / (m - 1))) / 2 for j in range(m)]
     verts, below = [], []
@@ -139,27 +152,6 @@ def hide():
 
 
 # ---------------------------------------------------------------- things laid on the skin
-
-
-def chord_strip(side, s0, s1, c0, c1, lift, depth, mat, segs=12, round_ends=0.35, swell=0.06, name="strip"):
-    """A slab following the wing between two chord lines, from span s0 to s1, on the upper skin."""
-    rows = []
-    for i in range(segs + 1):
-        t = i / segs
-        s = s0 + (s1 - s0) * t
-        k = min(1.0, math.sin(math.pi * t) ** round_ends + 0.15) if round_ends else 1.0
-        cm, hw = (c0 + c1) / 2, (c1 - c0) / 2 * k
-        row = []
-        for cc, up in ((cm - hw, lift), (cm, lift + swell), (cm + hw, lift)):
-            x, y = side * s * HALF, y_at(s, cc)
-            row.append((x, y, top_z(x, y) + up))
-        for cc in (cm + hw, cm - hw):
-            x, y = side * s * HALF, y_at(s, cc)
-            row.append((x, y, top_z(x, y) - depth))
-        rows.append(row)
-    faces = cw.grid_faces(segs + 1, 5, wrap_cols=True)
-    faces += [tuple(reversed(range(5))), tuple(segs * 5 + i for i in range(5))]
-    return keep(cw.mesh([v for r in rows for v in r], faces, mat, name))
 
 
 def ribbon(points, width, lift, depth, mat, surface=top_z, step=0.45, swell=0.03, name="ribbon"):
@@ -242,62 +234,95 @@ def along_chord(side, c, s0, s1, count=24):
 
 
 def strings(side):
-    """Fine strings run the length of each wing like a harp's, two of them glowing, over an alabaster bridge."""
-    for k, c in enumerate((0.2, 0.32, 0.44, 0.56, 0.68)):
-        glow = k in (1, 3)
-        reach = 0.86 - abs(c - 0.44) * 0.5
-        ribbon(along_chord(side, c, 0.14, reach), 0.05 if glow else 0.07, 0.04 if glow else 0.03, 0.05, "glow" if glow else "bronze", swell=0.01)
-    chord_strip(side, 0.075, 0.085, 0.12, 0.76, 0.1, 0.2, "alabaster", segs=4, round_ends=0, swell=0.08, name="nut")
-    bridge = [(side * (0.33 + 0.012 * math.sin(math.pi * t)) * HALF, y_at(0.33, 0.14 + 0.62 * t)) for t in np.linspace(0, 1, 10)]
-    ribbon(bridge, 0.32, 0.1, 0.12, "alabaster", swell=0.1)
+    """Fine strings inlaid along each wing like a harp's, half sunk in the hide; two of them glow as it wakes."""
+    for k, c in enumerate((0.24, 0.38, 0.52)):
+        glow = k == 1
+        reach = 0.8 - abs(c - 0.38) * 0.6
+        ribbon(along_chord(side, c, 0.16, reach), 0.045 if glow else 0.05, 0.02, 0.05, "glow" if glow else "bronze", swell=0.008)
     # The long glow line under the leading edge.
-    ribbon(along_chord(side, 0.07, 0.12, 0.9, 32), 0.06, 0.025, 0.05, "glow", swell=0.01)
-    for s in (0.68, 0.74):
-        ribbon([(side * s * HALF, y_at(s, 0.04)), (side * (s + 0.012) * HALF, y_at(s, 0.5)), (side * s * HALF, y_at(s, 0.94))], 0.1, 0.03, 0.05, "bronze")
+    ribbon(along_chord(side, 0.07, 0.12, 0.9, 32), 0.06, 0.02, 0.05, "glow", swell=0.01)
 
 
-def lobe(side):
+def lobe(side, crusted=True):
     """A cephalic fin rolled into a scroll, banded in bronze near the curl."""
     path = [(2.15, 6.6, 0.15), (2.4, 8.0, 0.0), (2.55, 9.4, -0.2), (2.5, 10.5, -0.55), (2.25, 11.2, -1.0), (1.9, 11.35, -1.45), (1.6, 11.0, -1.75), (1.55, 10.5, -1.75)]
     path = [(side * x, y, z) for x, y, z in path]
     sec = [(0.62 * math.cos(a), 0.22 * math.sin(a)) for a in np.linspace(0, TAU, 12, endpoint=False)]
     obj = cw.sweep(sec, path, "lacquer", up=(side, 0, 1), scale=lambda t: max(0.35, 1 - 0.6 * t), name="lobe")
     keep(obj)
+    for k in range(7 if crusted else 0):
+        t = random.uniform(0.0, 0.35)
+        i = int(t * (len(path) - 1))
+        px, py, pz = path[i]
+        barnacle(px + side * random.uniform(-0.3, 0.3), py, random.uniform(0.05, 0.12), surface=lambda a, b, pz=pz: pz + 0.15)
     for t, pos in ((0.45, path[3]), (0.6, path[4])):
         b = cw.ring(0.5 * (1 - 0.6 * t) + 0.04, cw.circle(0.06, 6), "bronze", segments=14, name="band")
         cw.place(b, at=pos, rot=(80, 0, side * (-10 - 40 * t)), scale=(1, 0.42, 1))
         keep(b)
+    return obj
 
 
-def eye(side):
-    x, y = side * 3.05, 6.3
-    z = top_z(x, y) - 0.05
-    tilt = (0, side * 62, 0)
-    keep(cw.place(cw.ring(0.34, cw.circle(0.07, 6), "bronze", segments=16, name="eye_ring"), at=(x, y, z), rot=tilt))
-    keep(cw.place(cw.lathe([(0, 0.12), (0.18, 0.09), (0.28, 0.0), (0.0, -0.05)], "glow", segments=12, name="eye"), at=(x, y, z), rot=tilt))
+def eye(side, quiet=()):
+    """A deep, glossy eye set under the brow: it holds the sky like still water. A faint amber ring wakes in it."""
+    x, y = side * (BROW_X + 0.35), BROW_Y - 0.15
+    z = top_z(x, y) - 0.12
+    tilt = (8, side * 58, 0)
+    ball = cw.lathe([(0, 0.26), (0.22, 0.22), (0.38, 0.11), (0.45, 0.0), (0.0, -0.1)], "lacquer", segments=18, name="eye")
+    keep(cw.place(ball, at=(x, y, z), rot=tilt))
+    quiet.append(ball)
+    keep(cw.place(cw.ring(0.3, cw.circle(0.035, 5), "glow", segments=18, name="iris"), at=(x, y, z + 0.0), rot=tilt, scale=(1, 1, 1)))
+    lid = cw.ring(0.47, [(0.1 * math.cos(a), 0.16 * math.sin(a)) for a in np.linspace(0, TAU, 7, endpoint=False)], "lacquer", segments=20, arc=(0.35, math.pi - 0.35), name="lid")
+    keep(cw.place(lid, at=(x, y, z + 0.05), rot=tilt))
 
 
-def belly():
+def belly(quiet):
     """Mouth slit and gill slits on the pale underside."""
-    ribbon([(-1.9, 7.25), (0.0, 7.35), (1.9, 7.25)], 0.16, -0.02, 0.06, "lacquer", surface=bot_z)
+    quiet.append(ribbon([(-1.9, 7.25), (0.0, 7.35), (1.9, 7.25)], 0.16, -0.02, 0.06, "lacquer", surface=bot_z))
     for side in (1, -1):
         for k in range(5):
             y = 3.6 - k * 0.75
-            ribbon([(side * 1.35, y), (side * 2.0, y - 0.2), (side * 2.5, y - 0.5)], 0.11, -0.02, 0.05, "lacquer", surface=bot_z)
+            quiet.append(ribbon([(side * 1.35, y), (side * 2.0, y - 0.2), (side * 2.5, y - 0.5)], 0.11, -0.02, 0.05, "lacquer", surface=bot_z))
+
+
+def barnacle(x, y, size, surface=top_z, mat="alabaster_dark"):
+    """A small worn cone with an open crown, pressed into the skin."""
+    r = size
+    profile = [(0.0, -0.05), (r, -0.05), (r * 0.8, r * 0.55), (r * 0.42, r * 0.7), (r * 0.3, r * 0.35)]
+    obj = cw.lathe(profile, mat, segments=5, name="barnacle")
+    return keep(cw.place(obj, at=(x, y, surface(x, y)), rot=(random.uniform(-12, 12), random.uniform(-12, 12), random.uniform(0, 60))))
+
+
+def barnacles():
+    """Crusted along the brow and the front of the head, scattered back over the shoulders and on the lobes' roots."""
+    for side in (1, -1):
+        for k in range(26):
+            a = random.uniform(-0.3, math.pi + 0.3)
+            d = random.uniform(0.5, 1.15)
+            x = side * (BROW_X + 0.35 + 0.9 * d * math.cos(a) * 1.1)
+            y = BROW_Y - 0.15 + 0.75 * d * math.sin(a) + 0.15
+            barnacle(x, y, random.uniform(0.07, 0.2), mat="alabaster" if k % 3 else "alabaster_dark")
+        for _ in range(16):
+            s = random.uniform(0.05, 0.3)
+            x = side * s * HALF
+            y = y_at(s, random.uniform(0.0, 0.12) ** 1.5)
+            barnacle(x, y, random.uniform(0.06, 0.16))
+        for _ in range(10):
+            x, y = side * random.uniform(0.8, 5.5), random.uniform(-1.0, 4.5)
+            barnacle(x, y, random.uniform(0.05, 0.12), mat="alabaster")
 
 
 def tail():
-    """A long whip: hide, bronze bands, a small dorsal fin at its root and a brass finial at the tip."""
-    count = 44
+    """A whip of hide with bronze bands, a small dorsal fin at its root and a brass finial at the tip."""
+    count = 32
     path = []
     for i in range(count + 1):
         t = i / count
         y = -8.6 - (TAIL - 8.6) * t
         path.append((0.0, y, 0.15 - 0.9 * t * t + 0.25 * math.sin(t * 2.6)))
     radius = lambda t: 0.06 + 0.78 * (1 - t) ** 1.6  # noqa: E731
-    keep(cw.sweep(cw.circle(1.0, 10, squash=0.8), path, "lacquer", scale=lambda t: radius(t), name="tail"))
-    for k in range(9):
-        t = 0.1 + k * 0.09
+    whip = keep(cw.sweep(cw.circle(1.0, 10, squash=0.8), path, "lacquer", scale=lambda t: radius(t), name="tail"))
+    for k in range(7):
+        t = 0.12 + k * 0.11
         i = int(t * count)
         x, y, z = path[i]
         r = radius(t) + 0.035
@@ -309,6 +334,7 @@ def tail():
     finial = cw.lathe([(0, 0.0), (0.12, 0.05), (0.16, 0.25), (0.1, 0.45), (0.13, 0.6), (0.05, 0.85), (0, 0.9)], "bronze", segments=10, name="finial")
     keep(cw.place(finial, at=(x, y + 0.05, z), rot=(90, 0, 0)))
     keep(cw.place(cw.lathe([(0, 0), (0.07, 0.03), (0.07, 0.12), (0, 0.16)], "glow", segments=8, name="spark"), at=(x, y - 0.32, z), rot=(90, 0, 0)))
+    return [whip, fin]
 
 
 def moss_lump(x, y, size, surface_z=None):
@@ -337,8 +363,8 @@ def shrine():
     """A tiny ruined shrine on the back: platform, steps, four columns of which two still stand, a fallen lintel."""
     z0 = top_z(0, SHRINE_Y) + 0.05
     top = z0 + 0.5
-    keep(cw.box((3.5, 3.3, 0.9), "alabaster_dark", at=(0, SHRINE_Y, z0 + 0.5 - 0.45), bevel_width=0.08, name="platform"))
-    keep(cw.box((1.5, 0.6, 0.3), "alabaster_dark", at=(0, SHRINE_Y + 1.85, z0 + 0.05), bevel_width=0.05, name="step"))
+    keep(cw.box((3.5, 3.3, 0.9), "alabaster_dark", at=(0, SHRINE_Y, z0 + 0.5 - 0.45), bevel_width=0.22, segments=3, name="platform"))
+    keep(cw.box((1.5, 0.6, 0.3), "alabaster_dark", at=(0, SHRINE_Y + 1.85, z0 + 0.05), bevel_width=0.12, segments=2, name="step"))
     heights = {(-1, 1): 2.35, (1, 1): 2.35, (-1, -1): 1.15, (1, -1): 0.55}
     for (sx, sy), h in heights.items():
         x, y = sx * 1.25, SHRINE_Y + sy * 1.15
@@ -350,7 +376,10 @@ def shrine():
             keep(cw.box((0.46, 0.46, 0.16), "alabaster", at=(x, y, top + h + 0.08), bevel_width=0.03, name="capital"))
         else:
             moss_lump(x, y, 0.22, surface_z=top + h)
-    keep(cw.box((3.1, 0.42, 0.34), "alabaster", at=(0, SHRINE_Y + 1.15, top + 2.35 + 0.33), bevel_width=0.04, name="lintel"))
+    keep(cw.box((3.1, 0.42, 0.34), "alabaster", at=(0, SHRINE_Y + 1.15, top + 2.35 + 0.33), bevel_width=0.1, segments=2, name="lintel"))
+    # Two lanterns hang from the lintel on short chains.
+    for sx in (-0.75, 0.75):
+        hanging_lantern(sx, SHRINE_Y + 1.15, top + 2.35 + 0.16, 0.7)
     fallen = cw.box((1.7, 0.4, 0.34), "alabaster", at=(0, 0, 0), bevel_width=0.04, name="fallen")
     keep(cw.place(fallen, at=(0.45, SHRINE_Y - 0.6, top + 0.2), rot=(8, -14, 28)))
     keep(cw.box((0.62, 0.5, 0.62), "alabaster", at=(0, SHRINE_Y - 0.15, top + 0.31), bevel_width=0.05, name="altar"))
@@ -372,6 +401,70 @@ def shrine():
             moss_lump(side * s * HALF, y_at(s, c), random.uniform(0.15, 0.3))
 
 
+def lantern_box(x, y, z, size=1.0, mat="bronze"):
+    """A small lantern: a domed cap, a cage of four posts round a glowing core, a footed base."""
+    core = cw.lathe([(0, 0), (0.1 * size, 0.02 * size), (0.13 * size, 0.16 * size), (0.1 * size, 0.3 * size), (0, 0.32 * size)], "glow", segments=8, name="lantern_core")
+    keep(cw.place(core, at=(x, y, z + 0.06 * size)))
+    keep(cw.place(cw.lathe([(0, 0.0), (0.2 * size, 0.0), (0.16 * size, 0.06 * size), (0, 0.07 * size)], mat, segments=8, name="lantern_base"), at=(x, y, z)))
+    cap = cw.lathe([(0, 0.0), (0.25 * size, 0.0), (0.22 * size, 0.05 * size), (0.1 * size, 0.17 * size), (0.03 * size, 0.24 * size), (0.0, 0.27 * size)], mat, segments=8, name="lantern_cap")
+    keep(cw.place(cap, at=(x, y, z + 0.38 * size)))
+    for k in range(4):
+        a = TAU * (k + 0.5) / 4
+        keep(cw.box((0.035 * size, 0.035 * size, 0.34 * size), mat, at=(x + 0.15 * size * math.cos(a), y + 0.15 * size * math.sin(a), z + 0.21 * size), name="lantern_post"))
+
+
+def hanging_lantern(x, y, z, drop):
+    keep(cw.box((0.03, 0.03, drop), "bronze", at=(x, y, z - drop / 2), name="chain"))
+    lantern_box(x, y, z - drop - 0.45, 1.1)
+
+
+def stone_lantern(x, y, lean=0.0):
+    """A squat stone lantern of the kind set along old harbour walls, its cap worn round and mossy."""
+    z = top_z(x, y) - 0.05
+    keep(cw.place(cw.lathe([(0, 0), (0.34, 0), (0.3, 0.12), (0.14, 0.2), (0.12, 0.8), (0.2, 0.86), (0, 0.88)], "alabaster_dark", segments=8, name="lantern_foot"), at=(x, y, z), rot=(lean, 0, 0)))
+    keep(cw.place(cw.box((0.44, 0.44, 0.38), "alabaster", at=(0, 0, 0), bevel_width=0.05, name="firebox"), at=(x, y, z + 1.08), rot=(lean, 0, 20)))
+    keep(cw.place(cw.lathe([(0, 0.18), (0.12, 0.16), (0.14, 0.0), (0, -0.02)], "glow", segments=8, name="flame"), at=(x, y, z + 0.98)))
+    roof = cw.lathe([(0, 0), (0.48, 0), (0.46, 0.08), (0.2, 0.26), (0.08, 0.34), (0.1, 0.42), (0, 0.46)], "alabaster", segments=8, name="lantern_roof")
+    keep(cw.place(roof, at=(x, y, z + 1.27), rot=(lean, 0, 22)))
+    moss_lump(x + 0.12, y, 0.18, surface_z=z + 1.5)
+
+
+def lanterns():
+    """Set on the back by people long ago: a pair of stone lanterns before the shrine, small bronze ones down the spine."""
+    stone_lantern(-2.55, 0.9, lean=4)
+    stone_lantern(2.45, 1.1, lean=-6)
+    for x, y in ((0.0, 4.6), (-1.7, -5.6), (1.6, -6.0)):
+        z = top_z(x, y)
+        keep(cw.box((0.06, 0.06, 0.9), "bronze", at=(x, y, z + 0.45), name="lantern_pole"))
+        keep(cw.box((0.5, 0.05, 0.05), "bronze", at=(x + 0.22, y, z + 0.88), name="lantern_arm"))
+        hanging_lantern(x + 0.44, y, z + 0.88, 0.12)
+
+
+def tone(obj, value):
+    """Writes the vertex tone channel, which the engine reads on this creature as how pale the hide is there."""
+    data = obj.data
+    attr = data.color_attributes["shade"]
+    colour = np.empty(len(data.vertices) * 4, dtype=np.float32)
+    attr.data.foreach_get("color", colour)
+    colour = colour.reshape(-1, 4)
+    co = np.empty(len(data.vertices) * 3, dtype=np.float32)
+    data.vertices.foreach_get("co", co)
+    world = np.array(obj.matrix_world)
+    co = co.reshape(-1, 3) @ world[:3, :3].T + world[:3, 3]
+    colour[:, 2] = value(co[:, 0], co[:, 1], co[:, 2]) if callable(value) else value
+    attr.data.foreach_set("color", colour.ravel())
+    data.update()
+
+
+def paleness(x, y, z):
+    """Dappled paler on the back, a pale old face, pale worn margins; the rest a soft slate."""
+    dapple = 0.5 + 0.25 * np.sin(x * 1.7 + np.sin(y * 0.9) * 2) * np.sin(y * 1.3 + np.cos(x * 0.6) * 2) + 0.25 * np.sin(x * 4.1 - y * 3.3)
+    face = np.clip((y - 4.2) / 3.2, 0, 1) * np.exp(-((x / 4.2) ** 2))
+    rim = np.clip((np.abs(x) / HALF - 0.6) * 2.0, 0, 1)
+    blotch = np.clip((np.sin(x * 0.45 + 1.3) * np.sin(y * 0.55 - 0.8) - 0.35) * 2.0, 0, 1)
+    return np.clip(0.18 + 0.32 * dapple * dapple + 0.55 * face + 0.25 * rim + 0.2 * blotch, 0, 1)
+
+
 def mottle(obj):
     """Darkens the occlusion channel into dapples on the back and spots on the belly."""
     data = obj.data
@@ -387,24 +480,54 @@ def mottle(obj):
     under = z < np.array([bot_z(a, b) + 0.02 for a, b in zip(x, y)])
     spots = np.clip((np.sin(x * 1.1 + 1.1) * np.sin(y * 1.4 - 0.4) * np.sin((x - y) * 0.7 + 2.0) - 0.55) * 2.5, 0, 1)
     rim = np.clip((np.abs(x) / HALF - 0.45) * 1.6, 0, 1)
-    colour[:, 0] *= np.where(under, (1 - 0.35 * spots) * (1 - 0.45 * rim), 0.84 + 0.16 * dapple)
+    colour[:, 0] *= np.where(under, (1 - 0.35 * spots) * (1 - 0.45 * rim), 0.9 + 0.1 * dapple)
     attr.data.foreach_set("color", colour.ravel())
     data.update()
 
 
-def main():
-    body = keep(hide())
+def ray():
+    quiet = []
+    skin = [keep(hide())]
     spine()
     for side in (1, -1):
         strings(side)
-        lobe(side)
-        eye(side)
-    belly()
-    tail()
+        skin.append(lobe(side))
+        eye(side, quiet)
+    belly(quiet)
+    barnacles()
+    skin += tail()
     shrine()
+    lanterns()
     cw.finish(parts, smooth_angle=40, ao_distance=3.0, ao_samples=40)
-    mottle(body)
-    cw.join(parts, "tide_ray")
+    mottle(skin[0])
+    for obj in skin:
+        tone(obj, paleness)
+    for obj in quiet:
+        tone(obj, 0.0)
+    return cw.join(parts, "tide_ray")
+
+
+def calf():
+    """Its young: the same soft body without a shrine, strings or barnacles, paler, its eye already old."""
+    quiet = []
+    skin = [keep(hide(22, 14))]
+    for side in (1, -1):
+        skin.append(lobe(side, crusted=False))
+        eye(side, quiet)
+    skin += tail()
+    cw.finish(parts, smooth_angle=40, ao_distance=3.0, ao_samples=16)
+    mottle(skin[0])
+    for obj in skin:
+        tone(obj, lambda x, y, z: np.clip(paleness(x, y, z) + 0.2, 0, 1))
+    for obj in quiet:
+        tone(obj, 0.0)
+    return cw.join(parts, "tide_calf")
+
+
+def main():
+    ray()
+    parts.clear()
+    calf()
     cw.export("r1-tide-ray")
 
 

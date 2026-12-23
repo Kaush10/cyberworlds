@@ -4,8 +4,9 @@ import { newHit, type Solids } from './solids';
 import type { GatePhase, RelayPhase } from './world';
 
 /**
- * The tide ray: a 38 m creature that sleeps under the harbour, wakes with the first relay and keeps the pilgrim company.
- * It owns only its own path. Everything it reacts to is read from `RaySense` each step.
+ * The tide ray: a 38 m creature asleep in the lagoon beside the astrolabe. The first relay wakes it, it rides the
+ * crossing beside the pilgrim, waits by the gate, and climbs into the sky when the gate opens.
+ * The game owns it and steps it on the fixed clock. Everything it reacts to is read from `RaySense`.
  */
 
 export interface RaySense {
@@ -15,19 +16,37 @@ export interface RaySense {
   gate: GatePhase;
 }
 
-/** Moments worth a sound or a splash. */
-export type RayEvent =
-  | { kind: 'stir'; at: Vec3 }
-  | { kind: 'breach'; at: Vec3; speed: number }
-  | { kind: 'splash'; at: Vec3; speed: number }
-  | { kind: 'call'; at: Vec3 };
+export type RayMoment = 'stir' | 'breach' | 'splash' | 'call';
+
+/** A moment worth a sound or a splash. `amount` in 0..1 is how big it is. */
+export interface RayEvent {
+  kind: 'ray';
+  moment: RayMoment;
+  at: Vec3;
+  amount: number;
+}
 
 export type RayMode = 'dormant' | 'waking' | 'swimming';
+
+/** Everything the renderer needs to draw it, and to blend between two steps. */
+export interface RayPose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  /** Wing phase in radians and stroke depth 0..1. */
+  beat: number;
+  stroke: number;
+}
 
 /** Closest the ray lets the craft come once awake, centre to centre. */
 export const RAY_KEEP_AWAY = 30;
 /** Height of the ray's centre while its back plates and shrine cut the surface. */
 export const RAY_CRUISE_Y = -0.6;
+/** Asleep it hovers this far down: the shrine's roof just under the surface, the body a shadow beneath. */
+export const RAY_SLEEP_Y = -4.2;
 /** Where it starts easing aside from the craft. */
 const YIELD = 50;
 
@@ -37,22 +56,45 @@ const KEEL = 2.6;
 /** Half the span with room to spare: stone never gets closer than this to the centre. */
 const STONE_CLEAR = 26;
 const STONE_HARD = 21;
-const DEN_REACH = 150;
+/** The den: metres out from the first relay toward what it reveals, then aside toward the sun, in open water. */
+const DEN = { out: 250, aside: 60 };
 const STIR_SECONDS = 0.8;
-const LEAP = { height: 23, run: 16, swing: 0.55, rise: 11.5 };
+/** The waking leap: apex, speed along the ground, depth it rises from, the offsets aside of the sightline it tries,
+ * and the directions it tries, as parts back toward the craft and out toward the sun. */
+const LEAP = {
+  height: 20,
+  run: 15,
+  rise: 10,
+  asides: [45, 20, 60, -25, -45],
+  ways: [
+    [0.7, 0.7],
+    [0.35, 0.95],
+    [0.95, 0.3],
+    [0, 1],
+  ],
+} as const;
 const TURN_ACCEL = 0.35;
 const CROSSING = 'crossing';
-/** The fastest it swims: enough to keep up with a craft the open crossing stream has flung along. */
-const MAX_SPEED = 140;
+const MAX_SPEED = 90;
 /** The slowest: a near-hover with lazy beats. */
 const IDLE_SPEED = 0.8;
-/** Offsets and lead in metres, the beside-or-ahead cycle in seconds, and speed allowances over the craft's own pace. */
-const ESCORT = { side: 44, abreast: 40, lead: 90, cycle: 30, near: 170, far: 260, top: 60, past: 18, surge: 40 };
-/** Lateral offsets tried in turn, as multiples of the preferred one. */
-const SIDES = [1, -1, 1.6, -1.6, 2.3, -2.3, 0];
-/** Between the gate's towers and the obelisks that flank its approach. */
-const GATE_CIRCLE = { radius: 135, speed: 13 };
-const SKY = { reach: 110, radius: 170, altitude: 150, speed: 21, climb: 6.5 };
+/**
+ * The ride: where it holds station on a craft carried along the crossing, in metres ahead of the craft and out to the
+ * sunny side; how fast the craft must go before it counts as riding; and how far off the crossing it still counts.
+ */
+const RIDE = { ahead: 34, aside: 22, pace: 12, reach: 70, call: 140 };
+/** While the craft dawdles near the crossing, it hovers ahead of it, its back just under the surface. */
+const WAIT = { ahead: 45, aside: 30, depth: -2.4 };
+/** Holding station: how hard it closes on its place, how fast it may close, and its strongest pull. */
+const STATION = { gain: 0.9, ride: 30, wait: 14, accel: 26, near: 150, far: 210 };
+/** The one leap of the ride: dive, surge, a long hang in the air, then back in. */
+const HOP = { after: 4, dip: 0.9, depthDip: -3.4, launch: 9.5, thrust: 15, glide: 0.6 };
+/** Its circle by the gate stays within this ring round the gate's centre. */
+const LOOP = { inner: 122, outer: 186 };
+const CHART_CELL = 20;
+/** Once the gate opens it circles high beyond it and a little toward the sun: from the crown where the last relay
+ * wakes it shows just over the gate's spires, and it is ahead of the pilgrim as they pass through. */
+const SKY = { beyond: 300, sunward: 110, radius: 120, altitude: 190, speed: 21, climb: 6.5, look: 90 };
 
 interface Leap {
   den: Vec3;
@@ -78,10 +120,30 @@ interface OnPath {
   /** Signed distance to the left of the path. */
   lateral: number;
   distance: number;
+  /** Unit direction of the segment it lies on. */
+  dx: number;
+  dz: number;
+}
+
+interface Goal {
+  speed: number;
+  y: number;
+  climb: number;
+  /** Hold the place in `station` instead of steering for `aim`. */
+  station: boolean;
+  /** The way to `aim` is known to be clear, so it need not feel its way. */
+  charted?: boolean;
+}
+
+interface Loop {
+  x: number;
+  z: number;
+  radius: number;
 }
 
 const heading = (dx: number, dz: number): number => Math.atan2(-dx, -dz);
 const approach = (value: number, target: number, step: number): number => value + clamp(target - value, -step, step);
+const newOnPath = (): OnPath => ({ s: 0, lateral: 0, distance: 0, dx: 0, dz: 0 });
 
 function makePath(points: readonly Vec3[]): Path {
   const at = [0];
@@ -106,6 +168,8 @@ function project(path: Path, x: number, z: number, out: OnPath): OnPath {
       out.s = path.at[i]! + len * t;
       // Left of travel when facing along (ex, ez) with +Y up is (ez, -ex).
       out.lateral = (cx * ez - cz * ex) / len;
+      out.dx = ex / len;
+      out.dz = ez / len;
     }
   }
   return out;
@@ -124,7 +188,12 @@ function pointAt(path: Path, s: number, lateral: number, out: Vec3): Vec3 {
   return out;
 }
 
-export class TideRay {
+/** The realm's tide ray, if it has the crossing such a creature keeps company along. */
+export function tideRayFor(realm: RealmDefinition, solids: Solids, state: Pick<RaySense, 'relays' | 'gate'>): TideRay | null {
+  return realm.streams.some((s) => s.id === CROSSING && typeof s.opens === 'number') ? new TideRay(realm, solids, state) : null;
+}
+
+export class TideRay implements RayPose {
   mode: RayMode = 'dormant';
   x = 0;
   y = 0;
@@ -137,11 +206,12 @@ export class TideRay {
   yawRate = 0;
   pitch = 0;
   roll = 0;
-  /** Wing phase in radians and stroke depth 0..1. */
   beat = 0;
   stroke = 0.04;
   /** 0..1 glow of its lines. */
   wake = 0;
+  /** The pose before the latest step, for drawing between steps. */
+  readonly last: RayPose;
 
   private clock = 0;
   private period = 11;
@@ -156,14 +226,32 @@ export class TideRay {
   private readonly denYaw: number;
   private readonly reveal: Vec3;
   private readonly crossing: Path;
+  private readonly sunX: number;
+  private readonly sunZ: number;
   private readonly sky: Vec3;
-  private direction = 1;
-  private side = 1;
-  private met = false;
+  private readonly loop: Loop;
+  /** The way to the gate, corner by corner, charted when it is first needed. */
+  private route: Vec3[] | null = null;
+  /** Seconds the craft has been riding the crossing with the ray beside it, or 0. */
+  private ride = 0;
+  private rested = 0;
+  /** Seconds into the ride's leap, or -1. */
+  private hop = -1;
+  private hopped = false;
+  private greeted = false;
   private launched = false;
-  private readonly onCraft: OnPath = { s: 0, lateral: 0, distance: 0 };
-  private readonly onRay: OnPath = { s: 0, lateral: 0, distance: 0 };
+  /** Height it rises to while something tall stands between it and its circle in the sky. */
+  private skyClimb = 0;
+  private readonly onCraft = newOnPath();
+  private readonly onRay = newOnPath();
   private readonly aim: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly slot: Vec3 = { x: 0, y: 0, z: 0 };
+  /** The place it holds beside the crossing, how fast that place moves, how hard it may close, and which way to face. */
+  private readonly station = { x: 0, z: 0, vx: 0, vz: 0, cap: 0, yaw: 0 };
+  private stationed = false;
+  /** Sideways slip left over from holding station, shed over a second or so once it steers again. */
+  private readonly drift = { x: 0, z: 0 };
+  private holding = false;
   private readonly hit = newHit();
   private readonly heave = spring(0);
 
@@ -177,38 +265,50 @@ export class TideRay {
     this.crossing = makePath(stream.path);
     const relay = realm.relays[this.opener]!;
     this.reveal = relay.reveal;
-    const ux = relay.at.x - this.reveal.x;
-    const uz = relay.at.z - this.reveal.z;
-    const u = Math.hypot(ux, uz);
-    const dx = this.reveal.x + (ux / u) * DEN_REACH;
-    const dz = this.reveal.z + (uz / u) * DEN_REACH;
-    this.den = { x: dx, y: realm.ground(dx, dz) + 1.5, z: dz };
-    this.denYaw = heading(ux, uz);
     const sun = Math.hypot(realm.sun.x, realm.sun.z);
-    this.sky = { x: realm.gate.at.x + (realm.sun.x / sun) * SKY.reach, y: SKY.altitude, z: realm.gate.at.z + (realm.sun.z / sun) * SKY.reach };
+    this.sunX = realm.sun.x / sun;
+    this.sunZ = realm.sun.z / sun;
+    const ux = this.reveal.x - relay.at.x;
+    const uz = this.reveal.z - relay.at.z;
+    const u = Math.hypot(ux, uz);
+    const sunny = (uz * this.sunX - ux * this.sunZ) / u >= 0 ? 1 : -1;
+    const dx = relay.at.x + (ux / u) * DEN.out + (uz / u) * sunny * DEN.aside;
+    const dz = relay.at.z + (uz / u) * DEN.out - (ux / u) * sunny * DEN.aside;
+    this.den = { x: dx, y: Math.max(RAY_SLEEP_Y, realm.ground(dx, dz) + KEEL), z: dz };
+    // Asleep it lies across the line from the relay, so the first look from the islet sees its whole span.
+    this.denYaw = heading(ux, uz) + Math.PI / 2;
+    const gate = realm.gate.at;
+    this.sky = {
+      x: gate.x - Math.sin(gate.yaw) * SKY.beyond + this.sunX * SKY.sunward,
+      y: SKY.altitude,
+      z: gate.z - Math.cos(gate.yaw) * SKY.beyond + this.sunZ * SKY.sunward,
+    };
+    this.loop = this.gateLoop();
+    this.last = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, beat: 0, stroke: 0 };
 
     if (state.relays[this.opener]!.phase === 'dormant') {
       Object.assign(this, { x: this.den.x, y: this.den.y, z: this.den.z, yaw: this.denYaw });
-      return;
-    }
-    // Resumed after the first relay: already awake and roaming.
-    this.mode = 'swimming';
-    this.wake = 1;
-    this.stroke = 0.5;
-    this.met = true;
-    const flying = state.gate !== 'sealed';
-    if (flying) {
-      this.launched = true;
-      Object.assign(this, { x: this.sky.x + SKY.radius, y: SKY.altitude, z: this.sky.z, yaw: 0, speed: SKY.speed });
     } else {
-      pointAt(this.crossing, this.crossing.length / 2, 0, this.aim);
-      Object.assign(this, { x: this.aim.x, y: RAY_CRUISE_Y, z: this.aim.z, yaw: 0, speed: 10 });
+      // Resumed after the first relay: already awake and roaming.
+      this.mode = 'swimming';
+      this.wake = 1;
+      this.stroke = 0.5;
+      this.greeted = true;
+      if (state.gate !== 'sealed') {
+        this.launched = true;
+        Object.assign(this, { x: this.sky.x + SKY.radius, y: SKY.altitude, z: this.sky.z, yaw: 0, speed: SKY.speed });
+      } else {
+        pointAt(this.crossing, this.crossing.length / 2, 0, this.aim);
+        Object.assign(this, { x: this.aim.x, y: RAY_CRUISE_Y, z: this.aim.z, yaw: 0, speed: 10 });
+      }
+      this.vx = -Math.sin(this.yaw) * this.speed;
+      this.vz = -Math.cos(this.yaw) * this.speed;
     }
-    this.vx = -Math.sin(this.yaw) * this.speed;
-    this.vz = -Math.cos(this.yaw) * this.speed;
+    this.remember();
   }
 
   step(sense: RaySense, dt: number, emit: (e: RayEvent) => void): void {
+    this.remember();
     const wasY = this.y;
     this.clock += dt;
     if (this.mode === 'dormant') {
@@ -227,46 +327,180 @@ export class TideRay {
     this.surface(wasY, emit);
   }
 
+  private remember(): void {
+    const p = this.last;
+    p.x = this.x;
+    p.y = this.y;
+    p.z = this.z;
+    p.yaw = this.yaw;
+    p.pitch = this.pitch;
+    p.roll = this.roll;
+    p.beat = this.beat;
+    p.stroke = this.stroke;
+  }
+
+  private say(moment: RayMoment, amount: number, emit: (e: RayEvent) => void): void {
+    emit({ kind: 'ray', moment, at: { x: this.x, y: this.y, z: this.z }, amount });
+  }
+
+  /**
+   * Where it waits by the gate: the roomiest small circle in the ring round the gate, favouring the side toward the
+   * sun, beyond the gate from the lagoon, where it rises from when the gate opens.
+   */
+  private gateLoop(): Loop {
+    const g = this.realm.gate.at;
+    let best: Loop = { x: g.x, z: g.z, radius: LOOP.outer };
+    let bestScore = -Infinity;
+    for (let a = 0; a < 360; a += 10) {
+      const ux = Math.cos((a * Math.PI) / 180);
+      const uz = Math.sin((a * Math.PI) / 180);
+      for (let r = LOOP.inner + 30; r <= LOOP.outer - 30; r += 5) {
+        for (let radius = 30; r - radius >= LOOP.inner && r + radius <= LOOP.outer; radius += 4) {
+          const cx = g.x + ux * r;
+          const cz = g.z + uz * r;
+          let room = Infinity;
+          for (let k = 0; k < 24 && room > 4; k++) {
+            const px = cx + Math.cos((k / 24) * 2 * Math.PI) * radius;
+            const pz = cz + Math.sin((k / 24) * 2 * Math.PI) * radius;
+            room = Math.min(room, this.stone(px, pz, RAY_CRUISE_Y) - STONE_CLEAR, RAY_CRUISE_Y - KEEL - 3 - this.realm.ground(px, pz));
+          }
+          const score = Math.min(room, 25) + radius * 0.5 + 8 * (ux * this.sunX + uz * this.sunZ);
+          if (room > 4 && score > bestScore) {
+            bestScore = score;
+            best = { x: cx, z: cz, radius };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  private navigable(x: number, z: number): boolean {
+    return this.realm.ground(x, z) < RAY_CRUISE_Y - KEEL - 4 && this.solids.nearest(x, RAY_CRUISE_Y, z, 60, this.hit).distance > STONE_CLEAR + 14;
+  }
+
+  private clearLine(a: Vec3, b: Vec3): boolean {
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 8);
+    for (let i = 1; i < n; i++) if (!this.navigable(lerp(a.x, b.x, i / n), lerp(a.z, b.z, i / n))) return false;
+    return true;
+  }
+
+  /**
+   * A way through open water from where it is to `to`: a breadth-first search on a coarse grid over the realm, pulled
+   * tight to its corners. Empty when the straight line is clear or there is no way.
+   */
+  private chart(to: Vec3): Vec3[] {
+    const from: Vec3 = { x: this.x, y: 0, z: this.z };
+    if (this.clearLine(from, to)) return [];
+    const half = this.realm.bounds.soft;
+    const n = Math.ceil((2 * half) / CHART_CELL);
+    const cell = (x: number, z: number) => clamp(Math.round((z + half) / CHART_CELL), 0, n - 1) * n + clamp(Math.round((x + half) / CHART_CELL), 0, n - 1);
+    const centre = (i: number): Vec3 => ({ x: (i % n) * CHART_CELL - half, y: 0, z: Math.floor(i / n) * CHART_CELL - half });
+    const open = new Int8Array(n * n);
+    const isOpen = (i: number): boolean => {
+      // Close round where it starts, any water will do: it may already be nearer stone than a chart would go.
+      const c = centre(i);
+      if (open[i] === 0) open[i] = this.navigable(c.x, c.z) || Math.hypot(c.x - from.x, c.z - from.z) < 60 ? 1 : -1;
+      return open[i] === 1;
+    };
+    const came = new Int32Array(n * n).fill(-1);
+    const start = cell(from.x, from.z);
+    const goal = cell(to.x, to.z);
+    came[start] = start;
+    const queue = [start];
+    for (let head = 0; head < queue.length && came[goal]! < 0; head++) {
+      const c = queue[head]!;
+      const cx = c % n;
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = cx + dx;
+          const next = c + dz * n + dx;
+          if (nx < 0 || nx >= n || next < 0 || next >= n * n || came[next]! >= 0 || !(next === goal || isOpen(next))) continue;
+          came[next] = c;
+          queue.push(next);
+        }
+      }
+    }
+    if (came[goal]! < 0) return [];
+    const cells: Vec3[] = [to];
+    for (let c = came[goal]!; c !== start; c = came[c]!) cells.push(centre(c));
+    cells.push(from);
+    cells.reverse();
+    // Pull the string: from each corner, run straight to the furthest one in clear sight.
+    const corners: Vec3[] = [];
+    for (let i = 0; i < cells.length - 1; ) {
+      let j = cells.length - 1;
+      while (j > i + 1 && !this.clearLine(cells[i]!, cells[j]!)) j--;
+      corners.push(cells[j]!);
+      i = j;
+    }
+    return corners;
+  }
+
   private wakeUp(craft: Vec3, emit: (e: RayEvent) => void): void {
     const ux = craft.x - this.reveal.x;
     const uz = craft.z - this.reveal.z;
     const u = Math.max(Math.hypot(ux, uz), 1);
-    // Breach on the sightline between the craft and what the camera turns to, well short of the craft.
-    let reach = clamp(u - 260, DEN_REACH + 45, DEN_REACH + 90);
-    const exit = { x: 0, y: 0, z: 0 };
-    for (; reach > DEN_REACH + 20; reach -= 5) {
-      exit.x = this.reveal.x + (ux / u) * reach;
-      exit.z = this.reveal.z + (uz / u) * reach;
-      if (this.openWater(exit.x, exit.z)) break;
-    }
-    // Leap toward the craft, swung aside so the arc reads across the view: toward the crossing if it lands in open water.
+    // Breach on the sightline from the craft to what the camera turns to, well short of the craft and off to the
+    // sunny side of the line, so it never stands in front of the astrolabe.
+    const lx = uz / u;
+    const lz = -ux / u;
+    const sunny = lx * this.sunX + lz * this.sunZ >= 0 ? 1 : -1;
     const vy = Math.sqrt(2 * GRAVITY * LEAP.height);
     const range = (LEAP.run * 2 * vy) / GRAVITY + 30;
-    const start = this.crossing.points[0]!;
-    const toward = heading(ux, uz);
-    const preferred = wrapAngle(heading(start.x - exit.x, start.z - exit.z) - toward) >= 0 ? 1 : -1;
-    const lands = (side: number) =>
-      this.openWater(exit.x - Math.sin(toward + side * LEAP.swing) * range, exit.z - Math.cos(toward + side * LEAP.swing) * range);
-    const side = lands(preferred) ? preferred : lands(-preferred) ? -preferred : 0;
-    const yaw = toward + side * LEAP.swing;
-    const run = clamp(Math.hypot(exit.x - this.den.x, exit.z - this.den.z) / 20, 3, 8);
-    this.leap = {
-      den: { ...this.den },
-      exit,
-      dx: -Math.sin(yaw),
-      dz: -Math.cos(yaw),
-      run,
-      flight: (2 * vy) / GRAVITY,
-      rise: vy,
-      side: side || 1,
-    };
+    const apex = (LEAP.run * vy) / GRAVITY;
+    // Open water to come up in and land in, with the whole leap in plain sight from the craft: the islets' towers
+    // stand close enough to hide all of it.
+    const eye = { x: craft.x + (ux / u) * 17, y: 3, z: craft.z + (uz / u) * 17 };
+    const exit = { x: 0, y: 0, z: 0 };
+    let dx = 0;
+    let dz = 0;
+    let found = false;
+    for (let pass = 0; pass < 2 && !found; pass++) {
+      for (const aside of LEAP.asides) {
+        let reach = clamp(245, 190, u - 170);
+        for (let tries = 0; tries < 12 && !found; tries++, reach += tries % 2 ? 8 * tries : -8 * tries) {
+          exit.x = this.reveal.x + (ux / u) * reach + lx * sunny * aside;
+          exit.z = this.reveal.z + (uz / u) * reach + lz * sunny * aside;
+          if (!this.openWater(exit.x, exit.z) || (pass === 0 && !this.inSight(eye, exit.x, 2, exit.z))) continue;
+          // Leap back toward the craft and out toward the sun, so it shows its back and its whole span as it rises
+          // and comes down near the crossing, where it will wait.
+          for (const [back, out] of LEAP.ways) {
+            dx = (ux / u) * back + lx * sunny * out;
+            dz = (uz / u) * back + lz * sunny * out;
+            const d = Math.hypot(dx, dz);
+            dx /= d;
+            dz /= d;
+            if (!this.openWater(exit.x + dx * range, exit.z + dz * range)) continue;
+            if (pass === 0 && !this.inSight(eye, exit.x + dx * apex, LEAP.height, exit.z + dz * apex)) continue;
+            found = true;
+            break;
+          }
+        }
+        if (found) break;
+      }
+    }
+    const side = wrapAngle(heading(dx, dz) - heading(ux, uz)) >= 0 ? 1 : -1;
+    const run = clamp(Math.hypot(exit.x - this.den.x, exit.z - this.den.z) / 20, 2.2, 3.2);
+    this.leap = { den: { ...this.den }, exit, dx, dz, run, flight: (2 * vy) / GRAVITY, rise: vy, side };
     this.mode = 'waking';
     this.clock = 0;
-    emit({ kind: 'stir', at: { x: this.x, y: this.y, z: this.z } });
+    this.say('stir', 0.6, emit);
   }
 
   private roomy(at: Vec3): boolean {
-    return this.realm.ground(at.x, at.z) < RAY_CRUISE_Y - KEEL - 3 && this.solids.nearest(at.x, 0, at.z, 60, this.hit).distance > STONE_CLEAR + 10;
+    return this.realm.ground(at.x, at.z) < RAY_CRUISE_Y - KEEL - 3 && this.stone(at.x, at.z, RAY_CRUISE_Y) > STONE_CLEAR + 10;
+  }
+
+  /** Whether nothing solid stands between an eye and a point. */
+  private inSight(eye: Vec3, x: number, y: number, z: number): boolean {
+    const d = Math.hypot(x - eye.x, z - eye.z);
+    // The camera tucks in past whatever stands right beside it, so only what stands further out can hide the view.
+    for (let k = 20; k < d; k += 5) {
+      const t = k / d;
+      if (this.solids.nearest(lerp(eye.x, x, t), lerp(eye.y, y, t), lerp(eye.z, z, t), 10, this.hit).distance < 3) return false;
+    }
+    return true;
   }
 
   private openWater(x: number, z: number): boolean {
@@ -280,7 +514,7 @@ export class TideRay {
     return true;
   }
 
-  /** The scripted wake: stir on the floor, run along the bottom, then one ballistic leap. */
+  /** The scripted wake: stir, sink and run along the bottom, then one slow ballistic leap. */
   private followLeap(dt: number): void {
     const l = this.leap!;
     const t = this.clock - STIR_SECONDS;
@@ -295,7 +529,7 @@ export class TideRay {
       const bz = l.exit.z - (l.dz * vh * l.run) / 4;
       x = (1 - w) * (1 - w) * l.den.x + 2 * (1 - w) * w * bx + w * w * l.exit.x;
       z = (1 - w) * (1 - w) * l.den.z + 2 * (1 - w) * w * bz + w * w * l.exit.z;
-      // Ease up off the floor, then accelerate steadily to the leap's vertical speed at the surface.
+      // Ease down off its resting depth, then accelerate steadily to the leap's vertical speed at the surface.
       const accel = (l.rise * l.rise) / (2 * LEAP.rise);
       const kick = l.run - l.rise / accel;
       y = t < kick ? lerp(l.den.y, -LEAP.rise, smoothstep(0, kick, Math.max(t, 0))) : -LEAP.rise + 0.5 * accel * (t - kick) ** 2;
@@ -304,7 +538,7 @@ export class TideRay {
       x = l.exit.x + l.dx * vh * f;
       z = l.exit.z + l.dz * vh * f;
       y = l.rise * f - 0.5 * GRAVITY * f * f;
-      this.roll = 0.32 * l.side * Math.sin((Math.PI * clamp(f / l.flight, 0, 1)));
+      this.roll = 0.32 * l.side * Math.sin(Math.PI * clamp(f / l.flight, 0, 1));
     }
     x += this.shove.x;
     z += this.shove.z;
@@ -315,7 +549,8 @@ export class TideRay {
     this.y = y;
     this.z = z;
     const flat = Math.hypot(this.vx, this.vz);
-    this.yaw = lerpAngle(this.denYaw, heading(this.vx, this.vz), smoothstep(0.5, 14, flat));
+    const want = lerpAngle(this.denYaw, heading(this.vx, this.vz), smoothstep(0.5, 14, flat));
+    this.yaw = wrapAngle(this.yaw + clamp(wrapAngle(want - this.yaw), -0.8 * dt, 0.8 * dt));
     this.pitch = t > 0 ? Math.atan2(this.vy, Math.max(flat, 1)) * smoothstep(0, 1.5, t) : 0;
     this.speed = flat;
     if (t >= l.run + l.flight) {
@@ -327,40 +562,143 @@ export class TideRay {
   }
 
   private swim(sense: RaySense, dt: number, emit: (e: RayEvent) => void): void {
-    const target = this.goal(sense, emit);
+    const target = this.goal(sense, dt, emit);
+    if (target.station) this.keepStation(dt);
+    else this.steer(sense.craft, target, dt);
+    this.holding = target.station;
+    if (this.hop >= 0) this.leapOnTheRide(dt);
+    else this.holdDepth(target, dt);
+    this.keepOffShallows();
+    this.pitch = damp(this.pitch, Math.atan2(this.vy, Math.max(this.speed, 4)) * 0.85, 1.6, dt);
+    this.roll = damp(this.roll, clamp(this.yawRate * this.speed * 0.09, -0.5, 0.5), 1.2, dt);
+  }
+
+  /** Swims for `aim`: a heavy body that turns on a rate, slows to turn and feels its way past stone and shallows. */
+  private steer(craft: Vec3, target: Goal, dt: number): void {
     let off = wrapAngle(heading(this.aim.x - this.x, this.aim.z - this.z) - this.yaw);
     // Turning about: commit to the way it is already turning rather than dithering.
     if (Math.abs(off) > 2.4 && this.yawRate * off < 0) off = Math.sign(this.yawRate) * (2 * Math.PI - Math.abs(off));
-    const ahead = this.danger(this.yaw);
-    // Slow, it pivots gently; fast, it holds a wide banked curve so it can follow the stream's bends.
+    // On a charted way it trusts the chart, and only shies from stone it is already close to.
+    const feel = !target.charted;
+    const ahead = feel ? this.danger(this.yaw) : 0;
+    // Slow, it pivots gently; fast, it holds a wide banked curve.
     const maxTurn = this.y > 2 ? clamp(3.4 / this.speed, 0.1, 0.25) : clamp(Math.max(8 / this.speed, this.speed / 140), 0.2, 0.55);
-    const turn = clamp(off * 0.55 + this.avoid(sense.craft, ahead), -maxTurn, maxTurn);
+    const turn = clamp(off * 0.55 + this.avoid(craft, ahead, feel), -maxTurn, maxTurn);
     this.yawRate = approach(this.yawRate, turn, TURN_ACCEL * dt);
     this.yaw = wrapAngle(this.yaw + this.yawRate * dt);
-    // A heavy body slows to turn and to feel its way past stone and shallows.
     const want = clamp(target.speed, IDLE_SPEED, MAX_SPEED) * lerp(0.06, 1, smoothstep(0.3, 0.95, Math.cos(off))) * (1 - 0.85 * ahead);
-    const surge = want > this.speed ? lerp(2.2, 30, smoothstep(5, 50, want - this.speed)) : 0;
+    const surge = want > this.speed ? lerp(2.2, 22, smoothstep(3, 30, want - this.speed)) : 0;
     this.speed = approach(this.speed, Math.max(want, IDLE_SPEED), (surge > 0 ? surge : lerp(4.5, 12, ahead)) * dt);
-    this.effort = smoothstep(2.2, 30, surge);
-    this.vx = -Math.sin(this.yaw) * this.speed;
-    this.vz = -Math.cos(this.yaw) * this.speed;
+    this.effort = smoothstep(2.2, 22, surge);
+    if (this.holding) {
+      this.drift.x = this.vx + Math.sin(this.yaw) * this.speed;
+      this.drift.z = this.vz + Math.cos(this.yaw) * this.speed;
+    }
+    const shed = Math.exp(-2 * dt);
+    this.drift.x *= shed;
+    this.drift.z *= shed;
+    this.vx = -Math.sin(this.yaw) * this.speed + this.drift.x;
+    this.vz = -Math.cos(this.yaw) * this.speed + this.drift.z;
     this.x += this.vx * dt;
     this.z += this.vz * dt;
+  }
 
-    const goalY = Math.max(target.y, this.realm.ground(this.x, this.z) + KEEL + 1);
+  /**
+   * Holds the place in `station` as a body with bounded thrust: it matches the place's own motion, closes the gap on
+   * a spring, and leans away from stone and shallows. It faces the way it moves, or downstream when it barely moves.
+   */
+  private keepStation(dt: number): void {
+    const st = this.station;
+    const ex = st.x - this.x;
+    const ez = st.z - this.z;
+    const k = Math.min(STATION.gain, st.cap / Math.max(Math.hypot(ex, ez), 1e-6));
+    let tx = st.vx + ex * k;
+    let tz = st.vz + ez * k;
+    const clear = STONE_CLEAR + 12;
+    const d = this.stone(this.x, this.z, this.y);
+    if (d < clear) {
+      const flat = Math.max(Math.hypot(this.hit.nx, this.hit.nz), 1e-3);
+      tx += (this.hit.nx / flat) * (clear - d) * 1.5;
+      tz += (this.hit.nz / flat) * (clear - d) * 1.5;
+    }
+    const g = this.realm.ground;
+    const shoal = g(this.x, this.z) - (RAY_CRUISE_Y - KEEL - 4);
+    if (shoal > 0) {
+      const gx = g(this.x + 3, this.z) - g(this.x - 3, this.z);
+      const gz = g(this.x, this.z + 3) - g(this.x, this.z - 3);
+      const slope = Math.max(Math.hypot(gx, gz), 1e-3);
+      tx -= (gx / slope) * shoal * 3;
+      tz -= (gz / slope) * shoal * 3;
+    }
+    const ax = tx - this.vx;
+    const az = tz - this.vz;
+    const a = Math.hypot(ax, az);
+    const reach = Math.min(1, (STATION.accel * dt) / Math.max(a, 1e-6));
+    this.vx += ax * reach;
+    this.vz += az * reach;
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    this.speed = Math.hypot(this.vx, this.vz);
+    this.effort = smoothstep(2, 14, a);
+    const want = lerpAngle(st.yaw, heading(this.vx, this.vz), smoothstep(2, 8, this.speed));
+    this.yawRate = approach(this.yawRate, clamp(wrapAngle(want - this.yaw) * 1.6, -0.8, 0.8), 2 * dt);
+    this.yaw = wrapAngle(this.yaw + this.yawRate * dt);
+  }
+
+  private holdDepth(target: Goal, dt: number): void {
+    if (this.y < 0 && this.vy < -3) {
+      // Still plunging from a leap: the water takes its fall before it holds any depth.
+      const room = Math.max(this.y - this.realm.ground(this.x, this.z) - KEEL - 1, 0.5);
+      this.vy = approach(this.vy, 0, Math.max(10, (this.vy * this.vy) / (2 * room)) * dt);
+      this.y += this.vy * dt;
+      return;
+    }
+    // It reads the floor a second or two ahead, so it rises over a shoal before it reaches it.
+    const g = this.realm.ground;
+    const fx = this.vx * 1.2;
+    const fz = this.vz * 1.2;
+    const floor = Math.max(g(this.x, this.z), g(this.x + fx, this.z + fz), g(this.x + 2 * fx, this.z + 2 * fz));
+    const goalY = Math.max(target.y, floor + KEEL + 1.5);
     if (target.y < 0) {
       this.heave.value = this.y;
       this.heave.velocity = this.vy;
-      stepSpring(this.heave, goalY, 0.75, dt);
+      // Beside the craft it answers briskly; roaming, it lets the water carry it up and down slowly.
+      stepSpring(this.heave, goalY, target.station ? 1.5 : 0.75, dt);
       this.y = this.heave.value;
       this.vy = this.heave.velocity;
     } else {
       this.vy = damp(this.vy, clamp((goalY - this.y) * 0.45, -4, target.climb), this.y < 0 ? 1.5 : 0.9, dt);
       this.y += this.vy * dt;
     }
-    this.keepOffShallows();
-    this.pitch = damp(this.pitch, Math.atan2(this.vy, Math.max(this.speed, 4)) * 0.85, 1.6, dt);
-    this.roll = damp(this.roll, clamp(this.yawRate * this.speed * 0.09, -0.5, 0.5), 1.2, dt);
+  }
+
+  /** Dips, surges up through the surface, hangs on spread wings beside the craft, and slides back in. */
+  private leapOnTheRide(dt: number): void {
+    const was = this.hop;
+    this.hop += dt;
+    if (this.hop < HOP.dip) {
+      this.heave.value = this.y;
+      this.heave.velocity = this.vy;
+      stepSpring(this.heave, HOP.depthDip, 2.6, dt);
+      this.y = this.heave.value;
+      this.vy = this.heave.velocity;
+      return;
+    }
+    if (this.y < 0 && (this.vy > 0 || was < HOP.dip + 0.05) && this.y > -6 && this.vy < HOP.launch) {
+      // Under water, still on the way up.
+      this.vy = approach(this.vy, HOP.launch, HOP.thrust * dt);
+    } else if (this.y >= 0) {
+      this.vy -= GRAVITY * HOP.glide * dt;
+    } else {
+      // Back in: the water takes its fall, then it settles to cruise.
+      this.vy = approach(this.vy, 0, 14 * dt);
+      if (this.vy > -0.5) {
+        this.hop = -1;
+        this.heave.value = this.y;
+        this.heave.velocity = this.vy;
+      }
+    }
+    this.y += this.vy * dt;
   }
 
   /** Water too shallow for the body pushes it downhill, never up onto the beach. */
@@ -380,22 +718,37 @@ export class TideRay {
   }
 
   /** Where it wants to be: beside the craft on the crossing, round the gate, or circling in the sky. */
-  private goal(s: RaySense, emit: (e: RayEvent) => void): { speed: number; y: number; climb: number } {
+  private goal(s: RaySense, dt: number, emit: (e: RayEvent) => void): Goal {
     if (s.gate !== 'sealed') {
       if (!this.launched) {
         this.launched = true;
-        emit({ kind: 'call', at: { x: this.x, y: this.y, z: this.z } });
+        this.say('call', 1, emit);
       }
       this.circle(this.sky.x, this.sky.z, SKY.radius);
-      return { speed: SKY.speed, y: SKY.altitude + 10 * Math.sin(s.time * 0.13), climb: SKY.climb };
+      // Over anything tall in its way, rather than round it: it rises until the way ahead is open sky.
+      const fx = this.aim.x - this.x;
+      const fz = this.aim.z - this.z;
+      const f = Math.max(Math.hypot(fx, fz), 1);
+      const ahead = this.solids.nearest(this.x + (fx / f) * SKY.look, this.y, this.z + (fz / f) * SKY.look, SKY.look, this.hit).distance;
+      this.skyClimb = ahead < SKY.look ? Math.max(this.skyClimb, this.y + SKY.look - ahead + 20) : damp(this.skyClimb, 0, 0.05, dt);
+      const blocked = 1 - smoothstep(30, SKY.look, ahead);
+      return { speed: lerp(SKY.speed, 6, blocked), y: Math.max(SKY.altitude + 10 * Math.sin(s.time * 0.13), this.skyClimb), climb: lerp(SKY.climb, 12, blocked), station: false };
     }
-    if (s.relays.every((r) => r.phase !== 'dormant')) {
-      const { x, z } = this.realm.gate.at;
-      this.circle(x, z, GATE_CIRCLE.radius);
-      const far = Math.hypot(this.x - x, this.z - z) - GATE_CIRCLE.radius;
-      return { speed: GATE_CIRCLE.speed + clamp((far - 40) * 0.1, 0, 12), y: this.cruiseDepth(s.time), climb: 3 };
+    // A second relay sends it on to wait by the gate.
+    if (s.relays.filter((r) => r.phase !== 'dormant').length >= 2) {
+      const { x, z, radius } = this.loop;
+      this.circle(x, z, radius);
+      // The way there goes round the islets; it follows the charted corners until the circle is in clear sight.
+      this.route ??= this.chart(this.aim);
+      while (this.route.length > 0 && Math.hypot(this.route[0]!.x - this.x, this.route[0]!.z - this.z) < 45) this.route.shift();
+      if (this.route.length > 0) {
+        this.aim.x = this.route[0]!.x;
+        this.aim.z = this.route[0]!.z;
+      }
+      const far = Math.hypot(this.x - x, this.z - z) - radius;
+      return { speed: 13 + clamp((far - 40) * 0.1, 0, 17), y: this.cruiseDepth(s.time), climb: 3, station: false, charted: this.route.length > 0 || Math.abs(far) < 30 };
     }
-    return this.escort(s, emit);
+    return this.escort(s, dt, emit);
   }
 
   private circle(cx: number, cz: number, radius: number): void {
@@ -409,58 +762,83 @@ export class TideRay {
     return RAY_CRUISE_Y - 6 * smoothstep(0.55, 0.95, Math.sin(time * ((2 * Math.PI) / 37) + 1));
   }
 
-  private escort(s: RaySense, emit: (e: RayEvent) => void): { speed: number; y: number; climb: number } {
+  /**
+   * On the crossing: three-quarters ahead of a craft the current carries, on the side the sun lights, close enough
+   * to fill a third of the view. Beside a craft that dawdles near the crossing, it hovers ahead; far off, it patrols.
+   */
+  private escort(s: RaySense, dt: number, emit: (e: RayEvent) => void): Goal {
     const path = this.crossing;
     const c = s.craft;
     const onCraft = project(path, c.x, c.z, this.onCraft);
-    const onRay = project(path, this.x, this.z, this.onRay);
-    const near = 1 - smoothstep(ESCORT.near, ESCORT.far, onCraft.distance);
-    let i = 0;
-    while (i + 2 < path.points.length && path.at[i + 1]! < onCraft.s) i++;
-    const a = path.points[i]!;
-    const b = path.points[i + 1]!;
-    const pace = (c.vx * (b.x - a.x) + c.vz * (b.z - a.z)) / (path.at[i + 1]! - path.at[i]!);
-    // Under way it alternates between swimming beside the craft and leading it; for a craft at rest it waits ahead.
-    const cycle = smoothstep(-0.35, 0.35, Math.sin((s.time * 2 * Math.PI) / ESCORT.cycle));
-    const ahead = Math.max(cycle, 1 - smoothstep(4, 12, pace));
-    const patrol = path.length * (0.5 - 0.5 * Math.cos((s.time * 2 * Math.PI * 9) / (2 * path.length)));
-    const lead = clamp(onCraft.s + lerp(ESCORT.abreast, ESCORT.lead, ahead), 0, path.length) - onCraft.s;
-    const sTarget = lerp(patrol, onCraft.s + lead, near);
-    // Wherever the lead runs out at the stream's ends, stand off to the side instead.
-    const offset = Math.max(lerp(ESCORT.side, 34, ahead), Math.sqrt(Math.max(0, ESCORT.side ** 2 - lead * lead)));
-
-    const gap = sTarget - onRay.s;
-    // Overshot, it turns back to a craft at rest; ahead of a craft under way it idles and lets it come up.
-    if (this.direction > 0 && gap < (pace > 8 ? -150 : -120)) this.direction = -1;
-    else if (this.direction < 0 && gap > -20) this.direction = 1;
-    // Keep to this side of the craft while there is room, else the other side, further out if need be.
-    // Fast, it aims further along so it leans into bends early.
-    const along = onRay.s + this.direction * Math.max(50, 1.3 * this.speed);
-    for (const k of SIDES) {
-      pointAt(path, along, near * clamp(onCraft.lateral + this.side * offset * k, -110, 110), this.aim);
-      if (this.roomy(this.aim)) {
-        if (k < 0) this.side = -this.side;
-        break;
-      }
+    const pace = c.vx * onCraft.dx + c.vz * onCraft.dz;
+    const riding = onCraft.distance < RIDE.reach && Math.abs(pace) > RIDE.pace && onCraft.s < path.length - 10;
+    const way = pace >= 0 ? 1 : -1;
+    // Left of travel along the path, flipped toward the sun.
+    const sunny = way * (onCraft.dz * this.sunX - onCraft.dx * this.sunZ) >= 0 ? 1 : -1;
+    if (riding) {
+      this.rested = 0;
+      this.ride += dt;
+    } else if ((this.rested += dt) > 5) {
+      this.ride = 0;
+      this.hopped = false;
     }
-    // It keeps the craft's pace however the stream speeds it; far behind, it runs deep and fast to come up beside it again.
-    const behind = smoothstep(100, 250, gap * this.direction);
-    const speed = Math.min(near * pace * this.direction + clamp(0.25 * gap * this.direction, -15, 40) + 9 * (1 - near), Math.max(ESCORT.top, pace + lerp(ESCORT.past, ESCORT.surge, behind)));
+    this.stationed = onCraft.distance < (this.stationed ? STATION.far : STATION.near);
 
-    if (!this.met && Math.hypot(c.x - this.x, c.z - this.z) < 130) {
-      this.met = true;
-      emit({ kind: 'call', at: { x: this.x, y: this.y, z: this.z } });
+    if (!this.stationed) {
+      const patrol = path.length * (0.5 - 0.5 * Math.cos((s.time * 2 * Math.PI * 9) / (2 * path.length)));
+      pointAt(path, patrol, 0, this.aim);
+      return { speed: 9, y: this.cruiseDepth(s.time), climb: 3, station: false };
     }
-    return { speed, y: lerp(this.cruiseDepth(s.time), -9, behind), climb: 3 };
+    const sPlace = clamp(onCraft.s + way * (riding ? RIDE.ahead : WAIT.ahead), 20, path.length - 20);
+    const lateral = this.pickSide(sPlace, riding ? onCraft.lateral : 0, way * sunny, riding ? RIDE.aside : WAIT.aside);
+    const st = this.station;
+    pointAt(path, sPlace, lateral, this.slot);
+    st.x = this.slot.x;
+    st.z = this.slot.z;
+    // The place moves with the craft's progress along the path, turning with the path where it lies.
+    const onSlot = project(path, st.x, st.z, this.onRay);
+    const moving = riding && sPlace > 20 && sPlace < path.length - 20 ? pace : 0;
+    st.vx = onSlot.dx * moving;
+    st.vz = onSlot.dz * moving;
+    st.cap = riding ? STATION.ride : STATION.wait;
+    st.yaw = heading(onSlot.dx * way, onSlot.dz * way);
+    const off = Math.hypot(st.x - this.x, st.z - this.z);
+    if (!riding) return { speed: 0, y: WAIT.depth, climb: 3, station: true };
+
+    // Far off its place it runs deep and fast; once it holds it, it rides with its back out of the water.
+    const placed = 1 - smoothstep(18, 50, off);
+    if (!this.greeted && Math.hypot(c.x - this.x, c.z - this.z) < RIDE.call) {
+      this.greeted = true;
+      this.say('call', 1, emit);
+    }
+    this.considerLeap(onCraft.s, placed);
+    return { speed: 0, y: lerp(-5, RAY_CRUISE_Y, placed), climb: 3, station: true };
+  }
+
+  /** The lateral offset for a slot `aside` metres out on side `side`, or nearer, or across, wherever there is room. */
+  private pickSide(s: number, base: number, side: number, aside: number): number {
+    for (const k of [1, 0.75, 1.35, -1, -1.35]) {
+      const lateral = clamp(base, -15, 15) + side * aside * k;
+      if (this.roomy(pointAt(this.crossing, s, lateral, this.slot))) return lateral;
+    }
+    return clamp(base, -15, 15) + side * aside;
+  }
+
+  /** The ride's one leap: mid-crossing, once it holds its place, with clear water ahead. */
+  private considerLeap(s: number, placed: number): void {
+    const mid = s > 220 && s < this.crossing.length - 260;
+    if (this.hopped || this.hop >= 0 || !mid || this.ride < HOP.after || placed < 0.9 || this.y < -1.5 || this.danger(this.yaw) > 0.02) return;
+    this.hopped = true;
+    this.hop = 0;
   }
 
   /** Turn bias away from shallows, stone and the craft, from probes ahead and to either side. */
-  private avoid(craft: Vec3, ahead: number): number {
-    const left = this.danger(this.yaw + 0.6);
-    const right = this.danger(this.yaw - 0.6);
+  private avoid(craft: Vec3, ahead: number, feel: boolean): number {
+    const left = feel ? this.danger(this.yaw + 0.6) : 0;
+    const right = feel ? this.danger(this.yaw - 0.6) : 0;
     let bias = (right - left) * 1.4 + ahead * (right > left ? 1.6 : -1.6);
     // Already close to stone: turn to face away from it.
-    const close = 1 - smoothstep(STONE_HARD, STONE_CLEAR + 8, this.stone(this.x, this.z));
+    const close = 1 - smoothstep(STONE_HARD, STONE_CLEAR + 8, this.stone(this.x, this.z, this.y));
     if (close > 0) bias += close * 2 * Math.sign(wrapAngle(heading(this.hit.nx, this.hit.nz) - this.yaw));
     // The craft in the way: pass it on the side the aim lies.
     const d = Math.hypot(craft.x - this.x, craft.z - this.z);
@@ -485,7 +863,7 @@ export class TideRay {
       const px = this.x - Math.sin(yaw) * reach;
       const pz = this.z - Math.cos(yaw) * reach;
       const ground = 1 - smoothstep(need, need + 6, level - this.realm.ground(px, pz));
-      const stone = 1 - smoothstep(STONE_CLEAR, STONE_CLEAR + 14, this.stone(px, pz));
+      const stone = 1 - smoothstep(STONE_CLEAR, STONE_CLEAR + 14, this.stone(px, pz, level));
       worst = Math.max(worst, Math.max(ground, stone) * (k === 1 ? 1 : 0.7));
     }
     return worst;
@@ -506,17 +884,17 @@ export class TideRay {
 
   /** Pushes out along the gradient of the stone's distance field, which stays steady even between two pillars. */
   private keepOffStone(): void {
-    const d = this.stone(this.x, this.z);
+    const d = this.stone(this.x, this.z, this.y);
     if (d >= STONE_HARD) return;
-    const gx = this.stone(this.x + 1, this.z) - this.stone(this.x - 1, this.z);
-    const gz = this.stone(this.x, this.z + 1) - this.stone(this.x, this.z - 1);
+    const gx = this.stone(this.x + 1, this.z, this.y) - this.stone(this.x - 1, this.z, this.y);
+    const gz = this.stone(this.x, this.z + 1, this.y) - this.stone(this.x, this.z - 1, this.y);
     const g = Math.hypot(gx, gz);
     if (g < 0.2) return;
     this.nudge((gx / g) * (STONE_HARD - d), (gz / g) * (STONE_HARD - d));
   }
 
-  private stone(x: number, z: number): number {
-    return this.solids.nearest(x, this.y, z, STONE_CLEAR + 14, this.hit).distance;
+  private stone(x: number, z: number, y: number): number {
+    return this.solids.nearest(x, y, z, STONE_CLEAR + 14, this.hit).distance;
   }
 
   private nudge(x: number, z: number): void {
@@ -532,7 +910,13 @@ export class TideRay {
     const air = this.y > 1;
     const scripted = this.mode === 'waking';
     const [period, depth] =
-      this.mode === 'dormant' ? [11, 0.04] : scripted && this.y < 0 ? [3.4, 0.95] : air ? [this.launched ? 4.2 : 4.8, this.launched ? 0.8 : 1] : [lerp(4.6, 3.8, this.effort), lerp(0.5, 0.95, this.effort)];
+      this.mode === 'dormant'
+        ? [11, 0.04]
+        : scripted && this.y < 0
+          ? [3.4, 0.95]
+          : air
+            ? [this.launched ? 4.2 : 5.2, this.launched ? 0.8 : 0.35]
+            : [lerp(4.6, 3.6, this.effort), lerp(0.55, 0.95, this.effort)];
     this.period = damp(this.period, period, 0.8, dt);
     this.stroke = damp(this.stroke, depth, 0.7, dt);
     this.beat += ((2 * Math.PI) / this.period) * dt;
@@ -540,9 +924,10 @@ export class TideRay {
 
   /** The centre crossing the surface is a breach going up and a splash coming down. */
   private surface(wasY: number, emit: (e: RayEvent) => void): void {
-    if ((wasY < 0) === (this.y < 0) || this.mode === 'dormant') return;
-    const at = { x: this.x, y: 0, z: this.z };
+    // Only a body moving with purpose through the surface counts: not one lifted by a shoal.
+    if ((wasY < 0) === (this.y < 0) || this.mode === 'dormant' || Math.abs(this.vy) < 2.5) return;
     const speed = Math.hypot(this.vx, this.vy, this.vz);
-    emit(this.y >= 0 ? { kind: 'breach', at, speed } : { kind: 'splash', at, speed });
+    const amount = clamp(Math.abs(this.vy) / 18 + speed / 120, 0.2, 1);
+    this.say(this.y >= 0 ? 'breach' : 'splash', amount, emit);
   }
 }
