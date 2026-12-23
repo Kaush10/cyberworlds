@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { glassMeridian } from '../src/realms/glass-meridian';
+import { Game } from '../src/sim/game';
 import { clearSave, parseSave, readSave, writeSave, type Save } from '../src/sim/save';
 
 const save: Save = {
@@ -36,6 +38,13 @@ describe('save slot', () => {
   it('keeps the game running when the slot is full', () => {
     const full = { ...slot(), setItem: () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); } };
     expect(() => writeSave(full, save)).not.toThrow();
+  });
+
+  it('puts a skiff saved outside the realm back at its harbour, keeping what was woken', () => {
+    const edited = parseSave(JSON.stringify({ ...save, craft: { x: 1e300, y: 0, z: 0, yaw: 0 } }))!;
+    const game = new Game(glassMeridian, edited);
+    expect(game.craft).toMatchObject({ x: glassMeridian.spawn.x, z: glassMeridian.spawn.z });
+    expect(game.world.relays[0]!.phase).toBe('awake');
   });
 
   it('repairs settings it does not recognise without losing the journey', () => {

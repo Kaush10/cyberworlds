@@ -156,7 +156,9 @@ export class Game {
       stone: (x, y, z, reach, out) => this.solids.nearest(x, y, z, reach, out),
     };
     this.world = new World(realm, resume?.progress);
-    const at = resume?.craft ?? { ...realm.spawn, y: 0 };
+    // A save can be edited by hand, and nothing sails outside the realm.
+    const kept = resume?.craft;
+    const at = kept && Math.hypot(kept.x, kept.y, kept.z) < realm.bounds.hard ? kept : { ...realm.spawn, y: 0 };
     this.craft = newCraft(at.x, Math.max(at.y, this.sea.support(at.x, at.z, 0) + RIDE_HEIGHT), at.z, at.yaw);
     this.ray = tideRayFor(realm, this.solids, this.world);
     this.raySense = { time: 0, craft: this.craft, relays: this.world.relays, gate: this.world.gate };

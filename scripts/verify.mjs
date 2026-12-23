@@ -233,6 +233,9 @@ const panels = () =>
     await page.evaluate(() => document.querySelector('#world canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
     await page.waitForTimeout(400);
     check('context loss: explains itself', await page.getByText('The light went out').isVisible());
+    const stopped = await look();
+    await page.waitForTimeout(600);
+    check('context loss: the skiff does not sail on unseen', (await look()).time === stopped.time);
   });
 
 const phone = () =>
@@ -341,11 +344,37 @@ const phone = () =>
     },
   );
 
-const unsupported = async () => {
-  const browser = await launch(['--disable-3d-apis']);
+/** What the game does when the browser under it lets it down. */
+const trouble = async () => {
+  const bare = await launch(['--disable-3d-apis']);
+  const plain = await bare.newPage();
+  await plain.goto(site.url);
+  check('no WebGL: shows a clear message', await plain.getByText('WebGL 2').first().isVisible());
+  await shut(bare);
+
+  const browser = await launch();
   const page = await browser.newPage();
-  await page.goto(site.url);
-  check('no WebGL: shows a clear message', await page.getByText('WebGL 2').first().isVisible());
+  await resumeFrom(page, { awake: [true, true, false], craft: { x: 30, z: 330 } });
+  await page.addInitScript(() => {
+    const { setItem } = Storage.prototype;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && localStorage.getItem('cyberworlds.save') !== null) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    };
+  });
+  await page.goto(`${site.url}?probe`);
+  await ready(page);
+  check('full storage: the journey already saved is still found', (await read(page)).relays.map((r) => r.phase).join() === 'awake,awake,dormant');
+
+  const broken = await browser.newPage();
+  await broken.route(/levels-worker.*\.js/, async (route) => {
+    const script = await (await route.fetch()).text();
+    await route.fulfill({ contentType: 'text/javascript', body: `WebAssembly.instantiate = () => Promise.reject(new Error('out of memory'));\n${script}` });
+  });
+  await broken.goto(site.url);
+  const told = broken.getByText('did not finish loading');
+  await told.waitFor({ timeout: 40_000 }).catch(() => {});
+  check('a worker that fails: says so instead of loading for ever', await told.isVisible());
   await shut(browser);
 };
 
@@ -410,7 +439,7 @@ setTimeout(() => {
   console.error('FAIL  verify: still running after three minutes');
   process.exit(1);
 }, 180_000).unref();
-const legs = { arrival, crossing, ascent, panels, phone, unsupported };
+const legs = { arrival, crossing, ascent, panels, phone, trouble };
 const chosen = Object.entries(legs).filter(([name]) => only.length === 0 || only.includes(name));
 await Promise.all(chosen.map(([, run]) => run()));
 if (only.length === 0 || only.includes('performance')) await performanceReceipts();

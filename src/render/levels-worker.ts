@@ -7,7 +7,14 @@ export interface LevelOutput {
 }
 
 /** Simplifies geometries off the main thread. Receives LevelInputs, answers with one LevelOutput each, in order. */
-self.onmessage = async ({ data: inputs }: MessageEvent<LevelInput[]>) => {
+self.onmessage = ({ data }: MessageEvent<LevelInput[]>) => {
+  // A rejection never reaches the page, but an error thrown from a timer does.
+  answer(data).catch((error) => setTimeout(() => {
+    throw error;
+  }));
+};
+
+async function answer(inputs: LevelInput[]): Promise<void> {
   await levelsReady;
   const outputs: LevelOutput[] = inputs.map((input) => {
     const { shape, look } = buildLevels(input);
@@ -15,4 +22,4 @@ self.onmessage = async ({ data: inputs }: MessageEvent<LevelInput[]>) => {
   });
   const transfer = outputs.flatMap(({ shape, look }) => [...shape, ...(look ?? [])].map((l) => l.indices.buffer));
   postMessage(outputs, { transfer });
-};
+}

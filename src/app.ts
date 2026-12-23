@@ -20,12 +20,10 @@ const AUTOSAVE_SECONDS = 5;
 /** A little longer than the canvas's own fade in style.css. */
 const DISSOLVE_MS = 400;
 
-/** Storage can be blocked outright. The journey then lasts as long as the tab. */
+/** Reading storage throws where it is blocked outright. The journey then lasts as long as the tab. */
 function openSlot(): SaveSlot {
   try {
-    const probe = 'cyberworlds.probe';
-    localStorage.setItem(probe, '1');
-    localStorage.removeItem(probe);
+    localStorage.getItem('');
     return localStorage;
   } catch {
     const memory = new Map<string, string>();
@@ -43,6 +41,8 @@ export class App {
   private leaving: Stage | null = null;
   private building: Promise<void> | null = null;
   private stale = false;
+  /** The graphics are gone for good: nothing may move or save where the player cannot see it. */
+  private dark = false;
   private readonly slot = openSlot();
   private readonly audio = createAudioDirector();
   private readonly input;
@@ -100,7 +100,9 @@ export class App {
     this.audio.setVolume(this.settings.volume);
     this.audio.setScore(this.world.score);
     addEventListener('resize', () => this.resize());
+    // Leaving for another app on a phone may end the page without a pagehide.
     addEventListener('pagehide', () => this.save());
+    document.addEventListener('visibilitychange', () => document.hidden && this.save());
   }
 
   async start(): Promise<void> {
@@ -136,6 +138,11 @@ export class App {
         } while (this.stale);
       } catch (error) {
         console.error(error);
+        // Without the network a change of quality cannot be had, but the world on show needs nothing more.
+        if (this.stage) {
+          this.governor.settleFor(this.stage.profile.name);
+          return;
+        }
         this.ui.failed('The world did not finish loading.', 'Check your connection and reload the page.');
       } finally {
         this.building = null;
@@ -163,6 +170,8 @@ export class App {
   private readonly lost = (canvas: HTMLCanvasElement): void => {
     if (this.stage && this.stage.canvas !== canvas) return;
     this.save();
+    this.dark = true;
+    this.audio.setVolume(0);
     this.ui.failed('The light went out.', 'Your graphics driver stopped responding. Reload to pick up where you left off.');
   };
 
@@ -241,13 +250,16 @@ export class App {
   }
 
   private save(): void {
+    if (this.dark) return;
     const save: Save = { version: 1, realm: this.world.id, progress: this.game.world.progress(), craft: this.harbour, settings: this.settings };
     writeSave(this.slot, save);
     this.sinceSave = 0;
   }
 
   private readonly tick = (now: number): void => {
+    if (this.dark) return;
     requestAnimationFrame(this.tick);
+    const began = performance.now();
     const dt = Math.min((now - this.last) / 1000, 0.25);
     this.last = now;
     const { stage, game } = this;
@@ -292,7 +304,7 @@ export class App {
     else if (running && game.phase === 'playing' && this.sinceSave > AUTOSAVE_SECONDS) this.save();
 
     if (this.settings.quality === 'auto' && !this.building && !this.leaving) {
-      const change = this.governor.observe(dt, stage.profile.name);
+      const change = this.governor.observe(dt, (performance.now() - began) / 1000, stage.profile.name);
       if (change.scale !== stage.scale) {
         stage.scale = change.scale;
         this.resize();
