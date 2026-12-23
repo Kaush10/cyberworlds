@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Structure } from '../src/realms/types';
-import type { View } from '../src/sim/camera';
+import type { View } from '../src/sim/view';
 import { HULL_RADIUS } from '../src/sim/craft';
 import { Game, STEP } from '../src/sim/game';
 import { wrapAngle, type Vec3 } from '../src/sim/math';

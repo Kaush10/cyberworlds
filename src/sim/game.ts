@@ -1,13 +1,15 @@
 import { CONDUIT_OPENS, relayMoving, relaySolids } from '../realms/relay';
 import { placeWaymarks, waymarkSolids, type Waymark } from '../realms/waymarks';
 import type { RealmDefinition } from '../realms/types';
-import { blendView, copyView, DEPART_SECONDS, Director, newView, type EndingLine, type Focus, type Look, type View } from './camera';
+import { DEPART_SECONDS, Director, type Focus, type Look } from './camera';
 import { newCraft, stepCraft, type Craft, type CraftEvent, type Intent, RIDE_HEIGHT, type Surroundings } from './craft';
+import type { EndingLine } from './ending';
 import { Flow, newFlow } from './flow';
 import { clamp, lerp, lerpAngle, smoothstep, vec, wrapAngle, type Vec3 } from './math';
 import { tideRayFor, type RayEvent, type RaySense, type TideRay } from './ray';
 import { Sea } from './sea';
 import { poseMoving, Solids, type Moving, type Solid } from './solids';
+import { blendView, copyView, newView, type View } from './view';
 import { World, type Progress, type WorldEvent } from './world';
 
 export const STEP = 1 / 120;

@@ -1,4 +1,4 @@
-import type { View } from './camera';
+import type { View } from './view';
 import { clamp, type Vec3 } from './math';
 
 /** Photo Mode's free orbit. The world is frozen around it. */

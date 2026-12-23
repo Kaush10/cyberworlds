@@ -1,5 +1,5 @@
 import type { App } from './app';
-import type { View } from './sim/camera';
+import type { View } from './sim/view';
 import type { Craft } from './sim/craft';
 import { controlsAtRest } from './sim/game';
 import type { Panel } from './ui/contract';

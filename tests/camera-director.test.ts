@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { glassMeridian } from '../src/realms/glass-meridian';
-import type { View } from '../src/sim/camera';
+import type { View } from '../src/sim/view';
 import { Game, STEP } from '../src/sim/game';
 import { wrapAngle, type Vec3 } from '../src/sim/math';
 import { HULL_RADIUS, RIDE_HEIGHT } from '../src/sim/craft';

@@ -7,7 +7,7 @@ import type { RealmDefinition, RealmId } from './realms/types';
 import type { Profile } from './render/contract';
 import { FrameGovernor, guessProfile } from './render/governor';
 import { Stage } from './render/stage';
-import { newView } from './sim/camera';
+import { newView } from './sim/view';
 import { Game, type GameEvent } from './sim/game';
 import { clamp, wrapAngle, type Vec3 } from './sim/math';
 import { movePhoto, photoFocus, photoRigFrom, photoView, type PhotoRig } from './sim/photo';
