@@ -39,9 +39,11 @@ vec3 skyRadiance(vec3 dir) {
   // The horizon opposite the sun is cooler and a little darker.
   sky *= mix(vec3(1.0), vec3(0.72, 0.82, 0.98), away * exp(-h * 3.0));
   // A luminous seam where air meets sea: the longest path through haze, warmest under the sun.
-  sky += (uHorizon * 0.16 + uSunColor * 0.02 * (1.0 - away)) * exp(-h * 40.0);
-  // Haze scatters forward: a broad warm aureole and a tight halo around the disc.
-  vec3 glow = uSunColor * (0.045 * airPhase(mu, 0.55) + 0.022 * airPhase(mu, 0.88));
+  sky += (uHorizon * vec3(0.28, 0.17, 0.06) + uSunColor * 0.02 * (1.0 - away)) * exp(-h * 40.0);
+  // Haze scatters forward: a tight halo round the disc and a broad aureole that warms toward peach as it
+  // widens, so the edge of the glow keeps its colour instead of thinning to cream.
+  vec3 peach = mix(vec3(1.0), vec3(1.0, 0.78, 0.58), smoothstep(0.0, 0.5, 1.0 - mu));
+  vec3 glow = uSunColor * (0.04 * airPhase(mu, 0.55) * peach + 0.008 * airPhase(mu, 0.9));
   return sky + glow * (0.6 + 0.4 * exp(-h * 1.5));
 }
 

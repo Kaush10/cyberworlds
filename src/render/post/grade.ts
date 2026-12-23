@@ -76,15 +76,23 @@ vec3 filmic(vec3 c) {
   return mix(c * (mapped / max(peak, 1e-6)), perChannel, smoothstep(0.5, 1.0, mapped));
 }
 
+/** Contrast about middle grey on scene luma alone, before the curve, so hue stays put and highlights roll off instead of clipping. */
+vec3 contrast(vec3 c) {
+  return c * pow(max(luma(c), 1e-6) / 0.18, mix(0.07, 0.14, uAwaken));
+}
+
 vec3 grade(vec3 c, vec2 uv) {
   float l = luma(c);
-  // Split tone: cool, slightly sea-green shadows, warm lights. A breath of lift so blacks stay airy.
-  c *= mix(vec3(0.94, 1.0, 1.05), vec3(1.0), smoothstep(0.0, 0.45, l));
+  // Split tone: cool blue shadows, never mint on the stone, and warm lights. A breath of lift so blacks stay airy.
+  c *= mix(vec3(0.955, 0.975, 1.045), vec3(1.0), smoothstep(0.0, 0.45, l));
   c *= mix(vec3(1.0), vec3(1.04, 1.0, 0.94), smoothstep(0.35, 1.0, l));
-  c += vec3(0.008, 0.011, 0.014) * (1.0 - l);
+  c += vec3(0.002, 0.003, 0.004) * (1.0 - l);
   c = mix(vec3(luma(c)), c, mix(0.88, 1.1, uAwaken));
   vec2 q = (uv - 0.5) * vec2(1.0, 0.82);
   c *= 1.0 - 0.25 * smoothstep(0.18, 0.75, dot(q, q) * 2.2);
+  // A soft grad over the lowest third: the foreground settles darker than the distance, and the type laid
+  // over the bottom of the picture keeps its ground.
+  c *= 1.0 - 0.16 * smoothstep(0.42, 0.0, uv.y);
   return clamp(c, 0.0, 1.0);
 }
 
@@ -107,6 +115,6 @@ void main() {
   c += uBloomStrength * (texture(uBloom, vUv).rgb - overThreshold(c, uExposure));
   #endif
   c += lensResponse(vUv, uSunColor);
-  vec3 display = encodeSrgb(grade(filmic(c * uExposure), vUv));
+  vec3 display = encodeSrgb(grade(filmic(contrast(c * uExposure)), vUv));
   gl_FragColor = vec4(display, dot(display, vec3(0.299, 0.587, 0.114)));
 }`;
