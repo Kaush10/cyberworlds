@@ -59,7 +59,7 @@ try {
   }, values.quality);
   await page.goto(`http://localhost:${port}/cyberworlds/?probe`);
   await page.waitForFunction(() => window.__cyberworlds?.ready, null, { timeout: 60000 });
-  if (!values['keep-ui']) await page.addStyleTag({ content: '#overlay{visibility:hidden}' });
+  if (!values['keep-ui']) await page.addStyleTag({ content: '#overlay{display:none!important}' });
   for (const code of values.do) await page.evaluate((source) => new Function('probe', source)(window.__cyberworlds), code);
   const shots = Number(values.shots);
   for (let i = 1; i <= shots; i++) {

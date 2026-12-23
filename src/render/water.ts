@@ -23,7 +23,7 @@ import { hash2, random } from '../sim/math';
 import { AIR_GLSL, airUniforms, DEPTH_GLSL } from './atmosphere';
 import { CLOUDS_GLSL, cloudUniforms } from './clouds';
 import { LAYER, onLayer, type Piece, type RenderContext } from './contract';
-import { createMirror } from './mirror';
+import { createMirror, OVERSCAN } from './mirror';
 import { createWake, WAKE_HEIGHT_GLSL, WAKE_SPEED, type Wake } from './wake';
 import { NOISE_GLSL, RIPPLE_FRAGMENT, SEA_MAPS_GLSL, STREAMS_GLSL, WAVES_GLSL } from './water-glsl';
 import { bakeSeaMaps, sampleSeaMaps, type SeaMaps, seaMapTexture, setWavePhases, waveUniforms } from './waves';
@@ -392,12 +392,14 @@ void main() {
   float NoV = max(dot(N, -V), 0.02);
   float fresnel = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
 
-  // Reflection: the mirrored scene, bent by the normal as far as the things it shows are away.
+  // Reflection: the mirrored scene, bent by the normal as far as the things it shows are away. Around a skiff on the
+  // water that is the skiff itself, a couple of metres off: bent like the far shore it would shatter into loose scraps.
   vec3 R = reflect(V, N);
   R.y = abs(R.y) + 0.002;
   R = normalize(R);
 #ifdef PLANAR
-  vec4 clip = uReflectMatrix * vec4(vWorld + R * (30.0 + dist * 0.4), 1.0);
+  float byCraft = smoothstep(13.0, 5.0, distance(vWorld.xz, uCraftPos.xz)) * smoothstep(5.0, 1.0, uCraftPos.y);
+  vec4 clip = uReflectMatrix * vec4(vWorld + R * mix(30.0 + dist * 0.4, 3.0, byCraft), 1.0);
   vec2 ruv = clip.xy / clip.w;
   // Where the surface bends sharply, neighbouring pixels look up texels far apart and hard edges in the mirror break
   // into dotted combs: filter over the span once it passes two texels, never sooner, so calm water stays crisp.
@@ -628,7 +630,7 @@ export function createWater(ctx: RenderContext): Water {
     wake,
     reflect(camera) {
       if (!planar || camera.position.y <= 0.05) return;
-      const w = Math.max(1, Math.round(shared.uResolution.value.x * profile.reflection));
+      const w = Math.max(1, Math.round(shared.uResolution.value.x * profile.reflection * OVERSCAN));
       const h = Math.max(1, Math.round(shared.uResolution.value.y * profile.reflection));
       if (reflection.width !== w || reflection.height !== h) reflection.setSize(w, h);
       mirror.render(camera, reflection);

@@ -18,6 +18,8 @@ import { LAYER, type RenderContext } from './contract';
  * would smear it to nothing anyway.
  */
 const MIN_TEXELS = 1.5;
+/** The mirror sees this much wider than the eye, so ripples at the sides of the frame still have something to bend towards. */
+export const OVERSCAN = 1.12;
 /** Instanced meshes this heavy are culled instance by instance through a twin, not drawn whole. */
 const TWIN_TRIANGLES = 20000;
 
@@ -70,6 +72,7 @@ export function createMirror(ctx: RenderContext, wet: (x: number, z: number) => 
     camera.lookAt(ahead.x, -ahead.y, ahead.z);
     camera.updateMatrixWorld();
     camera.projectionMatrix.copy(view.projectionMatrix);
+    camera.projectionMatrix.elements[0]! /= OVERSCAN;
     matrix.multiplyMatrices(BIAS, camera.projectionMatrix).multiply(camera.matrixWorldInverse);
 
     // Lengyel's oblique near plane, with the water plane y = 0 taken into the mirror's view space.
