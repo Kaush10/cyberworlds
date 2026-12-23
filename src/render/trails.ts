@@ -272,7 +272,7 @@ export function createTrails(ctx: RenderContext, sockets: readonly [Object3D, Ob
       tangent.subVectors(prev, next);
       view.subVectors(here, camera);
       const distance = view.length();
-      const shown = k < live ? smoothstep(0, 0.05, age) * smoothstep(3, 14, distance) : 0;
+      const shown = k < live ? smoothstep(0, 0.05, age) * smoothstep(5, 20, distance) : 0;
       // Condensed light thins as it spreads, and never slices across the lens.
       const thin = (1 - life) ** 2 / (1 + 9 * life);
       const shimmer = 0.8 + 0.2 * Math.sin(born * 9 + t * 2);
@@ -286,10 +286,11 @@ export function createTrails(ctx: RenderContext, sockets: readonly [Object3D, Ob
   return {
     update({ craft, time }, dt) {
       const speed = Math.hypot(craft.vx, craft.vz);
-      const soar = smoothstep(18, 38, speed) * (1 - craft.skim);
+      // Level flight draws almost nothing: two straight lines would read as scratches on the lens. A fast dive earns them.
+      const soar = (0.08 + 0.52 * smoothstep(46, 62, Math.hypot(speed, craft.vy))) * smoothstep(18, 38, speed) * (1 - craft.skim);
       const bank = smoothstep(0.3, 0.75, Math.abs(craft.roll)) * smoothstep(12, 26, speed);
       const open = Math.min(craft.unfurl, 1);
-      strength = damp(strength, open * Math.max(0.6 * soar, bank), 4, dt);
+      strength = damp(strength, open * Math.max(soar, bank), 4, dt);
       const load = smoothstep(LOAD.start, LOAD.full, Math.abs(craft.yawRate) * speed + Math.max(craft.vy, 0) * 0.4);
       vapour = damp(vapour, open * (1 - craft.skim) * load, 6, dt);
       uniforms.uColor.value.lerpColors(DORMANT, AWAKE, ctx.shared.uAwaken.value).multiplyScalar(1.6);
