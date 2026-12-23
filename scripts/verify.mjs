@@ -64,7 +64,8 @@ const arrival = () =>
     const title = await read(page);
     check('title: opens on the live world', title.phase === 'title');
     const frame = await measureFrame(page, 'title');
-    check('title: the frame is a real picture', frame.spread > 0.05 && frame.colours > 60, `spread ${frame.spread.toFixed(3)}, ${frame.colours} colours`);
+    // The dormant title is all pale mist, so its spread is low. An empty canvas has none.
+    check('title: the frame is a real picture', frame.spread > 0.025 && frame.colours > 60, `spread ${frame.spread.toFixed(3)}, ${frame.colours} colours`);
 
     await page.getByRole('button', { name: /begin journey/i }).click();
     await page.waitForFunction(() => window.__cyberworlds.read().phase === 'playing', null, { timeout: 8000 });
@@ -161,14 +162,15 @@ const panels = () =>
     const panel = async () => (await read(page)).panel;
     await page.keyboard.press('KeyP');
     check('photo mode: opens', (await panel()) === 'photo');
-    const before = await read(page);
+    const rig = () => page.evaluate(() => ({ time: window.__cyberworlds.read().time, yaw: window.__cyberworlds.app.photo.yaw }));
+    const before = await rig();
     await page.mouse.move(640, 400);
     await page.mouse.down();
     await page.mouse.move(860, 360, { steps: 8 });
     await page.mouse.up();
     await page.waitForTimeout(300);
-    const orbit = await page.evaluate(() => ({ time: window.__cyberworlds.read().time, yaw: window.__cyberworlds.app.photo.yaw }));
-    check('photo mode: the world holds still while the camera orbits', orbit.time === before.time);
+    const orbit = await rig();
+    check('photo mode: the world holds still while the camera orbits', orbit.time === before.time && Math.abs(orbit.yaw - before.yaw) > 0.3);
     const download = page.waitForEvent('download', { timeout: 6000 });
     await page.getByRole('button', { name: /capture|shutter|photograph/i }).click();
     const file = await (await download).path();
@@ -176,10 +178,14 @@ const panels = () =>
     await page.keyboard.press('KeyP');
     check('photo mode: closes', (await panel()) === 'none');
     await page.keyboard.press('KeyM');
-    check('atlas: opens and names all seven realms', (await panel()) === 'atlas' && (await page.getByText('The Quiet Continuum').count()) > 0);
+    const stations = page.getByRole('listbox', { name: 'Realms' }).getByRole('option');
+    await stations.last().waitFor({ timeout: 2000 });
+    const names = await stations.evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
+    check('atlas: opens and names all seven realms, six of them sealed', (await panel()) === 'atlas' && names.length === 7 && names.filter((n) => n.endsWith('sealed')).length === 6);
     await page.keyboard.press('KeyM');
     await page.keyboard.press('KeyC');
-    check('codex: shows an uncovered echo', (await panel()) === 'codex' && (await page.getByText('The Tide Ledger').count()) > 0);
+    await page.getByRole('heading', { name: 'The Tide Ledger' }).waitFor({ timeout: 2000 });
+    check('codex: shows an uncovered echo', (await panel()) === 'codex');
     await page.keyboard.press('Escape');
     check('escape: closes the panel', (await panel()) === 'none');
 
@@ -272,6 +278,11 @@ async function sizes() {
 }
 
 const only = process.argv.slice(2);
+// A wedged browser must fail the run, never hang it.
+setTimeout(() => {
+  console.error('FAIL  verify: still running after three minutes');
+  process.exit(1);
+}, 180_000).unref();
 const legs = { arrival, crossing, ascent, panels, phone, unsupported };
 const chosen = Object.entries(legs).filter(([name]) => only.length === 0 || only.includes(name));
 await Promise.all(chosen.map(([, run]) => run()));
