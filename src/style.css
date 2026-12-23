@@ -503,13 +503,22 @@ body {
 
 .arrival {
   position: absolute;
-  top: calc(var(--safe-t) + max(15vh, 78px));
+  top: calc(var(--safe-t) + max(8vh, 78px));
   left: 50%;
   width: min(720px, 90vw);
   transform: translateX(-50%);
   text-align: center;
   opacity: 0;
-  text-shadow: var(--halo);
+  text-shadow: var(--poem-halo);
+}
+
+/* The sky darkens behind the name as it does behind a poem, so it reads over the pale arch. */
+.arrival:not(.is-brief)::before {
+  content: '';
+  position: absolute;
+  inset: -22vh calc(-10vw - 120px) -14vh;
+  z-index: -1;
+  background: radial-gradient(ellipse 50% 50%, rgb(var(--ink) / 0.5), rgb(var(--ink) / 0.4) 36%, rgb(var(--ink) / 0.16) 68%, transparent);
 }
 
 .arrival.is-playing {
