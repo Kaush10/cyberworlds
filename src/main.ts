@@ -19,8 +19,5 @@ if (!supported) {
 } else {
   const app = new App(canvas, overlay);
   if (new URLSearchParams(location.search).has('probe')) installProbe(app);
-  app.start().catch((error: unknown) => {
-    console.error(error);
-    fail('The world did not finish loading.', 'Check your connection and reload the page.');
-  });
+  void app.start();
 }

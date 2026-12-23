@@ -36,6 +36,8 @@ export class App {
   panel: Panel = 'none';
   settings: Settings;
   private stage: Stage | null = null;
+  private building: Promise<void> | null = null;
+  private stale = false;
   private readonly slot = openSlot();
   private readonly audio = createAudioDirector();
   private readonly input;
@@ -98,14 +100,33 @@ export class App {
     requestAnimationFrame(this.tick);
   }
 
-  /** Builds the stage for the current realm and quality, replacing any earlier one. */
-  private async raise(): Promise<void> {
-    const previous = this.stage;
-    this.stage = null;
-    previous?.dispose();
-    const quality: Profile['name'] = this.settings.quality === 'auto' ? this.governor.profile : this.settings.quality;
-    this.stage = await Stage.create(this.canvas, this.game, quality, (r) => this.ui.loading(r));
-    this.resize();
+  /**
+   * Builds the stage for the current realm, game and quality, replacing any earlier one.
+   * One canvas holds one renderer, so a request during a build becomes one more build after it.
+   */
+  private raise(): Promise<void> {
+    if (this.building) {
+      this.stale = true;
+      return this.building;
+    }
+    this.building = (async () => {
+      try {
+        do {
+          this.stale = false;
+          this.stage?.dispose();
+          this.stage = null;
+          const quality: Profile['name'] = this.settings.quality === 'auto' ? this.governor.profile : this.settings.quality;
+          this.stage = await Stage.create(this.canvas, this.game, quality, (r) => this.ui.loading(r));
+        } while (this.stale);
+        this.resize();
+      } catch (error) {
+        console.error(error);
+        this.ui.failed('The world did not finish loading.', 'Check your connection and reload the page.');
+      } finally {
+        this.building = null;
+      }
+    })();
+    return this.building;
   }
 
   private resize(): void {
