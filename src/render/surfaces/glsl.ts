@@ -203,12 +203,12 @@ void cwBasalt(inout CwSurface s, CwIn i) {
 
   vec3 c = diffuse * (1.0 + ((cs - 0.5) * 0.3 + (ss - 0.5) * 0.12) * show + (i.tone - 0.5) * 0.12);
   c *= (0.92 + 0.16 * i.n2.g) * (0.88 + 0.24 * i.n1.r) * (0.94 + 0.12 * i.n2.a);
-  float polish = saturate(i.edge + (i.n1.g - 0.5) * 0.6);
+  float polish = smoothstep(0.4, 1.0, i.edge) * (0.7 + 0.3 * i.n1.g);
   c *= mix(1.0, 0.78, polish) * mix(0.75, 1.0, i.ao);
   c *= 1.0 - 0.5 * joint;
 
   s.albedo = c;
-  s.rough = mix(0.56, 0.16, polish) + (i.n2.r - 0.5) * 0.1;
+  s.rough = mix(0.58, 0.36, polish) + (i.n2.r - 0.5) * 0.08;
   s.metal = 0.0;
   s.height = -0.002 * (1.0 - smoothstep(0.0, 0.03, d)) * show + (i.n2.a - 0.5) * 0.0015 * cwShow(i.fp, 0.008);
   float wet = cwTide(s, i);
@@ -341,8 +341,8 @@ void cwCrystal(inout CwSurface s, CwIn i, vec3 V, vec3 N) {
   float breathe = 0.8 + 0.2 * sin(uTime * 1.3 + i.wp.y * 0.21);
   float level = mix(0.04, CW_GLOW, wake) * mix(1.0, breathe, wake);
   float veil = texture(uNoise, vec2(dot(i.p.xz, vec2(0.21, 0.17)), i.p.y * 0.12 - uTime * 0.015)).r;
-  vec3 core = emissive * (0.12 + 1.2 * pow(ndv, 2.5)) * (0.55 + 0.9 * veil);
-  vec3 rim = mix(emissive, vec3(1.0), 0.5) * pow(1.0 - ndv, 4.0) * 0.7;
+  vec3 core = mix(emissive * emissive, vec3(1.0), pow(ndv, 4.0) * 0.5) * (0.05 + 1.3 * pow(ndv, 2.5)) * (0.55 + 0.9 * veil);
+  vec3 rim = emissive * pow(1.0 - ndv, 4.0) * 0.8;
   s.albedo = diffuse * 0.04;
   s.rough = 0.04;
   s.metal = 0.0;
@@ -362,7 +362,7 @@ void cwGlow(inout CwSurface s, CwIn i) {
   float lit = 1.0 - smoothstep(front - 4.0, front + 4.0, i.wp.y);
   float crest = exp(-pow((i.wp.y - front) / 3.0, 2.0)) * (1.0 - wake) * 3.0;
   float flow = 0.82 + 0.18 * sin(i.wp.y * 0.45 - uTime * 1.7);
-  s.albedo = diffuse * 0.3;
+  s.albedo = diffuse * 0.15;
   s.rough = 0.3;
   s.metal = 0.0;
   s.emissive = emissive * (mix(0.025, CW_GLOW * flow, lit) + crest) + CW_PULSE * cwPulse(i.wp);
@@ -433,7 +433,8 @@ vec3 cwRadiance(vec3 radiance, vec3 r) {
   float below = smoothstep(0.02, -0.2, r.y);
   if (below <= 0.0) return radiance;
   float f = 0.02 + 0.98 * pow(1.0 - abs(r.y), 5.0);
-  return mix(radiance, mix(uWaterDeep, skyRadiance(vec3(r.x, -r.y, r.z)), f), below);
+  vec3 sky = mix(uHorizon, uMid, 1.0 - exp(r.y * 5.5));
+  return mix(radiance, mix(uWaterDeep, sky, f), below);
 }
 `;
 
@@ -446,7 +447,8 @@ cwI.p = vObj;
 cwI.on = normalize(vObjN);
 cwI.wp = vWorld;
 cwI.nW = inverseTransformDirection(normal, viewMatrix);
-cwI.ao = vColor.r;
+// Paper-thin parts bake to zero occlusion; nothing open to the sky is ever that dark.
+cwI.ao = 0.2 + 0.8 * vColor.r;
 // Low-poly faces interpolate their corners' wear, so only the strongest values mark a real edge or crevice.
 cwI.edge = smoothstep(0.62, 0.95, vColor.g);
 cwI.hollow = smoothstep(0.4, 0.1, vColor.g);
