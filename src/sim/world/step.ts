@@ -6,6 +6,20 @@ import { add, apply, dist, POSE0, qAxis, qMul, scale, unapply, v3, type Vec3 } f
 import type { Line, RunLine, Story, WorldPlan, WorldState } from './types';
 import type { Hands } from './voyager';
 
+/** Past the world's edge, a push back toward its middle that grows the further out it goes: no wall, no way out. */
+function edge(plan: WorldPlan, state: WorldState, dt: number): void {
+  const b = plan.bound;
+  const v = state.voyager;
+  if (!b || v.mode === 'seed' || v.mode === 'seat') return;
+  const dx = v.at.x - b.at.x;
+  const dz = v.at.z - b.at.z;
+  const d = Math.hypot(dx, dz);
+  if (d <= b.radius) return;
+  const push = Math.min(40, (d - b.radius) * 0.2) * dt;
+  v.body.vx -= (dx / d) * push;
+  v.body.vz -= (dz / d) * push;
+}
+
 /** The fixed clock every world runs on. */
 export const HZ = 120;
 export const STEP = 1 / HZ;
@@ -84,6 +98,7 @@ export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt 
   frame.refresh(state.poses, state.gone);
 
   stepBody(world.body, state as WorldState, hands, dt);
+  edge(plan, state as WorldState, dt);
   blocked(world, state as WorldState);
   stepSignal(plan, frame, state as WorldState, world.signal, hands, story as Story<unknown>, dt);
 

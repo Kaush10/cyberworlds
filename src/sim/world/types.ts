@@ -112,6 +112,8 @@ export interface WorldPlan {
   words: Line[];
   /** Where it starts; a seed falls in a straight line to `wings`, where its plates open. */
   start: { at: Vec3; yaw: number; mode: 'seed' | 'air' | 'skim'; wings?: Vec3 };
+  /** The world's edge: past this far from `at`, across the ground, a steady push turns the Voyager back. */
+  bound?: { at: Vec3; radius: number };
   /** Unit vector toward the sun. */
   sun: Vec3;
 }

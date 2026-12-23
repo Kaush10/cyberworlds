@@ -140,7 +140,7 @@ const PHASES: Phase[] = [
     },
   },
   // Out along the north face of the cradle to its horn, where the drive turns under the water.
-  { name: 'to the drive', run: (p) => p.walk([v3(520, 0, -300), v3(1450, 0, -268), v3(1745, 0, -268), DRIVE_WATER], 'drive', 0.9, 8) },
+  { name: 'to the drive', run: (p) => p.walk([v3(520, 0, -300), v3(1430, 0, -262), v3(1430, 0, -150), v3(1560, 0, -246), v3(1745, 0, -268), DRIVE_WATER], 'drive', 0.9, 8) },
   {
     name: 'hold the drive',
     run: (p) => {

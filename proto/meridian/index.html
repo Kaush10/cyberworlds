@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <title>The Glass Meridian, plain</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #8d969c; user-select: none; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+      #words { position: fixed; left: 6vw; bottom: 9vh; max-width: 46vw; font: 400 22px/1.45 Georgia, serif; color: #f2efe8;
+               text-shadow: 0 1px 6px #000a; opacity: 0; transition: opacity 1.2s; pointer-events: none; }
+      #hud { position: fixed; left: 14px; top: 10px; font: 12px/1.4 system-ui, sans-serif; color: #fffc; text-shadow: 0 1px 3px #0008; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <div id="hud"></div>
+    <div id="words"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
