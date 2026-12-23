@@ -340,6 +340,66 @@ def fallen_head(ob, parts):
     parts += [block, band]
 
 
+def worn_plinth(ob, parts):
+    """The plinth's top course where it breaks the water: a block worn round at its arrises, its top eroded, a mat of
+    weed at the tide line and two loose blocks left on the ledge. It keeps within the obelisk's solid."""
+    n, rot = 16, ob.twist(0.0)
+
+    def ring(z, k, erode, lift=0.0):
+        pts = []
+        for i in range(n):
+            a = TAU * (i + 0.5) / n
+            c, s = math.cos(a), math.sin(a)
+            r = k * (1 + ob.rng.uniform(-erode, erode)) / (abs(c) ** 4 + abs(s) ** 4) ** 0.25
+            x, y = r * c * 1.0 * ob.w0, r * s * 1.3 * ob.w0
+            pts.append(Vector((x * math.cos(rot) - y * math.sin(rot), x * math.sin(rot) + y * math.cos(rot), z + ob.rng.uniform(-lift, lift))))
+        return pts
+
+    rows = [ring(PLINTH_TOP + 0.3, 1.04, 0.0), ring(-0.6, 1.0, 0.02), ring(0.25, 0.98, 0.05), ring(0.6, 0.9, 0.07, lift=0.18)]
+    parts.append(loft_rows(rows, "basalt", "wornplinth"))
+    fringe = [v * 1.01 + Vector((0, 0, 0.12 - v.z * 1.01 + ob.rng.uniform(-0.12, 0.12))) for v in rows[2]]
+    size = [ob.rng.uniform(0.5, 1.3) for _ in fringe]
+    parts.append(cw.sweep(cw.circle(0.22, 4, squash=1.8), fringe, "verdigris", scale=lambda f: size[round(f * (n - 1))], closed_path=True, name="weed"))
+    for side in (-1, 1):
+        p, nrm, t = ob.face(0.0, 1 + side)
+        s = ob.rng.uniform(0.55, 0.75) * ob.w0
+        block = cw.box((s, s * 0.7, s * 0.5), "alabaster_dark", bevel_width=0.12 * s, segments=1)
+        cw.place(block, rot=(ob.rng.uniform(-12, 12), ob.rng.uniform(-12, 12), math.degrees(math.atan2(nrm.y, nrm.x)) + ob.rng.uniform(-30, 30)))
+        spot = p + nrm * (0.25 * ob.w0) + t * ob.rng.uniform(-0.4, 0.4) * ob.w0
+        parts.append(cw.place(block, at=(spot.x, spot.y, 0.55 + s * 0.22)))
+
+
+GLYPHS = (  # bars of an inscription glyph in a unit cell: (u0, v0, u1, v1)
+    ((0.5, 0.0, 0.5, 1.0),),
+    ((0.0, 1.0, 1.0, 1.0), (0.5, 0.0, 0.5, 1.0)),
+    ((0.15, 0.0, 0.15, 1.0), (0.15, 0.0, 1.0, 0.0)),
+    ((0.2, 0.0, 0.2, 1.0), (0.8, 0.0, 0.8, 1.0)),
+    ((0.0, 0.0, 1.0, 0.0), (0.0, 1.0, 1.0, 1.0)),
+    ((0.0, 0.5, 1.0, 0.5), (0.5, 0.0, 0.5, 1.0)),
+)
+
+
+def inscription(ob, parts, z0, rows, face=2):
+    """Rows of glyphs inlaid in alabaster on a broad face between two bronze rules, an account of tides and suns."""
+    acc = Acc()
+    pitch, cell, bar = 1.25, 0.95, 0.09
+    for r in range(rows):
+        z = z0 + r * pitch
+        p, n, t = ob.face(z + 0.4, face)
+        cols = min(5, int(2 * ob.hw(z) * AY * 0.72 / cell))
+        for c in range(cols):
+            u0 = (c - cols / 2) * cell + 0.12
+            for a, b, e, f in GLYPHS[ob.rng.randrange(len(GLYPHS))]:
+                lo = p + t * (u0 + a * 0.7) + UP * (b * 0.8 - 0.4)
+                hi = p + t * (u0 + e * 0.7) + UP * (f * 0.8 - 0.4)
+                axis = (hi - lo).normalized() if (hi - lo).length > 1e-6 else UP
+                acc.frame_box("alabaster", (lo + hi) / 2 - n * 0.06, axis, n, axis.cross(n), (hi - lo).length / 2 + bar, 0.2, bar)
+    for z in (z0 - 0.75, z0 + rows * pitch - 0.05):
+        p, n, t = ob.face(z, face)
+        acc.frame_box("bronze", p, t, n, UP, 2 * ob.hw(z) * AY * 0.4, 0.22, 0.16)
+    parts += acc.build("glyphs")
+
+
 def build(name, height, base, twist, broken, seed, band_heights, slit_range):
     ob = Obelisk(height, base, twist, broken, seed)
     parts = []
@@ -357,6 +417,8 @@ def build(name, height, base, twist, broken, seed, band_heights, slit_range):
         eye(ob, body, parts, z_eye)
         bands(ob, parts, [z_eye - 0.55 * ob.w0 - 2.6])
         pyramidion(ob, parts)
+    inscription(ob, parts, 3.0, min(6, int((min(band_heights) - 4.0) / 1.25)))
+    worn_plinth(ob, parts)
     return parts, ob
 
 
