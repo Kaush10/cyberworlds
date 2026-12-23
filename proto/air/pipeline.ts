@@ -52,7 +52,7 @@ class Pass {
   }
 }
 
-const SKY_VERT = /* glsl */ `
+export const SKY_VERT = /* glsl */ `
 varying vec3 vDir;
 void main() {
   vec4 v = inverse(projectionMatrix) * vec4(position.xy, 1.0, 1.0);
@@ -61,7 +61,7 @@ void main() {
 }
 `;
 
-const SKY_FRAG = /* glsl */ `
+export const SKY_FRAG = /* glsl */ `
 ${AIR}
 uniform float uReflect;
 uniform float uPx;
