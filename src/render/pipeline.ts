@@ -28,6 +28,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
+import { chopTexture } from './chop';
 import { type AirSettings, type Quality, sunVector } from './hours';
 import type { Shared } from './matter';
 import { noise2D } from './noise';
@@ -101,10 +102,10 @@ float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00
 
 void main() {
   float z = texture(uDepth, vUv).r;
-  vec4 wf = uInvVP * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+  vec4 wf = uInvVP * vec4(vUv * 2.0 - 1.0, 1.0 - uReversed, 1.0);
   vec3 dir = normalize(wf.xyz / wf.w - uCam);
   float tScene = 1e9;
-  if (z < 1.0) { vec4 w = uInvVP * vec4(vUv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0); tScene = distance(w.xyz / w.w, uCam); }
+  if (!isOpen(z)) { vec4 w = uInvVP * vec4(vUv * 2.0 - 1.0, clipZ(z), 1.0); tScene = distance(w.xyz / w.w, uCam); }
   float tW = (uCam.y > 0.0 && dir.y < 0.0) ? uCam.y / -dir.y : 1e9;
   float tMax = min(min(tScene, tW), 26000.0);
   float jit = ign(gl_FragCoord.xy);
@@ -131,15 +132,18 @@ void main() {
 `;
 
 /**
- * The frame: the scene, then the sea where the eye meets it, then the shafts. The sea is a mirror bent by ripples
- * that fade below a pixel into roughness, over a body of water with a bed: black in the basin, pale stone ribs under
+ * The frame: the scene, then the sea where the eye meets it, then the shafts. The sea is a mirror bent by wind chop
+ * that fades below a pixel into roughness, over a body of water with a bed: black in the basin, pale stone ribs under
  * the shallows. Wind lays rough patches and calm slicks across it; the structure's shadow darkens body and glitter.
  */
 const COMPOSITE = /* glsl */ `
+#define TAPS 13
 ${AIR}
 uniform sampler2D uScene;
 uniform sampler2D uDepth;
 uniform sampler2D uRefl;
+uniform sampler2D uTall;     // the mirror at a quarter of its height
+uniform sampler2D uTaller;   // and at a sixteenth
 uniform sampler2D uVol;
 uniform sampler2D uWake;
 uniform mat4 uInvVP;
@@ -147,8 +151,8 @@ uniform mat4 uVPDir;
 uniform vec3 uCam;
 uniform float uPx;
 uniform vec2 uVolTexel;
-uniform vec4 uWaves[12];
-uniform int uWaveCount;
+uniform sampler2D uChop;
+uniform float uWind;
 uniform float uRipple;
 uniform float uGust;
 uniform vec3 uAbsorb;
@@ -157,12 +161,12 @@ uniform vec4 uBasin;       // half length of its straight sides, radius, z of it
 uniform float uRain;
 uniform vec4 uSwell;
 uniform vec4 uWakeInfo;
-uniform float uReflLod;
+uniform float uReflSize;   // height of the mirror, pixels
 uniform float uStreak;     // screen heights per radian
 varying vec2 vUv;
 
-vec3 worldAt(vec2 uv, float z) { vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0); return w.xyz / w.w; }
-float distAt(vec2 uv) { float z = texture(uDepth, uv).r; return z >= 1.0 ? 1e9 : distance(worldAt(uv, z), uCam); }
+vec3 worldAt(vec2 uv, float z) { vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, clipZ(z), 1.0); return w.xyz / w.w; }
+float distAt(vec2 uv) { float z = texture(uDepth, uv).r; return isOpen(z) ? 1e9 : distance(worldAt(uv, z), uCam); }
 
 float wakeHeight(vec2 xz, out vec2 grad) {
   vec2 uv = (xz - uWakeInfo.xy) / uWakeInfo.z + 0.5;
@@ -182,31 +186,40 @@ float wakeHeight(vec2 xz, out vec2 grad) {
 /** How hard the wind touches the water here: rough patches that drift, and glassy slicks between them. */
 float gusts(vec2 x) {
   float g = noise2(x / uGust + vec2(uTime * 0.006, uTime * 0.002)) * 0.65 + noise2(x / (uGust * 0.27) - uTime * 0.012) * 0.35;
-  return 0.12 + 1.5 * smoothstep(0.32, 0.72, g);
+  return 0.35 + 1.15 * smoothstep(0.3, 0.7, g);
 }
 
-/** Slope of the surface: fine ripples that fade below a pixel, the long swell, rain rings. Lost slope becomes roughness. */
-vec2 slope(vec2 x, float foot, float paws, out float lost) {
-  vec2 g = vec2(0.0);
+/** One octave of wind chop, tile metres across, turned turn from the wind and running with it. Adds to lost. */
+vec2 chop(vec2 x, vec2 dx, vec2 dy, float tile, float turn, float speed, inout float lost) {
+  float a = uWind + turn;
+  mat2 R = mat2(cos(a), -sin(a), sin(a), cos(a));
+  vec3 s = textureGrad(uChop, (R * x - vec2(uTime * speed, 0.0)) / tile, R * dx / tile, R * dy / tile).rgb;
+  lost += max(s.b - dot(s.rg, s.rg), 0.0) * 0.5;
+  return s.rg * R;
+}
+
+/** The mirror at uv, smeared up and down over span of its own rows. */
+vec3 mirrorAt(vec2 uv, float span) {
+  float l = clamp(log2(max(span, 1.0)) * 0.5, 0.0, 2.0);
+  vec3 tall = textureLod(uTall, uv, 0.0).rgb;
+  return l < 1.0 ? mix(textureLod(uRefl, uv, 0.0).rgb, tall, l) : mix(tall, textureLod(uTaller, uv, 0.0).rgb, l - 1.0);
+}
+
+/** Slope of the surface: four octaves of chop, the long swell, rain rings. The slope a pixel cannot see is lost. */
+vec2 slope(vec2 x, vec2 dx, vec2 dy, float foot, float paws, out float lost) {
   lost = 0.0;
-  for (int i = 0; i < 12; i++) {
-    if (i >= uWaveCount) break;
-    vec4 w = uWaves[i];
-    float lambda = 6.2832 / w.z;
-    float fade = 1.0 - smoothstep(lambda * 0.25, lambda * 0.9, foot);
-    float amp = w.w * uRipple * paws;
-    lost += amp * amp * 0.5 * (1.0 - fade);
-    if (fade <= 0.0) continue;
-    float ph = dot(w.xy, x) * w.z - sqrt(9.81 * w.z) * uTime + float(i) * 1.7;
-    g += w.xy * (amp * cos(ph) * fade);
-  }
+  float amp = uRipple * paws;
+  vec2 g = 0.7 * chop(x, dx, dy, 117.0, 0.0, 3.2, lost) + 0.8 * chop(x, dx, dy, 37.0, 0.5, 1.9, lost) + chop(x, dx, dy, 9.7, -0.35, 1.0, lost) + 1.3 * chop(x, dx, dy, 2.9, 0.2, 0.55, lost);
+  g *= amp;
+  lost *= amp * amp;
   if (uSwell.x > 0.0) {
     vec2 d0 = vec2(cos(uSwell.z), sin(uSwell.z));
     vec2 d1 = vec2(cos(uSwell.z + 0.45), sin(uSwell.z + 0.45));
     float k0 = uSwell.y;
     float k1 = uSwell.y * 1.37;
-    g += d0 * uSwell.x * k0 * cos(dot(d0, x) * k0 - sqrt(9.81 * k0) * uTime);
-    g += d1 * uSwell.x * 0.6 * k1 * cos(dot(d1, x) * k1 - sqrt(9.81 * k1) * uTime + 1.3);
+    float a = uSwell.x * (1.0 - smoothstep(0.15, 0.6, foot * k1 * 0.15915));
+    g += d0 * a * k0 * cos(dot(d0, x) * k0 - sqrt(9.81 * k0) * uTime);
+    g += d1 * a * 0.6 * k1 * cos(dot(d1, x) * k1 - sqrt(9.81 * k1) * uTime + 1.3);
   }
   if (uRain > 0.0) {
     for (int l = 0; l < 3; l++) {
@@ -246,10 +259,10 @@ vec3 bedLight(vec2 xz, float d, float vis, vec3 sky) {
   return stone * (sunIn + sky * exp(-uAbsorb * d * 1.4));
 }
 
-vec3 water(vec3 W, vec3 dir, float tW, float foot) {
+vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   float paws = gusts(W.xz);
   float lost;
-  vec2 g = slope(W.xz, foot, paws, lost);
+  vec2 g = slope(W.xz, dx, dy, foot, paws, lost);
   vec2 wg;
   wakeHeight(W.xz, wg);
   // A steep wake tilts the mirror toward the dark water below; past a gentle slope it only roughens.
@@ -258,27 +271,35 @@ vec3 water(vec3 W, vec3 dir, float tW, float foot) {
   vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
   vec3 v = -dir;
   float ndv = max(dot(n, v), 1e-3);
-  float F = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
   // Exact for a flat mirror, then bent by the slope: the reflected ray tilts up and down by twice the slope along
   // the view, and only a little sideways at a grazing look, which is what stretches reflections into long streaks.
   vec3 dl = dir + vec3(2.0 * dir.y * g.x, -2.0 * dot(dir.xz, g), 2.0 * dir.y * g.y);
-  vec4 clip = uVPDir * vec4(dl, 0.0);
-  vec2 ruv = clamp(clip.xy / clip.w * 0.5 + 0.5, vec2(0.001), vec2(0.999));
-  // Ripples too small to see still tilt the mirror: up and down along the view by twice their slope, which draws every
-  // light into a long broken streak, and only a little sideways.
+  // Ripples too small to see still tilt the mirror. Of their facets the eye sees most of those that lean toward it, so
+  // a rough sea draws every light into a long streak that runs down toward the viewer.
   float sig = sqrt(lost);
-  float lod = clamp(log2(1.0 + sig * -dir.y / uPx) + uReflLod, 0.0, 5.0);
-  float reach = min(2.0 * sig * uStreak, 0.2);
-  float jit = hash12(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5;
+  float span = 12.0 / float(TAPS) * sig * uStreak * uReflSize;
+  float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+  vec3 far = vec3(dl.x, abs(dl.y) + 2.0 * sig, dl.z);
+  float roof = roofCover(W, far);
+  vec3 beyond = panoAt(normalize(far), 4.0) * mix(vec3(1.0), vec3(0.02, 0.05, 0.035), roof);
   vec3 refl = vec3(0.0);
-  float wsum = 0.0;
-  for (int k = 0; k < 7; k++) {
-    float o = (float(k) - 3.0 + jit) / 3.0;
-    float w = exp(-o * o * 2.0);
-    refl += textureLod(uRefl, clamp(ruv + vec2(0.0, o * reach), vec2(0.001), vec2(0.999)), lod).rgb * w;
+  float F = 0.0;
+  float wsum = 1e-4;
+  for (int k = 0; k < TAPS; k++) {
+    float t = (float(k) + 0.5 + jit * 0.7) / float(TAPS) * 6.0 - 3.0;
+    float s = sig * t;
+    float w = exp(-abs(t) * 1.4) * max(ndv + s, 0.0);
+    if (w <= 0.0) continue;
+    float f = 0.02 + 0.98 * pow(1.0 - min(ndv + s, 1.0), 5.0);
+    vec4 clip = uVPDir * vec4(dl.x, -abs(-dl.y + 2.0 * s), dl.z, 0.0);
+    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    float inside = clip.w > 0.0 ? smoothstep(0.0, 0.06, min(uv.y, 1.0 - uv.y)) : 0.0;
+    refl += mix(beyond, mirrorAt(clamp(uv, 0.001, 0.999), span), inside) * f * w;
+    F += f * w;
     wsum += w;
   }
   refl /= wsum;
+  F /= wsum;
 
   vec3 L = uSunDir;
   float vis = shadowVis(W);
@@ -311,24 +332,38 @@ vec3 water(vec3 W, vec3 dir, float tW, float foot) {
   vec3 T;
   vec3 I;
   hazeSeg(uCam, dir, tW, T, I);
-  return (F * refl + (1.0 - F) * under + spec) * T + I;
+  return (refl + (1.0 - F) * under + spec) * T + I;
 }
 
 void main() {
   float z = texture(uDepth, vUv).r;
-  vec3 dir = normalize(worldAt(vUv, 1.0) - uCam);
-  float tScene = z >= 1.0 ? 1e9 : distance(worldAt(vUv, z), uCam);
+  vec3 dir = normalize(worldAt(vUv, 1.0 - uReversed) - uCam);
+  float tScene = isOpen(z) ? 1e9 : distance(worldAt(vUv, z), uCam);
   vec3 col = texture(uScene, vUv).rgb;
   float tW = (uCam.y > 0.0 && dir.y < 0.0) ? uCam.y / -dir.y : 1e9;
+  vec3 W = uCam + dir * min(tW, 5e5);
+  vec2 dx = dFdx(W.xz);
+  vec2 dy = dFdy(W.xz);
   if (tW < tScene && tW < 5e5) {
-    vec3 W = uCam + dir * tW;
     float foot = tW * uPx / max(-dir.y, 0.015);
-    col = water(W, dir, tW, foot);
+    col = water(W, dx, dy, dir, tW, foot);
   }
   vec2 o = uVolTexel * 0.5;
   vec3 loss = 0.25 * (texture(uVol, vUv + vec2(-o.x, -o.y)) + texture(uVol, vUv + vec2(o.x, -o.y)) + texture(uVol, vUv + vec2(-o.x, o.y)) + texture(uVol, vUv + vec2(o.x, o.y))).rgb;
   col = max(col - loss, col * 0.15);
   gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+/** A quarter of the height and all of the width: the mirror smeared up and down, which is how a rough sea smears it. */
+const TALL = /* glsl */ `
+uniform sampler2D uSrc;
+uniform float uTexel;
+varying vec2 vUv;
+void main() {
+  vec4 c = vec4(0.0);
+  for (int i = 0; i < 4; i++) c += 0.25 * texture(uSrc, vUv + vec2(0.0, (float(i) - 1.5) * 1.5 * uTexel));
+  gl_FragColor = c;
 }
 `;
 
@@ -444,7 +479,6 @@ class Timers {
   }
 }
 
-const bias = new Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 
 /** What a world hands the pipeline: everything drawn and mirrored, and where its structure stands. */
 export interface Scenery {
@@ -468,6 +502,7 @@ export class Pipeline {
   private sky: Mesh;
   private main!: WebGLRenderTarget;
   private refl!: WebGLRenderTarget;
+  private talls: WebGLRenderTarget[] = [];
   private vol!: WebGLRenderTarget;
   private hdr!: WebGLRenderTarget;
   private downs: WebGLRenderTarget[] = [];
@@ -475,6 +510,7 @@ export class Pipeline {
   private shadow: WebGLRenderTarget;
   private volume: Pass;
   private composite: Pass;
+  private tall: Pass;
   private down: Pass;
   private up: Pass;
   private final: Pass;
@@ -512,12 +548,14 @@ export class Pipeline {
       uA0: { value: new Color() },
       uG0: { value: 0.7 },
       uTime: { value: 0 },
+      uReversed: { value: renderer.capabilities.reversedDepthBuffer ? 1 : 0 },
       uNoise2: { value: noise2D() },
       uShadow: { value: this.shadow.depthTexture },
       uShadowMat: { value: new Matrix4() },
       uShadowTexel: { value: 1 / quality.shadowMap },
       uShadowBias: { value: 0.0001 },
       uReflect: { value: 0 },
+      uTall: { value: null },
       uAbsorb: { value: new Vector3() },
       uPxPerRad: { value: 1000 },
       uPano: { value: new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) },
@@ -525,6 +563,7 @@ export class Pipeline {
       uPanoTint: { value: new Vector4(1, 1, 1, 0) },
       uPanoW: { value: 1 },
       uBake: { value: 1 },
+      uBaked: { value: 0 },
       uRoof: { value: new Vector4(1, 0, 0, 0) },
     };
     (this.shared.uPano!.value as DataTexture).needsUpdate = true;
@@ -547,6 +586,7 @@ export class Pipeline {
       uScene: { value: null },
       uDepth: { value: null },
       uRefl: { value: null },
+      uTaller: { value: null },
       uVol: { value: null },
       uWake: { value: null },
       uInvVP: { value: this.invVP },
@@ -554,8 +594,8 @@ export class Pipeline {
       uCam: { value: new Vector3() },
       uPx: { value: 0.001 },
       uVolTexel: { value: new Vector2() },
-      uWaves: { value: Array.from({ length: 12 }, () => new Vector4()) },
-      uWaveCount: { value: quality.waves },
+      uChop: { value: chopTexture(quality.anisotropy) },
+      uWind: { value: 0 },
       uRipple: { value: 1 },
       uGust: { value: 300 },
       uScatter: { value: new Vector3() },
@@ -563,9 +603,10 @@ export class Pipeline {
       uRain: { value: 0 },
       uSwell: { value: new Vector4() },
       uWakeInfo: { value: new Vector4() },
-      uReflLod: { value: quality.name === 'high' ? 0 : -1 },
+      uReflSize: { value: 1 },
       uStreak: { value: 1 },
     });
+    this.tall = new Pass(TALL, { uSrc: { value: null }, uTexel: { value: 1 } });
     this.down = new Pass(DOWN, { uSrc: { value: null }, uTexel: { value: new Vector2() }, uKaris: { value: 0 } });
     this.up = new Pass(UP, { uSmall: { value: null }, uSame: { value: null }, uTexel: { value: new Vector2() }, uWeight: { value: 1 } });
     this.final = new Pass(FINAL, {
@@ -607,13 +648,14 @@ export class Pipeline {
   setSize(width: number, height: number) {
     this.width = Math.max(1, Math.round(width * this.quality.scale));
     this.height = Math.max(1, Math.round(height * this.quality.scale));
-    for (const t of [this.main, this.refl, this.vol, this.hdr, ...this.downs, ...this.ups]) t?.dispose();
+    for (const t of [this.main, this.refl, this.vol, this.hdr, ...this.talls, ...this.downs, ...this.ups]) t?.dispose();
     const hf = { type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false } as const;
     this.main = new WebGLRenderTarget(this.width, this.height, { ...hf, samples: this.quality.msaa, depthBuffer: true });
     this.main.depthTexture = new DepthTexture(this.width, this.height, FloatType);
     const rw = Math.round(this.width * this.quality.reflection);
     const rh = Math.round(this.height * this.quality.reflection);
-    this.refl = new WebGLRenderTarget(rw, rh, { ...hf, depthBuffer: true, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
+    this.refl = new WebGLRenderTarget(rw, rh, { ...hf, depthBuffer: true });
+    this.talls = [4, 16].map((k) => new WebGLRenderTarget(rw, Math.ceil(rh / k), { ...hf, depthBuffer: false }));
     this.vol = new WebGLRenderTarget(Math.round(this.width * this.quality.volume), Math.round(this.height * this.quality.volume), { ...hf, depthBuffer: false });
     this.hdr = new WebGLRenderTarget(this.width, this.height, { ...hf, depthBuffer: false });
     this.downs = [];
@@ -672,14 +714,7 @@ export class Pipeline {
     c.uBasin!.value.set(...scenery.basin);
     c.uRain!.value = w.rain;
     c.uSwell!.value.set(w.swell.amplitude, (Math.PI * 2) / w.swell.length, w.swell.heading, 0);
-    // Fine ripples: wavelengths from a quarter metre to nine, fanned about the wind.
-    let r = 3;
-    const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
-    (c.uWaves!.value as Vector4[]).forEach((wv, i) => {
-      const lambda = 0.22 * Math.pow(9 / 0.22, i / 11);
-      const a = w.wind + (rnd() - 0.5) * 0.9;
-      wv.set(Math.cos(a), Math.sin(a), (Math.PI * 2) / lambda, 0.032 * (0.7 + 0.6 * rnd()));
-    });
+    c.uWind!.value = w.wind;
     const f = this.final.u;
     const gr = air.grade;
     f.uBloomMix!.value = gr.bloom;
@@ -706,7 +741,6 @@ export class Pipeline {
     cam.updateMatrixWorld();
     cam.updateProjectionMatrix();
     const s = this.shared as Record<string, { value: any }>;
-    s.uShadowMat!.value.copy(bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
     s.uShadowBias!.value = 3 / far;
     this.scene.overrideMaterial = this.shadowDepth;
     this.sky.visible = false;
@@ -715,6 +749,8 @@ export class Pipeline {
     this.renderer.setClearColor(0xffffff, 1);
     this.renderer.clear(true, true, true);
     this.renderer.render(this.scene, cam);
+    const z = s.uReversed!.value ? [1, 0] : [0.5, 0.5];
+    s.uShadowMat!.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, z[0], z[1], 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
     this.scene.overrideMaterial = null;
     this.sky.visible = true;
     this.renderer.setRenderTarget(null);
@@ -746,6 +782,14 @@ export class Pipeline {
     this.mirror.scale.y = 1;
     this.mirror.updateMatrixWorld(true);
     s.uReflect!.value = 0;
+    s.uTall!.value = this.talls[0]!.texture;
+    let mirrored = this.refl;
+    for (const t of this.talls) {
+      this.tall.u.uSrc!.value = mirrored.texture;
+      this.tall.u.uTexel!.value = 1 / mirrored.height;
+      this.tall.render(r, t);
+      mirrored = t;
+    }
     this.timers.end();
 
     this.timers.begin('main');
@@ -771,11 +815,13 @@ export class Pipeline {
     c.uScene!.value = this.main.texture;
     c.uDepth!.value = this.main.depthTexture;
     c.uRefl!.value = this.refl.texture;
+    c.uTaller!.value = this.talls[1]!.texture;
     c.uVol!.value = this.vol.texture;
     c.uWake!.value = this.wake.texture;
     c.uCam!.value.copy(camera.position);
     c.uPx!.value = 1 / pxPerRad;
     c.uStreak!.value = pxPerRad / this.height;
+    c.uReflSize!.value = this.refl.height;
     c.uWakeInfo!.value.set(this.wake.origin.x, this.wake.origin.y, this.wake.size, 1 / this.quality.wakeCells);
     this.composite.render(r, this.hdr);
     this.timers.end();

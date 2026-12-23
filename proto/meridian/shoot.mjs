@@ -44,8 +44,8 @@ try {
   page.on('console', (m) => m.type() === 'error' && console.log(`[page] ${m.text().slice(0, 1500)}`));
   const query = `q=${values.q}&script&lean=${values.lean}${values.hour ? `&hour=${values.hour}` : ''}${values.weather ? `&weather=${values.weather}` : ''}`;
   const t0 = Date.now();
-  await page.goto(`http://localhost:${port}/cyberworlds/proto/meridian/index.html?${query}`);
-  await page.waitForFunction(() => window.meridian?.ready, null, { timeout: 120000 });
+  await page.goto(`http://localhost:${port}/cyberworlds/proto/meridian/index.html?${query}`, { waitUntil: 'commit' });
+  await page.waitForFunction(() => window.meridian?.ready, null, { timeout: 60000 });
   console.log(`first view ready in ${((Date.now() - t0) / 1000).toFixed(1)} s (dev server, cold)`);
   const step = (s, dt = 1 / 60) => page.evaluate(([s, dt]) => window.meridian.step(s, dt), [s, dt]);
   await step(Number(values.warm));

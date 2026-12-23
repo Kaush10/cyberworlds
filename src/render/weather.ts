@@ -68,7 +68,7 @@ varying float vFade;
 varying vec3 vP;
 void main() {
   if (vP.y < 0.0) discard;
-  if (gl_FragCoord.z > texture(uDepth, gl_FragCoord.xy / uRes).r) discard;
+  if ((gl_FragCoord.z - texture(uDepth, gl_FragCoord.xy / uRes).r) * (1.0 - 2.0 * uReversed) > 0.0) discard;
   float edge = 1.0 - vUv.x * vUv.x;
   float alpha = uAlpha * vFade * edge;
   vec3 v = normalize(vP - cameraPosition);
@@ -212,8 +212,8 @@ void main() {
   if (uReflect < 0.5) {
     vec2 suv = gl_FragCoord.xy / uRes;
     float z = texture(uDepth, suv).r;
-    if (z < 1.0) {
-      vec4 w = uInvVP * vec4(suv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
+    if (!isOpen(z)) {
+      vec4 w = uInvVP * vec4(suv * 2.0 - 1.0, clipZ(z), 1.0);
       keep = clamp((distance(w.xyz / w.w, cameraPosition) - distance(vP, cameraPosition)) / vFade, 0.0, 1.0);
     }
   }

@@ -1,6 +1,6 @@
 /**
  * The one model of light and air that the sky, the structures, the glass, the water and the volume all share.
- * Haze is a closed-form integral through two exponential layers, so a far wall and the horizon sky behind it reach
+ * Haze is a closed-form integral through one exponential layer, so a far wall and the horizon sky behind it reach
  * the same colour: the sky IS the haze at infinite distance.
  */
 export const AIR = /* glsl */ `
@@ -15,6 +15,7 @@ uniform vec3 uAmb;
 uniform vec3 uGround;
 uniform vec3 uB0; uniform float uH0; uniform vec3 uA0; uniform float uG0;
 uniform float uTime;
+uniform float uReversed;   // 1 where the depth buffer runs from 1 at the eye to 0 far off, which keeps apart what is far
 uniform sampler2D uNoise2;
 uniform sampler2D uShadow;
 uniform mat4 uShadowMat;
@@ -41,7 +42,10 @@ vec3 panoAt(vec3 d, float lod) {
   float u = fract(uPanoInfo.x + (atan(d.z, d.x) - uPanoInfo.y) * 0.15915494);
   float el = asin(clamp(d.y, -1.0, 1.0));
   float v = clamp((1.5707963 - el) / 1.5707963 * uPanoInfo.z, 0.0, 0.999);
-  vec3 y = pow(textureLod(uPano, vec2(u, 1.0 - v), lod).rgb, vec3(2.2));
+  vec3 s = textureLod(uPano, vec2(u, 1.0 - v), lod).rgb;
+  // The stored curve has few steps left near white, so there the sky is read smoother.
+  s = mix(s, textureLod(uPano, vec2(u, 1.0 - v), max(lod, 4.5)).rgb, smoothstep(0.66, 0.82, max(s.r, max(s.g, s.b))));
+  vec3 y = pow(s, vec3(2.2));
   vec3 c = y / max(1.0 - y, 2e-3) * uPanoInfo.w;
   return mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), uPanoTint.w) * uPanoTint.rgb;
 }
@@ -74,20 +78,25 @@ vec3 hazeTo(vec3 col, vec3 from, vec3 to) {
   return col * T + I;
 }
 
+/** A stored depth: whether nothing was drawn there, and as the z that the inverse projection takes. */
+bool isOpen(float z) { return uReversed > 0.5 ? z <= 0.0 : z >= 1.0; }
+float clipZ(float z) { return uReversed > 0.5 ? z : z * 2.0 - 1.0; }
+
 /** Sun visibility from the shadow map of the structure. 1 outside it. */
 float shadowVis(vec3 p) {
   vec4 s = uShadowMat * vec4(p, 1.0);
   vec3 c = s.xyz / s.w;
-  if (c.x <= 0.0 || c.x >= 1.0 || c.y <= 0.0 || c.y >= 1.0 || c.z >= 1.0) return 1.0;
+  if (c.x <= 0.0 || c.x >= 1.0 || c.y <= 0.0 || c.y >= 1.0 || isOpen(c.z)) return 1.0;
   vec2 f = c.xy / uShadowTexel - 0.5;
   vec2 i = floor(f);
   vec2 w = f - i;
   vec2 b = (i + 0.5) * uShadowTexel;
-  float z = c.z - uShadowBias;
-  float s00 = step(z, texture(uShadow, b).r);
-  float s10 = step(z, texture(uShadow, b + vec2(uShadowTexel, 0.0)).r);
-  float s01 = step(z, texture(uShadow, b + vec2(0.0, uShadowTexel)).r);
-  float s11 = step(z, texture(uShadow, b + vec2(uShadowTexel)).r);
+  float way = 1.0 - 2.0 * uReversed;
+  float z = c.z * way - uShadowBias;
+  float s00 = step(z, way * texture(uShadow, b).r);
+  float s10 = step(z, way * texture(uShadow, b + vec2(uShadowTexel, 0.0)).r);
+  float s01 = step(z, way * texture(uShadow, b + vec2(0.0, uShadowTexel)).r);
+  float s11 = step(z, way * texture(uShadow, b + vec2(uShadowTexel)).r);
   return mix(mix(s00, s10, w.x), mix(s01, s11, w.x), w.y);
 }
 
@@ -110,6 +119,10 @@ vec3 skyAt(vec3 p, vec3 d) {
 vec3 skyRadiance(vec3 dir, float px, bool sunDisc) {
   float lod = clamp(log2(px * uPanoW * 0.15915494), 0.0, 8.0);
   vec3 col = panoAt(vec3(dir.x, max(dir.y, 0.0), dir.z), lod);
+  // The bright end is eased, so the evening round the sun keeps its colour.
+  float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  float over = max(l - 0.45, 0.0);
+  col *= (min(l, 0.45) + over / (1.0 + over * 0.9)) / max(l, 1e-4);
   float mu = dot(dir, uSunDir);
   float ang = acos(clamp(mu, -1.0, 1.0));
   float r = uSunSize;

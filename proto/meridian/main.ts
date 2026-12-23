@@ -19,12 +19,12 @@ const hours = [MERIDIAN_AIR.hour, ...Object.keys(MERIDIAN_AIR.hours ?? {})];
 const weathers = [null, ...Object.keys(WEATHERS)];
 
 const canvas = document.querySelector('canvas')!;
-const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.autoClear = false;
 const pipeline = new Pipeline(renderer, quality);
 const air = airFor(MERIDIAN_AIR, hour, weather);
-const stage = await MeridianStage.load(pipeline.shared, air);
+const stage = await MeridianStage.load(pipeline.shared);
 stage.setHour(air);
 pipeline.setWorld(air, stage.scenery);
 const camera = new PerspectiveCamera(52, innerWidth / innerHeight, 0.5, 120000);

@@ -6,6 +6,7 @@ import {
   Color,
   CylinderGeometry,
   DirectionalLight,
+  DoubleSide,
   Float32BufferAttribute,
   Group,
   HemisphereLight,
@@ -27,7 +28,7 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { type AirSettings, sunVector } from '../../render/hours';
-import { bakedMaterial, discMaterial, glassMaterial, lampPoints, liveMaterial, type Shared } from '../../render/matter';
+import { discMaterial, glassMaterial, lampPoints, type Shared, stoneMaterial } from '../../render/matter';
 import { CASTS, type Scenery } from '../../render/pipeline';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
@@ -41,11 +42,14 @@ interface RingInfo {
   grid: number;
   inset: number;
   instances: { a: number; tile: [number, number] }[];
-  foot: { h: number };
+  /** Lean the bake was lit at, degrees. */
+  lean: number;
   /** Toward the sun the bake was lit by, Blender axes (x east, y north, z up). */
   sun: [number, number, number];
-  /** The cradle's height and width at the sea along |x|, every 10 m. */
-  cradle: { x: number[]; h: number[]; w: number[] };
+  /** The pit the lower ring swings in: half its length east and west, how far it runs south and north of the axle. */
+  deep: { x: number; south: number; north: number };
+  /** The lens's rows up its own plane; on each, where the whole glass ends going east, or null; where M+1200 snapped. */
+  lens: { row0: number; row: number; snap: number; tear: (number | null)[] };
   markers: { lamp?: number[][] };
 }
 
@@ -66,7 +70,7 @@ const nameOf = (o: Mesh) => ((o.material as Material).name || o.name).replace(/\
 /** The harbour's matter by name: albedo and sheen. Pale ribs, dark hollows, black iron, wet paving. */
 const HARBOUR: Record<string, readonly [[number, number, number], number, [number, number, number]?]> = {
   wall: [[0.42, 0.4, 0.36], 0],
-  paving: [[0.2, 0.19, 0.17], 0.6],
+  paving: [[0.17, 0.16, 0.145], 0.1],
   seat: [[0.3, 0.28, 0.24], 0.1],
   craft: [[0.12, 0.11, 0.1], 0.2],
   hollow: [[0.07, 0.07, 0.066], 0],
@@ -78,34 +82,25 @@ const HARBOUR: Record<string, readonly [[number, number, number], number, [numbe
 const STONE = new Set(['wall', 'paving', 'seat', 'craft', 'hollow']);
 const ALBEDO: Record<string, [number, number, number]> = {
   concrete: [0.5, 0.48, 0.44],
-  stone: [0.46, 0.45, 0.41],
+  stone: [0.38, 0.365, 0.33],
   metal: [0.05, 0.05, 0.055],
+  hollow: [0.07, 0.07, 0.065],
   glow: [1.0, 0.62, 0.25],
 };
 const LAMP = new Color(9, 4.6, 1.5);
-const LEDGE = new Color(48, 25, 8);
+const LEDGE = new Color(75, 40, 13);
 const EAR = new Color(2.2, 4.5, 3.4);
+/** Height up the ring at which the rim rises clear of its saddles. */
+const RIM_CLEAR = 112;
 /** The years still left when the count was made. */
 const LIT = 23;
-/**
- * The tear in the leaning lens, in the ring's own plane (x, and s up the plane from the axle): a long gash from the
- * east rim, s 600 to 1,420, narrowing to a ragged point in the west. On a row at s the whole glass ends, going east,
- * at the returned x, give or take 120; null where the row is whole.
- */
-function tearAt(s: number, jag: number): number | null {
-  if (s <= 600 || s >= 1420) return null;
-  const q = (s - 600) / 820;
-  const w = Math.min(q / 0.28, (1 - q) / 0.72);
-  return 1330 - 1900 * w ** 0.55 + 120 * jag;
-}
-/** The deep under the ring: from the glass's own line at sea level to 860 m south, as the basin's straight half
- * length, radius and middle; and the shallow sea's depth round it. */
-const DEEP = [1010, 430, 430, 8] as const;
 const MULLIONS = [-1200, -900, -600, -300, 0, 300, 600, 900, 1200];
-/** Where the slot opens the glass passes down between the cradle's walls; nearer the middle the solid lip cuts it. */
-const SLOT_FROM = 1190;
-/** The bake's light is used only when it was made under this hour's sun, to within about five degrees. */
+/** Depth of the sea round the pit, metres. */
+const SHALLOWS = 26;
+/** The bake's light holds only under the sun it was made by, to within about five degrees, and near its own lean:
+ * it gives way to the live light over this many degrees. */
 const SAME_SUN = Math.cos(5 * DEG);
+const SAME_LEAN = 4;
 
 const rand = (seed: number) => {
   let s = seed;
@@ -123,26 +118,17 @@ function loadLightmap(name: string): Promise<Texture> {
   });
 }
 
-function cradleAt(info: RingInfo, x: number): number {
-  const c = info.cradle;
-  const ax = Math.abs(x);
-  if (ax < c.x[0]! || ax > c.x[c.x.length - 1]!) return -Infinity;
-  const i = Math.min(Math.floor((ax - c.x[0]!) / 10), c.x.length - 2);
-  const t = (ax - c.x[i]!) / 10;
-  return c.h[i]! * (1 - t) + c.h[i + 1]! * t;
-}
-
-/** The harbour owns the bay, x 440 to 1,390 north of the axle; the ring's feet stand outside it and nothing floats. */
-const HARBOUR_SPAN = (x: number, y: number, z: number) => (x > 430 && x < 1400 && z < -60) || y > 400;
+/** The harbour owns the bay, x 440 to 1,390 north of the axle; the ring's saddles stand outside it. */
+const HARBOUR_SPAN = (x: number, z: number) => x > 430 && x < 1400 && z < -60;
 
 /** Keeps the triangles whose middle lies outside `drop`. */
-function without(geo: BufferGeometry, drop: (x: number, y: number, z: number) => boolean): BufferGeometry {
+function without(geo: BufferGeometry, drop: (x: number, z: number) => boolean): BufferGeometry {
   const flat = geo.index ? geo.toNonIndexed() : geo;
   const pos = flat.getAttribute('position');
   const keep: number[] = [];
   for (let t = 0; t < pos.count; t += 3) {
-    const c = [0, 1, 2].map((k) => (pos.getComponent(t, k) + pos.getComponent(t + 1, k) + pos.getComponent(t + 2, k)) / 3);
-    if (!drop(c[0]!, c[1]!, c[2]!)) keep.push(t, t + 1, t + 2);
+    const c = [0, 2].map((k) => (pos.getComponent(t, k) + pos.getComponent(t + 1, k) + pos.getComponent(t + 2, k)) / 3);
+    if (!drop(c[0]!, c[1]!)) keep.push(t, t + 1, t + 2);
   }
   const out = new BufferGeometry();
   for (const [name, attr] of Object.entries(flat.attributes)) {
@@ -160,86 +146,78 @@ const casts = (o: Object3D) => {
   return o;
 };
 
+/** A blade snapped short: unit length along x, its far end a jagged line. Its UVs run like a whole blade's. */
+function brokenBlade(): BufferGeometry {
+  const r = rand(31);
+  const geo = new BoxGeometry(1, 32, 0.4, 1, 12, 1);
+  const pos = geo.getAttribute('position');
+  const jag = Array.from({ length: 13 }, (_, k) => (k % 2 ? 0.04 + r() * 0.12 : r() * 0.04));
+  for (let i = 0; i < pos.count; i++) if (pos.getX(i) > 0.49) pos.setX(i, 0.5 - jag[Math.round((pos.getY(i) / 32 + 0.5) * 12)]!);
+  return geo;
+}
+
 /**
- * The lens in the ring's own frame (lens plane z = 0): blades 28 m deep in a 1.6 m frame, one row every 32 m, in bays
- * between mullions every 300 m. Up the east side the wound bites a ragged hole: blades end broken at different
- * lengths, a few hang from one shoe, the mullions stand bare through it and M+1200 is snapped.
+ * The lens in the ring's own frame (lens plane z = 0): blades 28.8 m deep in a 1.6 m frame, in bays between mullions
+ * every 300 m. On the rows the tear crosses, the glass ends broken at its own length and nothing stands to the east
+ * but bare mullions; a few of the broken blades hang from their last shoe, and M+1200 is snapped.
  */
-function lens(info: RingInfo, glass: Material, metal: Material) {
+function lens(info: RingInfo, glass: Material, metal: Material): Group {
   const r = rand(11);
   const clipR = info.rIn - 3;
+  const { row0, row, snap, tear } = info.lens;
   const halfW = (x: number) => (x === 0 ? 7 : 3);
-  const slat: { x: number; y: number; len: number; ang: number; seed: number; droop: number; pivot: number }[] = [];
+  const whole: { matrix: Matrix4; slat: [number, number, number] }[] = [];
+  const broken: typeof whole = [];
   const shoe: [number, number][] = [];
-  const woundAt = (y: number) => {
-    const x = tearAt(y, r() * 2 - 1);
-    return x === null ? null : ([x, 2000] as const);
-  };
-  for (let y = 16; y < info.cz + clipR - 14; y += 32) {
-    const w = Math.sqrt(clipR * clipR - (y - info.cz) ** 2);
-    const cuts: [number, number][] = [[-w, 0]];
-    for (const m of MULLIONS) if (Math.abs(m) < w - 10) cuts.push([m, halfW(m)]);
-    cuts.push([w, 0]);
-    let xs = 650;
-    while (xs < SLOT_FROM && cradleAt(info, xs) < y - 16) xs += 5;
-    const hole = woundAt(y);
-    for (let k = 0; k + 1 < cuts.length; k++) {
-      let segs: [number, number][] = [[cuts[k]![0] + cuts[k]![1], cuts[k + 1]![0] - cuts[k + 1]![1]]];
-      const lips: [number, number][] = xs < SLOT_FROM ? [[-SLOT_FROM, -xs], [xs, SLOT_FROM]] : [];
-      for (const [lo, hi] of [...lips, ...(hole ? [hole] : [])])
-        segs = segs.flatMap(([a, b]): [number, number][] => (b <= lo || a >= hi ? [[a, b]] : ([[a, lo], [hi, b]] as [number, number][]).filter(([p, q]) => q > p)));
-      for (const [a, b] of segs) {
-        const len = b - a;
-        if (len < 30) continue;
-        // A blade the wound broke: it ends short at the hole, and now and then hangs from its last shoe.
-        const broken = hole !== null && (Math.abs(b - hole[0]) < 1 || Math.abs(a - hole[1]) < 1);
-        const droop = broken && r() < 0.3 ? (0.25 + 0.6 * r()) * (Math.abs(b - hole![0]) < 1 ? -1 : 1) : 0;
-        const pivot = Math.abs(b - (hole?.[0] ?? NaN)) < 1 ? a : b;
-        slat.push({ x: (a + b) / 2, y, len, ang: (r() - 0.5) * 0.16, seed: r(), droop, pivot });
-        if (!broken || !droop) shoe.push([a + 2, y], [b - 2, y]);
-        else shoe.push([pivot === a ? a + 2 : b - 2, y]);
-      }
-    }
-  }
-  const slats = casts(new InstancedMesh(new BoxGeometry(1, 31.2, 0.4), glass, slat.length)) as InstancedMesh;
-  const attr = new Float32Array(slat.length * 3);
-  const m = new Matrix4();
-  const q = new Quaternion();
   const X = new Vector3(1, 0, 0);
   const Z = new Vector3(0, 0, 1);
-  slat.forEach((s, i) => {
-    q.setFromAxisAngle(X, s.ang);
-    m.compose(new Vector3(s.x, s.y, 0), q, new Vector3(s.len, 1, 1));
-    if (s.droop) {
-      const turn = new Matrix4().makeTranslation(s.pivot, s.y, 0).multiply(new Matrix4().makeRotationAxis(Z, s.droop)).multiply(new Matrix4().makeTranslation(-s.pivot, -s.y, 0));
-      m.premultiply(turn);
-    }
-    slats.setMatrixAt(i, m);
-    attr.set([s.ang, s.seed, s.len], i * 3);
+  const blade = (hinge: number, y: number, len: number, ang: number, droop: number) =>
+    new Matrix4()
+      .makeTranslation(hinge, y, 0)
+      .multiply(new Matrix4().makeRotationAxis(Z, -droop))
+      .multiply(new Matrix4().compose(new Vector3(len / 2, 0, 0), new Quaternion().setFromAxisAngle(X, ang), new Vector3(len, 1, 1)));
+  tear.forEach((end, k) => {
+    const y = row0 + row * k;
+    const w = Math.sqrt(Math.max(clipR * clipR - (y - info.cz) ** 2, 0));
+    const posts = MULLIONS.filter((m) => Math.abs(m) < w - 10 && !(m === 1200 && y > snap));
+    const from = [-w, ...posts.map((m) => m + halfW(m))];
+    const to = [...posts.map((m) => m - halfW(m)), w];
+    from.forEach((a, i) => {
+      const b = to[i]!;
+      if (b - a < 30) return;
+      const ang = (r() - 0.5) * 0.16;
+      const seed = r();
+      if (end === null || b <= end) {
+        whole.push({ matrix: blade(a, y, b - a, ang, 0), slat: [ang, seed, b - a] });
+        shoe.push([a + 2, y], [b - 2, y]);
+      } else if (end - a > 24) {
+        broken.push({ matrix: blade(a, y, end - a, ang, r() < 0.14 ? 0.35 + r() * 0.9 : 0), slat: [ang, seed, end - a] });
+        shoe.push([a + 2, y]);
+      }
+    });
   });
-  slats.geometry.setAttribute('aSlat', new InstancedBufferAttribute(attr, 3));
-  slats.renderOrder = 5;
+  const blades = (geo: BufferGeometry, list: typeof whole) => {
+    const mesh = new InstancedMesh(geo, glass, list.length);
+    list.forEach((b, i) => mesh.setMatrixAt(i, b.matrix));
+    geo.setAttribute('aSlat', new InstancedBufferAttribute(new Float32Array(list.flatMap((b) => b.slat)), 3));
+    mesh.renderOrder = 5;
+    return casts(mesh);
+  };
 
-  const mull = MULLIONS.flatMap((x) => {
+  const m = new Matrix4();
+  const mullions = new InstancedMesh(new BoxGeometry(1, 1, 1), metal, MULLIONS.length);
+  MULLIONS.forEach((x, i) => {
     const h = Math.sqrt(info.rIn * info.rIn - x * x);
-    const top = info.cz + h;
-    const bottom = Math.max(-60, info.cz - h);
-    const piece = (y0: number, y1: number) => ({ x, w: halfW(x) * 2, d: x === 0 ? 10 : 6, y0, y1 });
-    // M+1200 snapped where the wound begins: its stump stands below, a short piece still hangs from the rim.
-    return x === 1200 ? [piece(bottom, 640), piece(top - 90, top)] : [piece(bottom, top)];
-  });
-  const mullions = casts(new InstancedMesh(new BoxGeometry(1, 1, 1), metal, mull.length)) as InstancedMesh;
-  mull.forEach((u, i) => {
-    m.compose(new Vector3(u.x, (u.y0 + u.y1) / 2, 0), new Quaternion(), new Vector3(u.w, u.y1 - u.y0, u.d));
+    const y0 = Math.max(-60, info.cz - h);
+    const y1 = x === 1200 ? snap : info.cz + h;
+    m.compose(new Vector3(x, (y0 + y1) / 2, 0), new Quaternion(), new Vector3(halfW(x) * 2, y1 - y0, x === 0 ? 10 : 6));
     mullions.setMatrixAt(i, m);
   });
   const shoes = new InstancedMesh(new BoxGeometry(4, 5, 6), metal, shoe.length);
-  shoe.forEach(([x, y], i) => {
-    m.makeTranslation(x, y, 0);
-    shoes.setMatrixAt(i, m);
-  });
-  for (const o of [slats, mullions, shoes]) o.frustumCulled = false;
-  return { group: new Group().add(slats, mullions, shoes), count: slat.length };
+  shoe.forEach(([x, y], i) => shoes.setMatrixAt(i, m.makeTranslation(x, y, 0)));
+  const group = new Group().add(blades(new BoxGeometry(1, 32, 0.4), whole), blades(brokenBlade(), broken), casts(mullions), shoes);
+  for (const o of group.children) o.frustumCulled = false;
+  return group;
 }
 
 /**
@@ -247,11 +225,11 @@ function lens(info: RingInfo, glass: Material, metal: Material) {
  * outer edge, one for each year that was left. The count began at the west foot and ran over the crown; the last
  * 23, over the east foot, are lit. In the ring's own frame.
  */
-function rimLamps(info: RingInfo, shared: Shared, metal: Material) {
+function rimLamps(info: RingInfo, shared: Shared, metal: Material): Group {
   const r = info.R - 10;
   const zFace = -info.half;
-  const aW = Math.PI - Math.asin((info.foot.h + 2 - info.cz) / r);
-  const aE = Math.asin((info.foot.h + 2 - info.cz) / r);
+  const aE = Math.asin((RIM_CLEAR - info.cz) / r);
+  const aW = Math.PI - aE;
   const at: number[] = [];
   for (let a = aW; a > aE; a -= 14 / r) at.push(a);
   const frameGeo = new CylinderGeometry(2.6, 2.6, 1.4, 24, 1, true).rotateX(Math.PI / 2);
@@ -276,18 +254,19 @@ function rimLamps(info: RingInfo, shared: Shared, metal: Material) {
   glass.geometry.setAttribute('aSlat', new InstancedBufferAttribute(lit, 3));
   const halo = lampPoints(shared, glow, 7, LAMP);
   for (const o of [frames, glass]) o.frustumCulled = false;
-  return { group: new Group().add(frames, glass, halo), total: at.length };
+  return new Group().add(frames, glass, halo);
 }
 
 /**
  * World I as a picture: the traced ring and its cradles, the glass, the lamps and the Voyager. It reads
- * the bake's own files (ring.json, two GLBs, two lightmaps), so a new bake drops in unchanged. It decides nothing:
+ * the bake's own files (ring.json, three GLBs, three lightmaps), so a new bake drops in unchanged. It decides nothing:
  * `update` puts the ring at the lean and the Voyager where the state says.
  */
 export class MeridianStage {
   readonly scenery: Scenery;
   private ears: Points;
   private lean = NaN;
+  private sameSun = false;
 
   private constructor(
     group: Group,
@@ -298,39 +277,35 @@ export class MeridianStage {
     private readonly sun: DirectionalLight,
     private readonly sky: HemisphereLight,
     private readonly shared: Shared,
+    private readonly bake: { sun: Vector3; lean: number },
+    deep: RingInfo['deep'],
   ) {
     this.ears = lampPoints(shared, [], 3, EAR);
     group.add(this.ears);
     this.scenery = {
       group,
       bounds: new Sphere(new Vector3(0, 600, -400), 2300),
-      basin: DEEP,
+      basin: [deep.x - (deep.south + deep.north) / 2, (deep.south + deep.north) / 2, (deep.south - deep.north) / 2, SHALLOWS],
     };
   }
 
-  /**
-   * Loads the bake, the harbour and the Voyager, and builds the set. Stone and ceramic carry the bake's light when it
-   * was made under `air`'s sun, and are lit live with the shadow map when it was not.
-   */
-  static async load(shared: Shared, air: AirSettings): Promise<MeridianStage> {
+  /** Loads the bake, the harbour and the Voyager, and builds the set. */
+  static async load(shared: Shared): Promise<MeridianStage> {
     const loader = new GLTFLoader();
-    const [moduleGltf, feetGltf, massGltf, mass, info, lmRing, lmFeet, voyager] = await Promise.all([
+    const [moduleGltf, feetGltf, crownGltf, massGltf, mass, info, lmRing, lmFeet, lmCrown, voyager] = await Promise.all([
       loader.loadAsync(BASE + 'module.glb'),
       loader.loadAsync(BASE + 'feet.glb'),
+      loader.loadAsync(BASE + 'crown.glb'),
       loader.loadAsync(MASS + 'mass.glb'),
       fetch(MASS + 'mass.json').then((r) => r.json() as Promise<{ lamps: number[][] }>),
       fetch(BASE + 'ring.json').then((r) => r.json() as Promise<RingInfo>),
       loadLightmap('lm-ring.webp'),
       loadLightmap('lm-feet.webp'),
+      loadLightmap('lm-crown.webp'),
       Voyager.load(),
     ]);
-    const [bx, by, bz] = info.sun;
-    const baked = new Vector3(bx, bz, -by).normalize().dot(new Vector3(...sunVector(air.sun))) > SAME_SUN;
-    const look = (name: string, lightmap: Texture, tiled?: { grid: number; inset: number }): Material => {
-      const albedo = ALBEDO[name] ?? ALBEDO.stone!;
-      if (!baked) return liveMaterial(shared, albedo, name === 'metal' ? 0.25 : 0);
-      return bakedMaterial(shared, lightmap, { albedo, sheen: name === 'metal' ? 0.25 : 0, emit: name === 'glow' ? 2.2 : 0, ...(tiled ? { tiled } : {}) });
-    };
+    const look = (name: string, map: Texture, tiled?: { grid: number; inset: number }): Material =>
+      stoneMaterial(shared, { albedo: ALBEDO[name] ?? ALBEDO.stone!, sheen: name === 'metal' ? 0.25 : 0, emit: name === 'glow' ? [2.2, 1.4, 0.55] : undefined, grain: name === 'metal' ? 0 : 0.8, bake: { map, tiled } });
     const group = new Group();
     const ring = new Group();
     const ringInv = new Matrix3();
@@ -349,13 +324,20 @@ export class MeridianStage {
       mesh.frustumCulled = false;
       ring.add(casts(mesh));
     });
-    const blackMetal = liveMaterial(shared, [0.035, 0.035, 0.04], 0.15);
-    ring.add(lens(info, glassMaterial(shared, info.cz, info.rIn, ringInv, glow), blackMetal).group, rimLamps(info, shared, blackMetal).group);
+    const blackMetal = stoneMaterial(shared, { albedo: [0.035, 0.035, 0.04], sheen: 0.15 });
+    ring.add(lens(info, glassMaterial(shared, info.cz, info.rIn, ringInv, glow), blackMetal), rimLamps(info, shared, blackMetal));
+    crownGltf.scene.traverse((o) => {
+      if (!(o instanceof Mesh)) return;
+      o.material = look(nameOf(o), lmCrown);
+      casts(o);
+    });
+    ring.add(crownGltf.scene);
     group.add(ring);
 
     feetGltf.scene.traverse((o) => {
       if (!(o instanceof Mesh)) return;
       o.material = look(nameOf(o), lmFeet);
+      o.material.side = DoubleSide;
       o.updateWorldMatrix(true, false);
       o.geometry = without((o.geometry as BufferGeometry).clone().applyMatrix4(o.matrixWorld), HARBOUR_SPAN).applyMatrix4(o.matrixWorld.clone().invert());
       casts(o);
@@ -365,11 +347,12 @@ export class MeridianStage {
       if (!(o instanceof Mesh)) return;
       const name = nameOf(o);
       const [albedo, sheen, emit] = HARBOUR[name] ?? HARBOUR.wall!;
-      o.material = liveMaterial(shared, albedo, sheen, emit, STONE.has(name) ? 1 : 0);
+      o.material = stoneMaterial(shared, { albedo, sheen, emit, grain: STONE.has(name) ? 1 : 0, wet: name === 'paving' });
+      o.material.side = DoubleSide;
       casts(o);
     });
     group.add(massGltf.scene);
-    const footLamps = (info.markers.lamp ?? []).map(([x, y, z]) => [x!, z!, -y!] as const).filter(([x, y, z]) => !HARBOUR_SPAN(x, y, z));
+    const footLamps = (info.markers.lamp ?? []).map(([x, y, z]) => [x!, z!, -y!] as const).filter(([x, , z]) => !HARBOUR_SPAN(x, z));
     group.add(lampPoints(shared, footLamps.flat(), 1.6, LEDGE));
     group.add(lampPoints(shared, mass.lamps.flatMap(([x, y, z]) => [x!, y!, z!]), 0.8, LEDGE, mass.lamps.map((l) => l[4]!)));
 
@@ -377,7 +360,7 @@ export class MeridianStage {
     const sun = new DirectionalLight();
     const sky = new HemisphereLight();
     group.add(voyager.object, sun, sun.target, sky);
-    return new MeridianStage(group, voyager, ring, ringInv, glow, sun, sky, shared);
+    return new MeridianStage(group, voyager, ring, ringInv, glow, sun, sky, shared, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean }, info.deep);
   }
 
   /** Lights the Voyager, the one thing lit live by three's own lights, from the hour's sun and sky. */
@@ -386,6 +369,7 @@ export class MeridianStage {
     this.sky.color.setRGB(...air.ambient);
     this.sky.groundColor.setRGB(...air.ground);
     this.glow.value = 2.2 * (air.sun.hidden ? 0.6 : 1);
+    this.sameSun = !air.sun.hidden && this.bake.sun.dot(new Vector3(...sunVector(air.sun))) > SAME_SUN;
   }
 
   /** Puts the picture at the state. Returns true when the structure moved, so its shadow must be drawn again. */
@@ -405,6 +389,7 @@ export class MeridianStage {
       this.ringInv.setFromMatrix4(this.ring.matrixWorld).transpose();
       (this.shared.uRoof!.value as Vector4).setX(Math.sin(state.lean * DEG)).setY(Math.cos(state.lean * DEG));
     }
+    this.shared.uBaked!.value = this.sameSun ? Math.max(0, 1 - Math.abs(state.lean - this.bake.lean) / SAME_LEAN) : 0;
     const at: number[] = [];
     const lit: number[] = [];
     const p = new Vector3();

@@ -4,12 +4,12 @@
  */
 export type RGB = readonly [number, number, number];
 
-/** An exponential layer of the atmosphere: extinction at sea level, scale height, colour of what it scatters. */
+/** The haze, an exponential layer: extinction at sea level, scale height, colour of what it scatters. */
 export interface Layer {
   extinction: RGB;
   height: number;
   albedo: RGB;
-  /** Henyey-Greenstein forward scattering; 0 is even all round. Ignored for the air layer. */
+  /** Henyey-Greenstein forward scattering; 0 is even all round. */
   g: number;
 }
 
@@ -83,7 +83,7 @@ export interface Water {
   absorb: RGB;
   /** Colour the water body sends back up when lit. */
   scatter: RGB;
-  /** Fine ripple slope; 0 is a perfect mirror. */
+  /** Slope of the chop, rms, where the wind is middling; 0 is a perfect mirror. */
   ripple: number;
   /** Direction the ripples run, radians. */
   wind: number;
@@ -145,9 +145,8 @@ export function atHour(air: AirSettings, name: string | null): AirSettings {
 }
 
 const RAIN: Fall = { kind: 'rain', density: 0.35, speed: 9, wind: [1.5, 0.6], streak: 0.07, size: 0.012 };
-/** Plumes to place with `at`: coal smoke and white steam. */
+/** Smoke to place with `at`. */
 export const SMOKE: Omit<Plume, 'at'> = { radius: 4, spread: 0.16, height: 260, rise: 3.2, wind: [2.2, 0.8], albedo: [0.11, 0.105, 0.1], opacity: 0.75 };
-export const STEAM: Omit<Plume, 'at'> = { radius: 6, spread: 0.22, height: 180, rise: 4.5, wind: [2.2, 0.8], albedo: [0.82, 0.83, 0.84], opacity: 0.6 };
 
 const scale = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
 
@@ -160,7 +159,7 @@ export const WEATHERS: Readonly<Record<string, (air: AirSettings) => Hour>> = {
     sky: { ...a.sky, grey: 0.6, tint: [0.75, 0.77, 0.8] },
     weather: { falls: [RAIN], plumes: a.weather?.plumes ?? [] },
     haze: { extinction: scale(a.haze.extinction, 5), height: Math.max(a.haze.height, 400), albedo: [0.78, 0.8, 0.82], g: 0.5 },
-    water: { rain: 1.5, ripple: Math.max(a.water.ripple, 1) },
+    water: { rain: 1.5, ripple: Math.max(a.water.ripple, 0.08) },
     sun: { color: scale(a.sun.color, 0.35) },
     grade: { saturation: a.grade.saturation * 0.8 },
   }),
@@ -192,10 +191,11 @@ export interface Quality {
   wakeCells: number;
   shadowMap: number;
   bloomLevels: number;
-  waves: number;
+  /** Of the sea's chop, which is seen at a grazing look. */
+  anisotropy: number;
 }
 
 export const QUALITY: Record<Quality['name'], Quality> = {
-  high: { name: 'high', scale: 1, msaa: 4, reflection: 0.5, volume: 0.25, shaftSteps: 24, wakeCells: 512, shadowMap: 4096, bloomLevels: 6, waves: 12 },
-  medium: { name: 'medium', scale: 0.5, msaa: 0, reflection: 0.5, volume: 0.25, shaftSteps: 12, wakeCells: 256, shadowMap: 2048, bloomLevels: 5, waves: 8 },
+  high: { name: 'high', scale: 1, msaa: 4, reflection: 0.5, volume: 0.25, shaftSteps: 24, wakeCells: 512, shadowMap: 4096, bloomLevels: 6, anisotropy: 16 },
+  medium: { name: 'medium', scale: 0.5, msaa: 0, reflection: 0.5, volume: 0.25, shaftSteps: 12, wakeCells: 256, shadowMap: 2048, bloomLevels: 5, anisotropy: 4 },
 };
