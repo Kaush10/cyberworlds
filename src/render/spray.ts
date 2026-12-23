@@ -14,6 +14,7 @@ import {
 } from 'three';
 import type { Craft } from '../sim/craft';
 import { clamp, smoothstep } from '../sim/math';
+import { named } from './assets';
 import { AIR_GLSL, airUniforms, DEPTH_GLSL } from './atmosphere';
 import { LAYER, onLayer, type Piece, type RenderContext } from './contract';
 import { carveLoad, createSheets, crownAt, crownJet, CROWN_LIFT_DRAG, fanAt, FAN_RUN_DRAG, crownLife, crownThrow, FAN_REACH, fanJet, fly, GRAVITY, HULL, SHEET_DRAG, WIND, type Flight } from './spray-sheets';
@@ -338,7 +339,7 @@ export function createSpray(ctx: RenderContext): Piece {
   mesh.renderOrder = 2;
   ctx.scene.add(mesh);
 
-  const foils = FOILS.map((name) => ctx.scene.getObjectByName(name)).filter((n): n is Object3D => n !== undefined).map(foilEdges);
+  const foils = FOILS.map((name) => foilEdges(named(ctx.scene, name)));
 
   let cursor = 0;
   let dirtyFrom = -1;

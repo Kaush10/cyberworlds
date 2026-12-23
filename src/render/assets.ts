@@ -1,4 +1,4 @@
-import { type AnimationClip, BufferAttribute, type BufferGeometry, type Group, InstancedBufferAttribute, Mesh, StaticDrawUsage } from 'three';
+import { type AnimationClip, BufferAttribute, type BufferGeometry, type Group, InstancedBufferAttribute, Mesh, type Object3D, StaticDrawUsage } from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -24,6 +24,13 @@ export async function loadModels(names: Iterable<string>, onProgress: (ratio: nu
     }),
   ).finally(() => draco.dispose());
   return new Map(entries);
+}
+
+/** The part of a model the engine drives by name. The generators and the engine share these names, so one that is missing is a broken build. */
+export function named(root: Object3D, name: string): Object3D {
+  const found = root.getObjectByName(name);
+  if (!found) throw new Error(`A model has no part named "${name}".`);
+  return found;
 }
 
 function release(this: BufferAttribute): void {

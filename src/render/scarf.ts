@@ -55,10 +55,10 @@ const FRICTION = 0.12;
 
 /** The pilgrim's long scarf: two columns of cloth particles on a fixed step, drawn as a smooth lit ribbon. */
 /** Highest hull surface in each cell of a grid over the hull's plan, in the hull root's frame. */
-function deckHeights(root: Object3D, deck: Object3D | undefined) {
+function deckHeights(root: Object3D, deck: Object3D) {
   const bounds = new Box3();
   const meshes: Mesh[] = [];
-  deck?.traverse((node) => {
+  deck.traverse((node) => {
     if (node instanceof Mesh) meshes.push(node);
   });
   root.updateMatrixWorld(true);
@@ -102,7 +102,7 @@ function deckHeights(root: Object3D, deck: Object3D | undefined) {
   };
 }
 
-export function createScarf(ctx: RenderContext, anchor: Object3D, hull: Object3D, deck: Object3D | undefined, panels: readonly Panel[]): Scarf {
+export function createScarf(ctx: RenderContext, anchor: Object3D, hull: Object3D, deck: Object3D, panels: readonly Panel[]): Scarf {
   const heights = deckHeights(hull, deck);
   const rows = ctx.profile.name === 'low' ? 13 : 18;
   const iterations = ctx.profile.name === 'low' ? 4 : 6;

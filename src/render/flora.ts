@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, MeshStandardMate
 import type { Paint } from '../realms/terrain';
 import type { Planting, RealmDefinition, Scatter } from '../realms/types';
 import { clamp, hash2, random } from '../sim/math';
-import type { Model } from './assets';
+import { named, type Model } from './assets';
 import { AIR_GLSL, airUniforms } from './atmosphere';
 import { Batch, type Entry } from './batch';
 import { keepLevels, levelsOf } from './levels';
@@ -51,8 +51,8 @@ export function createFlora(ctx: RenderContext, model: Model): Piece {
   for (const [node, placed] of findsOn(realm, avoid)) add(node, placed);
 
   for (const [name, placed] of plantings) {
-    const node = model.scene.getObjectByName(name);
-    if (!node || placed.length === 0) continue;
+    if (placed.length === 0) continue;
+    const node = named(model.scene, name);
     node.updateWorldMatrix(true, true);
     const toNode = node.matrixWorld.clone().invert();
     const parts: Mesh[] = [];

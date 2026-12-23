@@ -20,7 +20,7 @@ import {
 import type { GameEvent } from '../sim/game';
 import { clamp, damp, lerp, lerpAngle, random, smoothstep, spring, stepSpring, type Spring } from '../sim/math';
 import { RAY_CRUISE_Y, type RayPose, type TideRay } from '../sim/ray';
-import type { Model } from './assets';
+import { named, type Model } from './assets';
 import type { Piece, RenderContext, RenderFrame } from './contract';
 import { dress } from './monuments';
 import { createRayWater, FALL } from './ray-water';
@@ -370,11 +370,9 @@ export function createRay(ctx: RenderContext, surfaces: Surfaces, model: Model):
   model.scene.traverse((node) => node instanceof Mesh && materials.add(node.material as Material));
   for (const m of materials) hide(m, uniforms);
   const shadows = ctx.profile.name === 'high';
-  const body = model.scene.getObjectByName('tide_ray') ?? model.scene;
-  const rig = buildRig(body, 1, shadows);
+  const rig = buildRig(named(model.scene, 'tide_ray'), 1, shadows);
   ctx.scene.add(rig.group);
-  const calfNode = model.scene.getObjectByName('tide_calf');
-  const calf = calfNode && ctx.profile.name !== 'low' ? buildRig(calfNode, CALF, shadows) : null;
+  const calf = ctx.profile.name === 'low' ? null : buildRig(named(model.scene, 'tide_calf'), CALF, shadows);
   if (calf) ctx.scene.add(calf.group);
   const rand = random(38);
   const water = createRayWater(ctx, rand);

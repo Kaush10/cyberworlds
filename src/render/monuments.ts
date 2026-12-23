@@ -3,7 +3,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { CONDUIT_OPENS, RELAY_MODEL } from '../realms/relay';
 import { clamp, smoothstep } from '../sim/math';
 import type { Placement } from '../sim/solids';
-import type { Model } from './assets';
+import { named, type Model } from './assets';
 import { batchMeshes } from './batch';
 import type { Piece, RenderContext } from './contract';
 import type { Slot, Surfaces } from './surfaces';
@@ -86,7 +86,7 @@ export function createMonuments(ctx: RenderContext, surfaces: Surfaces, models: 
 
   const raise = (name: string, at: Placement, wake: Wake, options: { node?: string; clip?: string }) => {
     const model = models.get(name)!;
-    const source = options.node ? model.scene.getObjectByName(options.node)! : model.scene;
+    const source = options.node ? named(model.scene, options.node) : model.scene;
     const root = clone(source);
     root.position.set(at.x, at.y, at.z);
     root.rotation.set(0, at.yaw, 0);

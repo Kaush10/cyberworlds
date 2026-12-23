@@ -1,7 +1,7 @@
-import { AnimationMixer, Box3, Group, Mesh, Object3D, Quaternion, Vector3, type AnimationAction, type Material } from 'three';
+import { AnimationMixer, Box3, Group, Mesh, Quaternion, Vector3, type AnimationAction, type Material, type Object3D } from 'three';
 import type { Craft } from '../sim/craft';
 import { clamp, smoothstep, spring, stepSpring } from '../sim/math';
-import type { Model } from './assets';
+import { named, type Model } from './assets';
 import type { Piece, RenderContext } from './contract';
 import { createCraftLight } from './craft-light';
 import { dress } from './monuments';
@@ -19,28 +19,16 @@ const LANTERN_ARM = 0.42;
 const LANTERN_STEP = 1 / 120;
 const LANTERN_SWING_LIMIT = 1.05;
 
-/** Finds a socket by name, or plants one at the stand-in offset so an older model still works. */
-function socket(root: Object3D, name: string, parent: Object3D | undefined, at: [number, number, number]): Object3D {
-  const found = root.getObjectByName(name);
-  if (found) return found;
-  const made = new Object3D();
-  made.name = name;
-  made.position.set(...at);
-  (parent ?? root).add(made);
-  return made;
-}
-
-function slotMeshes(root: Object3D | undefined, slot: string): Mesh[] {
+function slotMeshes(root: Object3D, slot: string): Mesh[] {
   const found: Mesh[] = [];
-  root?.traverse((node) => {
+  root.traverse((node) => {
     if (node instanceof Mesh && (node.material as Material).name.split('.')[0] === slot) found.push(node);
   });
   return found;
 }
 
 /** The node's own meshes as one box in its frame, leaving out child nodes that move on their own. */
-function panel(node: Object3D | undefined, moving: ReadonlySet<Object3D | undefined>): Panel[] {
-  if (!node) return [];
+function panel(node: Object3D, moving: ReadonlySet<Object3D>): Panel[] {
   const box = new Box3();
   for (const part of [node, ...node.children]) {
     if (!(part instanceof Mesh) || (part !== node && moving.has(part))) continue;
@@ -54,7 +42,7 @@ function panel(node: Object3D | undefined, moving: ReadonlySet<Object3D | undefi
  * Gives the foil skins of the wings their own copy of the foil material, rippling in the airstream:
  * a shallow travelling wave across each panel tilts its cells in turn, so they catch the sun one after another.
  */
-function rippleFoils(wings: readonly (Object3D | undefined)[], ripple: { value: number }, time: { value: number }): void {
+function rippleFoils(wings: readonly Object3D[], ripple: { value: number }, time: { value: number }): void {
   const skins = new Map<Material, Material>();
   for (const wing of wings) {
     for (const mesh of slotMeshes(wing, 'foil')) {
@@ -183,18 +171,18 @@ export function createSkiff(ctx: RenderContext, surfaces: Surfaces, model: Model
   body.add(root);
   ctx.scene.add(rig);
 
-  const node = (name: string) => root.getObjectByName(name);
+  const node = (name: string) => named(root, name);
   const wings = [node('wing_L'), node('wing_R')] as const;
   const tips = [node('wingtip_L'), node('wingtip_R')] as const;
   const vanes = [node('vane_L'), node('vane_R')] as const;
   const lantern = node('lantern');
   const pilgrim = node('pilgrim');
-  const pilgrimRest = { y: pilgrim?.position.y ?? 0, x: pilgrim?.rotation.x ?? 0, z: pilgrim?.rotation.z ?? 0 };
+  const pilgrimRest = { y: pilgrim.position.y, x: pilgrim.rotation.x, z: pilgrim.rotation.z };
   const sockets = {
-    lantern: socket(root, 'socket_lantern', lantern, [0, -0.41, 0]),
-    scarf: socket(root, 'socket_scarf', pilgrim, [0, 0.72, 0.75]),
-    tipL: socket(root, 'socket_tip_L', tips[0], [-2.49, -0.075, 1.17]),
-    tipR: socket(root, 'socket_tip_R', tips[1], [2.49, -0.075, 1.17]),
+    lantern: node('socket_lantern'),
+    scarf: node('socket_scarf'),
+    tipL: node('socket_tip_L'),
+    tipR: node('socket_tip_R'),
   };
 
   const lanternCores = slotMeshes(lantern, 'crystal');
@@ -209,13 +197,13 @@ export function createSkiff(ctx: RenderContext, surfaces: Surfaces, model: Model
 
   const mixer = new AnimationMixer(root);
   // The mixer only writes a pose that changed, so each frame starts from the clip's last pose before bending on top.
-  const posed = [...wings, ...tips, ...vanes].filter((n): n is Object3D => n !== undefined);
+  const posed = [...wings, ...tips, ...vanes];
   const clipPose = posed.map((n) => n.quaternion.clone());
   const unfurl: AnimationAction[] = model.clips.filter((c) => c.name === 'unfurl').map((c) => mixer.clipAction(c).play());
-  const moving = new Set<Object3D | undefined>([...wings, ...tips, ...vanes, ...Object.values(sockets)]);
-  const scarf = createScarf(ctx, sockets.scarf, root, node('hull'), [...wings, ...tips, ...vanes].flatMap((n) => panel(n, moving)));
+  const moving = new Set<Object3D>([...posed, ...Object.values(sockets)]);
+  const scarf = createScarf(ctx, sockets.scarf, root, node('hull'), posed.flatMap((n) => panel(n, moving)));
   const trails = createTrails(ctx, [sockets.tipL, sockets.tipR]);
-  const swing = lantern ? createPendulum(lantern) : () => {};
+  const swing = createPendulum(lantern);
   const feel = createFeel();
 
   const lean = spring(0);
@@ -229,8 +217,8 @@ export function createSkiff(ctx: RenderContext, surfaces: Surfaces, model: Model
   const parentInverse = new Quaternion();
 
   /** Turns a node about an axis given in its parent's frame, on top of whatever the clip posed. */
-  const bend = (target: Object3D | undefined, along: Vector3, angle: number) => {
-    target?.quaternion.premultiply(turn.setFromAxisAngle(along, angle));
+  const bend = (target: Object3D, along: Vector3, angle: number) => {
+    target.quaternion.premultiply(turn.setFromAxisAngle(along, angle));
   };
 
   const poseHull = (craft: Craft, time: number, speed: number) => {
@@ -256,11 +244,10 @@ export function createSkiff(ctx: RenderContext, surfaces: Surfaces, model: Model
       const side = i === 0 ? -1 : 1;
       const phase = time * 23 + i * 1.7;
       const flutter = flutterReach * (Math.sin(phase) + 0.5 * Math.sin(phase * 1.47 + 2));
-      bend(wings[i], AFT, side * flex.value);
-      const wing = wings[i];
-      if (!wing) continue;
+      const wing = wings[i]!;
+      bend(wing, AFT, side * flex.value);
       axis.copy(AFT).applyQuaternion(parentInverse.copy(wing.quaternion).invert());
-      bend(tips[i], axis, side * (flex.value * 0.8 + flutter));
+      bend(tips[i]!, axis, side * (flex.value * 0.8 + flutter));
     }
   };
 
@@ -268,15 +255,13 @@ export function createSkiff(ctx: RenderContext, surfaces: Surfaces, model: Model
     stepSpring(elevator, clamp(craft.vy * 0.018 + (feel.local.y - GRAVITY) * 0.012, -0.4, 0.4), 10, dt);
     stepSpring(aileron, clamp(craft.yawRate * 0.42, -0.4, 0.4), 10, dt);
     for (let i = 0; i < 2; i++) {
-      const vane = vanes[i];
-      if (!vane) continue;
+      const vane = vanes[i]!;
       axis.copy(SPAN).applyQuaternion(vane.quaternion);
       bend(vane, axis, -elevator.value + (i === 0 ? -1 : 1) * aileron.value);
     }
   };
 
   const posePilgrim = (craft: Craft, time: number, speed: number, dt: number) => {
-    if (!pilgrim) return;
     const airborne = 1 - craft.skim;
     const dive = smoothstep(3, 22, -craft.vy) * airborne;
     const climb = smoothstep(2, 13, craft.vy) * airborne;
@@ -305,7 +290,7 @@ export function createSkiff(ctx: RenderContext, surfaces: Surfaces, model: Model
       posePilgrim(craft, time, speed, dt);
       rig.updateMatrixWorld(true);
       swing(dt);
-      lantern?.updateMatrixWorld(true);
+      lantern.updateMatrixWorld(true);
       light.update(frame, dt);
       scarf.update(frame, dt);
       trails.update(frame, dt);

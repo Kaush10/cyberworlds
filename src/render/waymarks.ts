@@ -17,7 +17,7 @@ import {
 } from 'three';
 import { isLantern, type Waymark, type WaymarkKind } from '../realms/waymarks';
 import { clamp, smoothstep } from '../sim/math';
-import type { Model } from './assets';
+import { named, type Model } from './assets';
 import { AIR_GLSL, airUniforms } from './atmosphere';
 import { LAYER, onLayer, type Piece, type RenderContext } from './contract';
 import type { Slot, Surfaces } from './surfaces';
@@ -64,7 +64,7 @@ interface Lantern {
 
 /** Each kind's geometry split by material slot, in node space, and its lamp socket if it has one. */
 function partsOf(model: Model, kind: WaymarkKind): { parts: Part[]; socket: Vector3 | null } {
-  const node = model.scene.getObjectByName(kind)!;
+  const node = named(model.scene, kind);
   model.scene.updateMatrixWorld(true);
   const inverse = new Matrix4().copy(node.matrixWorld).invert();
   const parts: Part[] = [];
