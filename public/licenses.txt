@@ -34,6 +34,11 @@ ambientCG, https://ambientcg.com/ : Concrete034, Concrete042A, Metal041B, Rust00
 CC0 1.0 Universal (public domain dedication), https://creativecommons.org/publicdomain/zero/1.0/
 Reworked: colour removed, large scale filtered out, repacked; see assets/surface/.
 
+Evening sky of World I
+"Belfast Sunset (Pure Sky)" by Greg Zaal, Dimitrios Savva and Jarod Guest, https://polyhaven.com/a/belfast_sunset_puresky
+CC0 1.0 Universal (public domain dedication), https://creativecommons.org/publicdomain/zero/1.0/
+Reworked: turned to the world's sun, resampled and repacked; see assets/blender/harbour/sky.py.
+
 ================================================================
 MIT License
 ================================================================

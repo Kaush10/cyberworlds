@@ -196,7 +196,7 @@ function standinMaterial(kind: string, sky: Texture): ShaderMaterial {
  * the water plane into the reversed-depth projection (three's Reflector assumes the usual depth range).
  */
 function sea(sky: Texture): { mesh: Mesh; draw: (r: WebGLRenderer, s: Scene, cam: PerspectiveCamera) => void } {
-  const target = new WebGLRenderTarget(size.x >> 1, size.y >> 1, { type: HalfFloatType, samples: 4, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
+  const target = new WebGLRenderTarget(size.x >> 1, size.y >> 1, { type: HalfFloatType, samples: 4, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, anisotropy: 16 });
   const material = new ShaderMaterial({
     uniforms: { ...light, uSky: { value: sky }, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
@@ -229,22 +229,25 @@ function sea(sky: Texture): { mesh: Mesh; draw: (r: WebGLRenderer, s: Scene, cam
         vec2 p = vWorld.xz;
         // each octave of the chop is drawn while it is wider than a pixel; what is lost goes into the streaks
         float foot = sqrt(length(dFdx(p)) * length(dFdy(p)));
-        vec2 m = mat2(0.8776, -0.4794, 0.4794, 0.8776) * p * vec2(0.6, 1.5);
+        // long crests, lying across the bay: stretched, then turned
+        const mat2 turn = mat2(0.8776, 0.4794, -0.4794, 0.8776);
+        const vec2 squash = vec2(0.6, -1.5);
+        vec2 m = turn * (squash * p);
         vec2 d = vec2(0.0);
-        float lost = 0.0, f = 0.09, amp = 0.05;
-        for (int i = 0; i < 7; i++) {
-          float keep = 1.0 - smoothstep(0.2, 0.7, foot * f);
+        float lost = 0.0, f = 0.1, amp = 0.075;
+        for (int i = 0; i < 8; i++) {
+          float keep = 1.0 - smoothstep(0.3, 1.0, foot * f);
           vec2 g = slope(m * f + uTime * vec2(0.05, 0.11) * sqrt(f) * 2.0 + float(i) * 17.3) * amp;
           d += g * keep;
           lost += amp * amp * 0.11 * (1.0 - keep * keep);
-          f *= 2.1;
-          amp *= 0.9;
+          f *= 2.05;
+          amp *= 0.97;
         }
         vec2 gc = p * 0.004;
         float gust = mix(0.4, 1.0, smoothstep(-0.25, 0.25, slope(gc).x * 0.5));
-        d *= gust;
+        d = squash * (d * turn) * gust;
         vec3 n = normalize(vec3(-d.x, 1.0, -d.y));
-        vec3 refl = wetGlint(vWorld, n, v, sqrt(lost * gust * gust + 0.0012), 1.0, 0.017);
+        vec3 refl = wetGlint(vWorld, n, v, sqrt(lost * gust * gust + 0.0003), 0.5, 0.017);
         vec3 col = (vec3(0.004, 0.017, 0.014) * 0.35 + refl) * uExposure;
         gl_FragColor = vec4(haze(col, vWorld), 1.0);
         #include <tonemapping_fragment>
@@ -313,7 +316,7 @@ const P = (u: number, v: number, z: number): [number, number, number] => {
 const B = (x: number, y: number, z: number): [number, number, number] => [x, z, -y];
 /** name: eye, direction, horizontal field of view, as in the renders. */
 const VIEWS: Record<string, [[number, number, number], [number, number, number], number]> = {
-  quay: [P(UC + 26, 28.85, QUAY + 2.29), B(-0.997, -0.061, 0.2), 80],
+  quay: [P(UC + 29.64, 26.16, QUAY + 2.54), B(-0.9985, -0.035, 0.176), 74.5],
   water: [P(UC - 60, 230, 2.2), B(-1, -0.12, 0.22), 72],
   wide: [P(UC + 40, 620, 60), B(-0.86, -0.5, 0.1), 70],
   arrive: [B(900, 900, 9), B(-0.35, -0.94, 0.3), 84],

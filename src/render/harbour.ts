@@ -1,8 +1,12 @@
 import {
+  BufferGeometry,
   Color,
+  CylinderGeometry,
+  Float32BufferAttribute,
   type Group,
   IcosahedronGeometry,
   type IUniform,
+  InstancedBufferAttribute,
   InstancedMesh,
   LinearMipmapLinearFilter,
   type Material,
@@ -13,6 +17,7 @@ import {
   type Texture,
   SRGBColorSpace,
   TextureLoader,
+  TorusGeometry,
   Vector3,
 } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -62,7 +67,8 @@ vec3 hazeLight(vec3 dir) {
   return vec3(0.85, 0.8, 0.76) * (vec3(0.16, 0.15, 0.16) + uSunColor * 6.0 * hg * 0.55);
 }
 vec3 haze(vec3 col, vec3 world) {
-  float t = exp(-hazeDepth(cameraPosition, world));
+  // the evening's air thickens out at sea: close in it is clear, at five kilometres it nearly closes
+  float t = exp(-hazeDepth(cameraPosition, world) * (1.0 + min(length(world - cameraPosition), 6000.0) / 2500.0));
   return col * t + hazeLight(normalize(world - cameraPosition)) * (1.0 - t);
 }
 `;
@@ -85,29 +91,40 @@ vec3 airEnd(vec3 o, vec3 d) {
 
 /**
  * What a wet surface gives back. Its ray is followed to the bay (an arc about x 930, z -1150, opening north), and
- * that point is looked up in the sea's mirror image, taken from just under the eye; past the image's edge, the sky.
+ * that point is looked up in the sea's mirror image, taken from just under the eye; well past its edge, the sky.
  * `sigma` is the slope of the ripples too fine to draw: taps are strung along it, so lights stretch into streaks.
- * Needs HAZE and SKY.
+ * Needs HAZE and SKY, and a mirror texture with mipmaps and anisotropy.
  */
 export const MIRROR = /* glsl */ `
 uniform sampler2D uMirror;
 uniform mat4 uMirrorMatrix;
 uniform float uMirrorOn;
-vec3 mirrored(vec3 p, vec3 r, float lod) {
+vec3 mirrored(vec3 p, vec3 r, float lod, float tall) {
   vec3 sky = skyBlur(r, lod);
   if (uMirrorOn < 0.5) return sky;
   vec2 o = p.xz - vec2(930.0, -1150.0);
   float a = dot(r.xz, r.xz), b = dot(o, r.xz), c = dot(o, o) - 988036.0;
-  float t = clamp((sqrt(max(b * b - a * c, 0.0)) - b) / max(a, 1e-5), 1.0, 6000.0);
+  float d = b * b - a * c, t = d > 0.0 ? (sqrt(d) - b) / max(a, 1e-5) : 0.0;
+  if (t < 1.0 || t > 20000.0) t = 20000.0;  // it misses the bay
   vec4 q = uMirrorMatrix * vec4(p + r * t, 1.0);
   vec2 uv = q.xy / q.w;
-  vec2 e = smoothstep(vec2(0.0), vec2(0.03), uv) * smoothstep(vec2(0.0), vec2(0.03), 1.0 - uv);
-  return mix(sky, textureLod(uMirror, clamp(uv, 0.0, 1.0), lod).rgb, q.w > 0.0 ? e.x * e.y : 0.0);
+  // a little past the image's edge what hangs there still goes on; far past it, only sky
+  vec2 e = 1.0 - smoothstep(0.25, 1.2, max(-uv, uv - 1.0));
+  vec2 px = 1.0 / vec2(textureSize(uMirror, 0));
+  tall = max(tall, exp2(lod)) * px.y;
+  // under the waterline the image is empty: hold the tap clear of it by half its height
+  vec4 w = uMirrorMatrix * vec4(p.x + r.x * t, 0.0, p.z + r.z * t, 1.0);
+  float line = w.y / w.w, up = uv.y - line;
+  uv.y = line + (up < 0.0 ? min(up, -tall) : max(up, tall));
+  vec3 seen = textureGrad(uMirror, clamp(uv, 0.0, 1.0), vec2(exp2(lod) * px.x, 0.0), vec2(0.0, tall)).rgb;
+  return mix(sky, seen, q.w > 0.0 ? e.x * e.y : 0.0);
 }
 float dither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 vec3 wetGlint(vec3 p, vec3 n, vec3 v, float sigma, float lod, float f0) {
   vec3 away = normalize(vec3(-v.x, 0.0, -v.z) + 1e-5), sum = vec3(0.0);
-  float j = dither(gl_FragCoord.xy) - 0.5, wsum = 0.0;
+  float j = (dither(gl_FragCoord.xy) - 0.5) * 0.5, wsum = 0.0;
+  // each tap is as tall as the gap to the next, or a lamp breaks into dots; the filter keeps it narrow
+  float tall = sigma * float(textureSize(uMirror, 0).y);
   n = normalize(n + v * max(0.03 - dot(n, v), 0.0));  // a ripple seen at all is seen from its near side
   for (int i = 0; i < 8; i++) {
     float s = (float(i) + 0.5 + j - 4.0) / 1.9;
@@ -115,7 +132,7 @@ vec3 wetGlint(vec3 p, vec3 n, vec3 v, float sigma, float lod, float f0) {
     float c = dot(m, v), w = exp(-0.5 * s * s) * max(c, 0.0) + 1e-4;
     vec3 r = reflect(-v, m);
     r.y = abs(r.y) + 0.002;
-    sum += mirrored(p, normalize(r), lod) * w * (f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.0, 1.0), 5.0));
+    sum += mirrored(p, normalize(r), lod, tall) * w * (f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.0, 1.0), 5.0));
     wsum += w;
   }
   return sum / max(wsum, 1e-4);
@@ -125,7 +142,7 @@ vec3 wetGlint(vec3 p, vec3 n, vec3 v, float sigma, float lod, float f0) {
 interface Meta {
   range: number;
   sunTint: Record<string, [number, number, number]>;
-  /** x, y, z (engine), radius, lit */
+  /** foot x, y, z (engine), height of the glass above it, radius of the glass */
   lamps: number[][];
 }
 
@@ -280,13 +297,15 @@ function bayMaterial(part: Part, maps: { lm: [Texture, Texture]; albedo: Texture
         #ifdef WET
           // standing water in the hollows of the slabs: sharp-edged, and a true mirror
           float pool = texture2D(uGrain, vWorld.xz * 0.021).r * 0.65 + texture2D(uGrain, vWorld.zx * 0.083 + 0.4).r * 0.35;
-          pool = smoothstep(0.5, 0.54, pool + g * 0.06) * smoothstep(0.35, 0.2, rough);
-          rough = mix(rough, 0.03, pool);
+          pool = smoothstep(0.5, 0.6, pool + g * 0.06) * (1.0 - smoothstep(0.2, 0.35, rough));
+          rough = mix(rough, 0.05, pool);
           diffuse *= 1.0 - 0.5 * pool;
-          float wet = smoothstep(0.35, 0.18, rough + g * 0.12) * smoothstep(0.8, 0.95, n0.y);
+          float wet = (1.0 - smoothstep(0.18, 0.35, rough + g * 0.12)) * smoothstep(0.8, 0.95, n0.y);
           if (wet > 0.01) {
-            vec3 film = normalize(n0 + bump * vec3(0.12, 0.0, 0.12) * smoothstep(0.02, 0.16, rough));
-            sheen = mix(sheen, wetGlint(vWorld, film, v, 0.008 + rough * 0.24, 0.6 + rough * 6.0, 0.026), wet);
+            // the water lies in slow swells over worn slabs: lights bend in it before they blur
+            vec2 slow = textureLod(uGrain, vWorld.xz / 17.0, 3.0).gb + textureLod(uGrain, vWorld.zx / 41.0 + 0.3, 3.0).gb - 1.0;
+            vec3 film = normalize(n0 + vec3(slow.x, 0.0, slow.y) * 0.05 + bump * vec3(0.08, 0.0, 0.08) * smoothstep(0.06, 0.2, rough));
+            sheen = mix(sheen, wetGlint(vWorld, film, v, 0.012 + rough * 0.22, 0.6 + rough * 6.0, 0.026), wet);
             glint *= 1.0 - wet;
           }
         #endif
@@ -299,14 +318,42 @@ function bayMaterial(part: Part, maps: { lm: [Texture, Texture]; albedo: Texture
   });
 }
 
-/** The lamps' glowing balls, one instanced draw. Every ball glows; only the lit ones throw light (baked). */
-function lampBalls(lamps: number[][]): InstancedMesh {
+/** One lamp, its glass of radius 1 at the origin, held in a round iron frame; below it a post to y = -1000. */
+function lampShape(): BufferGeometry {
+  const glass = new IcosahedronGeometry(1, 4);
+  const frame = new TorusGeometry(1.2, 0.12, 6, 28).toNonIndexed();
+  const pin = new CylinderGeometry(0.1, 0.14, 0.4, 8).translate(0, 1.45, 0).toNonIndexed();
+  const post = new CylinderGeometry(0.13, 0.24, 1, 10, 1, true).translate(0, -0.5, 0).toNonIndexed();
+  const parts = [glass, frame, pin, post];
+  const kind = parts.flatMap((g, i) => new Array<number>(g.getAttribute('position').count).fill(i === 0 ? 0 : i === 3 ? 2 : 1));
+  const join = (name: string) => new Float32BufferAttribute(parts.flatMap((g) => Array.from(g.getAttribute(name).array)), 3);
+  const out = new BufferGeometry();
+  out.setAttribute('position', join('position'));
+  out.setAttribute('normal', join('normal'));
+  out.setAttribute('aKind', new Float32BufferAttribute(kind, 1));
+  return out;
+}
+
+/** Every lamp of the bay in one draw. As the ring rises they rise with it, from where people set them to 4 m. */
+function lampPosts(lamps: number[][]): InstancedMesh {
   const material = new ShaderMaterial({
     uniforms: { ...light },
     vertexShader: /* glsl */ `
+      attribute float aKind;
+      attribute vec2 aLamp; // height, radius
+      uniform float uRisen;
       varying vec3 vWorld;
+      varying vec3 vNormal;
+      varying float vKind;
+      varying vec3 vFrom; // from the glass's middle, in its radii
       void main() {
-        vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        float h = mix(aLamp.x, max(aLamp.x, 4.0), uRisen), r = aLamp.y;
+        vec3 p = position * r;
+        if (aKind > 1.5) p.y = -1.2 * r + position.y * (h - 1.2 * r);
+        vFrom = mat3(instanceMatrix) * p / r;
+        vNormal = mat3(instanceMatrix) * normal;
+        vKind = aKind;
+        vec4 world = modelMatrix * instanceMatrix * vec4(p + vec3(0.0, h, 0.0), 1.0);
         vWorld = world.xyz;
         gl_Position = projectionMatrix * viewMatrix * world;
       }
@@ -314,18 +361,33 @@ function lampBalls(lamps: number[][]): InstancedMesh {
     fragmentShader: /* glsl */ `
       uniform float uExposure;
       varying vec3 vWorld;
+      varying vec3 vNormal;
+      varying float vKind;
+      varying vec3 vFrom;
       ${HAZE}
       void main() {
-        vec3 col = vec3(90.0, 49.5, 18.0) * uExposure;
-        gl_FragColor = vec4(col * exp(-hazeDepth(cameraPosition, vWorld)), 1.0);
+        vec3 n = normalize(vNormal), v = normalize(cameraPosition - vWorld);
+        const vec3 flame = vec3(90.0, 49.5, 18.0);
+        vec3 col = flame * mix(0.12, 1.0, pow(max(dot(n, v), 0.0), 0.7));  // thinner light at the glass's edge
+        if (vKind > 0.5) {
+          float d2 = dot(vFrom, vFrom);
+          vec3 glow = flame * (max(dot(n, -vFrom) / sqrt(d2), 0.0) + 0.02) / d2;
+          float s = pow(max(dot(n, normalize(v + uSunDir)), 0.0), 24.0);
+          col = vec3(0.05, 0.04, 0.032) * (glow + vec3(0.3) + uSunColor * 2.0 * max(dot(n, uSunDir), 0.0)) + uSunColor * s * 0.12;
+        }
+        col *= uExposure;
+        gl_FragColor = vec4(vKind < 0.5 ? col * exp(-hazeDepth(cameraPosition, vWorld)) : haze(col, vWorld), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
   });
-  const mesh = new InstancedMesh(new IcosahedronGeometry(1, 2), material, lamps.length);
+  const shape = lampShape();
+  shape.setAttribute('aLamp', new InstancedBufferAttribute(new Float32Array(lamps.flatMap((l) => [l[3]!, l[4]!])), 2));
+  const mesh = new InstancedMesh(shape, material, lamps.length);
   const m = new Matrix4();
-  lamps.forEach(([x, y, z, r], i) => mesh.setMatrixAt(i, m.makeScale(r!, r!, r!).setPosition(x!, y!, z!)));
+  // the frames face the sea, each turned a little its own way
+  lamps.forEach(([x, y, z], i) => mesh.setMatrixAt(i, m.makeRotationY(Math.atan2(x! - 930, z! + 1150) + Math.PI + Math.sin(i * 12.9) * 0.5).setPosition(x!, y!, z!)));
   mesh.computeBoundingSphere();
   return mesh;
 }
@@ -369,7 +431,7 @@ export async function loadHarbour(base: string, sky: Texture): Promise<Harbour> 
     if (!made.has(name)) made.set(name, bayMaterial(PARTS[name] ?? {}, maps, meta));
     mesh.material = made.get(name)!;
   });
-  group.add(lampBalls(meta.lamps));
+  group.add(lampPosts(meta.lamps));
   return {
     group,
     setRisen: (r) => (light.uRisen.value = Math.min(Math.max(r, 0), 1)),

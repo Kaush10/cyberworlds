@@ -46,5 +46,5 @@ try {
   }
 } finally {
   await shut(browser);
-  await server.close();
 }
+process.exit(); // the server would wait for connections the browser never closed
