@@ -361,9 +361,11 @@ void main() {
   float slick = smoothstep(0.6, 0.78, vnoise(vec2(rows.x / 240.0, rows.y / 30.0))) * (1.0 - paws) * (1.0 - 0.6 * uAwaken * open);
   float groups = 0.4 + 0.85 * smoothstep(0.15, 0.85, vnoise(vec2(rows.x / 300.0, rows.y / 520.0) + uTime * vec2(0.004, -0.003)));
 
-  // Far off, where whole trains of swell come into view, their long straight crests are bent and broken into short ones.
+  // Away from the hull, where whole trains of swell come into view, their long straight crests are bent and broken into
+  // short ones: the finest first, or where two trains cross the sun's path is woven like cloth.
   vec2 stray = vec2(vnoise(vRest / 85.0), vnoise(vRest / 85.0 + 31.0)) + 0.5 * vec2(vnoise(vRest / 34.0 + 7.0), vnoise(vRest / 34.0 + 59.0)) - 0.75;
-  WaveSurface wave = waveSurface(vRest + stray * 36.0 * smoothstep(90.0, 420.0, dist), swell, footprint);
+  vec2 fray = vec2(vnoise(vRest / 9.0 + 3.0), vnoise(vRest / 9.0 + 43.0)) - 0.5;
+  WaveSurface wave = waveSurface(vRest + stray * 36.0 * smoothstep(60.0, 360.0, dist) + fray * 6.0 * smoothstep(25.0, 90.0, dist), swell, footprint);
   vec2 slope = -wave.normal.xz / wave.normal.y * groups;
   float variance = wave.variance * groups * groups;
 
