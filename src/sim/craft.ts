@@ -57,6 +57,8 @@ export type CraftEvent = { kind: 'launch'; amount: number } | { kind: 'splash'; 
 
 export const HULL_RADIUS = 2.6;
 export const RIDE_HEIGHT = 0.42;
+/** Lower than this above the surface, the hull is on the water. */
+const AFLOAT = 1;
 /** The hull's stone sphere sits above its keel, so it rests on a flat top at ride height. */
 const KEEL = HULL_RADIUS - RIDE_HEIGHT;
 
@@ -355,14 +357,14 @@ function cushionStone(c: Craft, world: Surroundings, dt: number): void {
     if (hit.distance > GIRTH) continue;
     // Felt from above the keel, a ledge is met a little later than the hull itself will meet it, and seems flatter.
     const ny = hit.ny - FEELER / HULL_RADIUS;
-    if (Math.abs(ny) > LEDGE) {
+    if (Math.abs(ny) > LEDGE && !(ny < 0 && c.height < AFLOAT)) {
       const up = Math.sign(ny);
       c.vy += up * Math.max(-c.vy * up - CUSHION * Math.max(-uy * up * along, 0), 0) * give;
       continue;
     }
     const flat = Math.hypot(hit.nx, hit.nz);
-    const nx = hit.nx / flat;
-    const nz = hit.nz / flat;
+    const nx = flat > 0.3 ? hit.nx / flat : -ux;
+    const nz = flat > 0.3 ? hit.nz / flat : -uz;
     if (nx * metX + nz * metZ > 0.9) continue;
     const late = halfWidth(ny) - halfWidth(hit.ny);
     const closing = -(c.vx * nx + c.vz * nz);
@@ -405,14 +407,25 @@ function slideAlongStone(c: Craft, world: Surroundings, dt: number): void {
       c.vy = Math.max(c.vy, 0);
       break;
     }
-    c.x += hit.nx * depth;
-    c.y += hit.ny * depth;
-    c.z += hit.nz * depth;
-    const into = c.vx * hit.nx + c.vy * hit.ny + c.vz * hit.nz;
+    let { nx, ny, nz } = hit;
+    let out = depth;
+    if (ny < 0 && c.height < AFLOAT) {
+      // The water is a floor: an overhang turns a floating hull aside, or back the way it came, never under.
+      const flat = Math.hypot(nx, nz);
+      const speed = Math.max(Math.hypot(vx, vz), 1e-6);
+      nx = flat > 0.3 ? nx / flat : -vx / speed;
+      nz = flat > 0.3 ? nz / flat : -vz / speed;
+      ny = 0;
+      out /= Math.max(flat, 0.3);
+    }
+    c.x += nx * out;
+    c.y += ny * out;
+    c.z += nz * out;
+    const into = c.vx * nx + c.vy * ny + c.vz * nz;
     if (into >= 0) continue;
-    c.vx -= hit.nx * into;
-    c.vy -= hit.ny * into;
-    c.vz -= hit.nz * into;
+    c.vx -= nx * into;
+    c.vy -= ny * into;
+    c.vz -= nz * into;
     touched = true;
   }
   if (!touched) return;

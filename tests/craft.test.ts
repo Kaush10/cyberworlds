@@ -164,6 +164,21 @@ describe('stone', () => {
   });
 });
 
+describe('under an overhang', () => {
+  it('turns a floating hull aside at the sleeping astrolabe, never down through the water', () => {
+    let deepest = Infinity;
+    for (let k = 0; k < 24; k++) {
+      const bearing = (k / 24) * Math.PI * 2;
+      const yaw = bearing * 1.7 + 0.5;
+      const at = { x: Math.cos(bearing) * 109 + Math.sin(yaw) * 45, y: 0, z: Math.sin(bearing) * 109 + Math.cos(yaw) * 45, yaw };
+      const pilot = new Pilot(new Game(glassMeridian, { progress: { relays: [], crossed: false }, craft: at }));
+      Object.assign(pilot.game.craft, { vx: -Math.sin(yaw) * 60, vz: -Math.cos(yaw) * 60 });
+      pilot.fly(3, { throttle: 1 }, ({ craft, sea, time }) => (deepest = Math.min(deepest, craft.y - sea.height(craft.x, craft.z, time))));
+    }
+    expect(deepest).toBeGreaterThan(-1);
+  });
+});
+
 describe('the shore', () => {
   /** A long beach straight ahead, dry from a hundred metres out and flat at the top. */
   const beach = (_x: number, z: number): number => Math.min((-100 - z) * 0.05, 6);
