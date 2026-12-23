@@ -44,6 +44,8 @@ export interface Shared {
   uSceneDepth: { value: Texture | null };
   /** x near, y far, of the main camera. */
   uClip: { value: Vector2 };
+  /** Baked cloud panorama, set once by the sky when it is ready. Read it through CLOUDS_GLSL in clouds.ts. */
+  uCloudMap: { value: Texture | null };
 }
 
 export interface Profile {

@@ -22,17 +22,27 @@ uniform vec3 uHorizon;
 uniform float uFog;
 uniform float uFogHeight;
 
+float airPhase(float mu, float g) {
+  float d = 1.0 + g * g - 2.0 * g * mu;
+  return (1.0 - g * g) / (12.566371 * d * sqrt(d));
+}
+
 /** Clear-sky radiance without the sun's disc or clouds. */
 vec3 skyRadiance(vec3 dir) {
   float h = max(dir.y, 0.0);
   vec3 sky = mix(uHorizon, uMid, 1.0 - exp(-h * 5.5));
   sky = mix(sky, uZenith, 1.0 - exp(-h * 1.9));
-  float toward = max(dot(dir, uSunDir), 0.0);
+  float mu = dot(dir, uSunDir);
+  // Molecular scattering is a little stronger toward and away from the sun than across from it.
+  sky *= 0.9 + 0.14 * mu * mu;
   float away = 0.5 - 0.5 * dot(normalize(dir.xz + 1e-5), normalize(uSunDir.xz));
   // The horizon opposite the sun is cooler and a little darker.
   sky *= mix(vec3(1.0), vec3(0.72, 0.82, 0.98), away * exp(-h * 3.0));
-  vec3 glow = uSunColor * (0.022 * pow(toward, 5.0) + 0.05 * pow(toward, 28.0) + 0.16 * pow(toward, 220.0));
-  return sky + glow * exp(-h * 0.6);
+  // A luminous seam where air meets sea: the longest path through haze, warmest under the sun.
+  sky += (uHorizon * 0.16 + uSunColor * 0.02 * (1.0 - away)) * exp(-h * 40.0);
+  // Haze scatters forward: a broad warm aureole and a tight halo around the disc.
+  vec3 glow = uSunColor * (0.045 * airPhase(mu, 0.55) + 0.022 * airPhase(mu, 0.88));
+  return sky + glow * (0.6 + 0.4 * exp(-h * 1.5));
 }
 
 /** Aerial perspective through fog that thins exponentially with height. */
