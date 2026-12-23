@@ -141,7 +141,7 @@ export function createWater(
           vec2 uv = vUv.xy / vUv.w + n.xz * 0.6 / (1.0 + dist * 0.01);
           vec3 refl = texture2D(tDiffuse, uv).rgb;
           float cosv = max(dot(n, v), 0.0);
-          float F = clamp((0.02 + 0.98 * pow(1.0 - cosv, 5.0)) * 1.6 + 0.12, 0.0, 1.0);
+          float F = clamp((0.02 + 0.98 * pow(1.0 - cosv, 5.0)) * 1.15 + 0.05, 0.0, 1.0);
           float sun = sunlight(vWorld);
           // what lies under the surface: black depth in the basin, pale stone and its ribs under the shallows
           vec2 bq = vec2(max(abs(vWorld.x) - uBasin.x, 0.0), vWorld.z);

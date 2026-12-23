@@ -24,7 +24,7 @@ MATS = {
     "stone": ((0.46, 0.45, 0.41), 0.9, 0),  # pale salt stone of the feet and the basin lip
     "metal": ((0.05, 0.05, 0.055), 0.6, 0),  # blackened frames, shoes, collector cladding
     "glass": ((0.03, 0.04, 0.05), 0.1, 0),
-    "glow": ((1.0, 0.62, 0.25), 0.5, 18),  # amber
+    "glow": ((1.0, 0.62, 0.25), 0.5, 5),  # amber: small lamps, a soft wide pool rather than a hot spot
     "sea": ((0.012, 0.018, 0.02), 0.2, 0),  # the basin, 1,100 m deep
     "shallows": ((0.10, 0.12, 0.10), 0.3, 0),  # 2 to 6 m of clear water over pale stone
 }
