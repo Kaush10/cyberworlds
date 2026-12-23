@@ -2,7 +2,7 @@ import type { Controls, Phase } from '../sim/game';
 import type { Panel } from '../ui/contract';
 
 /** Discrete requests. Held controls travel through `read`. */
-export type Command = 'pulse' | 'photo' | 'atlas' | 'codex' | 'menu' | 'begin';
+export type Command = 'pulse' | 'photo' | 'atlas' | 'codex' | 'menu' | 'begin' | 'shutter';
 
 /** Photo Mode reads the same devices as a free orbit. All values are per-frame deltas. */
 export interface PhotoInput {

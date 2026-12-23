@@ -57,6 +57,8 @@ export interface Interface {
   /** The world cannot be shown at all. */
   failed(title: string, detail: string): void;
   update(state: UiState): void;
+  /** The shutter was pressed on a key or a pad rather than on screen. Only meaningful in Photo Mode. */
+  shutter(): void;
   /** An echo was uncovered, a tuning stone answered, and so on. */
   event(event: import('../sim/game').GameEvent, state: UiState): void;
 }

@@ -43,11 +43,15 @@ export function createInterface(root: HTMLElement, actions: UiActions): Interfac
   root.append(scrim);
   for (const panel of Object.values(panels)) root.append(panel.node);
 
+  let device = '';
   const busy = new Flag(root, 'has-panel');
   const framing = new Flag(root, 'in-photo');
   let panel: PanelName = 'none';
   let booted = false;
   let returnTo: HTMLElement | null = null;
+
+  /** Focus is handed over for keys and pads. A ring drawn round it would only clutter the picture for a finger. */
+  const hand = (node: HTMLElement, state: UiState) => node.focus({ preventScroll: true, focusVisible: state.device !== 'touch' });
 
   const switchPanel = (next: PanelName) => {
     const was = panels[panel];
@@ -78,6 +82,8 @@ export function createInterface(root: HTMLElement, actions: UiActions): Interfac
     },
     update(state) {
       latest = state;
+      // Prompts show the glyphs of whatever device spoke last, and none at all under a finger.
+      if (state.device !== device) root.dataset.device = device = state.device;
       if (!booted) {
         booted = true;
         title.arrive();
@@ -89,9 +95,10 @@ export function createInterface(root: HTMLElement, actions: UiActions): Interfac
       arrival.update(state);
       hud.hush(reading || arrival.playing);
       hud.update(state);
-      if (epilogue.update(state)) epilogue.sail.focus({ preventScroll: true });
-      if (photo.update(state)) photo.shutter.focus({ preventScroll: true });
+      if (epilogue.update(state)) hand(epilogue.sail, state);
+      if (photo.update(state)) hand(photo.shutter, state);
     },
+    shutter: () => photo.fire(),
     event(event, state) {
       latest = state;
       hud.event(event, state);

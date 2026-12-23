@@ -36,6 +36,8 @@
   --pool: radial-gradient(closest-side, #000, rgb(0 0 0 / 0.86) 18%, rgb(0 0 0 / 0.62) 36%, rgb(0 0 0 / 0.36) 54%, rgb(0 0 0 / 0.15) 72%, rgb(0 0 0 / 0.04) 88%, transparent);
   --halo: 0 0 2px rgb(var(--ink) / 0.6), 0 0 9px rgb(var(--ink) / 0.42), 0 1px 26px rgb(var(--ink) / 0.34);
   --line-halo: drop-shadow(0 0 1.5px rgb(var(--ink) / 0.55)) drop-shadow(0 0 10px rgb(var(--ink) / 0.3));
+  /* Large type read over the brightest sky: a tighter core and a wider breath of shade. */
+  --poem-halo: 0 0 1px rgb(var(--ink) / 0.7), 0 0 6px rgb(var(--ink) / 0.5), 0 0 18px rgb(var(--ink) / 0.4), 0 2px 40px rgb(var(--ink) / 0.36);
   --safe-t: max(env(safe-area-inset-top), 0px);
   --safe-r: max(env(safe-area-inset-right), 0px);
   --safe-b: max(env(safe-area-inset-bottom), 0px);
@@ -78,7 +80,7 @@ body {
   -webkit-user-select: none;
 }
 
-#overlay :is(button, input, label, .failure) {
+#overlay :is(button, input, label, .failure, .scroller) {
   pointer-events: auto;
 }
 
@@ -86,6 +88,25 @@ body {
 
 #overlay [hidden] {
   display: none !important;
+}
+
+/* Prompts name the keys of a keyboard, the buttons of a pad, and nothing at all under a finger. */
+.ui:not([data-device='keyboard']) .for-keys,
+.ui:not([data-device='gamepad']) .for-pad,
+.ui:not([data-device='touch']) .for-touch {
+  display: none !important;
+}
+
+/* A phone or tablet without a pointer that hovers never shows keycaps, even after a stray key press. */
+@media (pointer: coarse) and (hover: none) {
+  .ui .for-keys,
+  .ui .menu-map {
+    display: none !important;
+  }
+
+  .ui[data-device='keyboard'] .hint-row.for-touch {
+    display: flex !important;
+  }
 }
 
 :where(.ui) button {
@@ -325,9 +346,23 @@ body {
   position: absolute;
   inset: -80% -70% -70% -60%;
   z-index: -1;
-  background: rgb(var(--ink) / 0.46);
+  background: rgb(var(--ink) / var(--pool-depth, 0.46));
   mask: var(--pool);
   pointer-events: none;
+}
+
+/*
+ * The colophon and the epilogue are read over pale mist and sunlit haze. A deeper pool and a closer halo
+ * give every line 4.5:1 against the light right around its letters, with no edge anywhere to show as a box.
+ */
+.title::before {
+  inset: -60% -70% -100% -60%;
+}
+
+.title,
+.epilogue {
+  --pool-depth: 0.72;
+  --halo: 0 0 1px rgb(var(--ink) / 0.9), 0 0 3px rgb(var(--ink) / 0.8), 0 0 5px rgb(var(--ink) / 0.6), 0 0 14px rgb(var(--ink) / 0.4), 0 1px 30px rgb(var(--ink) / 0.34);
 }
 
 .title.is-shown {
@@ -362,8 +397,13 @@ body {
 .title-line {
   margin: 18px 0 14px;
   font: 18px/1.35 var(--display);
-  color: var(--ivory-2);
+  color: var(--ivory);
   text-shadow: var(--halo);
+}
+
+.title .act-minor {
+  font-weight: 500;
+  color: var(--ivory);
 }
 
 .title-line::after {
@@ -398,16 +438,6 @@ body {
   text-align: center;
   opacity: 0;
   text-shadow: var(--halo);
-}
-
-.arrival::before,
-.echo::before {
-  content: '';
-  position: absolute;
-  inset: -90% -45%;
-  z-index: -1;
-  background: rgb(var(--ink) / 0.22);
-  mask: var(--pool);
 }
 
 .arrival.is-playing {
@@ -457,9 +487,69 @@ body {
   color: var(--ivory);
 }
 
+/* Continuing a journey: only a reminder of where it is, low in the corner, for a few seconds. */
+.arrival.is-brief {
+  top: auto;
+  bottom: calc(var(--safe-b) + clamp(30px, 8vh, 84px));
+  left: calc(var(--safe-l) + var(--edge));
+  width: auto;
+  transform: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+}
+
+.arrival.is-brief.is-playing {
+  animation: arrival-brief 3.4s linear forwards;
+}
+
+.arrival.is-brief.is-playing > * {
+  animation-duration: 1s;
+  animation-delay: 0s;
+}
+
+.arrival.is-brief .arrival-numeral {
+  font-size: 17px;
+}
+
+.arrival.is-brief .arrival-rule {
+  width: 34px;
+  height: 1px;
+  margin: 0;
+  background: var(--ivory-3);
+}
+
+.arrival.is-brief .arrival-name {
+  font-size: clamp(22px, 1.8vw, 27px);
+}
+
+.arrival.is-brief .arrival-line {
+  display: none;
+}
+
+/* Under a finger the lower corners belong to the thumbs, so the reminder sits high in the middle instead. */
+.ui[data-device='touch'] .arrival.is-brief {
+  top: calc(var(--safe-t) + 22px);
+  bottom: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
 @keyframes arrival-hold {
   0%,
   80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes arrival-brief {
+  0%,
+  72% {
     opacity: 1;
   }
   100% {
@@ -646,102 +736,99 @@ body {
   }
 }
 
-/* ---- Echo inscription ---- */
+/* ---- Echo ---- */
+
+/*
+ * The sky is darkened behind a poem the way a polariser darkens it: broad, soft, highest overhead,
+ * with no edge anywhere. Too gentle to be seen as a shape, enough to read over sunlit stone.
+ */
+.echo-sky {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 74vh;
+  background: radial-gradient(ellipse 62% 70% at 50% 30%, rgb(var(--ink) / 0.4), rgb(var(--ink) / 0.3) 34%, rgb(var(--ink) / 0.14) 62%, transparent 88%);
+  backdrop-filter: blur(6px) saturate(0.85);
+  mask-image: radial-gradient(ellipse 60% 66% at 50% 30%, #000, rgb(0 0 0 / 0.86) 30%, rgb(0 0 0 / 0.5) 58%, rgb(0 0 0 / 0.16) 80%, transparent);
+  opacity: 0;
+  transition: opacity 2.8s ease;
+}
+
+.echo-sky.is-shown {
+  opacity: 1;
+  transition-duration: 2.2s;
+}
 
 .echo {
   position: absolute;
-  top: calc(var(--safe-t) + 14vh);
+  top: calc(var(--safe-t) + 7vh);
   left: 50%;
-  width: min(700px, 90vw);
-  margin-left: max(-350px, -45vw);
+  width: min(860px, 90vw);
+  transform: translateX(-50%);
   text-align: center;
-  text-shadow: var(--halo);
+  text-shadow: var(--poem-halo);
   visibility: hidden;
-  opacity: 0;
-  transition: opacity 0.6s, visibility 0s 0.6s;
 }
 
 .echo.is-shown {
   visibility: visible;
-  opacity: 1;
-  transition: opacity 0.6s, visibility 0s;
+}
+
+.echo.is-leaving {
+  opacity: 0;
+  transition: opacity 2.8s ease;
+}
+
+/* Every line is already set in its place: it only surfaces, slowly, like writing under water. */
+.echo-row {
+  opacity: 0;
+}
+
+.echo.is-shown .echo-row {
+  animation: surface 2.6s cubic-bezier(0.45, 0, 0.25, 1) var(--at) both;
+}
+
+.echo.is-shown .echo-line {
+  animation-duration: 2.4s;
+}
+
+@keyframes surface {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .echo-numeral {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  font: 17px/1 var(--display);
+  gap: 16px;
+  font: 18px/1 var(--display);
   color: var(--gold);
 }
 
 .echo-numeral::before,
 .echo-numeral::after {
   content: '';
-  width: 38px;
+  width: 46px;
   height: 1px;
   background: var(--ivory-3);
+  box-shadow: 0 0 6px rgb(var(--ink) / 0.5);
 }
 
 .echo-title {
-  margin: 16px 0 18px;
-  font: 400 clamp(32px, 3.6vw, 50px) / 1.08 var(--display);
+  margin: 20px 0 24px;
+  font: 400 clamp(36px, 4.1vw, 62px) / 1.06 var(--display);
+  letter-spacing: 0.005em;
+  color: var(--ivory);
 }
 
-.echo-lines {
-  font: clamp(19px, 1.85vw, 25px) / 1.55 var(--display);
-}
-
-.inscribe {
-  position: relative;
-  width: fit-content;
-  margin: 0 auto;
-}
-
-.inscribe-text {
-  display: block;
-  clip-path: inset(-30% 100% -30% -6%);
-  color: var(--gold);
-  animation: cut var(--cut) cubic-bezier(0.45, 0.05, 0.4, 1) var(--delay) forwards;
-}
-
-.inscribe::after {
-  content: '';
-  position: absolute;
-  top: 18%;
-  bottom: 14%;
-  left: 0;
-  width: 1.5px;
-  background: #fff6de;
-  box-shadow: 0 0 10px 2px rgb(255 214 150 / 0.85), 0 0 26px 6px rgb(255 200 130 / 0.35);
-  opacity: 0;
-  animation: burin var(--cut) cubic-bezier(0.45, 0.05, 0.4, 1) var(--delay) forwards;
-}
-
-@keyframes cut {
-  70% {
-    color: var(--gold);
-  }
-  to {
-    clip-path: inset(-30% -6% -30% -6%);
-    color: var(--ivory);
-  }
-}
-
-@keyframes burin {
-  0% {
-    left: 0;
-    opacity: 0;
-  }
-  10%,
-  88% {
-    opacity: 1;
-  }
-  100% {
-    left: 100%;
-    opacity: 0;
-  }
+.echo-line {
+  font: clamp(21px, 2vw, 29px) / 1.62 var(--display);
+  color: var(--ivory);
+  text-wrap: balance;
 }
 
 .codex-tally {
@@ -763,6 +850,10 @@ body {
   transform: none;
 }
 
+.codex-tally .cap {
+  margin: 0;
+}
+
 .tally-ticks {
   display: grid;
   gap: 4px;
@@ -781,6 +872,11 @@ body {
   box-shadow: 0 0 6px rgb(241 205 142 / 0.7);
 }
 
+/* The tally sits where the right thumb works on a phone, so it rises above the instruments there. */
+.ui[data-device='touch'] .codex-tally {
+  bottom: calc(var(--safe-b) + 206px);
+}
+
 /* ---- Panels ---- */
 
 .scrim {
@@ -796,15 +892,16 @@ body {
   opacity: 1;
 }
 
-.ui:is(.has-panel, .in-photo) > :is(.arrival, .echo, .codex-tally) {
+.ui:is(.has-panel, .in-photo) > :is(.arrival, .echo, .echo-sky, .codex-tally) {
   visibility: hidden;
 }
 
 .panel {
   position: absolute;
   inset: 0;
-  padding: calc(var(--safe-t) + 72px) calc(var(--safe-r) + var(--edge)) calc(var(--safe-b) + 40px) calc(var(--safe-l) + var(--edge));
+  padding: calc(var(--safe-t) + 72px) calc(var(--safe-r) + var(--edge)) calc(var(--safe-b) + 28px) calc(var(--safe-l) + var(--edge));
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   text-shadow: var(--halo);
   visibility: hidden;
   opacity: 0;
@@ -821,12 +918,47 @@ body {
 
 .panel-close {
   position: absolute;
-  top: calc(var(--safe-t) + 16px);
+  top: calc(var(--safe-t) + 14px);
   right: calc(var(--safe-r) + var(--edge));
 }
 
 .panel-close .cap {
   margin: 0;
+}
+
+/* A column taller than the screen scrolls, and the edge with more beyond it fades rather than cutting a line. */
+@property --fade-top {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-bottom {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+.scroller {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  pointer-events: auto;
+  touch-action: pan-y;
+  mask-image: linear-gradient(transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent);
+  transition: --fade-top 0.35s ease, --fade-bottom 0.35s ease;
+}
+
+.scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.scroller.more-above {
+  --fade-top: 44px;
+}
+
+.scroller.more-below {
+  --fade-bottom: 64px;
 }
 
 /* ---- Codex ---- */
@@ -836,9 +968,7 @@ body {
   justify-self: center;
   align-self: center;
   max-height: 100%;
-  overflow: auto;
-  pointer-events: auto;
-  scrollbar-width: none;
+  padding-bottom: 12px;
 }
 
 .codex-head {
@@ -927,6 +1057,12 @@ body {
   inset: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
 }
 
+.atlas-sheet {
+  position: relative;
+  width: 100%;
+  min-height: 100%;
+}
+
 .atlas-chart {
   position: absolute;
   inset: 0;
@@ -964,6 +1100,13 @@ body {
 .chart-hour {
   stroke-width: 1;
   opacity: 0.3;
+}
+
+.chart-way {
+  stroke: var(--gold);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 4px rgb(241 205 142 / 0.55));
 }
 
 .chart-stars {
@@ -1143,8 +1286,92 @@ body {
 }
 
 .legend-sealed {
-  color: var(--ivory-3);
+  color: var(--ivory-2);
 }
+
+/* Each world carries its own light: a soft glow of its hue behind its medallion, brightest when chosen. */
+.station::before {
+  content: '';
+  position: absolute;
+  inset: -45%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--hue) 42%, transparent), color-mix(in srgb, var(--hue) 12%, transparent) 55%, transparent);
+  opacity: 0.4;
+  transition: opacity 0.6s ease;
+  pointer-events: none;
+}
+
+.station[aria-selected='true']::before {
+  opacity: 1;
+}
+
+.station .m-hatch,
+.station .emblem {
+  transition: opacity 0.6s ease;
+}
+
+/* A sealed world lifts its veil a little when looked at: enough to want the rest. */
+.station.is-sealed[aria-selected='true'] .m-hatch {
+  opacity: 0.22;
+}
+
+.station.is-sealed[aria-selected='true'] svg {
+  opacity: 0.92;
+}
+
+.legend-act {
+  display: grid;
+  justify-items: center;
+}
+
+.atlas-legend .legend-numeral {
+  color: var(--hue, var(--gold));
+}
+
+.atlas-sheet.is-compact .atlas-cartouche {
+  top: 14px;
+}
+
+.atlas-sheet.is-compact .atlas-cartouche h2 {
+  font-size: 22px;
+}
+
+.atlas-sheet.is-compact .atlas-cartouche p {
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+.atlas-sheet.is-compact .station-numeral {
+  top: calc(100% + 6px);
+  font-size: 13px;
+}
+
+.atlas-sheet.is-compact .legend-name {
+  margin: 4px 0 4px;
+  font-size: 28px;
+}
+
+.atlas-sheet.is-compact .legend-line {
+  font-size: 16px;
+}
+
+.atlas-sheet.is-compact .legend-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 30px;
+  margin-top: 8px;
+}
+
+.atlas-sheet.is-compact :is(.legend-relays, .legend-sealed) {
+  margin: 10px 0 0;
+}
+
+.atlas-sheet.is-compact .legend-act .legend-relays {
+  margin: 0;
+}
+
 
 /* ---- Menu ---- */
 
@@ -1153,9 +1380,7 @@ body {
   justify-self: center;
   align-self: center;
   max-height: 100%;
-  overflow: auto;
-  pointer-events: auto;
-  scrollbar-width: none;
+  padding: 4px 0 16px;
 }
 
 .menu-columns {
@@ -1190,7 +1415,7 @@ body {
   display: block;
   margin-bottom: 4px;
   font: 14px/1.2 var(--text);
-  color: var(--ivory-3);
+  color: var(--ivory-2);
 }
 
 .choice {
@@ -1378,6 +1603,7 @@ body {
   visibility: hidden;
   opacity: 0;
   transition: opacity 0.4s, visibility 0s 0.4s;
+  --inset: 22px;
 }
 
 .photo.is-shown {
@@ -1388,21 +1614,21 @@ body {
 
 .photo-frame {
   position: absolute;
-  inset: calc(var(--safe-t) + 22px) calc(var(--safe-r) + 22px) calc(var(--safe-b) + 22px) calc(var(--safe-l) + 22px);
+  inset: calc(var(--safe-t) + var(--inset)) calc(var(--safe-r) + var(--inset)) calc(var(--safe-b) + var(--inset)) calc(var(--safe-l) + var(--inset));
   filter: var(--line-halo);
 }
 
-.photo :is(.photo-frame, .photo-hints, .photo-leave, .shutter) {
+.photo :is(.photo-frame, .photo-hints, .photo-lens, .photo-leave, .shutter) {
   transition: opacity 1.1s ease;
 }
 
-.photo.is-idle :is(.photo-frame, .photo-hints, .photo-leave, .shutter) {
+.photo.is-idle :is(.photo-frame, .photo-hints, .photo-lens, .photo-leave, .shutter) {
   opacity: 0;
 }
 
 .third {
   position: absolute;
-  background: rgb(246 239 223 / 0.32);
+  background: rgb(246 239 223 / 0.2);
 }
 
 .third.v1,
@@ -1437,8 +1663,8 @@ body {
 
 .corner {
   position: absolute;
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   border: 0 solid var(--ivory);
   transition: transform 0.25s var(--ease-out);
 }
@@ -1471,34 +1697,87 @@ body {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 14px;
-  height: 14px;
-  margin: -7px 0 0 -7px;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
   background:
-    linear-gradient(var(--ivory-2), var(--ivory-2)) center / 1px 100% no-repeat,
-    linear-gradient(var(--ivory-2), var(--ivory-2)) center / 100% 1px no-repeat;
+    linear-gradient(var(--ivory-3), var(--ivory-3)) center / 1px 100% no-repeat,
+    linear-gradient(var(--ivory-3), var(--ivory-3)) center / 100% 1px no-repeat;
 }
 
+/* The lens ring, bottom right inside the frame: an engraved focal scale with a gold index. */
 .photo-lens {
   position: absolute;
-  left: 14px;
-  bottom: 12px;
-  font: 500 13px/1 var(--text);
+  right: calc(var(--safe-r) + var(--inset) + 18px);
+  bottom: calc(var(--safe-b) + var(--inset) + 16px);
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  filter: var(--line-halo);
+}
+
+.lens-readout {
+  font: 15px/1 var(--display);
   font-variant-numeric: tabular-nums;
   color: var(--ivory);
   text-shadow: var(--halo);
 }
 
+.lens-scale {
+  width: 200px;
+  height: auto;
+  overflow: visible;
+  fill: none;
+  stroke: var(--ivory);
+}
+
+.lens-rule {
+  stroke-width: 1;
+  opacity: 0.7;
+}
+
+.lens-minor {
+  stroke-width: 0.8;
+  opacity: 0.45;
+}
+
+.lens-major {
+  stroke-width: 1;
+}
+
+.lens-label {
+  fill: var(--ivory);
+  stroke: none;
+  font: 500 9px/1 var(--text);
+  text-anchor: middle;
+}
+
+.lens-needle {
+  stroke: var(--gold);
+  stroke-width: 1.2;
+  transition: transform 0.18s var(--ease-out);
+}
+
 .shutter {
   position: absolute;
   left: 50%;
-  bottom: calc(var(--safe-b) + 48px);
-  width: 66px;
-  height: 66px;
-  margin-left: -33px;
+  bottom: calc(var(--safe-b) + 44px);
+  width: 68px;
+  height: 68px;
+  margin-left: -34px;
   border: 1px solid var(--ivory) !important;
   border-radius: 50%;
   filter: var(--line-halo);
+}
+
+/* Graduations round the shutter, like the rim of a lens. */
+.shutter::before {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(var(--ivory-3) 0 0.6deg, transparent 0.6deg 10deg);
+  mask: radial-gradient(closest-side, transparent calc(100% - 4px), #000 calc(100% - 4px));
 }
 
 .shutter-ring {
@@ -1519,55 +1798,35 @@ body {
 }
 
 .ui .shutter:focus-visible {
-  outline-offset: 6px;
+  outline-offset: 10px;
 }
 
+/* One quiet line, bottom left inside the frame, in the hand that is holding the camera. */
 .photo-hints {
   position: absolute;
-  top: calc(var(--safe-t) + 36px);
-  left: 0;
-  right: 0;
-  white-space: nowrap;
+  left: calc(var(--safe-l) + var(--inset) + 18px);
+  bottom: calc(var(--safe-b) + var(--inset) + 18px);
+  max-width: calc(50% - 90px);
 }
 
 .hint-row {
-  display: none;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px 22px;
-  margin: 0 auto;
-  max-width: calc(100% - 260px);
-  font: 13px/1 var(--text);
-  color: var(--ivory-2);
-  text-shadow: var(--halo);
-}
-
-.photo-hints[data-device='keyboard'] .hint-key,
-.photo-hints[data-device='gamepad'] .hint-pad {
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  font: 13px/1 var(--text);
+  color: var(--ivory);
+  text-shadow: var(--halo);
 }
 
 .hint {
   display: inline-flex;
   align-items: center;
-}
-
-/* The view behind can be anything from fog to sunlit stone, so the hints carry their own smoked glass. */
-.hint-row,
-.photo-leave {
-  width: fit-content;
-  padding: 10px 24px;
-  border-radius: 999px;
-  background: rgb(var(--ink) / 0.34);
-  backdrop-filter: blur(10px);
-}
-
-.photo-leave {
-  padding: 0 22px;
+  white-space: nowrap;
 }
 
 .hint .cap {
   margin-right: 3px;
+  background: rgb(var(--ink) / 0.3);
 }
 
 .hint .cap:last-of-type {
@@ -1576,8 +1835,42 @@ body {
 
 .photo-leave {
   position: absolute;
-  top: calc(var(--safe-t) + 26px);
-  right: calc(var(--safe-r) + 26px);
+  color: var(--ivory);
+  top: calc(var(--safe-t) + var(--inset) + 8px);
+  right: calc(var(--safe-r) + var(--inset) + 16px);
+}
+
+.photo-leave .cap {
+  margin: 0;
+}
+
+.photo-saved {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-b) + 128px);
+  transform: translateX(-50%);
+  font: 17px/1 var(--display);
+  color: var(--ivory);
+  text-shadow: var(--halo);
+  white-space: nowrap;
+  opacity: 0;
+}
+
+.photo-saved.is-shown {
+  animation: saved 2.4s ease both;
+}
+
+@keyframes saved {
+  0% {
+    opacity: 0;
+  }
+  15%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 .photo-wink {
@@ -1606,52 +1899,73 @@ body {
 
 /* ---- Epilogue ---- */
 
+/* A small card that arrives late, after the world has had its moment, and leaves before the controls return. */
 .epilogue {
   position: absolute;
   left: calc(var(--safe-l) + var(--edge));
-  bottom: calc(var(--safe-b) + clamp(28px, 8vh, 96px));
-  width: min(460px, calc(100vw - 2 * var(--edge)));
+  bottom: calc(var(--safe-b) + clamp(28px, 7vh, 80px));
+  width: min(380px, calc(100vw - 2 * var(--edge)));
   text-shadow: var(--halo);
   visibility: hidden;
   opacity: 0;
-  transform: translateY(10px);
-  transition: opacity 1s ease, transform 1.2s var(--ease-out), visibility 0s 1s;
+  transform: translateY(8px);
+  transition: opacity 0.9s ease, transform 1s var(--ease-out), visibility 0s 0.9s;
 }
 
 .epilogue.is-shown {
   visibility: visible;
   opacity: 1;
   transform: none;
-  transition: opacity 1.6s ease, transform 1.8s var(--ease-out), visibility 0s;
+  transition: opacity 2.6s ease, transform 2.8s var(--ease-out), visibility 0s;
+}
+
+.epilogue.is-shown.is-leaving {
+  opacity: 0;
+  transition: opacity 0.7s ease;
+}
+
+.epilogue.is-leaving button {
+  pointer-events: none;
 }
 
 .epilogue-name {
-  font: 400 clamp(36px, 4.2vw, 58px) / 1.02 var(--display);
+  font: 400 clamp(28px, 2.6vw, 38px) / 1.04 var(--display);
 }
 
 .epilogue-awake {
-  margin-top: 6px;
-  font: clamp(22px, 2vw, 28px) / 1.1 var(--display);
+  margin-top: 4px;
+  font: clamp(19px, 1.6vw, 22px) / 1.1 var(--display);
   color: var(--gold);
 }
 
+.epilogue-last {
+  margin-top: 16px;
+  font: clamp(17px, 1.35vw, 19px) / 1.4 var(--display);
+  color: var(--ivory);
+}
+
+.epilogue-last:empty {
+  display: none;
+}
+
 .epilogue-rule {
-  margin: 22px 0 18px;
+  width: 96px;
+  margin: 18px 0 14px;
 }
 
 .epilogue-next {
   display: grid;
-  gap: 6px;
-  margin-bottom: 18px;
+  gap: 5px;
+  margin-bottom: 12px;
 }
 
 .epilogue-label {
-  font: 14px/1.2 var(--text);
-  color: var(--ivory-2);
+  font: 13px/1.2 var(--text);
+  color: var(--ivory);
 }
 
 .epilogue-horizon {
-  font: 21px/1.2 var(--display);
+  font: 18px/1.2 var(--display);
   color: var(--ivory);
 }
 
@@ -1659,7 +1973,11 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 30px;
+  gap: 0 28px;
+}
+
+.epilogue .act-major {
+  font-size: clamp(22px, 1.8vw, 26px);
 }
 
 /* ---- Failure: built here and by main.ts with the same markup ---- */
@@ -1717,12 +2035,8 @@ body {
   }
 
   .photo-hints {
-    top: calc(var(--safe-t) + 84px);
-  }
-
-  .hint-row {
-    max-width: 300px;
-    gap: 10px 16px;
+    max-width: calc(100% - 2 * var(--inset) - 36px);
+    bottom: calc(var(--safe-b) + 136px);
   }
 }
 
@@ -1743,7 +2057,7 @@ body {
   }
 
   .title::before {
-    inset: 52% -30% -20% -30%;
+    inset: 48% -70% -34% -70%;
   }
 
   .title-line {
@@ -1753,18 +2067,91 @@ body {
   .title.is-leaving {
     transform: none;
   }
-}
 
-@media (pointer: coarse) {
-  .menu-map {
-    display: none;
+  .photo-lens {
+    right: 50%;
+    bottom: calc(var(--safe-b) + 128px);
+    transform: translateX(50%);
+    justify-items: center;
+  }
+
+  .photo-hints {
+    bottom: calc(var(--safe-b) + 196px);
+    left: 0;
+    right: 0;
+    max-width: none;
+  }
+
+  .hint-row {
+    justify-content: center;
   }
 }
 
+/* A phone on its side: little height, so panels tighten and set their columns side by side. */
 @media (max-height: 560px) and (orientation: landscape) {
   .title-line {
     display: none;
   }
+
+  .panel {
+    padding-top: calc(var(--safe-t) + 58px);
+    padding-bottom: calc(var(--safe-b) + 8px);
+  }
+
+  .menu-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .menu-left {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 clamp(28px, 6vw, 72px);
+  }
+
+  .menu-go {
+    margin: 0;
+    padding: 0 clamp(28px, 6vw, 72px) 0 0;
+    border-bottom: 0;
+    border-right: 1px solid var(--ivory-4);
+  }
+
+  .codex-head {
+    padding-bottom: 14px;
+  }
+
+  .entry {
+    padding: 18px 0 16px;
+  }
+
+  .echo {
+    top: calc(var(--safe-t) + 5vh);
+  }
+
+  .echo-title {
+    margin: 12px 0 14px;
+    font-size: clamp(28px, 7.5vh, 40px);
+  }
+
+  .echo-line {
+    font-size: clamp(18px, 4.8vh, 23px);
+    line-height: 1.5;
+  }
+
+  .photo {
+    --inset: 12px;
+  }
+
+  .shutter {
+    bottom: calc(var(--safe-b) + 26px);
+  }
+
+  .photo-saved {
+    bottom: calc(var(--safe-b) + 104px);
+  }
+}
+
+.ui[data-device='touch'] .menu-map {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1775,13 +2162,6 @@ body {
     transition-delay: 0s !important;
   }
 
-  .inscribe-text {
-    clip-path: none;
-    color: var(--ivory);
-    animation: fade-in 1.2s ease var(--delay) both;
-  }
-
-  .inscribe::after,
   .pulse-ring {
     display: none;
   }

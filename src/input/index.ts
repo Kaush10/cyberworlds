@@ -1,5 +1,6 @@
 import { controlsAtRest } from '../sim/game';
 import { clamp, damp } from '../sim/math';
+import { BUTTONS, KEYS, type Button } from './bindings';
 import type { Command, Input, PhotoInput, Situation } from './contract';
 import { Gamepads, PAD } from './gamepad';
 import { Keyboard } from './keyboard';
@@ -11,6 +12,24 @@ import { TouchDeck } from './touch';
 const STICK_LOOK = { yaw: 2.6, pitch: 1.6 };
 /** Photo Mode rates per second at full deflection, and how quickly they gather and settle. */
 const PHOTO = { orbit: 1.1, stickOrbit: 1.9, stickPitch: 1.2, zoom: 1.1, lens: 26, lift: 7, gather: 9, settle: 16 };
+
+/** In panels the d-pad walks focus the way the arrow keys do. */
+const ARROWS = [
+  [PAD.left, 'ArrowLeft'],
+  [PAD.right, 'ArrowRight'],
+  [PAD.up, 'ArrowUp'],
+  [PAD.down, 'ArrowDown'],
+] as const;
+
+/** Presses whatever control on screen has focus, as Enter would. */
+function press(): void {
+  const focused = document.activeElement;
+  if (focused instanceof HTMLButtonElement && focused.closest('#overlay')) focused.click();
+}
+
+function nudge(key: string): void {
+  document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+}
 
 type PhotoChannel = keyof PhotoInput;
 const CHANNELS: readonly PhotoChannel[] = ['yaw', 'pitch', 'zoom', 'lens', 'lift'];
@@ -46,21 +65,31 @@ export function createInput(surface: HTMLElement, command: (c: Command) => void)
 
   /** Discrete gamepad requests, read off button edges. Meaning shifts with the scene. */
   const padCommands = () => {
-    const went = (b: number) => pads.went(b);
-    if (went(PAD.start)) command('menu');
+    const went = (b: Button) => pads.went(PAD[b]);
+    if (went(BUTTONS.menu)) command('menu');
     if (scene === 'title') {
-      if (went(PAD.a) || went(PAD.x) || Math.hypot(pads.left.x, pads.left.y) > 0.6) command('begin');
+      if (went(BUTTONS.confirm) || went(BUTTONS.pulse) || Math.hypot(pads.left.x, pads.left.y) > 0.6) command('begin');
       return;
     }
-    if (scene === 'panel' || scene === 'photo') {
-      if (went(PAD.b)) command('menu');
-      if (scene === 'photo' && went(PAD.y)) command('photo');
-      if (scene === 'panel' && went(PAD.back)) command('atlas');
+    if (scene === 'photo') {
+      if (went(BUTTONS.back)) command('menu');
+      if (went(BUTTONS.photo)) command('photo');
+      if (went(BUTTONS.shutter)) command('shutter');
       return;
     }
-    if (went(PAD.x)) command('pulse');
-    if (went(PAD.y)) command('photo');
-    if (went(PAD.back)) command('atlas');
+    if (scene === 'panel') {
+      if (went(BUTTONS.back)) command('menu');
+      if (went(BUTTONS.atlas)) command('atlas');
+      if (went(BUTTONS.codex)) command('codex');
+      if (went(BUTTONS.confirm)) press();
+      for (const [button, key] of ARROWS) if (pads.went(button)) nudge(key);
+      return;
+    }
+    if (scene === 'epilogue' && went(BUTTONS.confirm)) press();
+    if (went(BUTTONS.pulse)) command('pulse');
+    if (went(BUTTONS.photo)) command('photo');
+    if (went(BUTTONS.atlas)) command('atlas');
+    if (went(BUTTONS.codex)) command('codex');
   };
 
   return {
@@ -83,24 +112,25 @@ export function createInput(surface: HTMLElement, command: (c: Command) => void)
       scene = next;
       speed = situation.speed;
       const touch = devices.device === 'touch';
-      deck.show(!touch ? 'none' : scene === 'flight' ? 'flight' : scene === 'photo' || scene === 'epilogue' ? 'menu' : 'none');
+      // Photo Mode carries its own way out, so the menu glyph would only crowd its corner.
+      deck.show(!touch ? 'none' : scene === 'flight' ? 'flight' : scene === 'epilogue' ? 'menu' : 'none');
     },
 
     read(dt: number) {
       pads.poll();
       padCommands();
       const k = keys;
-      eased.steer = slew(eased.steer, k.on('KeyD', 'ArrowRight') - k.on('KeyA', 'ArrowLeft'), dt, STEER_EASE);
-      eased.throttle = slew(eased.throttle, k.on('KeyW', 'ArrowUp') - k.on('KeyS', 'ArrowDown'), dt, THROTTLE_EASE);
-      eased.ascend = slew(eased.ascend, k.on('Space'), dt, LIFT_EASE);
-      eased.dive = slew(eased.dive, k.on('ShiftLeft', 'ShiftRight'), dt, LIFT_EASE);
+      eased.steer = slew(eased.steer, k.on(...KEYS.starboard) - k.on(...KEYS.port), dt, STEER_EASE);
+      eased.throttle = slew(eased.throttle, k.on(...KEYS.ahead) - k.on(...KEYS.astern), dt, THROTTLE_EASE);
+      eased.ascend = slew(eased.ascend, k.on(...KEYS.rise), dt, LIFT_EASE);
+      eased.dive = slew(eased.dive, k.on(...KEYS.dive), dt, LIFT_EASE);
 
       const stick = pointers.stick;
       const padThrottle = pads.left.y + pads.rt;
       controls.steer = clamp(eased.steer + pads.left.x + stick.value.x, -1, 1);
       controls.throttle = clamp(eased.throttle + padThrottle + (stick.active ? cruiseThrottle(stick.value.y) : 0), -1, 1);
-      controls.ascend = clamp(eased.ascend + pads.held(PAD.a) + deck.rising, 0, 1);
-      controls.dive = clamp(eased.dive + Math.max(pads.held(PAD.b), pads.lt) + deck.diving, 0, 1);
+      controls.ascend = clamp(eased.ascend + pads.held(PAD[BUTTONS.rise]) + deck.rising, 0, 1);
+      controls.dive = clamp(eased.dive + Math.max(pads.held(PAD[BUTTONS.dive]), pads.lt) + deck.diving, 0, 1);
       controls.pulse = false;
 
       if (scene === 'flight' || scene === 'epilogue') {
@@ -118,11 +148,11 @@ export function createInput(surface: HTMLElement, command: (c: Command) => void)
     readPhoto(dt: number) {
       const k = keys;
       const want = photoWant;
-      want.yaw = (k.on('KeyA', 'ArrowLeft') - k.on('KeyD', 'ArrowRight')) * PHOTO.orbit - (pads.right.x * PHOTO.stickOrbit + pads.left.x * PHOTO.orbit);
+      want.yaw = (k.on(...KEYS.port) - k.on(...KEYS.starboard)) * PHOTO.orbit - (pads.right.x * PHOTO.stickOrbit + pads.left.x * PHOTO.orbit);
       want.pitch = -pads.right.y * PHOTO.stickPitch;
-      want.zoom = (k.on('Minus', 'NumpadSubtract') - k.on('Equal', 'NumpadAdd') + pads.lt - pads.rt) * PHOTO.zoom;
-      want.lens = (k.on('KeyQ') + pads.held(PAD.lb) - k.on('KeyR') - pads.held(PAD.rb)) * PHOTO.lens;
-      want.lift = (k.on('KeyW', 'ArrowUp') - k.on('KeyS', 'ArrowDown') + pads.held(PAD.up) - pads.held(PAD.down) + pads.left.y) * PHOTO.lift;
+      want.zoom = (k.on(...KEYS.farther) - k.on(...KEYS.closer) + pads.lt - pads.rt) * PHOTO.zoom;
+      want.lens = (k.on(...KEYS.wider) + pads.held(PAD[BUTTONS.wider]) - k.on(...KEYS.longer) - pads.held(PAD[BUTTONS.longer])) * PHOTO.lens;
+      want.lift = (k.on(...KEYS.ahead) - k.on(...KEYS.astern) + pads.held(PAD[BUTTONS.raise]) - pads.held(PAD[BUTTONS.lower]) + pads.left.y) * PHOTO.lift;
       photoQueued.yaw += pointers.yaw;
       photoQueued.pitch += pointers.pitch;
       photoQueued.zoom += pointers.zoom;

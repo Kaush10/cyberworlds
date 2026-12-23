@@ -175,6 +175,9 @@ export class App {
       case 'begin':
         if (this.panel === 'none') this.begin();
         break;
+      case 'shutter':
+        if (this.panel === 'photo') this.ui.shutter();
+        break;
     }
   }
 
