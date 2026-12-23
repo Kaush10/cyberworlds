@@ -425,7 +425,9 @@ vec3 cwIrradiance(vec3 irradiance, vec3 nW, vec3 wp) {
     caustic = 0.4 + 2.2 * pow(1.0 - min(abs(a - b) * 3.0, 1.0), 5.0);
   }
   #endif
-  return irradiance + bounce * face * (0.25 + near * caustic);
+  irradiance += bounce * face * (0.25 + near * caustic);
+  // Pale stone in open shade takes the full blue of the sky and turns mint. The eye adapts to that, so half of it goes.
+  return mix(irradiance, vec3(dot(irradiance, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.05, 1.0, 0.93), 0.5);
 }
 
 /** The same swap for reflections that point below the horizon: they should find the sea, shaded as the water shades it. */
