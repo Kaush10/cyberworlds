@@ -1,25 +1,87 @@
 """Meridian Gate: the monumental portal between worlds.
 
-Three nested rings stand in the XZ plane around a centre at z = 56, so the lower arc
-dips under the water and a craft skims straight through along Y. The outer ring rides
-on trunnions in the bearings of two fluted pylons; a fixed meridian arch spans the
-pylons and its apex index reads the rings' graduated limbs. `open` swings the rings
-from tilted and slumped to aligned.
+Two colossal stone wings rise from the sea. Their primary blades meet in a pointed arch and
+clasp the sun disc at the apex; three gilt-tipped feathers part from each primary and rise free,
+one of them snapped, its tip lying in the sea. Three nested astrolabe rings stand in the XZ plane
+around a centre at z = 56; the outer ring runs in bronze roller yokes on the wings' inner faces,
+and their lower arcs dip under the water so a craft skims straight through along Y. Awash
+terraces, a broken processional causeway from -Y and four robed keepers give the gate its scale.
+`open` swings the rings from tilted and slumped to aligned.
 """
 
 import math
+import random
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bpy  # noqa: E402
 import cwlib as cw  # noqa: E402
-from mathutils import Vector  # noqa: E402
+from mathutils import Matrix, Vector  # noqa: E402
 
 PI = math.pi
 V = Vector
 CZ = 56.0
-TOWER_X, TOWER_Y = 83.0, 12.2
+Y_AXIS = V((0, 1, 0))
+
+
+# ---------------------------------------------------------------- curves and framing
+
+
+def spline(ctrl, per=24):
+    """Dense Catmull-Rom polyline through control points."""
+    pts = [V(p) for p in ctrl]
+    ext = [pts[0] * 2 - pts[1]] + pts + [pts[-1] * 2 - pts[-2]]
+    out = []
+    for i in range(1, len(ext) - 2):
+        p0, p1, p2, p3 = ext[i - 1 : i + 3]
+        for k in range(per):
+            s = k / per
+            out.append(0.5 * (2 * p1 + (p2 - p0) * s + (2 * p0 - 5 * p1 + 4 * p2 - p3) * s * s + (3 * p1 - p0 - 3 * p2 + p3) * s**3))
+    out.append(pts[-1])
+    return out
+
+
+class Curve:
+    """A polyline addressed by normalised arc length."""
+
+    def __init__(self, points):
+        self.pts = points
+        self.acc = [0.0]
+        for a, b in zip(points, points[1:]):
+            self.acc.append(self.acc[-1] + (b - a).length)
+        self.length = self.acc[-1]
+
+    def point(self, t):
+        s = max(0.0, min(1.0, t)) * self.length
+        lo, hi = 0, len(self.acc) - 1
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if self.acc[mid] <= s:
+                lo = mid
+            else:
+                hi = mid
+        span = self.acc[hi] - self.acc[lo]
+        k = (s - self.acc[lo]) / span if span else 0.0
+        return self.pts[lo].lerp(self.pts[hi], k)
+
+    def tangent(self, t):
+        e = 0.004
+        return (self.point(min(1, t + e)) - self.point(max(0, t - e))).normalized()
+
+    def frame(self, t):
+        tan = self.tangent(t)
+        side = tan.cross(Y_AXIS).normalized()
+        return self.point(t), tan, side, side.cross(tan).normalized()
+
+
+def put(obj, origin, xa, ya, za):
+    """Transform mesh data into a frame given by three axes."""
+    m = Matrix(((xa.x, ya.x, za.x, origin.x), (xa.y, ya.y, za.y, origin.y), (xa.z, ya.z, za.z, origin.z), (0, 0, 0, 1)))
+    obj.data.transform(m)
+    if m.to_3x3().determinant() < 0:
+        obj.data.flip_normals()
+    return obj
 
 
 def tube(points, radius, mat, sides=8, up=(0, 0, 1), name="tube"):
@@ -30,298 +92,766 @@ def tube(points, radius, mat, sides=8, up=(0, 0, 1), name="tube"):
 def mirrored(profile):
     """Close a half profile given on the +dz side from the inner edge to the outer edge."""
     back = [(dr, -dz) for dr, dz in reversed(profile)]
-    return profile + back[1:-1] if profile[0][1] == 0 and profile[-1][1] == 0 else profile + back
+    return profile + back[1:-1]
 
 
-def band_profile(w, d, step=0.45, fillet=0.35, groove=0.0):
-    """Moulded ring section: radial width w, axial depth d, stepped faces, optional outer groove."""
-    a, b = w / 2, d / 2
-    half = [
-        (-a, 0.0),
-        (-a, b - step - fillet),
-        (-a + fillet * 0.6, b - step),
-        (-a + step, b - step),
-        (-a + step, b - fillet * 0.4),
-        (-a + step + fillet, b),
-        (a - step - fillet, b),
-        (a - step, b - fillet * 0.4),
-        (a - step, b - step),
-        (a - fillet * 0.6, b - step),
-        (a, b - step - fillet),
-    ]
-    if groove:
-        half += [(a, groove), (a - groove * 0.8, groove * 0.7)]
-        half = half + [(a - groove * 0.8, 0.0)]
-    else:
-        half += [(a, 0.0)]
-    return mirrored(half)
+# ---------------------------------------------------------------- wing blades
+
+# Normalised blade section: u across the blade (+1 faces the rings), v through it (+1 is +Y).
+BACK_FACE = [(1.0, 0.5), (0.9, 0.8), (0.55, 0.86), (0.4, 0.88), (0.22, 1.0), (-0.22, 1.0), (-0.4, 0.88), (-0.55, 0.86), (-0.9, 0.8), (-1.0, 0.5)]
+SECTION = (
+    [(1.0, -0.5), (1.0, -0.18), (0.93, -0.1), (0.93, 0.1), (1.0, 0.18)]
+    + BACK_FACE
+    + [(-1.08, 0.2), (-1.08, -0.2)]
+    + [(u, -v) for u, v in reversed(BACK_FACE)][:-1]
+)
+
+
+def face_level(u):
+    """How far the broad face stands out at u, as a fraction of the half depth."""
+    for (u0, v0), (u1, v1) in zip(BACK_FACE, BACK_FACE[1:]):
+        if u1 <= u <= u0:
+            return v0 + (v1 - v0) * (u - u0) / (u1 - u0)
+    return 0.5
+
+
+class Blade:
+    def __init__(self, ctrl, thick, depth, spacing=3.5, ease=1.0, extra=()):
+        self.curve = Curve(spline(ctrl))
+        self.thick, self.depth = thick, depth
+        n = max(8, int(self.curve.length / spacing))
+        ts = {round((i / n) ** ease, 5) for i in range(n + 1)} | {round(t, 5) for t in extra}
+        self.ts = sorted(ts)
+
+    def at(self, t, u, v):
+        p, _, side, up = self.curve.frame(t)
+        return p + side * (u * self.thick(t) / 2) + up * (v * self.depth(t) / 2)
+
+    def on_face(self, t, u, face, lift=0.0):
+        """A point on the front (face -1, toward -Y) or back (+1) face, `lift` metres proud, with its frame."""
+        p, tan, side, up = self.curve.frame(t)
+        normal = up * face
+        point = p + side * (u * self.thick(t) / 2) + normal * (face_level(u) * self.depth(t) / 2 + lift)
+        return point, side, normal, tan
+
+    def t_at_height(self, z, hi=0.5):
+        lo = 0.0
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            if self.curve.point(mid).z < z:
+                lo = mid
+            else:
+                hi = mid
+        return lo
+
+    def body(self, mat, name="blade", t0=0.0, t1=1.0, jag=0.0):
+        """The blade between t0 and t1. A cut end below 1 or above 0 is left jagged by `jag` metres."""
+        ts = sorted({t0, t1} | {t for t in self.ts if t0 < t < t1})
+        loops = [self.loop(t) for t in ts]
+        for t, loop in ((t0, loops[0]), (t1, loops[-1])):
+            if jag and 0 < t < 1:
+                tan = self.curve.tangent(t)
+                loop[:] = [v + tan * random.uniform(-jag, jag) for v in loop]
+        return cw.loft(loops, mat, name=name)
+
+    def loop(self, t, swell=1.0):
+        p, _, side, up = self.curve.frame(t)
+        return [p + side * (u * swell * self.thick(t) / 2) + up * (v * swell * self.depth(t) / 2) for u, v in SECTION]
+
+    def collar(self, t, mat, swell=1.07, half=1.4):
+        dt = half / self.curve.length
+        return cw.loft([self.loop(t + k * dt, s) for k, s in ((-1.6, 0.985), (-1, swell), (1, swell), (1.6, 0.985))], mat, name="collar")
+
+    def sheath(self, t0, t1, mat, swell=1.02):
+        """A skin over part of the blade: a tide stain, or a metal-clad tip."""
+        ts = [t0] + [t for t in self.ts if t0 < t < t1] + [t1]
+        return cw.loft([self.loop(t, swell) for t in ts], mat, name="sheath")
+
+    def edge_glow(self, t0, t1):
+        sec = [(0.925, -0.06), (0.962, -0.06), (0.962, 0.06), (0.925, 0.06)]
+        ts = [t for t in self.ts if t0 <= t <= t1]
+        return cw.loft([[self.at(t, u, v) for u, v in sec] for t in ts], "glow", name="edge_glow")
+
+    def band(self, t0, t1, u0, width, face, mat="alabaster_dark", proud=0.55):
+        """A relief band laid along a broad face."""
+        ts = [t for t in self.ts if t0 <= t <= t1]
+        loops = []
+        for t in ts:
+            hw = width / (self.thick(t) / 2)
+            loop = []
+            for du, lift in ((-hw, -0.15), (hw, -0.15), (hw * 0.8, proud), (-hw * 0.8, proud)):
+                loop.append(self.on_face(t, u0 + du, face, lift)[0])
+            loops.append(loop)
+        return cw.loft(loops, mat, name="relief_band")
+
+
+def primary_ctrl():
+    foot = [(109.5, 0, -10), (106.5, 0, -2), (102.5, 0, 16), (98.5, 0, 38), (96, 0, 56)]
+    arc = []
+    for k in range(1, 10):
+        phi = math.radians(72.8 * k / 9)
+        arc.append((-24 + 120 * math.cos(phi), 0, CZ + 120 * math.sin(phi)))
+    return foot + arc
+
+
+def flare(t, span=0.12):
+    return max(0.0, 1 - t / span) ** 2
+
+
+PRIMARY = dict(
+    thick=lambda t: 6.5 + 19 * (1 - t) ** 1.2 + 10 * flare(t),
+    depth=lambda t: 7.0 + 40 * (1 - t) ** 1.35 + 14 * flare(t),
+)
+FEATHERS = [
+    # where it parts from the primary (primary t), how far it stands off its surface there,
+    # how far it is set back in Y, the free (x, z) course to its tip, thick at the root
+    (0.42, 3.0, 3.0, [(104, 108), (105.5, 140), (103, 168), (98, 186)], 14.0),
+    (0.30, 4.0, 6.0, [(112, 80), (114, 110), (112, 136), (107, 152)], 13.0),
+    (0.18, 5.0, 9.0, [(119, 50), (121, 76), (119, 98), (114, 112)], 12.0),
+]
+
+
+def taper(root, tip, power=1.1):
+    return lambda t: tip + (root - tip) * (1 - t) ** power
+
+
+def feather_ctrl(primary, t_split, stand, back, course):
+    """A feather born inside the primary at the foot, parting from it at t_split and rising free to its tip."""
+    pts = []
+    for i in range(7):
+        t = t_split * i / 6
+        p, _, side, _ = primary.curve.frame(t)
+        off = primary.thick(t) / 2 + (stand + 9.0) * (i / 6) ** 1.4 - 9.0
+        pts.append(p - side * off + V((0, back * i / 6, 0)))
+    return pts + [V((x, back, z)) for x, z in course]
+
+
+TERRACE_TOP = 3.15
+
+
+SNAP = (1, 0.74, V((136.0, -22.0, 1.2)), V((0.28, -0.96, -0.07)))
+
+
+def build_wing(snapped=False):
+    """A wing, built on the +X side. `snapped` breaks a feather and lays its tip in the sea. Returns (parts, blades)."""
+    parts = []
+    primary = Blade(primary_ctrl(), **PRIMARY)
+    t_ground = primary.t_at_height(TERRACE_TOP + 0.1)
+    primary.ts = sorted(set(primary.ts) | {t_ground, primary.t_at_height(TERRACE_TOP + 1.2)})
+    parts.append(primary.body("alabaster", "primary"))
+    parts.append(primary.edge_glow(t_ground + 0.01, 0.985))
+    for t, mat in ((0.22, "alabaster_dark"), (0.46, "alabaster_dark"), (0.64, "bronze"), (0.8, "alabaster_dark"), (0.955, "bronze")):
+        parts.append(primary.collar(t, mat, swell=1.05 if mat == "alabaster_dark" else 1.08, half=1.0 if mat == "bronze" else 1.8))
+    for face in (-1, 1):
+        parts.append(primary.band(0.05, 0.93, 0.62, 1.5, face))
+        parts += band_roundels(primary, 0.06, 0.92, 0.62, face)
+        parts += galleries(primary, face)
+    blades = [primary]
+    for i, (t_split, stand, back, course, root) in enumerate(FEATHERS):
+        feather = Blade(feather_ctrl(primary, t_split, stand, back, course), taper(root, 0.8, 0.45), taper(9.0, 1.4, 0.7), spacing=3.4, ease=1.2)
+        feather.t_end, feather.fallen = 1.0, None
+        tip = [feather.sheath(0.9, 1.0, "brass", 1.05), feather.collar(0.9, "bronze", swell=1.1, half=0.6)]
+        if snapped and i == SNAP[0]:
+            feather.t_end = SNAP[1]
+            parts.append(feather.body("alabaster", "feather", t1=SNAP[1], jag=1.6))
+            parts.append(feather.edge_glow(0.3, SNAP[1] - 0.01))
+            parts += fell(feather, [feather.body("alabaster", "feather", t0=SNAP[1], jag=1.6)] + tip)
+        else:
+            parts.append(feather.body("alabaster", "feather"))
+            parts.append(feather.edge_glow(0.3, 0.97))
+            parts += tip
+        blades.append(feather)
+    parts.append(primary.sheath(primary.t_at_height(-2.0), primary.t_at_height(9.0), "alabaster_dark", 1.012))
+    parts += bearing_yoke(primary)
+    parts += wing_foot(primary)
+    return parts, blades
+
+
+def fell(feather, pieces):
+    """Lay the broken end of a feather in the sea, its break at SNAP's resting point."""
+    _, t_break, rest, heading = SNAP
+    root, tip = feather.curve.point(t_break), feather.curve.point(1.0)
+    turn = (tip - root).normalized().rotation_difference(heading.normalized()).to_matrix().to_4x4()
+    move = Matrix.Translation(rest) @ Matrix.Rotation(math.radians(-24), 4, heading.normalized()) @ turn @ Matrix.Translation(-root)
+    for obj in pieces:
+        obj.data.transform(move)
+    feather.fallen = (move @ root, move @ feather.curve.point(0.9), round(feather.thick(t_break) / 2 * 0.9, 2))
+    return pieces
+
+
+def band_roundels(blade, t0, t1, u0, face, every=7.0):
+    parts = []
+    n = int((t1 - t0) * blade.curve.length / every)
+    for i in range(n):
+        t = t0 + (t1 - t0) * (i + 0.5) / n
+        p, side, normal, tan = blade.on_face(t, u0, face, 0.5)
+        if i % 2:
+            r = min(1.15, blade.thick(t) * 0.09)
+            boss = cw.lathe([(0, 0), (r, 0), (r, 0.25), (r * 0.7, 0.5), (0, 0.55)], "brass", 8, name="roundel")
+        else:
+            boss = cw.box((1.6, 2.6, 0.5), "alabaster", at=(0, 0, 0.2), taper=0.85, name="tablet")
+        parts.append(put(boss, p, side, tan, normal))
+    return parts
+
+
+def arch_outline(w, h, n=8):
+    pts = [(-w / 2, 0.0), (w / 2, 0.0)]
+    spring = h - w / 2
+    for k in range(n + 1):
+        a = PI * k / n
+        pts.append((w / 2 * math.cos(a), spring + w / 2 * math.sin(a) * 1.25))
+    return pts
+
+
+def opening(w, h, frame_mat="alabaster", void="basalt", leaf=None):
+    """A doorway or gallery window in local space: x across, y out of the wall, z up."""
+    outline = arch_outline(w, h)
+    hole = cw.prism(outline, 0.5, void, name="opening")
+    cw.place(hole, at=(0, 0.05, 0))
+    rim = [V((x * 1.14, 0, z * 1.05)) for x, z in outline[2:]]
+    rim = [V((w / 2 * 1.14, 0, -0.1))] + rim + [V((-w / 2 * 1.14, 0, -0.1))]
+    frame = cw.sweep([(-0.28, -0.1), (0.28, -0.1), (0.2, 0.55), (-0.2, 0.55)], rim, frame_mat, up=(0, 1, 0), name="frame")
+    parts = [hole, frame]
+    if leaf:
+        for sx in (-1, 1):
+            door = cw.box((w / 2 - 0.1, 0.25, h - w / 2), leaf, at=(sx * (w / 4), 0.42, (h - w / 2) / 2), name="leaf")
+            parts.append(door)
+    return parts
+
+
+def mount(parts, p, side, normal, tan):
+    """Place local opening parts onto a face: x along `side`, y along `normal`, z along `tan`."""
+    for obj in parts:
+        put(obj, p, side, normal, tan)
+    return parts
+
+
+def galleries(blade, face):
+    parts = []
+    for i in range(7):
+        t = 0.37 + 0.035 * i
+        p, side, normal, tan = blade.on_face(t, -0.6, face, -0.1)
+        parts += mount(opening(2.2, 4.6), p, side, normal, tan)
+    return parts
+
+
+def bearing_yoke(primary):
+    """Bronze roller shoes that cradle the outer ring's rim at the wing's inner face."""
+    parts = []
+    rim = RINGS["outer"][0] + RINGS["outer"][1] + RIM
+    for sy in (-1, 1):
+        cheek = cw.box((8.6, 1.6, 14.0), "bronze", at=(rim + 1.4, sy * 7.0, CZ), bevel_width=0.3, segments=1, name="yoke_cheek")
+        parts.append(cheek)
+        for dz in (-5.2, 5.2):
+            pin = cw.lathe([(0, -0.6), (1.6, -0.6), (1.9, -0.2), (1.9, 0.2), (1.6, 0.6), (0, 0.6)], "brass", 16, name="yoke_pin")
+            cw.place(pin, at=(rim + 2.2, sy * 8.0, CZ + dz), rot=(90, 0, 0))
+            parts.append(pin)
+    for dz, r in ((0.0, 2.4), (-5.2, 1.5), (5.2, 1.5)):
+        x = math.sqrt(rim**2 - dz**2) + r + 0.05
+        roller = cw.lathe([(0, -6.2), (r * 0.8, -6.2), (r, -5.7), (r, 5.7), (r * 0.8, 6.2), (0, 6.2)], "brass", 20, name="roller")
+        cw.place(roller, at=(x, 0, CZ + dz), rot=(90, 0, 0))
+        parts.append(roller)
+    t = primary.t_at_height(CZ)
+    face_x = primary.at(t, 0.93, 0).x
+    housing = cw.box((face_x - rim + 1.0, 22.0, 20.0), "alabaster_dark", at=((face_x + rim + 4.0) / 2, 0, CZ), bevel_width=0.6, segments=1, name="housing")
+    band = cw.box((face_x - rim + 1.3, 22.4, 1.2), "brass", at=((face_x + rim + 4.0) / 2, 0, CZ + 8.6), bevel_width=0.2, segments=1, name="housing_band")
+    band2 = cw.copy(band, at=(0, 0, -17.2))
+    parts += [housing, band, band2]
+    return parts
+
+
+# ---------------------------------------------------------------- foot, terraces, stairs, lanterns
+
+
+def lantern(at, height=5.5):
+    x, y, z = at
+    post = cw.lathe([(0, 0), (0.55, 0), (0.32, 0.8), (0.24, height), (0, height)], "bronze", 6, name="lantern_post")
+    cage = cw.lathe([(0, height), (0.75, height), (0.55, height + 0.35), (0.55, height + 1.5), (0.85, height + 1.7), (0, height + 2.5)], "bronze", 6, name="lantern_cage")
+    flame = cw.crystal(0.42, 1.2, "glow", sides=6, waist=0.5, jitter=0.0, name="lantern_flame")
+    cw.place(flame, at=(0, 0, height + 0.3))
+    parts = [post, cage, flame]
+    for p in parts:
+        cw.place(p, at=(x, y, z))
+    return parts
+
+
+def stair(x0, x1, y0, y1, z_top, steps, rise=0.5, axis="x", mat="alabaster"):
+    """Steps descending from z_top. `axis` is the direction of descent: from x0 toward x1 (or y0 toward y1)."""
+    parts = []
+    for i in range(steps):
+        z = z_top - rise * (i + 1)
+        if axis == "x":
+            k = (x1 - x0) / steps
+            xa, xb = x0 + k * i, x0 + k * (i + 1)
+            parts.append(cw.box((abs(xb - xa), abs(y1 - y0), 1.4), mat, at=((xa + xb) / 2, (y0 + y1) / 2, z + rise - 0.7), name="step"))
+        else:
+            k = (y1 - y0) / steps
+            ya, yb = y0 + k * i, y0 + k * (i + 1)
+            parts.append(cw.box((abs(x1 - x0), abs(yb - ya), 1.4), mat, at=((x0 + x1) / 2, (ya + yb) / 2, z + rise - 0.7), name="step"))
+    return parts
+
+
+def slab(size, centre, mat="alabaster", bevel=0.5, tilt=(0, 0, 0)):
+    obj = cw.box(size, mat, bevel_width=bevel, segments=1, name="slab")
+    return cw.place(obj, at=centre, rot=tilt)
+
+
+def blade_stair(blade, a, b, face=-1, rise=0.5):
+    """A cantilevered flight climbing a broad face from world (x, z) `a` to `b`."""
+    parts = []
+    steps = max(2, int(abs(b[1] - a[1]) / rise))
+    for i in range(steps):
+        k = (i + 0.5) / steps
+        x, z = a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k
+        t = blade.t_at_height(z)
+        p, _, side, up = blade.curve.frame(t)
+        u = (V((x, 0, z)) - V((p.x, 0, p.z))).dot(side) / (blade.thick(t) / 2)
+        y = face * face_level(max(-1, min(1, u))) * blade.depth(t) / 2
+        run = abs(b[0] - a[0]) / steps + 0.25
+        parts.append(cw.box((run, 2.6, 0.55), "alabaster", at=(x, y + face * 1.0, z), name="climb"))
+    return parts
+
+
+def wing_foot(primary):
+    parts = []
+    # drowned base, sea terrace deck, upper terrace, and the corner the sea took
+    parts.append(slab((60, 116, 1.2), (99, 0, -0.45), "alabaster_dark", 0.4))
+    parts.append(slab((56, 108, 3.2), (100, 0, -1.05), "alabaster", 0.5))
+    parts.append(slab((44, 84, 2.6), (102, 0, 1.85), "alabaster", 0.4))
+    parts.append(slab((44.6, 84.6, 0.5), (102, 0, 0.7), "bronze", 0.15))
+    parts.append(slab((11, 9, 2.6), (127, 49, -1.2), "alabaster", 0.4, (9, -16, 24)))
+    parts.append(slab((7, 6, 2.4), (133, 40, -1.6), "alabaster", 0.3, (-12, 20, -8)))
+    parts += stair(123.4, 128.2, -14, 14, TERRACE_TOP, 5, rise=0.52, axis="x")
+    # processional terraces before and behind the rings, with stairs into the water
+    for sy in (-1, 1):
+        parts.append(slab((46, 40, 2.0), (52, sy * 42, -1.6), "alabaster_dark", 0.4))
+        parts.append(slab((40, 34, 2.6), (52, sy * 42, -0.75), "alabaster", 0.4))
+        parts += stair(32, 27.5, sy * 26, sy * 58, 0.55, 6, axis="x")
+        parts += stair(34, 70, sy * 59, sy * 64.2, 0.55, 6, axis="y")
+        parts += stair(91, 113, sy * 40, sy * 44.6, TERRACE_TOP, 5, rise=0.52, axis="y")
+        for x in (36, 54, 70):
+            parts += lantern((x, sy * 57.5, 0.55), 5.0)
+        for x in (83, 121):
+            parts += lantern((x, sy * 38.5, TERRACE_TOP), 6.0)
+    # doors at the foot and on the climb, and the climb itself
+    for face in (-1, 1):
+        t = primary.t_at_height(TERRACE_TOP + 4)
+        p, side, normal, _ = primary.on_face(t, 0.42, face, -0.1)
+        p.z = TERRACE_TOP
+        parts += mount(opening(4.6, 9.0, leaf="bronze"), p, side, normal, V((0, 0, 1)))
+    parts += blade_stair(primary, (111.5, TERRACE_TOP), (99.0, 16.5))
+    parts += blade_stair(primary, (98.5, 17.0), (107.0, 28.5))
+    for (x, z) in ((97.0, 16.6), (108.5, 28.6)):
+        t = primary.t_at_height(z + 2)
+        p, side, normal, _ = primary.on_face(t, 0.0, -1, 0)
+        u = (V((x, 0, z)) - V((p.x, 0, p.z))).dot(side) / (primary.thick(t) / 2)
+        p, side, normal, _ = primary.on_face(t, u, -1, -0.1)
+        p.z = z
+        parts += mount(opening(2.0, 3.8), p, side, normal, V((0, 0, 1)))
+        parts.append(cw.box((4.0, 3.0, 0.5), "alabaster", at=(x, p.y - 1.3, z - 0.25), bevel_width=0.08, segments=1, name="landing"))
+    return parts
+
+
+# ---------------------------------------------------------------- crown
+
+SUN_Z, SUN_R = 169.7, 12.0
+
+
+def build_crown():
+    """The sun disc the two wings clasp at the apex, with a plumb hanging to the rings."""
+    sec = mirrored([(-2.2, 0.0), (-2.2, 2.4), (-1.6, 3.5), (-0.9, 3.5), (-0.6, 2.9), (0.6, 2.9), (0.9, 3.5), (1.6, 3.5), (2.2, 2.4), (2.2, 0.0)])
+    disc = cw.ring(SUN_R, sec, "brass", 64, name="sun_disc")
+    boss = [(0, 2.8), (3.0, 2.8), (3.2, 2.2), (5.6, 2.2), (5.8, 1.6), (8.4, 1.6), (8.6, 1.1), (SUN_R - 1.9, 1.1)]
+    plate = cw.lathe(boss + [(r, -z) for r, z in reversed(boss)], "alabaster", 48, name="sun_plate")
+    faces = [disc, plate]
+    for sign in (1, -1):
+        halo = cw.ring(7.0, [(-0.5, 0.0), (0.5, 0.0), (0.4, 0.4), (-0.4, 0.4)], "glow", 40, name="sun_glow")
+        cw.place(halo, at=(0, 0, sign * 1.6), scale=(1, 1, sign))
+        faces.append(halo)
+        for k in range(12):
+            stud = cw.crystal(0.45, 1.0, sides=6, waist=0.5, jitter=0.0, name="sun_stud") if k % 3 == 0 else cw.lathe([(0, 0), (0.55, 0), (0.4, 0.4), (0, 0.5)], "brass", 6, name="sun_stud")
+            cw.place(stud, rot=(0 if sign > 0 else 180, 0, 0))
+            cw.place(stud, at=(9.3 * math.cos(math.radians(30 * k)), 9.3 * math.sin(math.radians(30 * k)), sign * 1.05))
+            faces.append(stud)
+    heart = cw.crystal(2.6, 7.4, sides=8, waist=0.5, jitter=0.0, name="sun_heart")
+    cw.place(heart, at=(0, 0, -3.7))
+    faces.append(heart)
+    for obj in faces:
+        cw.place(obj, rot=(90, 0, 0))
+    rays = []
+    for k in range(-4, 5):
+        length = (8.5, 4.0, 7.0, 3.6, 5.6)[abs(k)]
+        width = 2.3 if k % 2 == 0 else 1.4
+        ray = cw.prism([(SUN_R + 1.6, -width), (SUN_R + 1.6 + length, 0.0), (SUN_R + 1.6, width)], 2.6 if k % 2 == 0 else 1.8, "brass", bevel_width=0.08)
+        cw.place(ray, rot=(0, -(90 + 15 * k), 0))
+        rays.append(ray)
+    rod_bottom = -SUN_R - 2.0 - 9.0
+    rod = cw.lathe([(0, 0), (0.9, 0), (0.6, 0.6), (0.45, 8.0), (1.1, 8.6), (0, 9.0)], "brass", 8, name="plumb_rod")
+    cw.place(rod, at=(0, 0, rod_bottom))
+    bob = cw.crystal(1.3, 4.6, sides=6, waist=0.7, jitter=0.0, name="plumb_bob")
+    cw.place(bob, rot=(0, 180, 0))
+    cw.place(bob, at=(0, 0, rod_bottom + 0.4))
+    parts = faces + rays + [rod, bob]
+    for obj in parts:
+        cw.place(obj, at=(0, 0, SUN_Z))
+    return parts
 
 
 # ---------------------------------------------------------------- rings
 
 RINGS = {
     # name: inner radius, radial width, axial depth, body material, accent material, spin rad/s
-    "inner": (62.0, 5.5, 5.0, "alabaster", "brass", 0.07),
-    "mid": (68.7, 5.5, 6.0, "bronze", "brass", -0.045),
-    "outer": (75.4, 6.0, 7.0, "alabaster", "bronze", 0.025),
+    "inner": (62.0, 6.0, 6.5, "alabaster", "brass", 0.07),
+    "mid": (69.0, 6.6, 8.0, "bronze", "brass", -0.045),
+    "outer": (77.5, 7.5, 10.0, "alabaster", "bronze", 0.025),
 }
-STEP = 0.8
+LIP, SINK, RIM = 1.3, 0.7, 0.7
+CRACK = 118.0
 
 
-def ticks(radius, face_z, start, end, step, sign, mat="brass", lengths=(2.0, 1.3, 0.8)):
-    parts = []
-    n = int(round((end - start) / step))
-    for i in range(n + 1):
-        deg = start + i * step
-        major, mid = i % 10 == 0, i % 5 == 0
-        length = lengths[0] if major else (lengths[1] if mid else lengths[2])
-        width = 0.42 if major else (0.3 if mid else 0.2)
-        tick = cw.box((length, width, 0.42), mat, at=(radius - length / 2, 0, face_z + sign * 0.15), name="tick")
-        cw.place(tick, rot=(0, 0, deg))
-        parts.append(tick)
-    return parts
+def ring_section(w, d):
+    a, b = w / 2, d / 2
+    half = [
+        (-a, 0.0),
+        (-a, b - 0.55),
+        (-a + 0.55, b),
+        (-a + LIP, b),
+        (-a + LIP + 0.35, b - SINK),
+        (a - LIP - 0.35, b - SINK),
+        (a - LIP, b),
+        (a - 0.55, b),
+        (a, b - 0.55),
+        (a, b * 0.42),
+        (a + RIM, b * 0.3),
+        (a + RIM, 0.0),
+    ]
+    return mirrored(half)
+
+
+def on_ring(obj, angle, radius, face_z, sign):
+    cw.place(obj, rot=(0 if sign > 0 else 180, 0, 0))
+    cw.place(obj, at=(radius, 0, face_z))
+    return cw.place(obj, rot=(0, 0, angle))
 
 
 def gem(radius, angle, face_z, sign, size=1.0):
-    bezel = cw.lathe([(0, -0.3), (1.0, -0.3), (1.05, 0.15), (0.85, 0.4), (0, 0.4)], "bronze", 12, name="bezel")
+    bezel = cw.lathe([(0, -0.3), (1.0, -0.3), (1.05, 0.15), (0.85, 0.4), (0, 0.4)], "bronze", 10, name="bezel")
     stone = cw.crystal(0.62, 1.4, sides=6, waist=0.3, jitter=0.0, name="gem")
-    parts = []
     for p in (bezel, stone):
-        cw.place(p, scale=size, rot=(0 if sign > 0 else 180, 0, 0))
-        a = math.radians(angle)
-        cw.place(p, at=(radius * math.cos(a), radius * math.sin(a), face_z), rot=(0, 0, angle))
-        parts.append(p)
+        cw.place(p, scale=size)
+        on_ring(p, angle, radius, face_z, sign)
+    return [bezel, stone]
+
+
+def glyph_panel(rc, angle, face_z, sign, width, mat, inlay):
+    parts = [cw.box((width, 4.6, 0.5), mat, at=(0, 0, 0.1), bevel_width=0.1, segments=1, name="panel")]
+    for _ in range(random.randint(3, 5)):
+        horizontal = random.random() < 0.5
+        size = (random.uniform(0.5, width * 0.6), 0.28, 0.14) if horizontal else (0.28, random.uniform(0.6, 2.6), 0.14)
+        at = (random.uniform(-width / 2 + 0.7, width / 2 - 0.7), random.uniform(-1.6, 1.6), 0.4)
+        parts.append(cw.box(size, inlay, at=at, name="glyph"))
+    for p in parts:
+        on_ring(p, angle, rc, face_z, sign)
     return parts
 
 
-def pointer(r_edge, angle, length, width, face_depth):
-    """A flame-shaped brass star pointer reaching inward from the inner edge, like an astrolabe rete."""
-    outline = []
-    for i in range(13):
-        t = i / 12
-        hw = width * (math.sin(PI * min(1.0, t * 1.3)) ** 0.6) * (1 - t) ** 0.4 + 0.1 * (1 - t)
-        outline.append((-length * t, hw))
-    pts2d = outline + [(x, -y) for x, y in reversed(outline[1:-1])]
-    verts = [(r_edge + 0.6 + x, y, -face_depth / 2) for x, y in pts2d] + [(r_edge + 0.6 + x, y, face_depth / 2) for x, y in pts2d]
-    n = len(pts2d)
-    faces = [tuple(range(n)), tuple(reversed(range(n, 2 * n)))]
-    faces += [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
-    parts = [cw.mesh(verts, faces, "brass", "pointer")]
-    for sign in (1, -1):
-        eye = cw.crystal(0.45, 1.1, sides=6, waist=0.5, jitter=0.0, name="pointer_gem")
-        cw.place(eye, at=(r_edge + 0.6 - length * 0.42, 0, sign * face_depth / 2 - sign * 0.3), rot=(0 if sign > 0 else 180, 0, 0))
-        parts.append(eye)
-    for p in parts:
-        cw.place(p, rot=(0, 0, angle))
+def ticks(radius, face_z, start, end, step, sign, mat, lengths=(1.1, 0.8, 0.5)):
+    parts = []
+    n = int(round((end - start) / step))
+    for i in range(n):
+        major, mid = i % 10 == 0, i % 5 == 0
+        length = lengths[0] if major else (lengths[1] if mid else lengths[2])
+        width = 0.36 if major else (0.26 if mid else 0.18)
+        tick = cw.box((length, width, 0.3), mat, at=(0, 0, 0.0), name="tick")
+        parts.append(on_ring(tick, start + i * step, radius - length / 2, face_z, sign))
     return parts
 
 
 def build_ring(key):
     r_in, w, d, mat, accent, _ = RINGS[key]
-    rc = r_in + w / 2
-    a, b = w / 2, d / 2
-    parts = [cw.ring(rc, band_profile(w, d, step=STEP, fillet=0.55, groove=0.8), mat, 160, name="ring_body")]
+    rc, a, b = r_in + w / 2, w / 2, d / 2
+    sec = ring_section(w, d)
+    floor = b - SINK
+    segments = {"outer": 160, "mid": 144, "inner": 128}[key]
+    parts = []
+    if key == "outer":
+        parts.append(cw.ring(rc, sec, mat, segments, arc=(math.radians(CRACK + 1.0), math.radians(CRACK + 359.0)), name="ring_body"))
+        parts += repair(rc, a, b, sec)
+    else:
+        parts.append(cw.ring(rc, sec, mat, segments, name="ring_body"))
     for sign in (1, -1):
-        for dr, rad in ((a - 0.42, 0.42), (-(a - 0.42), 0.34)):
-            roll = cw.ring(rc + dr, cw.circle(rad, 5), accent, 112, name="roll")
-            cw.place(roll, at=(0, 0, sign * (b - STEP + rad * 0.55)))
-            parts.append(roll)
-        line = cw.ring(rc - 1.0, [(-0.3, -0.25), (0.3, -0.25), (0.22, 0.25), (-0.22, 0.25)], "glow", 112, name="face_glow")
-        cw.place(line, at=(0, 0, sign * b), scale=(1, 1, sign))
+        line = cw.ring(rc, [(-0.25, -0.2), (0.25, -0.2), (0.18, 0.2), (-0.18, 0.2)], "glow", 96, name="channel_glow")
+        cw.place(line, at=(0, 0, sign * floor), scale=(1, 1, sign))
         parts.append(line)
-    parts.append(cw.ring(rc + a - 0.45, cw.circle(0.38, 5), "glow", 112, name="groove_glow"))
-    tick_r = rc + 1.35
+    panel_w = w - 2 * LIP - 1.0
     if key == "outer":
         for sign in (1, -1):
-            parts += ticks(tick_r, sign * b, -40, 230, 2, sign)
-            for ang in (251, 268, 301, 322):
-                parts += gem(rc, ang, sign * b, sign, 1.2)
-            cart = cw.box((3.6, 9.5, 0.8), "brass", at=(rc, 0, sign * (b + 0.15)), bevel_width=0.28, segments=1, name="cartouche")
-            jewel = cw.crystal(1.15, 2.4, sides=6, waist=0.5, jitter=0.0, name="cartouche_gem")
-            cw.place(jewel, at=(rc, 0, sign * (b + 0.3)), rot=(0 if sign > 0 else 180, 0, 0))
-            for p in (cart, jewel):
-                cw.place(p, rot=(0, 0, 285))
-            parts += [cart, jewel]
-        for ang in (0, 180):
-            pin = cw.lathe([(0, 0), (1.9, 0), (1.9, 3.4), (1.5, 3.8), (0, 3.8)], "bronze", 16, name="trunnion")
-            cw.place(pin, at=(rc + a - 0.6, 0, 0), rot=(0, 90, 0))
-            cw.place(pin, rot=(0, 0, ang))
-            parts.append(pin)
+            roll = cw.ring(rc - a + 0.3, cw.circle(0.36, 5), accent, 112, name="roll")
+            cw.place(roll, at=(0, 0, sign * (b - 0.25)))
+            parts.append(roll)
+            parts += ticks(rc + a - 0.6, sign * b, 0, 360, 4, sign, "brass")
+            for k in range(20):
+                ang = 9 + 18 * k
+                if abs(((ang - CRACK + 180) % 360) - 180) < 8:
+                    continue
+                if k % 5 == 2:
+                    parts += gem(rc, ang, sign * floor, sign, 1.25)
+                else:
+                    parts += glyph_panel(rc, ang, sign * floor, sign, panel_w, "alabaster_dark", "brass")
     elif key == "mid":
         for sign in (1, -1):
-            parts += ticks(tick_r, sign * b, 40, 170, 2.5, sign, "brass", (1.8, 1.2, 0.7))
-            for ang in (300, 306, 312):
-                parts += gem(rc, ang, sign * b, sign, 1.0)
-            for ang in (200, 236):
-                parts += gem(rc, ang, sign * b, sign, 0.85)
-        for i in range(70):
-            ang = 180 + i * 2.15
-            tooth = cw.box((0.9, 1.1, d * 0.55), "brass", at=(rc + a + 0.0, 0, 0), bevel_width=0.12, segments=1, name="tooth")
-            cw.place(tooth, rot=(0, 0, ang))
+            for k in range(12):
+                ang = 15 + 30 * k
+                if k % 3 == 0:
+                    parts += gem(rc, ang, sign * floor, sign, 1.1)
+                else:
+                    parts += glyph_panel(rc, ang, sign * floor, sign, panel_w, "verdigris", "brass")
+        for i in range(120):
+            tooth = cw.box((0.9, 1.15, d * 0.46), "brass", at=(rc + a + RIM + 0.35, 0, 0), taper=0.7, name="tooth")
+            cw.place(tooth, rot=(0, 0, i * 3.0))
             parts.append(tooth)
-        for ang in (60, 333):
-            notch = cw.box((w + 0.4, 1.8, d + 0.4), "basalt", at=(rc, 0, 0), name="notch")
-            cw.place(notch, rot=(0, 0, ang))
-            parts.append(notch)
     else:
         for sign in (1, -1):
-            parts += ticks(tick_r, sign * b, 0, 355, 5, sign, "glow", (1.6, 1.0, 0.6))
-            parts += gem(rc, 202, sign * b, sign, 1.3)
-        for ang, length, width in ((30, 1.2, 1.0), (148, 1.0, 0.8), (262, 1.15, 0.9)):
-            parts += pointer(r_in, ang, length + 0.6, width, 0.7)
+            parts += ticks(rc + a - 0.55, sign * b, 0, 360, 7.5, sign, "glow", (1.0, 0.75, 0.55))
+            for k in range(8):
+                ang = 22.5 + 45 * k
+                if k % 2 == 0:
+                    parts += gem(rc, ang, sign * floor, sign, 1.0)
+                else:
+                    parts += glyph_panel(rc, ang, sign * floor, sign, panel_w, "alabaster_dark", "brass")
     return parts
 
 
-# ---------------------------------------------------------------- pylons, arch and marker
-
-TOWER_TOP = 84.0
-BRIDGE_Z0, BRIDGE_Z1 = 86.0, 92.0
-
-
-def build_pylon(side):
-    parts = []
-    x0 = side * TOWER_X
-    tiers = [((27, 50, 12.6), -12.0, "basalt", 0.5), ((23, 45, 2.0), 0.6, "basalt", 0.4), ((23.8, 45.8, 0.6), 2.6, "alabaster", 0.2), ((19, 40, 2.4), 3.2, "basalt", 0.35)]
-    for (sx, sy, sz), z0, mat, bev in tiers:
-        parts.append(cw.box((sx, sy, sz), mat, at=(x0, 0, z0 + sz / 2), bevel_width=bev, segments=1, taper=0.985))
-    for ty in (TOWER_Y, -TOWER_Y):
-        parts += build_tower(x0, ty, side)
-    # cradle beam and trunnion bearing between the towers
-    parts.append(cw.box((7.8, 2 * TOWER_Y, 6.0), "alabaster", at=(side * 86.1, 0, 48.0), bevel_width=0.4, segments=1))
-    parts.append(cw.box((8.4, 2 * TOWER_Y + 0.6, 1.0), "brass", at=(side * 86.1, 0, 45.2), bevel_width=0.2, segments=1))
-    saddle = cw.box((3.4, 6.4, 3.2), "brass", at=(side * 83.6, 0, 52.4), bevel_width=0.3, segments=1)
-    collar = cw.lathe([(2.15, -1.6), (3.7, -1.6), (3.95, -1.1), (3.95, 1.1), (3.7, 1.6), (2.15, 1.6)], "brass", 24, closed=True, name="bearing")
-    cw.place(collar, at=(side * 83.6, 0, CZ), rot=(0, 90, 0))
-    parts += [saddle, collar]
-    # bridge on the tower heads, carrying the arch
-    parts.append(cw.box((14.5, 2 * TOWER_Y + 13.0, BRIDGE_Z1 - BRIDGE_Z0), "alabaster", at=(side * 83.3, 0, (BRIDGE_Z0 + BRIDGE_Z1) / 2), bevel_width=0.5, segments=1))
-    parts.append(cw.box((16.0, 2 * TOWER_Y + 14.6, 1.6), "basalt", at=(side * 83.3, 0, BRIDGE_Z1 + 0.8), bevel_width=0.35, segments=1))
-    parts.append(cw.box((14.9, 2 * TOWER_Y + 13.4, 0.9), "brass", at=(side * 83.3, 0, BRIDGE_Z0 + 1.3), bevel_width=0.2, segments=1))
-    for gy in (-12, -6, 0, 6, 12):
-        stud = cw.crystal(0.5, 1.1, sides=6, waist=0.5, jitter=0.0, name="bridge_gem")
-        cw.place(stud, at=(side * (83.3 - 7.25), gy, (BRIDGE_Z0 + BRIDGE_Z1) / 2 + 0.6), rot=(0, -90 * side, 0))
-        parts.append(stud)
-    # a stepped lantern finial above each tower, clear of the arch footing
-    z = BRIDGE_Z1 + 1.6
-    for ty in (TOWER_Y, -TOWER_Y):
-        attic = cw.lathe([(0, z), (5.6, z), (5.6, z + 1.4), (4.6, z + 1.8), (4.6, z + 3.4), (3.7, z + 4.0), (3.3, z + 6.2), (4.1, z + 6.8), (4.1, z + 7.6), (0, z + 7.6)], "alabaster", 8, name="attic")
-        cw.place(attic, at=(x0, ty, 0), rot=(0, 0, 22.5))
-        band = cw.lathe([(0, z + 1.4), (4.85, z + 1.4), (4.85, z + 2.3), (0, z + 2.3)], "brass", 8, name="attic_band")
-        cw.place(band, at=(x0, ty, 0), rot=(0, 0, 22.5))
-        dome = cw.lathe([(0, z + 7.5), (3.4, z + 7.5), (3.1, z + 8.6), (2.2, z + 9.5), (1.1, z + 10.0), (0, z + 10.1)], "bronze", 16, name="attic_dome")
-        cw.place(dome, at=(x0, ty, 0))
-        spark = cw.crystal(1.0, 4.2, sides=6, waist=0.3, jitter=0.0, name="attic_gem")
-        cw.place(spark, at=(x0, ty, z + 9.8))
-        parts += [attic, band, dome, spark]
-    return parts
-
-
-def build_tower(x0, ty, side):
-    parts = []
-    base = cw.lathe([(0, 5.5), (7.7, 5.5), (7.7, 6.4), (7.2, 7.0), (6.6, 7.6), (6.35, 8.4), (0, 8.4)], "alabaster", 40, name="tower_base")
-    cw.place(base, at=(x0, ty, 0))
-    shaft = cw.fluted_column(6.0, TOWER_TOP - 8.2, "alabaster", flutes=20, depth=0.06, entasis=0.12, rows=10, per_flute=4)
-    cw.place(shaft, at=(x0, ty, 8.2))
-    parts += [base, shaft]
-    for z, r in ((8.6, 6.3), (34.0, 6.05), (60.0, 5.7)):
-        band = cw.ring(r, [(-0.3, -0.7), (0.35, -0.7), (0.5, -0.3), (0.5, 0.3), (0.35, 0.7), (-0.3, 0.7)], "brass", 40, name="tower_band")
-        cw.place(band, at=(x0, ty, z))
-        parts.append(band)
-    for k in range(4):
-        a = PI / 20 * (2 * (5 * k + 2) + 1)
-        pts = [V((x0 + 5.68 * math.cos(a) * (1 - 0.12 * t**1.6), ty + 5.68 * math.sin(a) * (1 - 0.12 * t**1.6), 10.0 + 70 * t)) for t in (i / 9 for i in range(10))]
-        parts.append(tube(pts, 0.34, "glow", 5, up=(math.cos(a), math.sin(a), 0), name="flute_glow"))
-    capital = cw.lathe([(0, TOWER_TOP - 0.6), (5.25, TOWER_TOP - 0.6), (5.45, TOWER_TOP + 0.3), (6.1, TOWER_TOP + 1.2), (6.9, BRIDGE_Z0 + 0.2), (0, BRIDGE_Z0 + 0.2)], "bronze", 40, name="capital")
-    cw.place(capital, at=(x0, ty, 0))
-    glow = cw.ring(5.42, [(-0.1, -0.3), (0.22, -0.3), (0.22, 0.3), (-0.1, 0.3)], "glow", 40, name="capital_glow")
-    cw.place(glow, at=(x0, ty, TOWER_TOP - 1.4))
-    parts += [capital, glow]
-    out = 1 if ty > 0 else -1
-    parts += fin((x0, ty + out * 5.7, 0), (0, out, 0), 36.0, 7.5)
-    parts += fin((x0 + side * 5.7, ty, 0), (side, 0, 0), 30.0, 5.0)
-    return parts
-
-
-def fin(root, direction, height, reach, thick=2.4):
-    """A concave buttress plate rising from the plinth to the shaft, capped in brass."""
-    d = V(direction)
-    side = V((0, 0, 1)).cross(d).normalized()
-    base = V(root)
-    curve = []
-    for i in range(12):
-        t = i / 11
-        out = reach * (1 - math.sin(PI / 2 * t)) ** 1.6
-        curve.append(base + d * (out + 0.3) + V((0, 0, 5.6 + (height - 5.6) * t)))
-    outline = curve + [base + V((0, 0, height)) - d * 0.5, base + V((0, 0, 5.6)) - d * 0.5]
-    n = len(outline)
-    verts = [p + side * (thick / 2) for p in outline] + [p - side * (thick / 2) for p in outline]
-    faces = [tuple(range(n)), tuple(reversed(range(n, 2 * n)))]
-    faces += [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
-    plate = cw.mesh(verts, faces, "alabaster_dark", "fin")
-    cap = cw.sweep([(-thick / 2 - 0.25, -0.2), (thick / 2 + 0.25, -0.2), (thick / 2 + 0.1, 0.45), (-thick / 2 - 0.1, 0.45)], curve, "brass", up=tuple(side), name="fin_cap")
-    return [plate, cap]
-
-
-ARCH_R0, ARCH_R1, ARCH_D = 85.6, 91.2, 8.0
-ARCH_A0 = math.degrees(math.atan2(BRIDGE_Z1 + 1.6 - CZ, 83.0))
-
-
-def build_arch():
-    rc = (ARCH_R0 + ARCH_R1) / 2
-    w = ARCH_R1 - ARCH_R0
-    a0, a1 = math.radians(ARCH_A0), math.radians(180 - ARCH_A0)
-    parts = [cw.ring(rc, band_profile(w, ARCH_D, step=0.9, fillet=0.6, groove=0.8), "alabaster", 120, arc=(a0, a1), name="arch")]
+def repair(rc, a, b, sec):
+    """A cracked segment of the outer ring, set slightly askew and clamped in bronze."""
+    filler = cw.ring(rc, [(dr * 0.985, dz * 0.985) for dr, dz in sec], "alabaster_dark", 3, arc=(math.radians(CRACK - 0.82), math.radians(CRACK + 0.82)), name="repair")
+    cw.place(filler, at=(0, 0, 0.18), rot=(0, 0, 0.12))
+    parts = [filler]
     for sign in (1, -1):
-        for dr, rad in ((w / 2 - 0.47, 0.42), (-(w / 2 - 0.47), 0.36)):
-            roll = cw.ring(rc + dr, cw.circle(rad, 5), "brass", 96, arc=(a0, a1), name="arch_roll")
-            cw.place(roll, at=(0, 0, sign * (ARCH_D / 2 - 0.9 + rad * 0.55)))
-            parts.append(roll)
-        line = cw.ring(rc, [(-0.3, -0.25), (0.3, -0.25), (0.22, 0.25), (-0.22, 0.25)], "glow", 96, arc=(a0, a1), name="arch_glow")
-        cw.place(line, at=(0, 0, sign * ARCH_D / 2), scale=(1, 1, sign))
-        parts.append(line)
-        for k in range(9):
-            ang = 36 + 13.5 * k
-            if abs(ang - 90) < 5:
-                continue
-            boss = cw.lathe([(0, -0.2), (1.2, -0.2), (1.25, 0.25), (0.95, 0.55), (0.4, 0.8), (0, 0.82)], "brass", 12, name="boss")
-            cw.place(boss, rot=(0 if sign > 0 else 180, 0, 0))
-            a = math.radians(ang)
-            cw.place(boss, at=(rc * math.cos(a) * 1.0, rc * math.sin(a), sign * ARCH_D / 2))
-            parts.append(boss)
-    # index: a blade on the inner face at the apex, pointing down at the rings
-    outer_edge = RINGS["outer"][0] + RINGS["outer"][1]
-    reach = ARCH_R0 - outer_edge - 0.9
-    blade = cw.prism([(-1.4, 0.4), (1.4, 0.4), (0.22, -reach * 0.8), (0.0, -reach), (-0.22, -reach * 0.8)], 1.8, "brass", bevel_width=0.08)
-    cw.place(blade, rot=(-90, 0, 0))
-    cw.place(blade, at=(0, ARCH_R0, 0))
-    jewel = cw.crystal(0.5, 1.4, sides=6, waist=0.5, jitter=0.0, name="index_gem")
-    cw.place(jewel, at=(0, ARCH_R0 - reach * 0.35, -0.7))
-    parts += [blade, jewel]
-    for p in parts:
-        cw.place(p, at=(0, 0, CZ), rot=(90, 0, 0))
+        plate = cw.box((2 * a * 0.8, 6.4, 0.45), "bronze", at=(0, 0, 0), bevel_width=0.1, segments=1, name="clamp")
+        parts.append(on_ring(plate, CRACK, rc, sign * (b + 0.12), sign))
+        for dx in (-a * 0.5, a * 0.5):
+            for dy in (-2.4, 0.0, 2.4):
+                rivet = cw.lathe([(0, 0), (0.42, 0), (0.42, 0.18), (0.2, 0.34), (0, 0.36)], "brass", 8, name="rivet")
+                cw.place(rivet, at=(dx, dy, 0.22))
+                parts.append(on_ring(rivet, CRACK, rc, sign * (b + 0.12), sign))
+    strap = cw.box((0.45, 6.4, 2 * b + 1.0), "bronze", at=(rc - a - 0.22, 0, 0), bevel_width=0.1, segments=1, name="strap")
+    parts.append(cw.place(strap, rot=(0, 0, CRACK)))
     return parts
 
 
-def build_marker():
-    top = CZ + ARCH_R1 - 0.2
+# ---------------------------------------------------------------- keepers, causeway, ruins
+
+KEEPER = [
+    # z, half width, half depth, forward offset
+    (-4.0, 6.6, 5.6, 0.0),
+    (0.0, 6.2, 5.3, 0.0),
+    (5.0, 5.4, 4.6, 0.1),
+    (11.0, 4.6, 3.9, 0.2),
+    (16.0, 4.3, 3.6, 0.3),
+    (21.0, 4.8, 3.8, 0.4),
+    (25.0, 5.7, 3.9, 0.3),
+    (27.0, 5.2, 3.6, 0.3),
+    (28.4, 3.2, 3.0, 0.6),
+    (30.5, 3.4, 3.5, 1.2),
+    (33.5, 2.9, 3.2, 1.9),
+    (35.8, 2.2, 2.7, 2.6),
+    (37.8, 1.2, 1.7, 3.6),
+    (39.4, 0.2, 0.4, 4.8),
+]
+BREAK_Z = 16.0
+
+
+def robe_loop(z, a, b, f, n=18, jag=0.0):
+    loop = []
+    fold = 0.05 * max(0.0, 1 - z / 24)
+    for i in range(n):
+        phi = math.tau * i / n
+        c, s = math.cos(phi), math.sin(phi)
+        k = 1 + fold * math.sin(7 * phi + z * 0.07)
+        x = a * k * math.copysign(abs(c) ** 0.77, c)
+        y = f + b * k * math.copysign(abs(s) ** 0.77, s)
+        loop.append(V((x + random.uniform(-0.1, 0.1), y + random.uniform(-0.1, 0.1), z + random.uniform(-jag, jag * 0.3))))
+    return loop
+
+
+STAFF = V((3.6, 4.4, 0.0))
+
+
+def staff(top):
+    """A pilgrim's staff crowned with a hoop that holds a lantern, rising to `top`."""
+    pole = tube([STAFF + V((0, 0, -3.0)), STAFF + V((0, 0, top - 4.6))], 0.5, "bronze", 6, up=(0, 1, 0), name="staff")
+    hoop = cw.ring(2.3, cw.circle(0.32, 6), "brass", 20, name="staff_hoop")
+    cw.place(hoop, at=STAFF + V((0, 0, top - 2.3)), rot=(90, 0, 0))
+    flame = cw.crystal(0.7, 2.0, "glow", sides=6, waist=0.5, jitter=0.0, name="staff_flame")
+    cw.place(flame, at=STAFF + V((0, 0, top - 3.4)))
+    banner = cw.box((0.12, 2.4, 10.0), "cloth", at=(0, 1.35, -5.0), name="banner")
+    cw.place(banner, rot=(-6, 0, 0))
+    cw.place(banner, at=STAFF + V((0, 0, top - 4.4)))
+    return [pole, hoop, flame, banner]
+
+
+def keeper(at, yaw, broken=False):
     parts = []
-    plinth = cw.lathe([(0, -0.4), (4.8, -0.4), (4.8, 0.6), (4.0, 1.0), (4.0, 2.0), (3.3, 2.4), (2.9, 3.2), (3.4, 3.6), (3.4, 4.2), (0, 4.2)], "bronze", 8, name="marker_plinth")
-    cw.place(plinth, at=(0, 0, top), rot=(0, 0, 22.5))
-    spire = cw.crystal(2.0, 7.5, sides=6, waist=0.25, jitter=0.0, name="marker_crystal")
-    cw.place(spire, at=(0, 0, top + 3.9))
-    parts += [plinth, spire]
-    for sx in (1, -1):
-        scroll = []
-        for i in range(16):
-            t = i / 15
-            ang = PI * 1.25 * t
-            rr = 3.6 * (1 - 0.55 * t)
-            scroll.append(V((sx * (3.6 + rr * math.sin(ang) * 0.9), 0, top + 3.8 + rr * (1 - math.cos(ang)) * 0.9)))
-        parts.append(tube(scroll, lambda t: 0.55 * (1 - 0.6 * t), "brass", 8, up=(0, 1, 0), name="scroll"))
-    halo = cw.ring(2.8, cw.circle(0.3, 6), "brass", 32, name="marker_halo")
-    cw.place(halo, at=(0, 0, top + 7.0), rot=(90, 0, 0))
-    parts.append(halo)
+    rows = [r for r in KEEPER if not broken or r[0] < BREAK_Z]
+    loops = [robe_loop(*r) for r in rows]
+    if broken:
+        loops.append(robe_loop(BREAK_Z, 4.3, 3.6, 0.3, jag=2.4))
+    parts.append(cw.loft(loops, "alabaster_dark", name="keeper"))
+    parts.append(cw.loft([robe_loop(z, 4.42 * 1.07, 3.72 * 1.07, 0.26) for z in (13.3, 14.0, 14.7)], "bronze", name="belt"))
+    if broken:
+        pole = tube([STAFF + V((0, 0, -3.0)), STAFF + V((0, 0, 13.0))], 0.5, "bronze", 6, up=(0, 1, 0), name="staff")
+        parts.append(cw.place(pole, rot=(0, 7, 0)))
+    else:
+        reach = [STAFF + V((-0.6, 0.0, 21.0)), V((-0.9, 4.9, 20.4))]
+        for sx, hand in ((1, reach[0]), (-1, reach[1])):
+            arm = [V((sx * 4.9, 0.3, 25.2)), V((sx * 5.6, 1.7, 21.8)), hand.lerp(V((sx * 5.6, 1.7, 21.8)), 0.45), hand]
+            parts.append(tube(arm, lambda t: 1.65 - 0.4 * t, "alabaster_dark", 10, up=(0, 0, 1), name="sleeve"))
+        grip = cw.lathe([(0, -1.0), (1.2, -0.8), (1.35, 0.0), (1.1, 0.8), (0, 1.0)], "alabaster_dark", 8, name="hands")
+        cw.place(grip, at=STAFF + V((0, 0, 21.0)))
+        face = cw.lathe([(0, -1.0), (1.2, -0.6), (1.3, 0.2), (0.9, 0.9), (0, 1.1)], "basalt", 8, name="face_void")
+        cw.place(face, at=(0, 4.1, 31.2), scale=(1.5, 0.9, 1.7))
+        parts += [grip, face] + staff(46.0)
+    outward = 1 if at[0] > 0 else -1
+    for p in parts:
+        cw.place(p, scale=(outward, 1, 1))
+        cw.place(p, at=at, rot=(0, 0, yaw))
     return parts
+
+
+def fallen_keeper(at, rot):
+    rows = [r for r in KEEPER if r[0] > BREAK_Z]
+    loops = [robe_loop(BREAK_Z, 4.3, 3.6, 0.3, jag=2.0)] + [robe_loop(*r) for r in rows]
+    body = cw.loft(loops, "alabaster_dark", name="keeper_fallen")
+    cw.place(body, at=(0, 0, -24.0))
+    return [cw.place(body, at=at, rot=rot)]
+
+
+def drum(at, rot, radius=5.2, height=4.6):
+    col = cw.fluted_column(radius, height, "alabaster_dark", flutes=18, depth=0.08, entasis=0.0, rows=2, per_flute=3, name="drum")
+    cw.place(col, at=(0, 0, -height / 2))
+    return [cw.place(col, at=at, rot=rot)]
+
+
+CAUSEWAY = (-26.0, -314.0)
+
+
+def causeway():
+    """A drowned processional way from -Y: parapets, lantern posts and gateposts, much of it broken."""
+    parts, standing = [], []
+    rng = random.Random(11)
+    seg = 14.0
+    n = int((CAUSEWAY[0] - CAUSEWAY[1]) / seg)
+    for sx in (-1, 1):
+        for i in range(n):
+            y = CAUSEWAY[0] - seg * (i + 0.5)
+            roll = rng.random()
+            if roll < 0.2 and i > 1:
+                continue
+            x = sx * 29.0
+            sunk, tilt = 0.0, (0, 0, 0)
+            if roll < 0.36 and i > 1:
+                sunk, tilt = rng.uniform(0.8, 1.6), (rng.uniform(-6, 6), sx * rng.uniform(4, 12), rng.uniform(-3, 3))
+            wall = cw.box((2.2, seg - 0.3, 3.6), "alabaster_dark", bevel_width=0.25, segments=1, name="parapet")
+            coping = cw.box((3.0, seg - 0.1, 0.55), "alabaster", at=(0, 0, 2.05), bevel_width=0.15, segments=1, name="coping")
+            for p in (wall, coping):
+                cw.place(p, rot=tilt)
+                cw.place(p, at=(x, y, -sunk))
+            parts += [wall, coping]
+            if not sunk:
+                standing.append((x, y))
+                if i % 2 == 0:
+                    parts += lantern((x, y + seg / 2 - 0.4, 2.3), 4.6)
+    for sx in (-1, 1):
+        post = cw.box((6.5, 6.5, 18.0), "alabaster", at=(0, 0, 9.0 - 3.0), bevel_width=0.4, segments=1, taper=0.78, name="gatepost")
+        crown = cw.box((7.6, 7.6, 1.2), "bronze", at=(0, 0, 15.6 - 3.0), bevel_width=0.2, segments=1, name="gatepost_cap")
+        pieces = [post, crown]
+        if sx < 0:
+            for p in pieces:
+                cw.place(p, rot=(0, 78, 18))
+                cw.place(p, at=(sx * 40.0, CAUSEWAY[1] + 4.0, -1.8))
+        else:
+            for p in pieces:
+                cw.place(p, at=(sx * 32.5, CAUSEWAY[1], 0))
+            pieces += lantern((sx * 32.5, CAUSEWAY[1], 13.2), 1.0)
+        parts += pieces
+    return parts, standing
+
+
+KEEPERS = [((42.0, -80.0), 14.0, False), ((-42.0, -80.0), -14.0, False), ((47.0, -140.0), 8.0, False), ((-47.0, -140.0), -8.0, True)]
+DRUMS = [
+    ((64.0, -96.0, 1.6), (90, 0, 20)),
+    ((-70.0, -100.0, 1.2), (90, 8, -35)),
+    ((86.0, -74.0, -0.6), (14, 22, 0)),
+    ((-66.0, -150.0, 1.8), (90, 0, 70)),
+    ((40.0, 76.0, 1.4), (90, 0, 5)),
+    ((-38.0, 92.0, 1.0), (90, 12, 40)),
+    ((-82.0, -70.0, -2.0), (0, 0, 0)),
+    ((-82.4, -69.6, 2.5), (5, -4, 12)),
+]
+
+
+# ---------------------------------------------------------------- colliders
+
+
+def flip(p, side):
+    return V((p[0] * side, p[1], p[2]))
+
+
+def collide_blade(blade, t0, t1, steps, side):
+    """Capsules along a blade, three abreast where it is deeper than it is thick."""
+    for k in range(steps):
+        ta, tb = t0 + (t1 - t0) * k / steps, t0 + (t1 - t0) * (k + 1) / steps
+        tm = (ta + tb) / 2
+        r = blade.thick(tm) / 2 * 0.92
+        spread = max(0.0, blade.depth(tm) / 2 * 0.85 - r)
+        offsets = (0.0,) if spread < 1.5 else (-spread, 0.0, spread)
+        for oy in offsets:
+            a, b = blade.curve.point(ta) + V((0, oy, 0)), blade.curve.point(tb) + V((0, oy, 0))
+            cw.collide_capsule(flip(a, side), flip(b, side), round(r, 2))
+
+
+def colliders(wings, standing):
+    """`wings` pairs each side (+1 right, -1 left) with the blades built for it on the +X side."""
+    for side, blades in wings:
+        primary = blades[0]
+        t_bearing = primary.t_at_height(CZ)
+
+        def box(c, s):
+            cw.collide_box((side * c[0], c[1], c[2]), s)
+
+        box((100, 0, -0.95), (54, 104, 3.0))
+        box((102, 0, 1.85), (42, 80, 2.6))
+        for sy in (-1, 1):
+            box((50.5, sy * 42, -0.75), (45, 34, 2.6))
+        z = -2.0
+        while z < CZ - 4:
+            t0, t1 = primary.t_at_height(z), primary.t_at_height(z + 12)
+            tm = (t0 + t1) / 2
+            p = primary.curve.point(tm)
+            box((p.x, 0, z + 6), (primary.thick(tm) * 0.95, primary.depth(tm) * 0.92, 12))
+            z += 12
+        rim = RINGS["outer"][0] + RINGS["outer"][1] + RIM
+        face_x = primary.at(t_bearing, 0.93, 0).x
+        box(((face_x + rim + 2.0) / 2, 0, CZ), (face_x - rim + 0.6, 22, 20))
+        collide_blade(primary, t_bearing, 0.985, 9, side)
+        for feather in blades[1:]:
+            collide_blade(feather, 0.18, feather.t_end, 4, side)
+            if feather.fallen:
+                a, b, r = feather.fallen
+                cw.collide_capsule(flip(a, side), flip(b, side), r)
+    cw.collide_capsule((0, -2.0, SUN_Z), (0, 2.0, SUN_Z), SUN_R + 2.0)
+    cw.collide_capsule((0, 0, SUN_Z - SUN_R - 2.0), (0, 0, SUN_Z - SUN_R - 11.0), 1.4)
+    for key in ("outer", "mid", "inner"):
+        r_in, w, d = RINGS[key][:3]
+        cw.collide_ring((0, 0, CZ), (0, 1, 0), r_in + w / 2, round(max(w, d) / 2 * 0.92, 2), mover=f"spin_ring_{key}")
+    for (x, y), _, broken in KEEPERS:
+        cw.collide_capsule((x, y, -2.0), (x, y, 12.0 if broken else 30.0), 5.6)
+    for x, y in standing:
+        cw.collide_box((x, y, 0.15), (3.0, 14.0, 4.3))
+    cw.collide_box((32.5, CAUSEWAY[1], 6.0), (6.5, 6.5, 18.0))
+    for (x, y, z), _ in DRUMS:
+        cw.collide_capsule((x, y, z), (x, y, z + 0.1), 4.6)
 
 
 # ---------------------------------------------------------------- assemble
@@ -329,7 +859,19 @@ def build_marker():
 
 def main():
     cw.reset(seed=3)
-    body_parts = build_pylon(1) + build_pylon(-1) + build_arch() + build_marker()
+    right, right_blades = build_wing()
+    left, left_blades = build_wing(snapped=True)
+    for p in left:
+        cw.place(p, scale=(-1, 1, 1))
+    body_parts = right + left
+    body_parts += build_crown()
+    for (x, y), yaw, broken in KEEPERS:
+        body_parts += keeper((x, y, 0.0), yaw, broken)
+    body_parts += fallen_keeper((-64.0, -128.0, -1.6), (8, 96, 40))
+    for at, rot in DRUMS:
+        body_parts += drum(at, rot)
+    way, standing = causeway()
+    body_parts += way
     body = cw.join(body_parts, "gate_body")
 
     mounts, rings = {}, {}
@@ -345,7 +887,7 @@ def main():
     bpy.context.view_layer.update()
 
     meshes = [body] + list(rings.values())
-    cw.finish(meshes, max_edge=10.0, ao_distance=22.0, ao_samples=40)
+    cw.finish(meshes, max_edge=8.0, ao_distance=14.0, ao_samples=40)
 
     cw.socket("portal", (0, 0, CZ), radius=60)
 
@@ -364,24 +906,7 @@ def main():
         ]
     cw.clip("open", poses, seconds=1.0)
 
-    for side in (1, -1):
-        x0 = side * TOWER_X
-        cw.collide_box((x0, 0, -12.0 + 15.2 / 2), (27, 50, 15.2))
-        cw.collide_box((x0, 0, 4.4), (19, 40, 2.4))
-        for ty in (TOWER_Y, -TOWER_Y):
-            cw.collide_capsule((x0, ty, 8.0 + 6.2), (x0, ty, BRIDGE_Z0 - 6.2), 6.4)
-            out = 1 if ty > 0 else -1
-            cw.collide_box((x0, ty + out * 9.0, 14.0), (2.4, 7.0, 17.0))
-        cw.collide_box((side * 86.1, 0, 48.0), (7.8, 2 * TOWER_Y, 6.0))
-        cw.collide_box((side * 83.3, 0, (BRIDGE_Z0 + BRIDGE_Z1 + 1.6) / 2), (16.0, 2 * TOWER_Y + 14.6, BRIDGE_Z1 + 1.6 - BRIDGE_Z0))
-    rc = (ARCH_R0 + ARCH_R1) / 2
-    steps = 10
-    for k in range(steps):
-        a0 = math.radians(ARCH_A0 + (180 - 2 * ARCH_A0) * k / steps)
-        a1 = math.radians(ARCH_A0 + (180 - 2 * ARCH_A0) * (k + 1) / steps)
-        cw.collide_capsule((rc * math.cos(a0), 0, CZ + rc * math.sin(a0)), (rc * math.cos(a1), 0, CZ + rc * math.sin(a1)), 4.0)
-    outer_r, outer_w = RINGS["outer"][0], RINGS["outer"][1]
-    cw.collide_ring((0, 0, CZ), (0, 1, 0), outer_r + outer_w / 2, 3.4, mover="spin_ring_outer")
+    colliders(((1, right_blades), (-1, left_blades)), standing)
     cw.export("meridian-gate")
 
 
