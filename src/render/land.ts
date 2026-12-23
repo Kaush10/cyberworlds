@@ -13,6 +13,7 @@ export function createLand(ctx: RenderContext, _surfaces: Surfaces, flora: Model
   const geometry = buildLandMesh({ ground: ctx.realm.ground, paint: ctx.realm.paint });
   const material = landMaterial(ctx);
   const land = new Mesh(geometry, material);
+  land.userData.piece = 'land:terrain';
   land.frustumCulled = false;
   land.castShadow = true;
   land.receiveShadow = true;

@@ -1,10 +1,11 @@
-import { AnimationMixer, type AnimationAction, Group, Mesh, type Object3D, type Material } from 'three';
+import { AnimationMixer, type AnimationAction, Group, Mesh, type Object3D, type Material, PropertyBinding } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { RELAY_MODEL } from '../realms/relay';
 import type { Gate } from '../sim/flow';
 import { clamp, smoothstep } from '../sim/math';
 import type { Placement } from '../sim/solids';
 import type { Model } from './assets';
+import { batchMeshes } from './batch';
 import type { Piece, RenderContext } from './contract';
 import type { Slot, Surfaces } from './surfaces';
 
@@ -35,33 +36,58 @@ function mountSpinner(node: Object3D): Object3D {
   return node;
 }
 
-interface Moving {
-  /** 0..1, how far this piece has woken. */
-  wake: { value: number };
+/**
+ * Holds the posed hierarchies the batches copy from. They are never drawn, so the scene's own matrix pass
+ * stops here and each pose is brought up to date only on the frames it moves.
+ */
+class Poses extends Group {
+  override updateMatrixWorld(): void {}
+}
+
+/** How awake a set of structures is. Structures that wake on the same signal at the same pace share one. */
+interface Wake {
+  key: string;
+  value: { value: number };
   target(): number;
   /** Seconds the clip takes. */
   seconds: number;
+}
+
+interface Pose {
+  root: Object3D;
+  wake: Wake;
   clip: AnimationAction | null;
   mixer: AnimationMixer;
   spinners: { node: Object3D; rate: number }[];
+  /** Meshes under a node the clip or a spin moves. */
+  moving: Mesh[];
+  time: number;
+  refresh(moved: readonly Mesh[]): void;
 }
 
-/** Every sculpted structure, relay and tuning stone, moving as the realm's state says. */
+/** Every sculpted structure, relay and tuning stone, moving as the realm's state says, drawn as one batch per material and wake. */
 export function createMonuments(ctx: RenderContext, surfaces: Surfaces, models: Map<string, Model>): Piece {
-  const moving: Moving[] = [];
-  const roots: Object3D[] = [];
+  const poses = new Poses();
+  poses.visible = false;
+  ctx.scene.add(poses);
+  const wakes = new Map<string, Wake>();
+  const groups = new Map<string, { model: string; poses: Pose[] }>();
 
-  const raise = (name: string, at: Placement, target: () => number, options: { node?: string; clip?: string; seconds?: number }) => {
+  const wakeFor = (key: string, target: () => number, seconds: number): Wake => {
+    let wake = wakes.get(key);
+    if (!wake) wakes.set(key, (wake = { key, value: { value: target() }, target, seconds }));
+    return wake;
+  };
+
+  const raise = (name: string, at: Placement, wake: Wake, options: { node?: string; clip?: string }) => {
     const model = models.get(name)!;
     const source = options.node ? model.scene.getObjectByName(options.node)! : model.scene;
     const root = clone(source);
     root.position.set(at.x, at.y, at.z);
     root.rotation.set(0, at.yaw, 0);
     root.scale.setScalar(at.scale);
-    const wake = { value: target() };
-    dress(root, surfaces, wake);
-    ctx.scene.add(root);
-    roots.push(root);
+    dress(root, surfaces, wake.value);
+    poses.add(root);
     const mixer = new AnimationMixer(root);
     const clip = model.clips.find((c) => c.name === options.clip);
     const turning: Object3D[] = [];
@@ -69,38 +95,94 @@ export function createMonuments(ctx: RenderContext, surfaces: Surfaces, models: 
       if (typeof node.userData.spin === 'number') turning.push(node);
     });
     const spinners = turning.map((node) => ({ node: mountSpinner(node), rate: node.userData.spin as number }));
-    moving.push({ wake, target, seconds: options.seconds ?? 4, clip: clip ? mixer.clipAction(clip).play() : null, mixer, spinners });
+    const animated = new Set<Object3D>(spinners.map((s) => s.node));
+    for (const track of clip?.tracks ?? []) {
+      const node = root.getObjectByName(PropertyBinding.parseTrackName(track.name).nodeName);
+      if (node) animated.add(node);
+    }
+    const meshes: Mesh[] = [];
+    root.traverse((node) => {
+      if (node instanceof Mesh) meshes.push(node);
+    });
+    const moving = meshes.filter((mesh) => {
+      for (let o: Object3D | null = mesh; o && o !== root.parent; o = o.parent) if (animated.has(o)) return true;
+      return false;
+    });
+    const key = `${name}|${wake.key}`;
+    let group = groups.get(key);
+    if (!group) groups.set(key, (group = { model: name, poses: [] }));
+    const pose: Pose = { root, wake, clip: clip ? mixer.clipAction(clip).play() : null, mixer, spinners, moving, time: -1, refresh: () => {} };
+    repose(pose, 0);
+    root.updateMatrixWorld(true);
+    group.poses.push(pose);
   };
 
   const { world } = ctx.game;
   // The realm is whole once the world begins to open its gate, after the last relay has bloomed, not as it starts to.
   const awake = (gate: Gate) => (gate === 'all' ? world.gate !== 'sealed' : world.isOpen(gate));
   for (const s of ctx.realm.structures) {
-    raise(s.model, s.at, () => (awake(s.wakes) ? 1 : 0), {
-      ...(s.node && { node: s.node }),
-      ...(s.clip && { clip: s.clip }),
-      ...(s.clipSeconds && { seconds: s.clipSeconds }),
-    });
+    const seconds = s.clipSeconds ?? 4;
+    const wake = wakeFor(`structure:${String(s.wakes)}:${seconds}`, () => (awake(s.wakes) ? 1 : 0), seconds);
+    raise(s.model, s.at, wake, { ...(s.node && { node: s.node }), ...(s.clip && { clip: s.clip }) });
   }
   ctx.realm.relays.forEach((relay, r) => {
     const state = world.relays[r]!;
-    raise(RELAY_MODEL, relay.at, () => (state.phase === 'dormant' ? 0 : 1), { clip: 'awaken', seconds: 6 });
-    relay.conduits.forEach((at, i) => raise(RELAY_MODEL, at, () => (state.conduits[i] ? 1 : 0), { clip: 'awaken', seconds: 2.2 }));
+    raise(RELAY_MODEL, relay.at, wakeFor(`relay:${r}`, () => (state.phase === 'dormant' ? 0 : 1), 6), { clip: 'awaken' });
+    relay.conduits.forEach((at, i) =>
+      raise(RELAY_MODEL, at, wakeFor(`conduit:${r}:${i}`, () => (state.conduits[i] ? 1 : 0), 2.2), { clip: 'awaken' }),
+    );
   });
+
+  const all: Pose[] = [];
+  const drawn: ReturnType<typeof batchMeshes>[] = [];
+  for (const group of groups.values()) {
+    const meshes: Mesh[] = [];
+    for (const pose of group.poses) pose.root.traverse((node) => node instanceof Mesh && meshes.push(node));
+    const batches = batchMeshes(ctx, meshes);
+    for (const batch of batches.batches) {
+      batch.userData.piece = `monuments:${group.model}`;
+      ctx.scene.add(batch);
+    }
+    drawn.push(batches);
+    for (const pose of group.poses) {
+      pose.refresh = batches.refresh;
+      all.push(pose);
+    }
+  }
 
   return {
     update({ dt }) {
-      for (const m of moving) {
-        const step = dt / m.seconds;
-        m.wake.value = clamp(m.wake.value + clamp(m.target() - m.wake.value, -step, step), 0, 1);
-        if (m.clip) {
-          m.clip.time = smoothstep(0, 1, m.wake.value) * m.clip.getClip().duration * 0.9999;
-          m.mixer.update(0);
-        }
-        for (const s of m.spinners) s.node.rotateY(s.rate * dt * m.wake.value * m.wake.value);
+      for (const w of wakes.values()) {
+        const step = dt / w.seconds;
+        w.value.value = clamp(w.value.value + clamp(w.target() - w.value.value, -step, step), 0, 1);
       }
+      for (const pose of all) if (repose(pose, dt)) pose.refresh(pose.moving);
     },
-    dispose: () => roots.forEach((r) => r.removeFromParent()),
+    dispose() {
+      for (const batches of drawn) batches.dispose();
+      poses.removeFromParent();
+    },
   };
 }
 
+/** Brings a pose up to its wake: the clip to where it stands, the spinners on by `dt`. Says whether anything moved. */
+function repose(pose: Pose, dt: number): boolean {
+  const wake = pose.wake.value.value;
+  let moved = false;
+  if (pose.clip) {
+    const time = smoothstep(0, 1, wake) * pose.clip.getClip().duration * 0.9999;
+    if (time !== pose.time) {
+      pose.time = time;
+      pose.clip.time = time;
+      pose.mixer.update(0);
+      moved = true;
+    }
+  }
+  const turn = dt * wake * wake;
+  if (turn > 0 && pose.spinners.length > 0) {
+    for (const s of pose.spinners) s.node.rotateY(s.rate * turn);
+    moved = true;
+  }
+  if (moved) pose.root.updateMatrixWorld(true);
+  return moved;
+}

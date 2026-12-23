@@ -50,6 +50,7 @@ export function createFlora(ctx: RenderContext, model: Model): Piece {
       const mesh = new InstancedMesh(part.geometry, material, placed.length);
       placed.forEach((p, i) => mesh.setMatrixAt(i, new Matrix4().multiplyMatrices(p.matrix, local)));
       mesh.computeBoundingSphere();
+      mesh.userData.piece = 'land:flora';
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       ctx.scene.add(mesh);

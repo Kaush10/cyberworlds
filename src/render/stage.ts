@@ -147,22 +147,30 @@ export class Stage {
     };
     this.applyMood();
     this.surfaces = createSurfaces(ctx);
-    const sky = createSky(ctx);
-    this.water = createWater(ctx);
+    const sky = this.claim('sky', () => createSky(ctx));
+    this.water = this.claim('water', () => createWater(ctx));
     this.post = createPost(ctx);
     this.pieces = [
       sky,
-      createLand(ctx, this.surfaces, models.get(realm.flora.model)!),
-      createMonuments(ctx, this.surfaces, models),
-      createSkiff(ctx, this.surfaces, models.get('skiff')!),
+      this.claim('land', () => createLand(ctx, this.surfaces, models.get(realm.flora.model)!)),
+      this.claim('monuments', () => createMonuments(ctx, this.surfaces, models)),
+      this.claim('skiff', () => createSkiff(ctx, this.surfaces, models.get('skiff')!)),
       this.water,
-      createSpray(ctx),
-      createAir(ctx),
-      createResonance(ctx),
+      this.claim('spray', () => createSpray(ctx)),
+      this.claim('air', () => createAir(ctx)),
+      this.claim('resonance', () => createResonance(ctx)),
     ];
     await sky.prepare((r) => onProgress(0.6 + r * 0.35));
     this.renderer.compile(this.scene, this.camera);
     onProgress(1);
+  }
+
+  /** Marks what a piece adds to the scene with its name, so profiling can attribute every draw to its owner. */
+  private claim<T>(name: string, make: () => T): T {
+    const from = this.scene.children.length;
+    const made = make();
+    for (const o of this.scene.children.slice(from)) o.userData.piece ??= name;
+    return made;
   }
 
   resize(width: number, height: number, pixelRatio: number): void {
