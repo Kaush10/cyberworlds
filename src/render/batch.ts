@@ -208,7 +208,8 @@ export class Batch extends BatchedMesh {
   }
 }
 
-const nearFirst = (a: Item, b: Item) => a.z - b.z;
+/** Whole numbers, because a fraction returned to `sort` is an allocation for every comparison. */
+const nearFirst = (a: Item, b: Item) => (a.z < b.z ? -1 : 1);
 
 const extra = ({ shape, look }: GeometryLevels) => [...shape, ...(look === shape ? [] : look)].reduce((n, l) => n + l.indices.length, 0);
 
