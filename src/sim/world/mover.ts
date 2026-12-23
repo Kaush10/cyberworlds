@@ -350,7 +350,13 @@ export function stepVoyager(ctx: Ctx, state: WorldState, hands: Hands, dt: numbe
       }
       if (run.s >= total || run.s <= 0) {
         const end = along(line, pose, run.s);
-        if (!transfer(ctx, state, line, end.at, scale(end.dir, run.dir), run.speed)) {
+        const below = line.stop ? frame.floor(end.at, 1, 4) : undefined;
+        if (below) {
+          setMode(v, 'ground');
+          v.at = v3(end.at.x, below.point.y + R, end.at.z);
+          v.vel = v3();
+          v.on = { part: below.part, local: unapply(poseOf(state, below.part), v.at) };
+        } else if (!transfer(ctx, state, line, end.at, scale(end.dir, run.dir), run.speed)) {
           setMode(v, 'air');
           v.vel = add(scale(end.dir, run.dir * run.speed), v3(0, 3, 0));
         }

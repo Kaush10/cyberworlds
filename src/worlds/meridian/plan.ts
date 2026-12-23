@@ -167,14 +167,14 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   const band: Vec3[] = [];
   for (let deg = 104.86; deg >= 82.2; deg -= 0.5) band.push(ringPoint(1482, deg * DEG, -63.5));
   band.push(v3(1405, 701.6, -63.5), v3(1392, STATION_TOP + 1.6, -30));
-  lines.push({ id: 'band', part: 'ring', points: band, width: 3 });
+  lines.push({ id: 'band', part: 'ring', points: band, width: 3, stop: true });
   lines.push({ id: 'kicker', part: 'ring', points: [v3(1330, STATION_TOP + 1.6, 45), v3(1330, STATION_TOP + 1.6, 25), v3(1330, 711.2, 12.5)], width: 8 });
   // Up mullion M+900, then the stepped ledge on the inner face to the crown and over onto its top.
   lines.push({ id: 'm900', part: 'ring', points: [v3(900, 786, -4.5), v3(900, RING.centreY + Math.sqrt(RING.inner ** 2 - 900 ** 2) - 8, -4.5)], width: 2 });
   const rim: Vec3[] = [];
   for (let deg = Math.asin(900 / 1404) / DEG; deg >= 2.5; deg -= 1) rim.push(ringPoint(1404, deg * DEG, -6));
   rim.push(v3(60, 1903, -6), v3(60, 1903, -64), v3(60, 2002, -64), v3(66, 2001.6, -36), v3(70, 2001.6, -20));
-  lines.push({ id: 'rim', part: 'ring', points: rim, width: 4 });
+  lines.push({ id: 'rim', part: 'ring', points: rim, width: 4, stop: true });
 
   // The east foot: block, ledges with ramp ends, the observing ledge, the drive on its outer face.
   const { x: fx, top } = FOOT_E;
@@ -184,6 +184,7 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   ledgeTops.forEach((ly) => foot.push(box(v3(1430, ly - 3, -136), v3(260, 6, 12), 'stone')));
   const rampAt = (y0: number, y1: number, east: boolean) =>
     east ? plank(v3(1500, y0, -146), v3(1562, y1, -146), 8) : plank(v3(1360, y0, -146), v3(1298, y1, -146), 8);
+  foot.push(box(v3(1560, top - 3, -140), v3(40, 6, 22), 'stone')); // the landing at the top of the last ramp
   foot.push(rampAt(2, 24, true), rampAt(24, 46, false), rampAt(46, 68, true), rampAt(68, 90, false), rampAt(90, top, true));
   // Doors, seats, hull frames and tool rows: traces of the makers' bodies. Drawn, never collided with.
   for (let i = 0; i < 40; i++) {
@@ -215,7 +216,7 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   lip.push(box(v3(0, 0, 481), v3(2540, 8, 12), 'stone'));
   for (const sx of [-1, 1]) lip.push(box(v3(sx * 1276, 0, 131), v3(12, 8, 700), 'stone'));
   parts.push({ id: 'basin', solids: lip });
-  lines.push({ id: 'lip', part: 'basin', points: [v3(400, 5.6, -219), v3(1262, 5.6, -219), v3(1330, 5.6, -163), v3(1350, 3.6, -145)], width: 12 });
+  lines.push({ id: 'lip', part: 'basin', points: [v3(400, 5.6, -219), v3(1262, 5.6, -219), v3(1330, 5.6, -163), v3(1350, 3.6, -145)], width: 12, stop: true });
 
   // The shards: fallen lens in the shallows. One still sits in a fallen mullion shoe and tilts.
   const shards: Solid[] = [];

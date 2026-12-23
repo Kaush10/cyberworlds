@@ -55,6 +55,8 @@ export interface RunLine {
   part: PartId;
   points: Vec3[];
   width: number;
+  /** At its end the Voyager steps off onto the surface there and stops, instead of flying on. */
+  stop?: boolean;
 }
 
 export type JobId = string;
