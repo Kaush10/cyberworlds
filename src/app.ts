@@ -45,6 +45,7 @@ export class App {
   private readonly governor = new FrameGovernor();
   private readonly photo: PhotoRig = { yaw: 0, pitch: 0.2, distance: 14, lens: 50, lift: 1 };
   private readonly photoFrame = newView();
+  private readonly stillness = matchMedia('(prefers-reduced-motion: reduce)');
   private resumed: boolean;
   private wantsPulse = false;
   private wantsShutter = false;
@@ -221,6 +222,7 @@ export class App {
     if (!stage) return;
     if (devicePixelRatio !== this.ratio) this.resize();
 
+    game.steady = this.stillness.matches;
     this.input.situate({ phase: game.phase, panel: this.panel, speed: Math.hypot(game.craft.vx, game.craft.vz) });
     const controls = this.input.read(dt);
     const running = this.panel === 'none';

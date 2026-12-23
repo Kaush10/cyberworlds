@@ -1,10 +1,10 @@
 import { relaySolids } from '../realms/relay';
 import { placeWaymarks, waymarkSolids, type Waymark } from '../realms/waymarks';
 import type { RealmDefinition } from '../realms/types';
-import { blendView, ChaseCamera, copyView, newView, type Focus, type Look, type View } from './camera';
+import { blendView, copyView, DEPART_SECONDS, Director, newView, type Focus, type Look, type View } from './camera';
 import { newCraft, stepCraft, type Craft, type CraftEvent, type Intent, RIDE_HEIGHT, type Surroundings } from './craft';
 import { Flow, newFlow } from './flow';
-import { clamp, lerp, lerpAngle, smoothstep, vec, type Vec3 } from './math';
+import { clamp, lerp, lerpAngle, smoothstep, vec, wrapAngle, type Vec3 } from './math';
 import { Sea } from './sea';
 import { Solids } from './solids';
 import { World, type Progress, type WorldEvent } from './world';
@@ -12,7 +12,6 @@ import { World, type Progress, type WorldEvent } from './world';
 export const STEP = 1 / 120;
 /** A stalled tab resumes gently instead of replaying the gap. */
 const MAX_FRAME = 0.1;
-const DEPART_SECONDS = 3.6;
 
 export type Phase = 'title' | 'departing' | 'playing' | 'epilogue';
 export type GameEvent = CraftEvent | WorldEvent;
@@ -54,12 +53,15 @@ export class Game {
   focus: Focus | null = null;
   /** Seconds since the current phase began. */
   phaseTime = 0;
+  /** The player prefers reduced motion. */
+  steady = false;
   private readonly events: GameEvent[] = [];
-  private camera: ChaseCamera;
+  private readonly camera: Director;
+  private steer = 0;
+  private readonly homing: Intent = { ...IDLE, throttle: 0.7, ascend: 0.55 };
   private readonly previousCraft: Craft;
   private readonly previousView = newView();
   private readonly view = newView();
-  private readonly orbit = newView();
   private readonly frame: Frame;
   private readonly surroundings: Surroundings;
   private debt = 0;
@@ -84,7 +86,7 @@ export class Game {
     this.world = new World(realm, resume?.progress);
     const at = resume?.craft ?? { ...realm.spawn, y: 0 };
     this.craft = newCraft(at.x, Math.max(at.y, this.sea.support(at.x, at.z, 0) + RIDE_HEIGHT), at.z, at.yaw);
-    this.camera = new ChaseCamera(this.craft);
+    this.camera = new Director(this.craft, this.phase);
     this.previousCraft = { ...this.craft };
     this.frame = { craft: { ...this.craft }, view: newView(), time: 0 };
     this.stepCamera({ yaw: 0, pitch: 0 }, STEP);
@@ -97,7 +99,7 @@ export class Game {
 
   /** Settles the camera and interpolation after the craft has been moved by hand. */
   recentre(): void {
-    this.camera = new ChaseCamera(this.craft);
+    this.camera.recentre(this.craft);
     for (let i = 0; i < 360; i++) this.stepCamera({ yaw: 0, pitch: 0 }, STEP);
     Object.assign(this.previousCraft, this.craft);
     copyView(this.view, this.previousView);
@@ -134,8 +136,15 @@ export class Game {
 
   private readonly emit = (e: GameEvent): void => {
     this.events.push(e);
-    if (e.kind === 'relay') this.attend(this.realm.relays[e.index]!.reveal, 7.5);
-    if (e.kind === 'gate-open') this.attend({ ...this.realm.gate.at, y: this.realm.gate.centre }, 8);
+    if (e.kind === 'relay') {
+      const relay = this.realm.relays[e.index]!;
+      const core = this.world.corePosition(e.index);
+      this.attend(relay.reveal, relay.revealSeconds, { ...core, y: core.y + 6 * relay.at.scale });
+    }
+    if (e.kind === 'gate-open') {
+      const { at, centre } = this.realm.gate;
+      this.attend({ x: at.x, y: at.y + centre * at.scale, z: at.z }, 11);
+    }
     if (e.kind === 'gate-cross') this.enter('epilogue');
   };
 
@@ -147,7 +156,8 @@ export class Game {
     this.phaseTime += STEP;
 
     const free = this.phase === 'playing' || this.phase === 'departing';
-    const intent = free ? controls : this.phase === 'epilogue' ? { ...IDLE, throttle: 0.7, ascend: 0.55 } : IDLE;
+    this.steer = free ? controls.steer : 0;
+    const intent = free ? controls : this.phase === 'epilogue' ? this.sunward() : IDLE;
     if (free && (pulse || this.pendingPulse)) this.world.sendPulse(c, this.emit);
     this.pendingPulse = false;
 
@@ -160,53 +170,27 @@ export class Game {
     if (this.phase === 'departing' && this.phaseTime >= DEPART_SECONDS) this.enter('playing');
   }
 
+  /**
+   * After the crossing the skiff flies on by itself, climbing and banking gently into the low sun, then wheels slowly
+   * round, before the edge of the realm can turn it, to look back over the world it woke.
+   */
+  private sunward(): Intent {
+    const sun = this.realm.sun;
+    const off = wrapAngle(Math.atan2(-sun.x, -sun.z) - this.craft.yaw);
+    this.homing.steer = lerp(clamp(-off * 1.2, -0.35, 0.35), -0.22, smoothstep(10, 14, this.phaseTime));
+    return this.homing;
+  }
+
   private stepCamera(look: Look, dt: number): void {
-    const c = this.craft;
     const here = this.camera.view.position;
     const floor = Math.max(this.sea.height(here.x, here.z, this.time), this.realm.ground(here.x, here.z));
-    this.camera.step(c, look, this.focus, this.realm.vistas, this.solids, floor, dt);
-    if (this.phase === 'title') {
-      this.titleView(this.time, this.orbit);
-      copyView(this.orbit, this.view);
-    } else if (this.phase === 'departing') {
-      // The orbit keeps turning while it hands over, swinging round the craft instead of through it.
-      this.titleView(this.time, this.orbit);
-      const t = smoothstep(0, 1, smoothstep(0, DEPART_SECONDS, this.phaseTime));
-      this.swing(this.orbit, this.camera.view, t, this.view);
-    } else {
-      copyView(this.camera.view, this.view);
-    }
+    const cue = { phase: this.phase, since: this.phaseTime, time: this.time, focus: this.focus, look, steer: this.steer, steady: this.steady };
+    this.camera.step(this.craft, cue, this.realm.vistas, this.air, this.solids, floor, dt);
+    copyView(this.camera.view, this.view);
   }
 
-  private titleView(time: number, out: View): void {
-    const c = this.craft;
-    const yaw = c.yaw + 0.27 + 0.2 * Math.sin(time * 0.055);
-    const reach = 15.5 + 1.5 * Math.sin(time * 0.041);
-    out.position.x = c.x + Math.sin(yaw) * reach;
-    out.position.z = c.z + Math.cos(yaw) * reach;
-    out.position.y = 2.6 + 0.5 * Math.sin(time * 0.07);
-    out.look.x = c.x - Math.sin(yaw) * 30;
-    out.look.z = c.z - Math.cos(yaw) * 30;
-    out.look.y = 13.5;
-    out.fov = 58;
-    out.roll = 0;
-  }
-
-  /** Blends two views in cylindrical coordinates about the craft. */
-  private swing(a: View, b: View, t: number, out: View): void {
-    const c = this.craft;
-    const polar = (p: Vec3) => ({ yaw: Math.atan2(p.x - c.x, p.z - c.z), reach: Math.hypot(p.x - c.x, p.z - c.z) });
-    const from = polar(a.position);
-    const to = polar(b.position);
-    blendView(a, b, t, out);
-    const yaw = lerpAngle(from.yaw, to.yaw, t);
-    const reach = lerp(from.reach, to.reach, t);
-    out.position.x = c.x + Math.sin(yaw) * reach;
-    out.position.z = c.z + Math.cos(yaw) * reach;
-  }
-
-  private attend(at: Vec3, seconds: number): void {
-    this.focus = { at: vec(at.x, at.y, at.z), left: seconds, total: seconds };
+  private attend(at: Vec3, seconds: number, hold?: Vec3): void {
+    this.focus = { at: vec(at.x, at.y, at.z), left: seconds, total: seconds, ...(hold && { hold }) };
   }
 
   private enter(phase: Phase): void {

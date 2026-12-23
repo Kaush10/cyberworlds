@@ -1,0 +1,302 @@
+import { describe, expect, it } from 'vitest';
+import { glassMeridian } from '../src/realms/glass-meridian';
+import type { View } from '../src/sim/camera';
+import { Game, STEP } from '../src/sim/game';
+import { wrapAngle, type Vec3 } from '../src/sim/math';
+import type { Progress } from '../src/sim/world';
+import { controls, openSea, Pilot } from './pilot';
+
+/** Where a point lands on a 16:10 screen, -1..1 on each axis; depth is negative behind the eye. */
+function onScreen(view: View, p: Vec3, aspect = 1.6): { x: number; y: number; depth: number } {
+  const fx = view.look.x - view.position.x;
+  const fy = view.look.y - view.position.y;
+  const fz = view.look.z - view.position.z;
+  const fl = Math.hypot(fx, fy, fz);
+  const flat = Math.hypot(fx, fz);
+  const dx = p.x - view.position.x;
+  const dy = p.y - view.position.y;
+  const dz = p.z - view.position.z;
+  const depth = (dx * fx + dy * fy + dz * fz) / fl;
+  const right = (dx * -fz + dz * fx) / flat;
+  const up = (dy * flat - (dx * fx + dz * fz) * (fy / flat)) / fl;
+  const t = Math.tan((view.fov * Math.PI) / 360);
+  return { x: right / depth / t / aspect, y: up / depth / t, depth };
+}
+
+const inFrame = (view: View, p: Vec3): boolean => {
+  const s = onScreen(view, p);
+  return s.depth > 0 && Math.abs(s.x) < 1 && Math.abs(s.y) < 1;
+};
+
+const awake = (...relays: boolean[]): Progress => ({ relays: relays.map((a) => ({ awake: a, conduits: [a, a, a] })), crossed: false });
+
+/** The meridian with its craft placed by hand, already playing. */
+function meridian(at: { x: number; z: number; yaw: number; y?: number; speed?: number }, progress = awake(false, false, false)): Game {
+  const game = new Game(glassMeridian, { progress, craft: { x: at.x, y: at.y ?? 0, z: at.z, yaw: at.yaw } });
+  game.phase = 'playing';
+  const c = game.craft;
+  const speed = at.speed ?? 0;
+  Object.assign(c, { vx: -Math.sin(at.yaw) * speed, vz: -Math.cos(at.yaw) * speed });
+  if (at.y !== undefined) Object.assign(c, { vy: 0, skim: 0, unfurl: 1, airTime: 1 });
+  game.recentre();
+  return game;
+}
+
+/** Bearing of the eye round the craft. */
+const eyeBearing = (g: Game): number => {
+  const { view, craft } = g.sample();
+  return Math.atan2(view.position.x - craft.x, view.position.z - craft.z);
+};
+
+/** Flags any frame where the camera moves, turns or zooms faster than a person can follow. */
+class Seams {
+  worstMove = 0;
+  worstTurn = 0;
+  worstZoom = 0;
+  private last: { view: View; craft: Vec3 } | null = null;
+
+  watch(g: Game): void {
+    const { view, craft } = g.sample();
+    const was = this.last;
+    if (was) {
+      const moved = Math.hypot(view.position.x - was.view.position.x, view.position.y - was.view.position.y, view.position.z - was.view.position.z);
+      const carried = Math.hypot(craft.x - was.craft.x, craft.y - was.craft.y, craft.z - was.craft.z);
+      this.worstMove = Math.max(this.worstMove, (moved - carried) / STEP);
+      this.worstTurn = Math.max(this.worstTurn, angleBetween(gaze(was.view), gaze(view)) / STEP);
+      this.worstZoom = Math.max(this.worstZoom, Math.abs(view.fov - was.view.fov) / STEP);
+    }
+    this.last = { view: structuredClone(view), craft: { x: craft.x, y: craft.y, z: craft.z } };
+  }
+
+  /** Forgets the last frame, for a deliberate teleport between scenes. */
+  cut(): void {
+    this.last = null;
+  }
+}
+
+const gaze = (v: View): Vec3 => {
+  const x = v.look.x - v.position.x;
+  const y = v.look.y - v.position.y;
+  const z = v.look.z - v.position.z;
+  const l = Math.hypot(x, y, z);
+  return { x: x / l, y: y / l, z: z / l };
+};
+const angleBetween = (a: Vec3, b: Vec3): number => Math.acos(Math.min(1, a.x * b.x + a.y * b.y + a.z * b.z));
+
+describe('the director at a waking relay', () => {
+  // Pulsed from the north-east of the tide relay, whose reveal, the astrolabe, lies far behind the skiff.
+  const nearTide = () => meridian({ x: -362, z: 150, yaw: 2.28, speed: 4 });
+
+  it('holds the relay and the skiff together in frame for the first three seconds', () => {
+    const pilot = new Pilot(nearTide());
+    const core = pilot.game.world.corePosition(0);
+    pilot.fly(0.05, { pulse: true });
+    let since = -1;
+    let missed = 0;
+    pilot.fly(5, { throttle: 0.3, steer: 0.3 }, (g) => {
+      if (since < 0 && g.world.relays[0]!.phase === 'awakening') since = 0;
+      if (since < 0 || (since += STEP) > 3) return;
+      const { view, craft } = g.sample();
+      if (!inFrame(view, core) || !inFrame(view, craft)) missed++;
+    });
+    expect(since).toBeGreaterThan(3);
+    expect(missed).toBe(0);
+  });
+
+  it('turns to what the relay changed, and gives the camera back behind the skiff when the shot ends', () => {
+    const pilot = new Pilot(nearTide());
+    pilot.fly(0.05, { pulse: true });
+    let sawAstrolabe = false;
+    pilot.fly(9.5, {}, (g) => (sawAstrolabe ||= inFrame(g.sample().view, glassMeridian.relays[0]!.reveal)));
+    expect(sawAstrolabe).toBe(true);
+    pilot.fly(8, {});
+    const behind = wrapAngle(eyeBearing(pilot.game) - pilot.game.craft.yaw);
+    expect(Math.abs(behind)).toBeLessThan(0.35);
+  });
+
+  /** Open water with one relay ahead and to the left, whose reveal lies far behind the skiff. */
+  const lone = () => {
+    const relays = [
+      {
+        id: 'r', at: { x: -40, y: 0, z: -90, yaw: 0, scale: 1 }, core: 24.6, conduits: [], reveal: { x: 0, y: 60, z: 500 }, revealSeconds: 12,
+        echo: { title: '', lines: [] },
+      },
+    ];
+    return new Pilot(new Game(openSea({ relays })));
+  };
+
+  for (const [how, input] of [
+    ['the look control is touched', { look: { yaw: 0.3, pitch: 0 } }],
+    ['the skiff is steered hard', { steer: 1, throttle: 0.6 }],
+  ] as const) {
+    it(`hands the camera straight back when ${how}`, () => {
+      const run = (pulse: boolean) => {
+        const pilot = lone();
+        pilot.fly(0.05, { pulse });
+        pilot.fly(7, { throttle: 0.3 });
+        const before = eyeBearing(pilot.game);
+        pilot.fly(1.1, input);
+        return { before, after: eyeBearing(pilot.game) };
+      };
+      const shot = run(true);
+      const plain = run(false);
+      expect(Math.abs(wrapAngle(shot.before - plain.before))).toBeGreaterThan(1.2);
+      expect(Math.abs(wrapAngle(shot.after - plain.after))).toBeLessThan(0.3);
+    });
+  }
+
+  it('never takes the helm: the skiff answers the same steering with or without a shot', () => {
+    const fly = (pulse: boolean) => {
+      const pilot = lone();
+      pilot.fly(0.05, { pulse });
+      pilot.fly(6, { throttle: 0.5, steer: 0.4 });
+      return pilot.game.craft;
+    };
+    const shot = fly(true);
+    const plain = fly(false);
+    expect(Math.hypot(shot.x - plain.x, shot.z - plain.z)).toBeLessThan(0.01);
+    expect(Math.abs(wrapAngle(shot.yaw - plain.yaw))).toBeLessThan(1e-6);
+  });
+});
+
+describe('the director from title to epilogue', () => {
+  it('never cuts, whips or pops the lens, through every scene of the journey', () => {
+    const seams = new Seams();
+    const watch = (g: Game) => seams.watch(g);
+
+    // Title, the sweep into play, and away down the harbour.
+    const title = new Game(glassMeridian);
+    const run = (seconds: number, throttle: number) => {
+      for (let i = 0; i < seconds / STEP; i++) {
+        title.advance(STEP, controls({ throttle }));
+        watch(title);
+      }
+    };
+    run(6, 0);
+    title.begin();
+    run(12, 1);
+    expect(title.phase).toBe('playing');
+
+    // A relay wakes; the player steers gently through the whole shot.
+    seams.cut();
+    const tide = new Pilot(meridian({ x: -362, z: 150, yaw: 2.28, speed: 4 }));
+    tide.fly(18, { pulse: true, throttle: 0.4, steer: 0.2 }, watch);
+
+    // The last relay wakes high on the arch, and the gate opens straight after.
+    seams.cut();
+    const sky = new Pilot(meridian({ x: 20, z: 640, y: 250, yaw: -0.1, speed: 25 }, awake(true, true, false)));
+    sky.fly(24, { pulse: true }, watch);
+    expect(sky.game.world.gate).not.toBe('sealed');
+
+    // Through the open gate, the epilogue, and sailing on.
+    seams.cut();
+    const gate = new Pilot(meridian({ x: 3, z: -560, y: 58, yaw: 0, speed: 38 }, awake(true, true, true)));
+    gate.fly(30, { throttle: 0.6 }, watch);
+    expect(gate.game.phase).toBe('epilogue');
+    gate.game.sailOn();
+    gate.fly(8, { throttle: 0.6 }, watch);
+
+    expect(seams.worstMove).toBeLessThan(50);
+    expect(seams.worstTurn).toBeLessThan(2.2);
+    expect(seams.worstZoom).toBeLessThan(22);
+  });
+
+  it('lands the sweep into play exactly on the chase, with nothing left to settle', () => {
+    const game = new Game(openSea());
+    for (let i = 0; i < 3 / STEP; i++) game.advance(STEP, controls());
+    game.begin();
+    while (game.phase === 'departing') game.advance(STEP, controls({ throttle: 1 }));
+    const landed = structuredClone(game.sample().view);
+    game.advance(STEP, controls({ throttle: 1 }));
+    const next = game.sample().view;
+    expect(Math.abs(next.fov - landed.fov)).toBeLessThan(0.05);
+    expect(angleBetween(gaze(landed), gaze(next))).toBeLessThan(0.004);
+  });
+});
+
+describe('the title', () => {
+  it('keeps the arch whole and the skiff clear of the wordmark through a full slow orbit', () => {
+    const game = new Game(glassMeridian, { progress: awake(false, false, false), craft: { x: 0, y: 0, z: 930, yaw: 0 } });
+    const arch = { left: { x: -176, y: 0, z: 560 }, right: { x: 176, y: 0, z: 560 }, top: { x: 0, y: 242, z: 560 } };
+    for (let i = 0; i < 160 / 0.05; i++) {
+      game.advance(0.05, controls());
+      const { view, craft } = game.sample();
+      expect(onScreen(view, arch.left).x).toBeGreaterThan(-0.5);
+      expect(onScreen(view, arch.right).x).toBeLessThan(0.95);
+      expect(onScreen(view, arch.top).y).toBeLessThan(0.92);
+      // The wordmark sits in the lower left; the skiff keeps to the right of it.
+      expect(onScreen(view, craft).x).toBeGreaterThan(-0.3);
+    }
+  });
+});
+
+describe('the epilogue', () => {
+  it('lets the skiff fly on through the gate while the camera glides to a halt, never losing it', () => {
+    const pilot = new Pilot(meridian({ x: 3, z: -560, y: 58, yaw: 0, speed: 38 }, awake(true, true, true)));
+    for (let t = 0; pilot.game.phase !== 'epilogue' && t < 10; t += STEP) {
+      pilot.fly(STEP, { throttle: 0.6 }, (g) => expect(inFrame(g.sample().view, g.sample().craft)).toBe(true));
+    }
+    expect(pilot.game.phase).toBe('epilogue');
+    let slowest = Infinity;
+    let farthest = 0;
+    let lost = 0;
+    let last = { ...pilot.game.sample().view.position };
+    pilot.fly(20 - pilot.game.phaseTime, {}, (g) => {
+      const { view, craft } = g.sample();
+      const speed = Math.hypot(view.position.x - last.x, view.position.z - last.z) / STEP;
+      last = { ...view.position };
+      if (g.phaseTime > 1.5 && g.phaseTime < 4) slowest = Math.min(slowest, speed / Math.hypot(craft.vx, craft.vz));
+      farthest = Math.max(farthest, Math.hypot(craft.x - view.position.x, craft.z - view.position.z));
+      if (!inFrame(view, craft)) lost++;
+    });
+    expect(slowest).toBeLessThan(0.33);
+    expect(farthest).toBeGreaterThan(100);
+    expect(lost).toBe(0);
+  });
+});
+
+describe('free flight with feeling', () => {
+  const elevation = (v: View) => Math.atan2(v.look.y - v.position.y, Math.hypot(v.look.x - v.position.x, v.look.z - v.position.z));
+
+  it('looks up as the skiff climbs a thermal and down as it tips into a dive, wider in both', () => {
+    const thermals = [{ id: 't', x: 0, z: -200, radius: 80, top: 400, lift: 27, opens: 'always' as const }];
+    const pilot = new Pilot(new Game(openSea({ thermals })));
+    pilot.fly(4, { throttle: 1 });
+    const level = structuredClone(pilot.game.sample().view);
+    pilot.fly(5, { throttle: 1, ascend: 1 });
+    const climbing = structuredClone(pilot.game.sample().view);
+    pilot.fly(3, { throttle: 1 });
+    pilot.fly(2.5, { throttle: 1, dive: 1 });
+    const diving = pilot.game.sample().view;
+    expect(elevation(climbing)).toBeGreaterThan(elevation(level) + 0.05);
+    expect(elevation(diving)).toBeLessThan(elevation(level) - 0.05);
+    expect(climbing.fov).toBeGreaterThan(level.fov + 3);
+    expect(diving.fov).toBeGreaterThan(level.fov + 3);
+  });
+
+  it('keeps the lens steady in a dive when the player asks for reduced motion', () => {
+    const dive = (steady: boolean) => {
+      const game = new Game(openSea());
+      game.steady = steady;
+      const pilot = new Pilot(game);
+      pilot.fly(4, { throttle: 1, ascend: 1 });
+      pilot.fly(3, { throttle: 1, ascend: 1 });
+      let widest = 0;
+      pilot.fly(4, { throttle: 1, dive: 1 }, (g) => (widest = Math.max(widest, g.sample().view.fov)));
+      return widest;
+    };
+    expect(dive(true)).toBeLessThanOrEqual(64);
+    expect(dive(true)).toBeLessThan(dive(false) - 4);
+  });
+
+  it('lifts its gaze so the whole Observatory Arch fits as the skiff sails up to it', () => {
+    const pilot = new Pilot(meridian({ x: 0, z: 960, yaw: 0, speed: 30 }));
+    let worst = -Infinity;
+    pilot.fly(9, { throttle: 0.7 }, (g) => {
+      if (g.craft.z > 950 || g.craft.z < 790) return;
+      worst = Math.max(worst, onScreen(g.sample().view, { x: 0, y: 242, z: 560 }).y);
+    });
+    expect(worst).toBeGreaterThan(-Infinity);
+    expect(worst).toBeLessThan(1);
+  });
+});
