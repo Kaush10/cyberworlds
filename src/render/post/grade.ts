@@ -108,8 +108,10 @@ void main() {
   if (uFocus.y > 0.0) c = mix(c, texture(uDefocus, vUv).rgb, smoothstep(0.75, 2.5, circleOfConfusion(z)));
   #if SHAFTS
   float shaft = shaftsAt(vUv, z);
-  // Lit air adds sunlight; shadowed air takes the fog's glow back out without shifting hue.
-  c = shaft > 0.0 ? c + uSunColor * shaft : c * max(1.0 - luma(uSunColor) * -shaft / max(luma(c), 1e-4), 0.35);
+  // Lit air adds sunlight; shadowed air takes the fog's glow back out without shifting hue, and ever less of it as the
+  // shadow deepens, so a tower against the sun carves rays in the sky and never hangs smoke beside itself.
+  float taken = luma(uSunColor) * -shaft / max(luma(c), 1e-4);
+  c = shaft > 0.0 ? c + uSunColor * shaft : c * (0.7 + 0.3 * exp(-taken / 0.3));
   #endif
   c += uBloomStrength * (texture(uBloom, vUv).rgb - overThreshold(c, uExposure));
   c += lensResponse(vUv, uSunColor);
