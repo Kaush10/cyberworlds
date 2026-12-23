@@ -100,11 +100,12 @@ function rippleSpectrum(heading: number) {
 
 /**
  * Lacy foam: equalised clumps, a soft noise for breaking up coverage, wide bubble walls, and in alpha the distance to the
- * nearest wall of a finer bubble net, which thresholds cleanly at any wall width. Tiles seamlessly.
+ * centre of the nearest pore of a finer bubble raft, which thresholds cleanly into round holes of any size. Tiles seamlessly.
  */
 function bakeLace(size: number): DataTexture {
   const rand = random(5);
-  const layer = (cells: number) => {
+  /** Cellular noise: by default the distance between the two nearest seeds (walls), or with `round` to the nearest one (round pores). */
+  const layer = (cells: number, round = false) => {
     const points = Array.from({ length: cells * cells }, () => [rand(), rand()] as const);
     return (u: number, v: number) => {
       const cx = Math.floor(u * cells);
@@ -121,12 +122,12 @@ function bakeLace(size: number): DataTexture {
           else if (d < f2) f2 = d;
         }
       }
-      return f2 - f1;
+      return round ? f1 : f2 - f1;
     };
   };
   const big = layer(9);
   const small = layer(23);
-  const bubbles = layer(14);
+  const pores = layer(14, true);
   const noise = (u: number, v: number, period: number) => {
     const x = u * period;
     const y = v * period;
@@ -151,7 +152,7 @@ function bakeLace(size: number): DataTexture {
       clumps[k] = 0.45 * grain + 0.35 * Math.exp(-big(u, v) * 4) + 0.2 * Math.exp(-small(u, v) * 5) + 0.25 * soft;
       data[k * 4 + 1] = soft * 255;
       data[k * 4 + 2] = Math.exp(-big(u, v) * 11) * 255;
-      data[k * 4 + 3] = Math.min(bubbles(u, v) * 1.6, 1) * 255;
+      data[k * 4 + 3] = Math.min(pores(u, v) / 0.8, 1) * 255;
     }
   }
   // Equalised, so a foam coverage of c turns exactly a fraction c of the water white.
@@ -277,10 +278,15 @@ void rippleLayer(vec2 p, float size, float turn, float gain, float footprint, in
   variance += (1.0 - keep * keep) * gain * gain * RIPPLE_VARIANCE;
 }
 
-/** Two drifting nets of light; where their strands cross the bed burns brightest. */
-float caustics(vec2 p) {
-  float a = texture(uLace, p * 0.21 + uTime * vec2(0.011, 0.017)).b;
-  float b = texture(uLace, p * 0.17 + vec2(0.37, 0.71) - uTime * vec2(0.014, 0.008)).b;
+/**
+ * Two drifting nets of light; where their strands cross the bed burns brightest. The deeper the bed, the further the
+ * light has come from the waves that focused it, so the net softens. The water owns all caustics: it lights whatever
+ * lies below it, sand, reef or sunken stone.
+ */
+float caustics(vec2 p, float column) {
+  float blur = clamp(column * 0.3, 0.0, 3.0);
+  float a = texture(uLace, p * 0.21 + uTime * vec2(0.011, 0.017), blur).b;
+  float b = texture(uLace, p * 0.17 + vec2(0.37, 0.71) - uTime * vec2(0.014, 0.008), blur).b;
   return min(a, b) * 3.0;
 }
 
@@ -293,11 +299,12 @@ float lacework(vec2 p, float density, float footprint) {
   float a = texture(uLace, q * 0.27).a;
   float b = texture(uLace, mat2(0.8, 0.6, -0.6, 0.8) * q * 0.63 + 0.37).a;
   float clump = texture(uLace, q * 0.08).r;
-  float walls = min(a, b * 1.25);
-  // Walls thick in one place and hair-thin in the next, and open water where the foam is thin.
-  float width = mix(0.02, 0.4, density) * (0.5 + clump);
-  float soft = 0.035 + fwidth(walls) * 0.75;
-  float net = (1.0 - smoothstep(width - soft, width + soft, walls)) * smoothstep(0.0, 0.3, clump - (1.0 - density) * 0.85);
+  // Round pores of two sizes open in the raft: small where the foam is dense, merging into big holes where it is thin,
+  // until only the junctions between them remain as threads.
+  float hole = mix(0.95, 0.38, density) * (1.25 - 0.5 * clump);
+  float soft = 0.04 + fwidth(a) * 0.75;
+  float net = smoothstep(hole - soft, hole + soft, a) * smoothstep(hole * 0.85 - soft, hole * 0.85 + soft, b);
+  net *= smoothstep(0.0, 0.3, clump - (1.0 - density) * 0.85);
   return mix(net, density * density * 0.8, smoothstep(0.04, 0.2, footprint));
 }
 
@@ -329,13 +336,21 @@ void main() {
   float open = maps.z;
   float offshore = maps.w;
 
-  WaveSurface wave = waveSurface(vRest, swell, footprint);
-  vec2 slope = -wave.normal.xz / wave.normal.y;
-  float variance = wave.variance;
+  // Wind over the water, drifting downwind: gusts roughen it in cat's paws, calm lanes lie glassy along the wind,
+  // and the swell runs in groups that build and fade. Seen from the sky this breaks the regular swell into weather.
+  vec2 drift = vRest - WIND * uTime * 1.5;
+  vec2 rows = vec2(dot(drift, WIND), dot(drift, vec2(-WIND.y, WIND.x)));
+  float paws = smoothstep(0.42, 0.82, vnoise(drift * 0.0085) * 0.6 + vnoise(drift * 0.029 + 7.0) * 0.4);
+  float slick = smoothstep(0.6, 0.78, vnoise(vec2(rows.x / 240.0, rows.y / 30.0))) * (1.0 - paws) * (1.0 - 0.6 * uAwaken * open);
+  float groups = 0.4 + 0.85 * smoothstep(0.15, 0.85, vnoise(vec2(rows.x / 300.0, rows.y / 520.0) + uTime * vec2(0.004, -0.003)));
 
-  // Wind arrives in gusts and lulls. Inside the shelter the lulls are glass.
-  float gust = smoothstep(0.2, 0.85, vnoise(vRest * 0.012 + uTime * vec2(0.011, 0.005)));
-  float wind = mix(0.12, 1.0, open) * mix(0.3, 1.2, gust) * (0.85 + 0.3 * uAwaken);
+  WaveSurface wave = waveSurface(vRest, swell, footprint);
+  vec2 slope = -wave.normal.xz / wave.normal.y * groups;
+  float variance = wave.variance * groups * groups;
+
+  // Inside the shelter the lulls are glass.
+  float wind = mix(0.12, 1.0, open) * mix(0.3, 1.25, paws) * (1.0 - 0.85 * slick) * (0.85 + 0.3 * uAwaken);
+  variance += paws * open * 0.006;
 
   StreamSample stream = streamAt(vRest);
   float threads = 0.0;
@@ -433,7 +448,7 @@ void main() {
   float column = max(vWorld.y - bed.y, 0.0);
 
   float sunUp = max(uSunDir.y, 0.0);
-  float caustic = caustics(bed.xz) * exp(-column * 0.12) * smoothstep(0.0, 0.25, column) * (1.0 - 0.6 * uCloud);
+  float caustic = caustics(bed.xz, column) * exp(-column * 0.12) * smoothstep(0.0, 0.25, column) * (1.0 - 0.6 * uCloud);
   below *= 1.0 + caustic * (0.6 + 1.2 * uAwaken) * sunUp * 2.0;
 
   vec3 sigma = mix(vec3(0.42, 0.11, 0.085), vec3(0.3, 0.06, 0.045), uAwaken);
@@ -444,25 +459,32 @@ void main() {
 
   // Light through the thin tops of waves seen against the sun.
   vec3 sunFlat = normalize(vec3(uSunDir.x, 0.0, uSunDir.z) + 1e-5);
-  float against = pow(max(dot(V, sunFlat), 0.0), 3.0) * smoothstep(-0.3, 1.0, wave.crest);
+  // Only the crests of the tallest groups light up, or from the sky the glow ruled the sea into stripes.
+  float against = pow(max(dot(V, sunFlat), 0.0), 3.0) * smoothstep(0.2, 1.4, wave.crest * groups) * groups;
   refracted += uWaterShallow * uSunColor * against * (0.1 + 0.22 * uAwaken) * swell;
 
+  // Asleep, the sea is polished pewter under the mist: what lies below shows only as a cool grey-green ghost.
+  float lum = dot(refracted, vec3(0.2126, 0.7152, 0.0722));
+  refracted = mix(refracted, lum * vec3(0.86, 1.0, 1.0), 0.45 * (1.0 - uAwaken));
   vec3 color = mix(refracted, reflected, fresnel) + sun;
 
   // Foam: lapping at the shore, clinging to whatever breaks the surface, lace in the wake, caps on folding crests.
   float depth = vWorld.y - ground;
   vec4 lace = texture(uLace, vRest * 0.045 + vec2(0.0, uTime * 0.002));
   vec4 fine = texture(uLace, vRest * 0.12 - vec2(uTime * 0.003, 0.0));
-  float shore = (1.0 - smoothstep(0.0, 0.15, depth)) * 0.6;
+  float shore = (1.0 - smoothstep(0.0, 0.25, depth)) * 0.8;
   // Lapping lines roll in toward the beach: a crisp leading edge that frays into lace behind it.
   float roll = fract(offshore * 0.16 + uTime * 0.12 + lace.g * 0.5);
-  float swash = smoothstep(0.0, 0.05, roll) * (1.0 - smoothstep(0.05, 0.45, roll)) * (1.0 - smoothstep(2.0, 16.0, offshore)) * 0.5;
-  float contact = (1.0 - smoothstep(0.05, 0.9, column0)) * 0.5;
+  float swash = smoothstep(0.0, 0.05, roll) * (1.0 - smoothstep(0.05, 0.45, roll)) * (1.0 - smoothstep(2.0, 16.0, offshore)) * 0.7;
+  // Whatever stands in the water and is not the seabed wears a collar of foam. The seabed's own waterline is drawn by
+  // the smooth shore above, never by the facets of the land mesh.
+  float contact = (1.0 - smoothstep(0.05, 0.9, column0)) * smoothstep(0.4, 1.4, depth) * 0.55;
   float caps = smoothstep(0.84, 0.7, wave.jacobian) * open * open * (1.0 - smoothstep(0.5, 4.0, footprint)) * 0.7;
   float coverage = max(max(shore, swash), contact) + caps;
-  float pattern = mix(fine.r, lace.r, 0.35);
-  float foam = smoothstep(1.0 - coverage, 1.2 - coverage, pattern) * mix(0.6, 1.0, min(coverage, 1.0));
-  foam = max(mix(foam, coverage * 0.6, smoothstep(0.2, 2.0, footprint)), threads);
+  float foam = max(lacework(vRest * 1.25 + lace.g * 3.0, min(coverage * 1.15, 1.0), footprint), threads);
+
+  // The water thins to nothing where it meets the land, so the mesh's polygons never show as a hard waterline.
+  color = mix(texture(uSceneColor, screen).rgb, color, smoothstep(0.0, 0.3, column0));
   vec3 foamLight = uSunColor * (0.35 + 0.65 * NoL) * 0.55 + (uZenith + uMid + uHorizon) * 0.42;
   vec3 white = vec3(0.9, 0.93, 0.92) * foamLight;
 
@@ -472,7 +494,7 @@ void main() {
   if (aerated + froth > 0.01) {
     vec3 milk = mix(uWaterShallow * light * 1.5, white, 0.35);
     color = mix(color, milk, smoothstep(0.0, 0.9, aerated) * 0.5);
-    float density = clamp(froth * 0.95 + aerated * aerated * 0.5, 0.0, 1.0);
+    float density = clamp(froth * 0.9 + aerated * 0.55, 0.0, 1.0);
     // Old foam tears: the net survives only along the streaks the hull combed into the track.
     float tear = smoothstep(0.15, 0.55, aerated + froth * 0.6 + (fine.g - 0.5) * 0.5);
     float net = lacework(vRest, density, footprint) * tear;
@@ -504,7 +526,8 @@ export function createWater(ctx: RenderContext): Water {
 
   let maps: SeaMaps | null = null;
   const waves = waveUniforms(sea);
-  const spectrum = rippleSpectrum(realm.sea.waves[0]?.heading ?? 0);
+  const windHeading = realm.sea.waves[0]?.heading ?? 0;
+  const spectrum = rippleSpectrum(windHeading);
   const segments = streamSegments(realm.streams);
   for (const s of segments) s.info.w = game.world.isOpen(s.stream.opens) ? 1 : 0;
 
@@ -532,10 +555,8 @@ export function createWater(ctx: RenderContext): Water {
   const rippleScene = new Scene().add(rippleQuad);
   const rippleCamera = new OrthographicCamera();
 
-  // Antialiased: a stair-stepped edge in the mirror, stretched by the waves, reads as a comb on the water.
   const reflection = new WebGLRenderTarget(1, 1, {
     type: HalfFloatType,
-    samples: Math.min(profile.msaa, 4),
     minFilter: LinearMipmapLinearFilter,
     magFilter: LinearFilter,
     generateMipmaps: true,
@@ -551,6 +572,7 @@ export function createWater(ctx: RenderContext): Water {
       STREAM_SEGMENTS: segments.length,
       RIPPLE_VARIANCE: spectrum.variance.toFixed(6),
       WAKE_SPEED: WAKE_SPEED.toFixed(1),
+      WIND: `vec2(${Math.cos(windHeading).toFixed(4)}, ${Math.sin(windHeading).toFixed(4)})`,
       BOW: BOW.toFixed(2),
       ...(planar ? { PLANAR: '' } : {}),
     },
