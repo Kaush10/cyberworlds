@@ -1,22 +1,19 @@
 import {
-  Color,
   DirectionalLight,
-  HemisphereLight,
   PMREMGenerator,
-  ACESFilmicToneMapping,
+  CustomToneMapping,
   AdditiveBlending,
   BackSide,
-  BoxGeometry,
   BufferGeometry,
   CircleGeometry,
   ClampToEdgeWrapping,
   CylinderGeometry,
-  DoubleSide,
   Float32BufferAttribute,
   Group,
   HalfFloatType,
   InstancedBufferAttribute,
   InstancedMesh,
+  LinearFilter,
   LinearMipmapLinearFilter,
   type Material,
   Matrix4,
@@ -25,6 +22,7 @@ import {
   PlaneGeometry,
   Points,
   Quaternion,
+  RepeatWrapping,
   Scene,
   ShaderMaterial,
   SphereGeometry,
@@ -42,8 +40,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { AIR, bakedMaterial, liveMaterial, NOISE, shared, SUN_COLOR, SUN_DIR } from './materials';
+import { AIR, bakedMaterial, installTone, liveMaterial, shared, SUN_COLOR, SUN_DIR, TONE_EXPOSURE } from './materials';
 import { type Caster, createWater } from './water';
+import { glassMaterial, gutterLake, lens, shards } from './lens';
 import { Voyager } from '../../src/voyager/model';
 import { pose } from '../../src/voyager/pose';
 
@@ -54,22 +53,28 @@ interface RingInfo {
   half: number;
   cz: number;
   step: number;
-  tilt: number;
+  /** degrees, the crown to the north: as it lies now, and where the restart stands it */
+  lean: number;
+  leanRestart: number;
   grid: number;
   inset: number;
   instances: { i: number; a: number; tile: [number, number] }[];
-  foot: { x: number; w: number; d: number; h: number };
-  basin: { x: number; y: number };
-  /** the cradle's height and width at the sea along |x|, every 10 m */
-  cradle: { x: number[]; h: number[]; w: number[] };
-  markers: { foot?: number[][]; lamp?: number[][]; ledge?: number[][] };
+  /** the pit the lower ring swings in */
+  deep: { x: number; south: number; north: number; saddleX: number; saddleNorth: number };
+  /** the lens's rows, and on each where the whole glass ends going east (the tear), or null */
+  lens: { row0: number; row: number; snap: number; tear: (number | null)[] };
+  /** boxes that stand for the walls in the sea's shadow, Blender axes: x0, y0, z0, x1, y1, z1 */
+  casters: number[][];
+  markers: { lamp?: number[][] };
 }
 
 const BASE = `${import.meta.env.BASE_URL}traced/`;
 const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.toneMapping = ACESFilmicToneMapping;
+installTone();
+renderer.toneMapping = CustomToneMapping;
+renderer.toneMappingExposure = TONE_EXPOSURE;
 renderer.outputColorSpace = SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 
@@ -86,12 +91,7 @@ const loadTex = (name: string): Promise<Texture> =>
     return t;
   });
 
-const rand = (seed: number) => {
-  let s = seed;
-  return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
-};
-
-/** Clear air, a low hard sun in the south-west, deep slate overhead. */
+/** The photographed dusk the bake was lit by, its sunset turned into the north-west; dark sea below the horizon. */
 function sky(): Mesh {
   const m = new ShaderMaterial({
     side: BackSide,
@@ -105,21 +105,11 @@ function sky(): Mesh {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform vec3 uSunDir;
-      uniform vec3 uSunColor;
       varying vec3 vDir;
+      ${AIR}
       void main() {
         vec3 d = normalize(vDir);
-        float h = max(d.y, 0.0);
-        float s = max(dot(d, uSunDir), 0.0);
-        vec3 zen = vec3(0.02, 0.04, 0.09);
-        vec3 hor = mix(vec3(0.30, 0.36, 0.44), vec3(0.55, 0.43, 0.40), 0.35) * 0.62;
-        vec3 col = mix(hor, zen, pow(h, 0.45));
-        // evening: a broad peach glow along the horizon toward the sun, gold nearer it
-        col += vec3(1.0, 0.54, 0.28) * pow(s, 1.8) * 0.55 * exp(-h * 3.5);
-        col += vec3(1.0, 0.72, 0.45) * pow(s, 20.0) * 0.45 * exp(-h * 2.0);
-        col += vec3(1.0, 0.8, 0.6) * pow(s, 60.0) * 0.6;
-        col += uSunColor * smoothstep(0.99990, 0.99996, s) * 40.0;
+        vec3 col = skyAt(d);
         col = mix(col, vec3(0.012, 0.02, 0.02), smoothstep(0.0, -0.05, d.y));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -134,214 +124,6 @@ function sky(): Mesh {
 }
 
 /**
- * Glass of the lens: a blade 28 m deep in a 1.6 m black frame, 31.2 m in all. Through it the far sky stands enlarged: a black disc with a few
- * stars left at its edge. Each blade sits at its own wrong angle, so its strip of the field is shifted and the strips
- * do not join; each throws the low sun its own way. Per instance: (angle, seed, length).
- */
-function glassMaterial(cy: number, rIn: number): ShaderMaterial {
-  return new ShaderMaterial({
-    side: DoubleSide,
-    transparent: true,
-    depthWrite: true,
-    uniforms: { ...shared, uCy: { value: cy }, uRin: { value: rIn } },
-    vertexShader: /* glsl */ `
-      attribute vec3 aSlat;
-      varying vec3 vWorld;
-      varying vec3 vNormal;
-      varying vec2 vUv;
-      varying vec3 vSlat;
-      void main() {
-        vUv = uv;
-        vSlat = aSlat;
-        mat4 m = modelMatrix * instanceMatrix;
-        vNormal = normalize(mat3(m) * normal);
-        vec4 w = m * vec4(position, 1.0);
-        vWorld = w.xyz;
-        gl_Position = projectionMatrix * viewMatrix * w;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uCy;
-      uniform float uRin;
-      uniform float uExposure;
-      uniform vec3 uSunColor;
-      varying vec3 vWorld;
-      varying vec3 vNormal;
-      varying vec2 vUv;
-      varying vec3 vSlat;
-      ${AIR}
-      ${NOISE}
-      void main() {
-        vec3 v = normalize(vWorld - cameraPosition);
-        vec3 n = normalize(vNormal);
-        float ang = vSlat.x, seed = vSlat.y, len = vSlat.z;
-        vec2 e = vec2(min(vUv.x, 1.0 - vUv.x) * len, min(vUv.y, 1.0 - vUv.y) * 31.2);
-        float edge = min(e.x, e.y);
-        float frame = 1.0 - smoothstep(1.5, 1.6 + fwidth(edge), edge);
-        // the far sky held in the glass, enlarged and seen deep inside it; each blade's wrong angle shifts its strip,
-        // nearer layers more than farther ones, so the strips do not quite join and the field has depth
-        vec2 sd0 = v.xy / max(abs(v.z), 0.08);
-        vec2 jog = vec2((seed - 0.5) * 0.03, ang * 2.6);
-        // one river of light across the whole lens: dust and crowded small stars, cut by dark lanes. It lies across
-        // the lens itself and slides a little with the view, so every view through the lens holds it
-        vec2 lp = vec2(vWorld.x, vWorld.y - uCy) / uRin;
-        vec2 sr = lp * 0.55 + sd0 * 0.2 + jog;
-        float across = dot(sr, vec2(0.62, 0.78)) - 0.03;
-        float alongR = dot(sr, vec2(0.78, -0.62));
-        float river = exp(-across * across / 0.007);
-        float dust = fbm(sr * 7.0 + 11.0);
-        float lanes = smoothstep(0.48, 0.72, fbm(vec2(alongR * 5.0, across * 26.0) + 4.0));
-        vec3 field = vec3(0.0015, 0.005, 0.0035);
-        field += vec3(0.26, 0.20, 0.12) * river * (0.08 + 2.2 * dust * dust * dust) * (1.0 - 0.9 * lanes);
-        for (int i = 0; i < 4; i++) {
-          float fi = float(i);
-          float sc = 80.0 * pow(2.15, fi);
-          vec2 g = (sd0 + jog * (1.0 + 0.35 * (3.0 - fi))) * sc;
-          vec2 c = floor(g);
-          float dens = (0.018 + 0.30 * river * (1.0 - 0.7 * lanes)) * (i == 0 ? 0.3 : 1.0);
-          float star = step(1.0 - dens, hash(c + fi * 17.0)) * pow(hash(c + 7.0 + fi), 3.0);
-          vec2 o = vec2(hash(c + 3.1), hash(c + 5.7)) - 0.5;
-          float px = max(length(fwidth(g)), 1e-4);
-          float rad = max(0.18, px * 0.7);
-          star *= smoothstep(rad, 0.0, length(fract(g) - 0.5 - o * 0.6)) * min(1.0, (0.18 * 0.18) / (rad * rad));
-          field += mix(vec3(1.0, 0.80, 0.55), vec3(0.8, 0.92, 1.0), hash(c + 9.3) * (1.0 - 0.7 * river)) * star * (i == 0 ? 7.0 : i == 1 ? 3.6 : i == 2 ? 2.0 : 1.2);
-        }
-        // the sun behind the glass: a deep green, brightest toward the sun, a little more or less per blade
-        float c = max(dot(v, uSunDir), 0.0);
-        float broad = c * c * c, tight = pow(c, 24.0);
-        float pass = (0.7 + 0.6 * seed) * (1.0 - 4.0 * abs(ang));
-        vec3 glow = (vec3(0.010, 0.036, 0.022) * (0.1 + 1.3 * broad) + vec3(0.30, 0.50, 0.38) * tight) * pass;
-        // a bright thin line where each blade's long side catches the sun; spread over the pixel when it is far,
-        // so it dims to a faint grain instead of flickering into bars
-        float pw = max(fwidth(e.y), 1e-3);
-        float lw = max(0.28, pw);
-        float lip = exp(-max(e.y - 1.6, 0.0) / lw) * min(1.0, 0.28 / pw) * (1.0 - frame);
-        glow += vec3(0.70, 0.95, 0.78) * lip * 3.0 * pow(c, 8.0) * pass;
-        // a blade at a wrong angle throws the sun back as one glint: the sun's own disc, a spot as tall as the blade,
-        // hot at its heart and dying away along the blade within a few tens of metres; a long faint tail behind it
-        float ca = cos(ang * 9.0), sa = sin(ang * 9.0);
-        vec3 s1 = vec3(uSunDir.x, uSunDir.y * ca - uSunDir.z * sa, uSunDir.y * sa + uSunDir.z * ca);
-        float cb = cos((seed - 0.5) * 2.2), sb = sin((seed - 0.5) * 2.2);
-        vec3 s2 = vec3(s1.x * cb + s1.z * sb, s1.y, -s1.x * sb + s1.z * cb);
-        float spec = pow(max(dot(v, s2), 0.0), 220.0);
-        float along = abs(vUv.x - (0.12 + 0.76 * fract(seed * 7.13))) * len;
-        float across2 = (vUv.y - 0.5) * 31.2;
-        float spot = exp(-(along * along) / (60.0 + 240.0 * seed) - across2 * across2 / 90.0);
-        float flash = spec * (2.6 * spot + 0.12 * exp(-along / 45.0));
-        vec3 col = field + glow + mix(uSunColor, vec3(1.0), 0.45) * flash;
-        // the faces give back only a little dark green of the sky: the lens stays the darkest thing against it
-        float F = pow(1.0 - abs(dot(n, v)), 5.0) * 0.16 + 0.008 + 0.025 * smoothstep(0.02, 0.075, abs(ang));
-        col = mix(col, airColour(reflect(v, n)) * vec3(0.45, 0.62, 0.55), min(F, 1.0));
-        col = mix(col, vec3(0.004), frame);
-        col *= uExposure;
-        col = air(col, vWorld);
-        gl_FragColor = vec4(col, mix(0.96, 1.0, frame));
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }
-    `,
-  });
-}
-
-interface Lens {
-  slats: InstancedMesh;
-  mullions: InstancedMesh;
-  shoes: InstancedMesh;
-  count: number;
-}
-
-/**
- * The lens: blades 300 x 28 m, one row every 32 m of height, in bays between vertical mullions every 300 m (the
- * central spine 14 wide). The lower east is the wound: east of M+600 and below +700 the blades are gone and M+1200
- * has snapped at +700. Built in the ring's own frame (lens plane z = 0).
- */
-/** The cradle's height at |x|, or -Infinity where there is none. */
-function cradleAt(info: RingInfo, x: number, key: 'h' | 'w' = 'h'): number {
-  const c = info.cradle;
-  const ax = Math.abs(x);
-  if (ax < c.x[0]! || ax > c.x[c.x.length - 1]!) return -Infinity;
-  const i = Math.min(Math.floor((ax - c.x[0]!) / 10), c.x.length - 2);
-  const t = (ax - c.x[i]!) / 10;
-  return c[key][i]! * (1 - t) + c[key][i + 1]! * t;
-}
-
-/** Where the slot opens the glass passes down between the cradle's walls; nearer the middle the solid lip cuts it. */
-const SLOT_FROM = 1190;
-
-function lens(info: RingInfo, glass: ShaderMaterial, metal: Material): Lens {
-  const r = rand(11);
-  const clipR = info.rIn - 3;
-  const mullX = [-1200, -900, -600, -300, 0, 300, 600, 900, 1200];
-  const halfW = (x: number) => (x === 0 ? 7 : 3);
-  const slat: { x: number; y: number; len: number; ang: number; seed: number }[] = [];
-  const shoe: [number, number][] = [];
-  for (let y = 16; y < info.cz + clipR - 14; y += 32) {
-    const w = Math.sqrt(clipR * clipR - (y - info.cz) ** 2);
-    const cuts: [number, number][] = [[-w, 0]];
-    for (const m of mullX) if (Math.abs(m) < w - 10 && !(m === 1200 && y < 700)) cuts.push([m, halfW(m)]);
-    cuts.push([w, 0]);
-    for (let k = 0; k + 1 < cuts.length; k++) {
-      const a0 = cuts[k]![0] + cuts[k]![1];
-      const b0 = cuts[k + 1]![0] - cuts[k + 1]![1];
-      // the lowest rows stop where the solid lip of a cradle rises into them
-      let xs = 650;
-      while (xs < SLOT_FROM && cradleAt(info, xs) < y - 16) xs += 5;
-      const pieces: [number, number][] = [];
-      let segs: [number, number][] = [[a0, b0]];
-      if (xs < SLOT_FROM) {
-        for (const [lo, hi] of [[-SLOT_FROM, -xs], [xs, SLOT_FROM]] as [number, number][]) {
-          segs = segs.flatMap(([a, b]): [number, number][] => (b <= lo || a >= hi ? [[a, b]] : ([[a, lo], [hi, b]] as [number, number][]).filter(([p, q]) => q > p)));
-        }
-      }
-      pieces.push(...segs);
-      for (const [a, b] of pieces) {
-        const len = b - a;
-        if (len < 30) continue;
-        const x = (a + b) / 2;
-        if (x > 600 && y < 700) continue; // the wound
-        slat.push({ x, y, len, ang: (r() - 0.5) * 0.16, seed: r() });
-        shoe.push([a + 2, y], [b - 2, y]);
-      }
-    }
-  }
-  const geo = new BoxGeometry(1, 31.2, 0.4);
-  const slats = new InstancedMesh(geo, glass, slat.length);
-  const attr = new Float32Array(slat.length * 3);
-  const m = new Matrix4();
-  const q = new Quaternion();
-  slat.forEach((s, i) => {
-    q.setFromAxisAngle(new Vector3(1, 0, 0), s.ang);
-    m.compose(new Vector3(s.x, s.y, 0), q, new Vector3(s.len, 1, 1));
-    slats.setMatrixAt(i, m);
-    attr.set([s.ang, s.seed, s.len], i * 3);
-  });
-  slats.geometry.setAttribute('aSlat', new InstancedBufferAttribute(attr, 3));
-  slats.frustumCulled = false;
-  slats.renderOrder = 5;
-
-  const mull = mullX.map((x) => {
-    const h = Math.sqrt(info.rIn * info.rIn - x * x);
-    const top = info.cz + h;
-    const bottom = x === 1200 ? 700 : Math.max(-60, info.cz - h);
-    return { x, w: halfW(x) * 2, d: x === 0 ? 10 : 6, y0: bottom, y1: top };
-  });
-  const mullions = new InstancedMesh(new BoxGeometry(1, 1, 1), metal, mull.length);
-  mull.forEach((u, i) => {
-    m.compose(new Vector3(u.x, (u.y0 + u.y1) / 2, 0), new Quaternion(), new Vector3(u.w, u.y1 - u.y0, u.d));
-    mullions.setMatrixAt(i, m);
-  });
-  mullions.frustumCulled = false;
-
-  const shoes = new InstancedMesh(new BoxGeometry(4, 5, 6), metal, shoe.length);
-  shoe.forEach(([x, y], i) => {
-    m.makeTranslation(x, y, 0);
-    shoes.setMatrixAt(i, m);
-  });
-  shoes.frustumCulled = false;
-  return { slats, mullions, shoes, count: slat.length };
-}
-
-/**
  * The lamps: round glass 4 m across in a 5.2 m frame, every 14 m along the rim's north face, 10 m in from the outer
  * edge. One for each year that was left. The count began at the west foot and ran over the crown; the last 23, over
  * the east foot, are lit amber. In the ring's own frame.
@@ -349,8 +131,9 @@ function lens(info: RingInfo, glass: ShaderMaterial, metal: Material): Lens {
 function lamps(info: RingInfo, metal: Material): { group: Group; lit: number; total: number } {
   const r = info.R - 10;
   const zFace = -info.half;
-  const aW = Math.PI - Math.asin((info.foot.h + 2 - info.cz) / r);
-  const aE = Math.asin((info.foot.h + 2 - info.cz) / r);
+  const FROM = 112; // the band begins where the rim rises clear of the saddles
+  const aW = Math.PI - Math.asin((FROM - info.cz) / r);
+  const aE = Math.asin((FROM - info.cz) / r);
   const step = 14 / r;
   const at: number[] = [];
   for (let a = aW; a > aE; a -= step) at.push(a);
@@ -389,7 +172,7 @@ function lamps(info: RingInfo, metal: Material): { group: Group; lit: number; to
           float r = length(vUv - 0.5) * 2.0;
           vec3 dark = vec3(0.02, 0.022, 0.02) + vec3(0.05) * pow(r, 3.0);
           vec3 amber = vec3(1.0, 0.55, 0.18) * (5.0 - 2.5 * r * r);
-          vec3 col = mix(dark, amber, vLit) * uExposure;
+          vec3 col = mix(dark, amber, vLit) * 3.0 * uExposure;
           col = air(col, vWorld);
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
@@ -444,7 +227,7 @@ function lamps(info: RingInfo, metal: Material): { group: Group; lit: number; to
         void main() {
           float r = length(gl_PointCoord - 0.5) * 2.0;
           float a = exp(-r * r * 6.0);
-          vec3 col = vec3(1.0, 0.55, 0.18) * a * 4.0 * uExposure * (0.3 + 0.7 * airPass(vWorld));
+          vec3 col = vec3(1.0, 0.55, 0.18) * a * 12.0 * uExposure * (0.3 + 0.7 * airPass(vWorld));
           gl_FragColor = vec4(max(col, 0.0), 1.0);
         }
       `,
@@ -456,10 +239,6 @@ function lamps(info: RingInfo, metal: Material): { group: Group; lit: number; to
   return { group, lit: LIT, total: at.length };
 }
 
-/**
- * A fallen blade segment, 60 x 31.2 x 0.4, one end snapped off in a jagged line. Its UVs run like a whole blade's, so
- * the glass shader draws the frame on the three whole sides and none on the break.
- */
 /**
  * The small lamps along the cradle's ledges, by the hundred: each keeps a point of amber at any distance, so the
  * ledges give the size of everything round them.
@@ -498,7 +277,7 @@ function smallLamps(info: RingInfo): Points {
           float a = exp(-r * r * 5.0);
           // a far lamp is smaller than a pixel: keep its light, spread over the two pixels it is drawn on
           float far = clamp(vSize / 2.0, 0.25, 1.0);
-          vec3 col = vec3(1.0, 0.58, 0.24) * a * 2.2 * far * uExposure * airPass(vWorld);
+          vec3 col = vec3(1.0, 0.58, 0.24) * a * 6.6 * far * uExposure * airPass(vWorld);
           gl_FragColor = vec4(max(col, 0.0), 1.0);
         }
       `,
@@ -509,97 +288,49 @@ function smallLamps(info: RingInfo): Points {
   return p;
 }
 
-function shardGeometry(): BufferGeometry {
-  const L = 60, W = 31.2, t = 0.2;
-  const r = rand(23);
-  const outline: [number, number][] = [[-L / 2, -W / 2]];
-  const jags = 9;
-  for (let k = 0; k <= jags; k++) {
-    const y = -W / 2 + (W * k) / jags;
-    outline.push([L / 2 - 2 - (k % 2 ? 4 + r() * 10 : r() * 4) - (k === 0 || k === jags ? 6 : 0), y]);
-  }
-  outline.push([-L / 2, W / 2]);
-  const pos: number[] = [], nor: number[] = [], uv: number[] = [];
-  const put = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => {
-    pos.push(x, y, z);
-    nor.push(nx, ny, nz);
-    uv.push((x + L / 2) / L, (y + W / 2) / W);
-  };
-  const cx = -L / 4, cy = 0;
-  for (const sz of [1, -1]) {
-    for (let i = 0; i < outline.length; i++) {
-      const [x0, y0] = outline[i]!, [x1, y1] = outline[(i + 1) % outline.length]!;
-      const tri: [number, number][] = sz > 0 ? [[cx, cy], [x0, y0], [x1, y1]] : [[cx, cy], [x1, y1], [x0, y0]];
-      for (const [x, y] of tri) put(x, y, sz * t, 0, 0, sz);
-    }
-  }
-  for (let i = 0; i < outline.length; i++) {
-    const [x0, y0] = outline[i]!, [x1, y1] = outline[(i + 1) % outline.length]!;
-    const nx = y0 - y1, ny = x1 - x0, nl = Math.hypot(nx, ny);
-    for (const [x, y, z] of [[x0, y0, -t], [x1, y1, -t], [x1, y1, t], [x0, y0, -t], [x1, y1, t], [x0, y0, t]] as [number, number, number][]) put(x, y, z, -nx / nl, -ny / nl, 0);
-  }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
-  return g;
-}
-
-/**
- * The Shards: 34 fallen blade segments in the shallows north-east of the basin. Six still stand on edge, leaning;
- * more lean half under the sea; the rest lie just below it with an edge or a corner breaking the surface.
- */
-function shards(glass: ShaderMaterial): InstancedMesh {
-  const r = rand(5);
-  const N = 34;
-  const mesh = new InstancedMesh(shardGeometry(), glass, N);
-  const attr = new Float32Array(N * 3);
-  const m = new Matrix4();
-  const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1);
-  for (let i = 0; i < N; i++) {
-    const x = 250 + r() * 930;
-    const z = -(290 + r() * 350);
-    const yaw = r() * Math.PI * 2;
-    const kind = i < 6 ? 0 : i < 20 ? 1 : 2;
-    const lean = kind === 0 ? 0.12 + r() * 0.25 : kind === 1 ? 0.55 + r() * 0.6 : 1.3 + r() * 0.2;
-    const roll = (r() - 0.5) * (kind === 2 ? 0.12 : 0.5);
-    const y = kind === 0 ? 15.6 * Math.cos(lean) - 5 - r() * 3 : kind === 1 ? -3 + r() * 6 : -1.2 + r() * 1.0;
-    const q = new Quaternion().setFromAxisAngle(Y, yaw).multiply(new Quaternion().setFromAxisAngle(X, lean)).multiply(new Quaternion().setFromAxisAngle(Z, roll));
-    m.compose(new Vector3(x, y, z), q, new Vector3(r() < 0.5 ? 1 : -1, 1, 1));
-    mesh.setMatrixAt(i, m);
-    attr.set([(r() - 0.5) * 0.3, r(), 60], i * 3);
-  }
-  mesh.geometry.setAttribute('aSlat', new InstancedBufferAttribute(attr, 3));
-  mesh.frustumCulled = false;
-  mesh.renderOrder = 5;
-  return mesh;
-}
-
-
 async function main(): Promise<void> {
   const loader = new GLTFLoader();
-  const [moduleGltf, feetGltf, info, lmRing, lmFeet] = await Promise.all([
+  const [moduleGltf, feetGltf, crownGltf, info, lmRing, lmFeet, lmCrown, skyTex] = await Promise.all([
     loader.loadAsync(BASE + 'module.glb'),
     loader.loadAsync(BASE + 'feet.glb'),
+    loader.loadAsync(BASE + 'crown.glb'),
     fetch(BASE + 'ring.json').then((r) => r.json() as Promise<RingInfo>),
     loadTex('lm-ring.webp'),
     loadTex('lm-feet.webp'),
+    loadTex('lm-crown.webp'),
+    // the sky is magnified on screen everywhere, so it needs no mipmaps, and they would draw a seam where u wraps
+    new TextureLoader().loadAsync(BASE + 'sky.webp').then((t) => {
+      t.flipY = false;
+      t.wrapS = RepeatWrapping;
+      t.wrapT = ClampToEdgeWrapping;
+      t.minFilter = LinearFilter;
+      t.generateMipmaps = false;
+      return t;
+    }),
   ]);
+  shared.uSky.value = skyTex;
+  // the lean is one number, the plan's; ?tilt=<degrees> overrides it for testing anywhere from the restart to now
+  const asked = Number(new URLSearchParams(location.search).get('tilt'));
+  const lean = Number.isFinite(asked) && asked > 0 ? asked : info.lean;
+  const tilt = -(lean * Math.PI) / 180;
   const ALBEDO: Record<string, [number, number, number]> = {
-    concrete: [0.5, 0.48, 0.44],
-    stone: [0.46, 0.45, 0.41],
+    concrete: [0.47, 0.455, 0.415],
+    stone: [0.47, 0.455, 0.415],
     metal: [0.05, 0.05, 0.055],
     glow: [1.0, 0.62, 0.25],
+    hollow: [0.07, 0.07, 0.065],
   };
   const opts = (name: string) => ({
     albedo: ALBEDO[name] ?? [1, 0, 1],
     sheen: name === 'metal' ? 0.25 : 0,
-    emissive: name === 'glow' ? 2.2 : 0,
+    emissive: name === 'glow' ? 6.6 : 0,
+    weathered: name === 'stone' || name === 'concrete' || name === 'hollow',
   });
 
-  // The ring rides one parent, tilted 4 degrees back about the axle at sea level, as the whole instrument will move.
+  // The ring rides one parent, leaning about the axle at sea level, as the whole instrument will move: the rim, the
+  // lens, the lamps and the governor house on the crown.
   const ring = new Group();
-  ring.rotation.x = info.tilt;
+  ring.rotation.x = tilt;
   const matrices = info.instances.map((inst) => new Matrix4().makeTranslation(0, info.cz, 0).multiply(new Matrix4().makeRotationZ(inst.a)));
   const tiles = new Float32Array(info.instances.flatMap((inst) => inst.tile));
   moduleGltf.scene.traverse((o) => {
@@ -607,22 +338,30 @@ async function main(): Promise<void> {
     const name = ((o.material as Material).name || '').replace(/\.\d+$/, '');
     const geo = o.geometry as BufferGeometry;
     geo.setAttribute('aTile', new InstancedBufferAttribute(tiles, 2));
-    const mesh = new InstancedMesh(geo, bakedMaterial(lmRing, { ...opts(name), tiled: { grid: info.grid, inset: info.inset } }), matrices.length);
+    const mesh = new InstancedMesh(geo, bakedMaterial(lmRing, { ...opts(name), tiled: { grid: info.grid, inset: info.inset, centre: info.cz } }), matrices.length);
     matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
     mesh.frustumCulled = false;
     ring.add(mesh);
   });
   const blackMetal = liveMaterial([0.035, 0.035, 0.04], { sheen: 0.15 });
   const glass = glassMaterial(info.cz, info.rIn);
-  const lensParts = lens(info, glass, blackMetal);
-  ring.add(lensParts.slats, lensParts.mullions, lensParts.shoes);
+  glass.uniforms.uWet!.value = Math.min(Math.max((lean - 18) / 14, 0), 1); // it all runs out as the ring stands
+  ring.add(gutterLake(info, liveMaterial([0.44, 0.42, 0.38], { double: true }), tilt));
+  const lensParts = lens(info, glass, blackMetal, tilt);
+  ring.add(lensParts.slats, lensParts.broken, lensParts.mullions, lensParts.shoes);
   const lampSet = lamps(info, blackMetal);
   ring.add(lampSet.group);
+  crownGltf.scene.traverse((o) => {
+    if (!(o instanceof Mesh)) return;
+    const name = ((o.material as Material).name || '').replace(/\.\d+$/, '');
+    o.material = bakedMaterial(lmCrown, opts(name));
+  });
+  ring.add(crownGltf.scene);
   scene.add(ring);
   feetGltf.scene.traverse((o) => {
     if (!(o instanceof Mesh)) return;
     const name = ((o.material as Material).name || '').replace(/\.\d+$/, '');
-    o.material = bakedMaterial(lmFeet, opts(name));
+    o.material = bakedMaterial(lmFeet, { ...opts(name), double: true });
   });
   scene.add(feetGltf.scene);
   scene.add(shards(glass));
@@ -630,20 +369,11 @@ async function main(): Promise<void> {
   scene.add(ledgeLamps);
   scene.add(sky());
 
-  // what casts on the sea besides the rim and lens: the two feet
-  const bands = [650, 850, 1000, 1120, 1240, 1350, 1450, 1540, 1620, 1700, 1760, 1850];
-  const casters: Caster[] = [];
-  for (const sx of [-1, 1]) {
-    for (let k = 0; k + 1 < bands.length; k++) {
-      const x0 = bands[k]!, x1 = bands[k + 1]!;
-      const h = cradleAt(info, x0 + 0.7 * (x1 - x0));
-      const hw = 0.4 * cradleAt(info, (x0 + x1) / 2, 'w');
-      casters.push({ min: new Vector3(sx > 0 ? x0 : -x1, -6, -hw), max: new Vector3(sx > 0 ? x1 : -x0, h, hw) });
-    }
-  }
+  // what casts on the sea besides the rim and lens: the walls, as boxes ring.py measured
+  const casters: Caster[] = info.casters.map(([x0, y0, z0, x1, y1, z1]) => ({ min: new Vector3(x0, z0, -y1!), max: new Vector3(x1, z1, -y0!) }));
   const size = new Vector2();
   renderer.getDrawingBufferSize(size);
-  const water = createWater(Math.floor(size.x * 0.5), Math.floor(size.y * 0.5), { cy: info.cz, r0: info.rIn, r1: info.R, half: info.half, tilt: info.tilt }, info.basin, casters);
+  const water = createWater(Math.floor(size.x * 0.5), Math.floor(size.y * 0.5), { cy: info.cz, r0: info.rIn, r1: info.R, half: info.half, tilt }, info.deep, casters);
   scene.add(water.mesh);
 
   // the Voyager, the finished model: lit by a sun and sky of its own (everything else carries its light baked)
@@ -651,9 +381,9 @@ async function main(): Promise<void> {
   vy.detail = 'near';
   vy.apply(pose({ water: 1 }));
   scene.add(vy.object);
-  const sunLight = new DirectionalLight(SUN_COLOR.clone(), 1.6);
+  const sunLight = new DirectionalLight(SUN_COLOR.clone(), 20);
   sunLight.position.copy(SUN_DIR).multiplyScalar(100);
-  scene.add(sunLight, new HemisphereLight(new Color(0.32, 0.38, 0.46), new Color(0.02, 0.03, 0.03), 0.8));
+  scene.add(sunLight);
   {
     const pmrem = new PMREMGenerator(renderer);
     const envScene = new Scene();
@@ -681,7 +411,7 @@ async function main(): Promise<void> {
   const rt = new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new UnrealBloomPass(new Vector2(size.x / 2, size.y / 2), 0.12, 0.2, 2.2));
+  composer.addPass(new UnrealBloomPass(new Vector2(size.x / 2, size.y / 2), 0.12, 0.2, 8));
   composer.addPass(new OutputPass());
   composer.addPass(
     new ShaderPass({
@@ -693,7 +423,7 @@ async function main(): Promise<void> {
         void main() {
           vec3 c = texture2D(tDiffuse, vUv).rgb;
           vec2 q = vUv - 0.5;
-          c *= 1.0 - dot(q, q) * 0.45;
+          c *= 1.0 - dot(q, q) * 0.12;
           float g = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
           c += (g - 0.5) / 255.0;
           gl_FragColor = vec4(c, 1.0);
@@ -703,8 +433,8 @@ async function main(): Promise<void> {
   );
 
   // ---------------------------------------------------------------- the run
-  // From 4 km north-north-west, low over the sea, to the Shards, along the basin lip to the east foot's ledge.
-  const slow: [number, number][] = [[600, -600], [900, -430], [1200, -340], [1390, -300], [1392, -222]];
+  // From 4 km north-north-west, low over the sea, through the Shards under the tear, to the landing in the bay of ribs.
+  const slow: [number, number][] = [[400, -900], [800, -620], [1100, -420], [1270, -300], [1290, -275]];
   const craft = { x: -1500, z: -3700, yaw: 0, speed: 0, yawRate: 0 };
   craft.yaw = Math.atan2(-(slow[0]![0] - craft.x), -(slow[0]![1] - craft.z));
   const keys = new Set<string>();
@@ -792,7 +522,7 @@ async function main(): Promise<void> {
 
   const view = {
     ready: true,
-    plan: { slats: lensParts.count, lamps: lampSet.total, lit: lampSet.lit },
+    plan: { lean, slats: lensParts.count, lamps: lampSet.total, lit: lampSet.lit },
     read: () => ({ ...craft, time, route: toRoute() }),
     place(x: number, z: number, yaw: number) {
       Object.assign(craft, { x, z, yaw, speed: 0, yawRate: 0 });
