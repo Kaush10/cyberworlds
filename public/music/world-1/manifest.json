@@ -1,0 +1,57 @@
+{
+  "sampleRate": 32000,
+  "loopSamples": 2217920,
+  "loopSeconds": 69.31,
+  "pad": 8000,
+  "bpm": 84,
+  "beatsPerBar": 3,
+  "bars": 32,
+  "stems": {
+    "asleep": {
+      "file": "asleep.mp3",
+      "lufs": -31.6
+    },
+    "wake1": {
+      "file": "wake1.mp3",
+      "lufs": -26.0
+    },
+    "wake2": {
+      "file": "wake2.mp3",
+      "lufs": -22.5
+    },
+    "wake3": {
+      "file": "wake3.mp3",
+      "lufs": -25.6
+    },
+    "soaring": {
+      "file": "soaring.mp3",
+      "lufs": -26.4
+    },
+    "arrival": {
+      "file": "arrival.mp3",
+      "lufs": -26.2
+    },
+    "rush": {
+      "file": "rush.mp3",
+      "lufs": -25.5
+    }
+  },
+  "cues": {
+    "pulse": {
+      "file": "pulse.mp3",
+      "seconds": 5.56,
+      "downbeat": 0.25
+    },
+    "relay": {
+      "file": "relay.mp3",
+      "seconds": 8.53,
+      "downbeat": 0.25
+    },
+    "gate": {
+      "file": "gate.mp3",
+      "seconds": 18.6,
+      "downbeat": 0.25
+    }
+  },
+  "note": "Each stem file holds `pad` samples of the loop's end, the loop, then `pad` samples of its start. Loop [pad, pad + loopSamples) after decoding; the file is periodic, so a decoder delay under `pad` cannot open a gap. All stems share one clock: start them together and they stay aligned."
+}
