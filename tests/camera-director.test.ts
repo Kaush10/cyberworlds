@@ -412,6 +412,21 @@ describe('free flight with feeling', () => {
 });
 
 describe('a reveal', () => {
+  it('never ends up inside the skiff, however it is driven past stone', () => {
+    const { at } = glassMeridian.relays[1]!;
+    let nearest = Infinity;
+    for (let k = 0; k < 8; k++) {
+      const yaw = (k / 8) * Math.PI * 2;
+      const [fx, fz] = [Math.sin(yaw), Math.cos(yaw)];
+      const pilot = new Pilot(meridian({ x: at.x + fx * 60 + fz * 6, z: at.z + fz * 60 - fx * 6, yaw, speed: 60 }));
+      pilot.fly(4, { throttle: 1 }, (g) => {
+        const { view, craft } = g.sample();
+        if (g.time > 0.7) nearest = Math.min(nearest, Math.hypot(view.position.x - craft.x, view.position.y - craft.y - 1, view.position.z - craft.z));
+      });
+    }
+    expect(nearest).toBeGreaterThan(4);
+  });
+
   it('is never hidden by the relay that awoke it, however close beside it the skiff rests', () => {
     const relay = glassMeridian.relays[0]!;
     let hidden = 0;

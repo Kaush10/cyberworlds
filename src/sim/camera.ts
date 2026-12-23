@@ -78,6 +78,9 @@ const SIGHT_EVERY = 12;
 const CUT = 20;
 /** Times the eye may turn along stone it runs into in one step. */
 const SLIDES = 2;
+/** Where the eye tucks in to when stone comes behind it: metres above the skiff, and at least this share of the way out. */
+const SEAT = 3;
+const TUCKED = 0.4;
 /** Per second, how much of the distance stone held the eye back by it makes up once free, so it never leaps clear. */
 const LET_GO = 5;
 /** The gliding eye is this much smaller than the one held off stone, so resting against stone never pins it. */
@@ -505,6 +508,8 @@ export class Director {
   /** Coming home from the epilogue camera after the player sails on. */
   private returning = false;
   private readonly clear = spring(1);
+  private readonly seat = vec();
+  private readonly headroom = spring(SEAT);
   private readonly floor: Spring;
   private readonly hit: Hit = newHit();
   private readonly from = vec();
@@ -575,7 +580,7 @@ export class Director {
       fromPose(this.blended, anchor, this.view);
     }
     const ending = cue.phase === 'epilogue' ? 1 : this.returning ? weight : 0;
-    this.settle(anchor, solids, floor, weight, ending, dt);
+    this.settle(anchor, solids, floor, ending, dt);
   }
 
   private enter(phase: Phase, craft: Craft, line: EndingLine): void {
@@ -797,19 +802,24 @@ export class Director {
   }
 
   /**
-   * Tucks in briskly when stone comes between and eases back out slowly, except in the ending; the stone and the sea push the rest. A shot
-   * pulled in toward the craft turns its gaze onto the craft too, as the chase does, so the skiff never slips off the edge.
+   * When stone comes between, tucks in briskly to a seat above the skiff, never into its deck, and eases back out
+   * slowly, except in the ending; the stone and the sea push the rest. A shot pulled in toward the craft turns its gaze
+   * onto the craft too, as the chase does, so the skiff never slips off the edge.
    */
-  private settle(anchor: Vec3, solids: Solids, floor: number, weight: number, ending: number, dt: number): void {
+  private settle(anchor: Vec3, solids: Solids, floor: number, ending: number, dt: number): void {
     const p = this.view.position;
     // The ending stands far off and keeps itself clear of stone; pulling it in past a pillar would whip it across the realm.
-    const open = lerp(solids.clearFraction(anchor, p, CAMERA_RADIUS), 1, ending);
+    const seat = Object.assign(this.seat, anchor);
+    seat.y += SEAT;
+    stepSpring(this.headroom, SEAT * solids.clearFraction(anchor, seat, CAMERA_RADIUS), 8, dt);
+    seat.y = anchor.y + this.headroom.value;
+    const open = lerp(solids.clearFraction(seat, p, CAMERA_RADIUS), 1, ending);
     stepSpring(this.clear, open, open < this.clear.value ? 12 : 2.4, dt);
-    const along = clamp(this.clear.value, 0, 1);
-    p.x = lerp(anchor.x, p.x, along);
-    p.y = lerp(anchor.y, p.y, along);
-    p.z = lerp(anchor.z, p.z, along);
-    const turn = (1 - along) * weight;
+    const along = clamp(this.clear.value, TUCKED, 1);
+    p.x = lerp(seat.x, p.x, along);
+    p.y = lerp(seat.y, p.y, along);
+    p.z = lerp(seat.z, p.z, along);
+    const turn = 1 - along;
     const look = this.view.look;
     look.x = lerp(look.x, anchor.x, turn);
     look.y = lerp(look.y, anchor.y, turn);
