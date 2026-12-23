@@ -30,7 +30,7 @@ const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, has
 
 /** Each shot starts from a save and is flown to with real keys wherever motion matters. */
 const SHOTS = {
-  '01-title-live': { at: null, play: (page) => page.waitForTimeout(9000) },
+  '01-title-live': { at: null, play: (page) => page.waitForFunction(() => window.__cyberworlds.app.game.time > 9, null, { timeout: 40_000 }) },
   '02-water-skim-wake': {
     awake: [true, true, false],
     at: { x: 60, z: 420, yaw: 0.35 },
@@ -124,7 +124,7 @@ const SHOTS = {
       await page.waitForTimeout(2600);
     },
   },
-  '09b-mobile-title': { at: null, context: PHONE, play: (page) => page.waitForTimeout(3000) },
+  '09b-mobile-title': { at: null, context: PHONE, play: (page) => page.waitForFunction(() => window.__cyberworlds.app.game.time > 9, null, { timeout: 40_000 }) },
 };
 
 const queue = Object.entries(SHOTS).filter(([name]) => only.length === 0 || only.some((o) => name.startsWith(o)));
