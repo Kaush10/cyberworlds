@@ -179,7 +179,7 @@ function stack(s: Stack, x: number, z: number, paint: Paint | null): number {
   // A foot of fallen blocks rises a third of the way up before the sheer wall.
   const foot = s.height * 0.3 * smoothstep(radius * 1.7, radius * 0.9, d) * (0.7 + 0.6 * noise2(x / 2.5, z / 2.5));
   const rubble = -1.5 - 70 * smoothstep(radius * 0.9, radius * 3 + 14, d);
-  const h = Math.max(lerp(-70, crown, wall), foot - 1.5, rubble);
+  const h = Math.max(lerp(-70, crown, wall), rubble + foot);
   if (paint && h > -15) paint.rock = Math.max(paint.rock, smoothstep(radius * 2.4 + 8, radius, d) * smoothstep(radius * 0.4, radius * 0.85, d));
   return h;
 }

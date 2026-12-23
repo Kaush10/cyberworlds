@@ -55,7 +55,7 @@ const STREAMS: readonly Stream[] = [
   {
     id: 'harbour',
     medium: 'water',
-    path: [vec(0, 0, 690), vec(-20, 0, 540), vec(-100, 0, 370), vec(-235, 0, 368), vec(-350, 0, 262), vec(-396, 0, 224)],
+    path: [vec(0, 0, 690), vec(-12, 0, 540), vec(-50, 0, 425), vec(-122, 0, 368), vec(-235, 0, 358), vec(-338, 0, 278), vec(-392, 0, 232)],
     radius: 24,
     push: 17,
     opens: 'always',
@@ -63,7 +63,7 @@ const STREAMS: readonly Stream[] = [
   {
     id: 'crossing',
     medium: 'water',
-    path: [vec(-380, 0, 150), vec(-250, 0, 20), vec(-170, 0, -130), vec(0, 0, -190), vec(190, 0, -150), vec(330, 0, -100), vec(420, 0, -112)],
+    path: [vec(-380, 0, 150), vec(-280, 0, 42), vec(-196, 0, -44), vec(-104, 0, -72), vec(0, 0, -58), vec(112, 0, -78), vec(216, 0, -124), vec(330, 0, -112), vec(420, 0, -116)],
     radius: 26,
     push: 20,
     opens: 0,
@@ -71,7 +71,7 @@ const STREAMS: readonly Stream[] = [
   {
     id: 'return',
     medium: 'water',
-    path: [vec(430, 0, -60), vec(400, 0, 120), vec(300, 0, 300), vec(200, 0, 372)],
+    path: [vec(508, 0, -72), vec(482, 0, 24), vec(424, 0, 150), vec(320, 0, 290), vec(212, 0, 372)],
     radius: 26,
     push: 20,
     opens: 1,
@@ -79,7 +79,7 @@ const STREAMS: readonly Stream[] = [
   {
     id: 'skyway',
     medium: 'sky',
-    path: [vec(0, 232, 520), vec(0, 214, 330), vec(-30, 168, 140), vec(0, 92, 0), vec(20, 96, -200), vec(10, 78, -480), vec(0, 58, -740), vec(0, 60, -900)],
+    path: [vec(0, 232, 520), vec(-14, 218, 350), vec(-96, 190, 190), vec(-172, 152, 24), vec(-138, 116, -150), vec(-34, 90, -300), vec(6, 72, -480), vec(0, 57, -700), vec(0, 60, -900)],
     radius: 34,
     push: 26,
     opens: 2,

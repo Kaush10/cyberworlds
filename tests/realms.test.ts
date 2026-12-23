@@ -23,6 +23,18 @@ describe.each(REALMS.filter((r) => r.world).map((r) => [r.name, r.world!] as con
     expect(g.solids.nearest(g.craft.x, g.craft.y, g.craft.z, 500, newHit()).distance).toBeGreaterThan(20);
   });
 
+  it('has no sudden step in the ground, above or below the water', () => {
+    // Ground is found through a 64 m grid, so a seam would sit on a multiple of 64.
+    const jump = (x: number, z: number, dx: number, dz: number) => Math.abs(realm.ground(x + dx, z + dz) - realm.ground(x - dx, z - dz));
+    let worst = 0;
+    for (let edge = -1472; edge <= 1472; edge += 64) {
+      for (let along = -1500; along < 1500; along += 12) {
+        worst = Math.max(worst, jump(edge, along, 0.001, 0), jump(along, edge, 0, 0.001));
+      }
+    }
+    expect(worst).toBeLessThan(0.2);
+  });
+
   it('keeps every water stream over navigable water and clear of stone', () => {
     const { solids } = game();
     for (const stream of realm.streams.filter((s) => s.medium === 'water')) {
