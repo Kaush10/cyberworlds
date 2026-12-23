@@ -94,6 +94,8 @@ const EAR = new Color(2.2, 4.5, 3.4);
 const RIM_CLEAR = 112;
 /** The years still left when the count was made. */
 const LIT = 23;
+/** The wet quay round the landing, whose top lies 2.3 m over the sea. */
+const QUAY = { y: 2.3, reach: new Sphere(new Vector3(1300, 2, -200), 260) };
 const MULLIONS = [-1200, -900, -600, -300, 0, 300, 600, 900, 1200];
 /** Depth of the sea round the pit, metres. */
 const SHALLOWS = 26;
@@ -286,6 +288,7 @@ export class MeridianStage {
       group,
       bounds: new Sphere(new Vector3(0, 600, -400), 2300),
       basin: [deep.x - (deep.south + deep.north) / 2, (deep.south + deep.north) / 2, (deep.south - deep.north) / 2, SHALLOWS],
+      floor: QUAY,
     };
   }
 

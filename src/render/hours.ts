@@ -185,6 +185,8 @@ export interface Quality {
   msaa: number;
   /** Reflection at this share of the frame. */
   reflection: number;
+  /** And that of a wet floor underfoot. */
+  floor: number;
   /** Light shafts at this share of the frame. */
   volume: number;
   shaftSteps: number;
@@ -196,6 +198,6 @@ export interface Quality {
 }
 
 export const QUALITY: Record<Quality['name'], Quality> = {
-  high: { name: 'high', scale: 1, msaa: 4, reflection: 0.5, volume: 0.25, shaftSteps: 24, wakeCells: 512, shadowMap: 4096, bloomLevels: 6, anisotropy: 16 },
-  medium: { name: 'medium', scale: 0.5, msaa: 0, reflection: 0.5, volume: 0.25, shaftSteps: 12, wakeCells: 256, shadowMap: 2048, bloomLevels: 5, anisotropy: 4 },
+  high: { name: 'high', scale: 1, msaa: 4, reflection: 0.5, floor: 0.4, volume: 0.25, shaftSteps: 24, wakeCells: 512, shadowMap: 4096, bloomLevels: 6, anisotropy: 16 },
+  medium: { name: 'medium', scale: 0.5, msaa: 0, reflection: 0.5, floor: 0.4, volume: 0.25, shaftSteps: 12, wakeCells: 256, shadowMap: 2048, bloomLevels: 5, anisotropy: 4 },
 };

@@ -6,11 +6,12 @@ export type Shared = Record<string, IUniform>;
 
 /**
  * Every surface of a world: drawn once into the frame, and once more upside down into the mirror. Lighting and haze
- * always use the true position; in the mirror the haze follows the bent path eye to water to surface, and whatever
- * lies under the water is cut away.
+ * always use the true position; in the mirror the haze runs from the surface to the water that shows it, and whatever
+ * lies under the water is cut away. The mirror's plane stands at uPlane: the sea's at 0, a wet floor's at its own height.
  */
 const VERT = /* glsl */ `
 uniform float uReflect;
+uniform float uPlane;
 uniform float uGrid;
 uniform float uInset;
 varying vec3 vP;
@@ -36,7 +37,7 @@ void main() {
   vMirror = w.xyz;
   vP = w.xyz;
   vN = normalize(mat3(m) * normal);
-  if (uReflect > 0.5) { vP.y = -vP.y; vN.y = -vN.y; }
+  if (uReflect > 0.5) { vP.y = 2.0 * uPlane - vP.y; vN.y = -vN.y; }
   vUv = uv;
 #ifdef TILED
   vec2 b = vec2(uv.x, 1.0 - uv.y) * (1.0 - 2.0 * uInset) + uInset + aTile;
@@ -49,18 +50,19 @@ void main() {
 }
 `;
 
-/** Haze along the path the eye actually sees: straight, or bent at the water for the mirror. */
+/** Haze between the eye and a surface; in the mirror, only from the surface to the water, which adds the rest. */
 const PATH = /* glsl */ `
 uniform float uReflect;
+uniform float uPlane;
 varying vec3 vP;
 varying vec3 vN;
 varying vec3 vMirror;
 varying vec2 vUv;
 vec3 airPath(vec3 col, vec3 p) {
   if (uReflect < 0.5) return hazeTo(col, cameraPosition, p);
-  float s = cameraPosition.y / max(cameraPosition.y - vMirror.y, 1e-3);
+  float s = (cameraPosition.y - uPlane) / max(cameraPosition.y - vMirror.y, 1e-3);
   vec3 w = cameraPosition + (vMirror - cameraPosition) * s;
-  return hazeTo(hazeTo(col, w, p), cameraPosition, w);
+  return hazeTo(col, w, p);
 }
 vec3 eyeTo() { return normalize((uReflect > 0.5 ? vMirror : vP) - cameraPosition); }
 `;
@@ -79,15 +81,17 @@ uniform float uBake;
 uniform float uBaked;
 #endif
 #ifdef WET
-uniform sampler2D uTall;
-uniform mat4 projectionMatrix;
-/** What a wet floor gives back: the sea's own mirror, looked up for things about 150 m off, and above its frame the
- * dim warm light of the walls. */
-vec3 floorMirror(vec3 p, vec3 r) {
-  vec3 x = p + r * 150.0;
-  vec4 c = projectionMatrix * viewMatrix * vec4(x.x, -x.y, x.z, 1.0);
-  vec2 uv = c.xy / c.w * 0.5 + 0.5;
-  return mix(vec3(0.16, 0.13, 0.1), textureLod(uTall, clamp(uv, 0.002, 0.998), 0.0).rgb, c.w > 0.0 ? smoothstep(-0.25, 0.05, uv.y) : 0.0);
+uniform sampler2D uFloor;
+uniform sampler2D uFloorTall;
+uniform mat4 uFloorVP;
+uniform float uFloorOn;
+/** What a wet floor gives back along r: its own mirror, read for things far off, sharp in standing water (soft 0) and
+ * smeared up and down in a thin film (soft 1). */
+vec3 floorMirror(vec3 p, vec3 r, float soft) {
+  vec3 x = r * 120.0;
+  vec4 c = uFloorVP * vec4(p.x + x.x, p.y - x.y, p.z + x.z, 1.0);
+  vec2 uv = clamp(c.xy / max(c.w, 1e-3) * 0.5 + 0.5, 0.002, 0.998);
+  return mix(textureLod(uFloor, uv, 0.0).rgb, textureLod(uFloorTall, uv, 0.0).rgb, soft);
 }
 #endif
 uniform vec3 uAlbedo;
@@ -98,7 +102,10 @@ uniform vec3 uAbsorb;
 varying vec3 vOwn;
 void main() {
   vec3 p = vP;
-  if (uReflect > 0.5 && p.y < -0.05) discard;
+  if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
+#ifdef WET
+  if (uPlane > 0.0) discard;  // a floor is not in its own mirror
+#endif
   vec3 n = normalize(vN);
   if (!gl_FrontFacing) n = -n;
   vec3 v = -eyeTo();
@@ -121,13 +128,37 @@ void main() {
   e *= exp(-(uAbsorb * 4.0 + 0.8) * max(-p.y, 0.0));
   vec3 col = albedo * e;
   col += uSunCol * pow(max(dot(n, normalize(v + uSunDir)), 0.0), 60.0) * uSheen * vis;
+  // Against the light an edge burns: what the sun just reaches past the turn of the stone is thrown on to the eye.
+  float turn = pow(1.0 - max(dot(n, v), 0.0), 5.0) * (1.0 - smoothstep(0.8, 0.95, n.y) * step(p.y, 60.0));
+  float against = max(-dot(v, uSunDir), 0.0);
+  col += uSunCol * against * against * (0.6 + 2.4 * pow(against, 4.0)) * turn * shadowVis(p + n * 4.0 + uSunDir * 30.0);
   // Wet faces give back the sky, or the dark glass where the lens hangs over them.
 #ifdef WET
-  float film = (0.55 + 0.45 * smoothstep(0.3, 0.6, fbm2(vOwn.xz * 0.09))) * step(0.9, n.y) * (1.0 - uReflect);
-  vec2 lap = vec2(noise2(vOwn.xz * 1.7), noise2(vOwn.xz * 1.7 + 5.3)) + 0.5 * vec2(noise2(vOwn.xz * 6.1), noise2(vOwn.xz * 6.1 + 2.7)) - 0.75;
-  vec3 w = normalize(n + vec3(lap.x, 0.0, lap.y) * 0.05);
-  float wF = (0.24 + 0.76 * pow(1.0 - max(dot(w, v), 0.0), 4.0)) * film;
-  col = mix(col * (1.0 - 0.3 * film), floorMirror(p, reflect(-v, w)), wF);
+  float film = step(0.9, n.y) * (1.0 - uReflect);
+  if (film > 0.0) {
+    // Each slab has settled its own way, and the film on it lies in slow swells; the low places hold clear water.
+    float own = fract(sin(floor(vOwn.y * 400.0) * 12.9898) * 43758.5453);
+    float px = length(fwidth(p.xz));
+    float pool = noise2(p.xz * 0.11 + own * 0.6) * 0.7 + noise2(p.zx * 0.43) * 0.3;
+    float edge = 0.012 + fwidth(pool);
+    pool = smoothstep(0.55 - edge, 0.55 + edge, pool);
+    vec2 lap = (vec2(noise2(p.xz * 0.9), noise2(p.zx * 0.9 + 5.3)) - 0.5) * 0.07 + (vec2(noise2(p.xz * 3.7), noise2(p.zx * 3.7 + 2.7)) - 0.5) * 0.05 * (1.0 - smoothstep(0.1, 0.4, px));
+    vec2 tilt = (vec2(own, fract(own * 7.3)) - 0.5) * 0.022;
+    vec3 w = normalize(vec3(0.0, 1.0, 0.0) + vec3(tilt.x, 0.0, tilt.y) + vec3(lap.x, 0.0, lap.y) * (1.0 - 0.9 * pool));
+    vec3 seen = vec3(0.0);
+    float wsum = 0.0;
+    vec3 away = normalize(vec3(v.x, 0.0, v.z));
+    for (int i = 0; i < 5; i++) {
+      float t = float(i) - 2.0;
+      float g = exp(-0.35 * t * t);
+      vec3 r = reflect(-v, normalize(w + away * t * 0.028 * (1.0 - pool)));
+      seen += floorMirror(p, vec3(r.x, abs(r.y), r.z), 1.0 - pool) * g;
+      wsum += g;
+    }
+    float wF = mix(0.2, 0.06, pool) + mix(0.6, 0.94, pool) * pow(1.0 - max(dot(w, v), 0.0), mix(3.0, 4.0, pool));
+    vec3 open = mix(skyAt(p, vec3(0.0, 1.0, 0.0)), seen / wsum, uFloorOn);
+    col = mix(col * mix(0.75, 0.45, pool), open, wF);
+  }
 #endif
   vec3 r = reflect(-v, n);
   float F = (0.03 + 0.97 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * uSheen;
@@ -143,7 +174,7 @@ export interface Stone {
   emit?: RGB | undefined;
   /** How weathered, 0 to 1. */
   grain?: number;
-  /** Rain stands on it: a floor that mirrors what the sea's mirror shows. */
+  /** Rain stands on it: the floor whose own mirror the scenery asks for. */
   wet?: boolean;
   bake?: { map: Texture; tiled?: { grid: number; inset: number } | undefined };
 }
@@ -187,7 +218,7 @@ float noiseS(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
 float fbmS(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * noiseS(p); p *= 2.03; a *= 0.5; } return s; }
 void main() {
   vec3 p = vP;
-  if (uReflect > 0.5 && p.y < -0.05) discard;
+  if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
   vec3 v = eyeTo();
   vec3 n = normalize(vN);
   // Into the ring's own frame, where the lens is the plane z = 0.
@@ -282,7 +313,7 @@ uniform vec3 uLamp;
 varying vec3 vSlat;
 void main() {
   vec3 p = vP;
-  if (uReflect > 0.5 && p.y < -0.05) discard;
+  if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
   float r = length(vUv - 0.5) * 2.0;
   vec3 dark = vec3(0.02, 0.022, 0.02) * uAmb + uAmb * 0.05 * pow(r, 3.0);
   vec3 col = mix(dark, uLamp * (1.0 - 0.5 * r * r), vSlat.x);
@@ -305,6 +336,7 @@ export function discMaterial(shared: Shared, lamp: Color): ShaderMaterial {
  */
 const LAMP_VERT = /* glsl */ `
 uniform float uReflect;
+uniform float uPlane;
 uniform float uPxPerRad;
 uniform float uSize;
 attribute float lit;
@@ -315,7 +347,7 @@ void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
   vMirror = w.xyz;
   vP = w.xyz;
-  if (uReflect > 0.5) vP.y = -vP.y;
+  if (uReflect > 0.5) vP.y = 2.0 * uPlane - vP.y;
   vec4 v = viewMatrix * w;
   float dist = max(-v.z, 1.0);
   float px = uSize / dist * uPxPerRad;
@@ -323,13 +355,14 @@ void main() {
   vPower = lit * (px * px) / (shown * shown);
   gl_PointSize = shown;
   gl_Position = projectionMatrix * v;
-  if (uReflect > 0.5 && vP.y < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (uReflect > 0.5 && vP.y < uPlane) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }
 `;
 
 const LAMP_FRAG = /* glsl */ `
 ${AIR}
 uniform float uReflect;
+uniform float uPlane;
 uniform vec3 uLamp;
 varying vec3 vP;
 varying vec3 vMirror;
@@ -342,12 +375,8 @@ void main() {
   vec3 T, I;
   vec3 from = cameraPosition;
   if (uReflect > 0.5) {
-    float s = cameraPosition.y / max(cameraPosition.y - vMirror.y, 1e-3);
+    float s = (cameraPosition.y - uPlane) / max(cameraPosition.y - vMirror.y, 1e-3);
     from = cameraPosition + (vMirror - cameraPosition) * s;
-    vec3 d0 = from - cameraPosition;
-    float t0 = length(d0);
-    hazeSeg(cameraPosition, d0 / max(t0, 1e-3), t0, T, I);
-    col *= T;
   }
   vec3 d = vP - from;
   float t = length(d);
