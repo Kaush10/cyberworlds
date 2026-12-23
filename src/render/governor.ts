@@ -11,8 +11,14 @@ export class FrameGovernor {
   private scale = 1;
   private spent = 0;
   private frames = 0;
-  /** Loading hitches are not evidence about the GPU. */
-  private settle = 3;
+  private settle = 0;
+
+  /** A fresh stage compiles as it first draws, and loading hitches are not evidence about the GPU. */
+  rest(): void {
+    this.settle = 3;
+    this.spent = 0;
+    this.frames = 0;
+  }
 
   observe(dt: number, current: Profile['name']): { profile: Profile['name']; scale: number } {
     if (this.settle > 0) {
@@ -32,7 +38,6 @@ export class FrameGovernor {
         if (next) {
           this.profile = next;
           this.scale = 1;
-          this.settle = 3;
         }
       }
     } else if (mean < COMFORTABLE && this.scale < 1) this.scale = Math.min(1, this.scale + 0.05);

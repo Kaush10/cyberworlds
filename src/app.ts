@@ -118,6 +118,7 @@ export class App {
           const quality: Profile['name'] = this.settings.quality === 'auto' ? this.governor.profile : this.settings.quality;
           this.stage = await Stage.create(this.canvas, this.game, quality, (r) => this.ui.loading(r));
         } while (this.stale);
+        this.governor.rest();
         this.resize();
       } catch (error) {
         console.error(error);
