@@ -75,17 +75,39 @@ function bilinear({ origin, span, size, values }: Grid, channels: number, channe
   return lower * (1 - tz) + upper * tz;
 }
 
+/** Samples the ground where the water can tell: wherever `from` says heights between `low` and `high` could lie nearby. Elsewhere `from` is close enough. */
 function sampleGrid(origin: number, span: number, size: number, ground: (x: number, z: number) => number, from: Grid | null, low: number, high: number): Grid {
   const grid: Grid = { origin, span, size, values: new Float32Array(size * size) };
+  const worth = from && neighbourhoodsWithin(from, low, high);
   for (let j = 0; j < size; j++) {
     const z = texelCentre(grid, j);
     for (let i = 0; i < size; i++) {
       const x = texelCentre(grid, i);
-      const guess = from ? bilinear(from, 1, 0, x, z) : 0;
-      grid.values[j * size + i] = !from || (guess > low && guess < high) ? ground(x, z) : guess;
+      grid.values[j * size + i] = !from || worth![texelAt(from, z) * from.size + texelAt(from, x)] ? ground(x, z) : bilinear(from, 1, 0, x, z);
     }
   }
   return grid;
+}
+
+const texelAt = (grid: Grid, v: number) => Math.min(Math.max(Math.floor(((v - grid.origin) / grid.span) * grid.size), 0), grid.size - 1);
+
+/** Marks the texels whose 3 by 3 neighbourhood spans any height between `low` and `high`. */
+function neighbourhoodsWithin({ size, values }: Grid, low: number, high: number): Uint8Array {
+  const marks = new Uint8Array(size * size);
+  for (let j = 0; j < size; j++) {
+    for (let i = 0; i < size; i++) {
+      let least = Infinity;
+      let most = -Infinity;
+      for (let v = Math.max(j - 1, 0); v <= Math.min(j + 1, size - 1); v++) {
+        for (let u = Math.max(i - 1, 0); u <= Math.min(i + 1, size - 1); u++) {
+          least = Math.min(least, values[v * size + u]!);
+          most = Math.max(most, values[v * size + u]!);
+        }
+      }
+      if (most > low && least < high) marks[j * size + i] = 1;
+    }
+  }
+  return marks;
 }
 
 function toMap(definition: SeaDefinition, grid: Grid): SeaMap {

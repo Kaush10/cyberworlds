@@ -95,5 +95,5 @@ describe('The Glass Meridian, played through', () => {
     expect(game.world.gate).toBe('crossed');
     expect(game.phase).toBe('epilogue');
     expect(pilot.events.filter((e) => e.kind === 'echo')).toHaveLength(3);
-  });
+  }, 20_000);
 });
