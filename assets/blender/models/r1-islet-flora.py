@@ -1,7 +1,8 @@
 """Realm 1, The Glass Meridian: islet dressing the engine instances.
 
 Every node is one mesh with its pivot on the ground at the origin: two wind-swept coastal
-trees, a shrub, three wave-worn sea rocks and two alabaster ruin fragments.
+trees, a shrub, three wave-worn sea rocks, two alabaster ruin fragments, a drowned column and
+its fallen drums, and the strand: driftwood, a drift of pebbles and shells, a tuft of marram.
 """
 
 import math
@@ -36,7 +37,7 @@ def _sphere_faces(nu, nv):
     return faces
 
 
-def puff(center, radii, seed, lumps=8, nu=18, nv=10, flat=0.42, lean=(0.0, 0.0), name="clump"):
+def puff(center, radii, seed, lumps=8, nu=11, nv=6, flat=0.42, lean=(0.0, 0.0), name="clump"):
     """A sculpted foliage clump: a cloud of rounded lobes over a flat, shadowed underside."""
     r = random.Random(seed)
     lobes = []
@@ -69,9 +70,10 @@ def puff(center, radii, seed, lumps=8, nu=18, nv=10, flat=0.42, lean=(0.0, 0.0),
     return obj
 
 
-def limb(path, r0, r1, sides=6, mat="alabaster_dark", name="limb"):
+def limb(path, r0, r1, sides=6, mat="alabaster_dark", flare=0.0, name="limb"):
+    """A tapering bough. `flare` swells the first fifth of it, as a trunk spreads into its roots."""
     sec = cw.circle(1.0, sides)
-    return cw.sweep(sec, path, mat, up=(0.31, 0.95, 0.12), scale=lambda t: r0 + (r1 - r0) * t, name=name)
+    return cw.sweep(sec, path, mat, up=(0.31, 0.95, 0.12), scale=lambda t: (r0 + (r1 - r0) * t ** 0.8) * (1 + flare * math.exp(-t * 14)), name=name)
 
 
 def bezier(p0, p1, p2, p3, n=7):
@@ -92,8 +94,8 @@ def grow(r, base, direction, length, radius, depth, spread, rise, wind, limbs, t
     d = Vector(direction).normalized()
     end = Vector(base) + d * length + Vector((wind * length, 0, 0))
     bend = Vector(base) + d * length * 0.45 + Vector((0, 0, -0.12 * length * (1 - abs(d.z))))
-    limbs.append(limb(bezier(tuple(base), tuple(bend), tuple(bend.lerp(end, 0.5) + Vector((0, 0, 0.1 * length))), tuple(end), 6),
-                      radius, radius * 0.6, 6 if radius > 0.2 else 5))
+    limbs.append(limb(bezier(tuple(base), tuple(bend), tuple(bend.lerp(end, 0.5) + Vector((0, 0, 0.1 * length))), tuple(end), 5),
+                      radius, radius * 0.45, 6 if radius > 0.2 else 4))
     if depth == 0:
         tips.append((end, d, length))
         return
@@ -113,21 +115,22 @@ def tree_a():
     separate flat-bottomed pads of foliage, with sky and branches showing between them."""
     r = random.Random(5)
     top = Vector((3.4, 0.3, 10.2))
-    parts = [limb(bezier((0, 0, -0.6), (0.2, 0, 4.0), (1.2, 0.2, 7.3), tuple(top), 9), 0.66, 0.36, 8)]
+    parts = [limb(bezier((0, 0, -0.6), (0.2, 0, 4.0), (1.2, 0.2, 7.3), tuple(top), 8), 0.6, 0.24, 8, flare=0.7)]
     tips = []
     for k, az in enumerate((0.15, 1.35, 2.5, 3.6, 4.9)):
         el = 0.5 + 0.12 * math.cos(az)
-        grow(r, top, heading(az, el), 3.6 + 1.2 * math.cos(az), 0.34, 1, 0.9, 0.32, 0.12, parts, tips)
+        grow(r, top, heading(az, el), 3.6 + 1.2 * math.cos(az), 0.26, 1, 0.9, 0.32, 0.12, parts, tips)
     for i, (p, d, length) in enumerate(tips):
-        size = 1.8 + 0.6 * r.random()
+        size = 1.7 + 0.6 * r.random()
         lift = Vector((0, 0, 0.5 + 0.9 * r.random()))
-        parts.append(puff(p + lift, (size * 1.15, size, size * 0.6), seed=100 + i, flat=0.3, lean=(0.06, 0.0)))
-        out = Vector((d.x, d.y, 0)).normalized() * size * 0.9
-        parts.append(puff(p + lift + out + Vector((0, 0, 0.35)), (size * 0.6, size * 0.55, size * 0.4), seed=150 + i, lumps=6,
-                          nu=14, nv=8, flat=0.3))
-    # a crown pad over the fork and a few inner pads to keep the silhouette full, not solid
-    parts.append(puff(top + Vector((0.8, 0.2, 3.6)), (2.8, 2.5, 1.3), seed=90, lumps=9, nu=20, nv=10, flat=0.3))
-    parts.append(puff(top + Vector((2.6, -1.6, 2.4)), (1.8, 1.6, 0.9), seed=91, lumps=6, nu=14, nv=8, flat=0.32))
+        parts.append(puff(p + lift, (size * 1.15, size, size * 0.55), seed=100 + i, flat=0.3, lean=(0.06, 0.0)))
+        if i % 2 == 0:
+            out = Vector((d.x, d.y, 0)).normalized() * size * 0.9
+            parts.append(puff(p + lift + out + Vector((0, 0, 0.35)), (size * 0.6, size * 0.55, size * 0.38), seed=150 + i, lumps=5,
+                              nu=9, nv=5, flat=0.3))
+    # a crown pad over the fork, and one off to leeward, with sky still showing between the pads
+    parts.append(puff(top + Vector((0.8, 0.2, 3.6)), (2.6, 2.3, 1.1), seed=90, lumps=8, nu=13, nv=6, flat=0.3))
+    parts.append(puff(top + Vector((2.6, -1.6, 2.4)), (1.6, 1.4, 0.8), seed=91, lumps=5, nu=9, nv=5, flat=0.32))
     return parts
 
 
@@ -135,9 +138,9 @@ def tree_b():
     """Coastal cypress: a flame of clumps in three loose tiers swept leeward, the spine and its
     short boughs showing in the gaps."""
     r = random.Random(11)
-    parts = [limb(bezier((0, 0, -0.5), (0.1, 0, 2.0), (0.35, 0, 3.8), (0.7, 0, 5.2), 6), 0.44, 0.28, 7)]
-    spine = bezier((0.7, 0, 5.2), (1.0, 0, 8.2), (1.8, 0.2, 11.2), (3.0, 0.5, 14.4), 9)
-    parts.append(limb(spine, 0.28, 0.08, 6))
+    parts = [limb(bezier((0, 0, -0.5), (0.1, 0, 2.0), (0.35, 0, 3.8), (0.7, 0, 5.2), 6), 0.42, 0.22, 7, flare=0.6)]
+    spine = bezier((0.7, 0, 5.2), (1.0, 0, 8.2), (1.8, 0.2, 11.2), (3.0, 0.5, 14.4), 7)
+    parts.append(limb(spine, 0.22, 0.05, 5))
     clumps = [(0.10, 1.9, 0.6), (0.2, 1.7, 3.0), (0.3, 1.8, 5.0), (0.47, 1.55, 1.7), (0.56, 1.45, 4.1), (0.62, 1.2, 0.2),
               (0.76, 1.1, 2.6), (0.84, 0.95, 4.8), (0.95, 0.7, 1.0)]
     for i, (t, size, az) in enumerate(clumps):
@@ -146,9 +149,9 @@ def tree_b():
         p = Vector(a).lerp(Vector(b), k - int(k))
         out = heading(az, 0.0) * size * 0.75 + Vector((0.35 * size, 0, 0))
         c = p + out + Vector((0, 0, 0.5 * size))
-        parts.append(limb([tuple(p), tuple(p.lerp(c, 0.5) + Vector((0, 0, 0.2))), tuple(c)], 0.14 * size / 1.9 + 0.05, 0.05, 5))
-        parts.append(puff(c, (size * 1.05, size * 0.95, size * 1.15), seed=200 + i, lumps=7, nu=16, nv=9, flat=0.5, lean=(0.12, 0.0)))
-    parts.append(puff(Vector(spine[-1]) + Vector((0.3, 0, 0.4)), (0.55, 0.5, 0.95), seed=230, lumps=3, nu=10, nv=6, flat=0.6))
+        parts.append(limb([tuple(p), tuple(p.lerp(c, 0.5) + Vector((0, 0, 0.2))), tuple(c)], 0.12 * size / 1.9 + 0.04, 0.03, 4))
+        parts.append(puff(c, (size * 1.05, size * 0.95, size * 1.1), seed=200 + i, lumps=6, nu=10, nv=6, flat=0.5, lean=(0.12, 0.0)))
+    parts.append(puff(Vector(spine[-1]) + Vector((0.3, 0, 0.4)), (0.55, 0.5, 0.95), seed=230, lumps=3, nu=8, nv=5, flat=0.6))
     return parts
 
 
@@ -156,7 +159,7 @@ def shrub():
     parts = []
     for i, (c, rad) in enumerate((((0, 0, 0.55), (1.6, 1.5, 1.15)), ((1.3, 0.6, 0.4), (1.1, 1.0, 0.85)),
                                    ((-1.0, 0.8, 0.35), (1.0, 0.9, 0.75)), ((0.3, -1.1, 0.3), (1.0, 0.9, 0.7)))):
-        parts.append(puff(Vector(c), rad, seed=300 + i, lumps=6, nu=14, nv=8, flat=0.3))
+        parts.append(puff(Vector(c), rad, seed=300 + i, lumps=6, nu=10, nv=6, flat=0.3))
     return parts
 
 
@@ -191,7 +194,7 @@ def rock(size, height, seed, notch=1.0, points=26, name="rock"):
     return [obj]
 
 
-def columns(seed, count=15, spread=4.4, h0=1.6, h1=6.5):
+def columns(seed, count=11, spread=4.4, h0=1.6, h1=6.5):
     """Basalt columns, hexagonal, their tops cut on a slant by the waves."""
     r = random.Random(seed)
     parts = []
@@ -209,7 +212,7 @@ def columns(seed, count=15, spread=4.4, h0=1.6, h1=6.5):
         verts = [(p[0] + x, p[1] + y, -0.8) for x, y in ring] + [(p[0] + x, p[1] + y, h + sl * x - 0.1 * y) for x, y in ring]
         faces = [(5, 4, 3, 2, 1, 0), (6, 7, 8, 9, 10, 11)] + [(i, (i + 1) % 6, 6 + (i + 1) % 6, 6 + i) for i in range(6)]
         col = cw.mesh(verts, faces, "basalt", "column")
-        cw.bevel(col, 0.16, 2)
+        cw.bevel(col, 0.16, 1)
         cw.place(col, at=(-p[0], -p[1], 0))
         cw.place(col, at=(p[0], p[1], 0), rot=(r.uniform(-5, 5), r.uniform(-5, 5) + 4.0, 0))
         parts.append(col)
@@ -284,11 +287,129 @@ def ruin_b():
     return parts
 
 
+def column():
+    """A drowned column: a fluted shaft on a square base, snapped off on a slant."""
+    parts = [cw.box((2.9, 2.9, 0.9), "alabaster", at=(0, 0, 0.0), bevel_width=0.1, segments=1)]
+    shaft = cw.fluted_column(1.05, 7.5, "alabaster", flutes=12, depth=0.09, entasis=0.07, rows=3, per_flute=3, name="shaft")
+    cw.place(shaft, at=(0, 0, 0.45))
+    broken_top(shaft, 6.2, 0.45, 9)
+    parts.append(shaft)
+    return parts
+
+
+def column_fallen():
+    """Two drums of a fallen column and its capital, lying as they came down."""
+    parts = []
+    for k, (x, y, rz) in enumerate(((0.0, 0.0, 12), (2.7, 0.5, 31))):
+        d = cw.fluted_column(1.0, 2.3, "alabaster", flutes=12, depth=0.09, entasis=0.0, rows=1, per_flute=3, name="drum")
+        cw.place(d, at=(0, 0, -1.15))
+        parts.append(cw.place(d, at=(x, y, 0.55), rot=(90, 0, rz)))
+    cap = cw.lathe([(0, 0), (0.95, 0), (1.05, 0.25), (1.5, 0.65), (1.6, 0.85), (0, 0.85)], "alabaster", segments=14)
+    parts.append(cw.place(cap, at=(-2.4, 1.3, 0.2), rot=(68, 0, 40)))
+    return parts
+
+
+def driftwood():
+    """A bleached, wave-worn branch lying in the sand: a stub of root at one end and two snapped limbs."""
+    mat = "alabaster_dark"
+    parts = [limb(bezier((-2.6, 0, 0.12), (-1.0, 0.3, 0.3), (0.8, -0.2, 0.22), (2.5, 0.25, 0.1), 7), 0.2, 0.07, 6, mat=mat)]
+    parts.append(limb(bezier((0.3, 0.0, 0.24), (0.7, 0.5, 0.45), (1.0, 0.9, 0.5), (1.2, 1.4, 0.42), 4), 0.07, 0.025, 4, mat=mat))
+    parts.append(limb(bezier((-1.2, 0.2, 0.28), (-1.4, -0.4, 0.5), (-1.5, -0.8, 0.6), (-1.5, -1.2, 0.62), 4), 0.06, 0.02, 4, mat=mat))
+    for k, az in enumerate((2.4, 3.3, 4.1)):
+        d = heading(az, -0.15)
+        root = Vector((-2.6, 0, 0.12))
+        parts.append(limb([tuple(root), tuple(root + d * 0.5), tuple(root + d * 0.95 + Vector((0, 0, -0.1)))], 0.09, 0.02, 4, mat=mat))
+    return parts
+
+
+def pebble(radius, squash, seed, mat="basalt"):
+    r = random.Random(seed)
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=1, radius=radius)
+    for v in bm.verts:
+        v.co.x *= r.uniform(0.85, 1.25)
+        v.co.z *= squash
+    verts = [tuple(v.co) for v in bm.verts]
+    faces = [tuple(v.index for v in f.verts) for f in bm.faces]
+    bm.free()
+    return cw.mesh(verts, faces, mat, "pebble")
+
+
+def strand():
+    """What the tide leaves on the strandline: sea-smoothed pebbles and pale cockle shells in a loose drift."""
+    r = random.Random(41)
+    parts = []
+    for k in range(5):
+        p = pebble(r.uniform(0.09, 0.2), r.uniform(0.45, 0.7), 60 + k, "basalt" if k % 2 else "alabaster_dark")
+        parts.append(cw.place(p, at=(r.uniform(-0.9, 0.9), r.uniform(-0.5, 0.5), 0.02), rot=(0, 0, r.uniform(0, 360))))
+    for k in range(4):
+        shell = cw.lathe([(0, 0.0), (0.09, 0.0), (0.075, 0.03), (0.0, 0.045)], "ceramic", segments=9)
+        parts.append(cw.place(shell, at=(r.uniform(-1.0, 1.0), r.uniform(-0.6, 0.6), 0.0), rot=(r.uniform(-20, 20), r.uniform(-20, 20), r.uniform(0, 360))))
+    return parts
+
+
+def marram():
+    """A tuft of marram grass: stiff narrow blades from one root, arching out and leaning with the wind. Two-sided."""
+    r = random.Random(31)
+    verts, faces = [], []
+    for k in range(13):
+        az = r.uniform(0, TAU)
+        lean, tall, w = r.uniform(0.2, 0.65), r.uniform(0.55, 1.0), r.uniform(0.022, 0.036)
+        d = Vector((math.cos(az), math.sin(az), 0.0))
+        side = Vector((-d.y, d.x, 0.0))
+        base = d * 0.07 + Vector((0, 0, -0.08))
+        mid = base + d * lean * tall * 0.3 + Vector((0, 0, tall * 0.55))
+        tip = base + d * lean * tall + Vector((0, 0, tall))
+        for face_side in (1, -1):
+            i = len(verts)
+            verts += [base - side * w, base + side * w, mid - side * w * 0.6, mid + side * w * 0.6, tip]
+            quad, top = (i, i + 1, i + 3, i + 2), (i + 2, i + 3, i + 4)
+            faces += [quad, top] if face_side > 0 else [tuple(reversed(quad)), tuple(reversed(top))]
+    return [cw.mesh(verts, faces, "verdigris", "blades", recalc=False)]
+
+
+def soften(obj, amount=0.7):
+    """Bends each foliage clump's normals out from its own middle, so a canopy shades as soft masses, not facets."""
+    me = obj.data
+    leaf = {i for i, m in enumerate(me.materials) if m.name.startswith("verdigris")}
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    centre, seen = {}, set()
+    for f in bm.faces:
+        if f.material_index not in leaf or f.index in seen:
+            continue
+        stack, island = [f], []
+        seen.add(f.index)
+        while stack:
+            g = stack.pop()
+            island.append(g)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h.index not in seen and h.material_index in leaf:
+                        seen.add(h.index)
+                        stack.append(h)
+        verts = {v for g in island for v in g.verts}
+        middle = sum((v.co for v in verts), Vector()) / len(verts)
+        for v in verts:
+            centre[v.index] = middle
+    normals = []
+    for v in bm.verts:
+        n = v.normal.copy()
+        if v.index in centre:
+            out = v.co - centre[v.index]
+            n = n.lerp((out.normalized() + Vector((0, 0, 0.3))).normalized(), amount).normalized()
+        normals.append(n)
+    bm.free()
+    me.normals_split_custom_set_from_vertices(normals)
+
+
 # ---------------------------------------------------------------- assemble
 
 BUILDERS = [("tree_a", tree_a), ("tree_b", tree_b), ("shrub", shrub), ("rock_a", lambda: rock((7.0, 4.6), 9.5, 1, 1.2, points=40)),
             ("rock_b", lambda: columns(4) + rock((3.6, 2.4), 3.0, 8, 0.6)), ("rock_c", lambda: rock((2.2, 1.8), 3.6, 3, 0.7)),
-            ("ruin_a", ruin_a), ("ruin_b", ruin_b)]
+            ("ruin_a", ruin_a), ("ruin_b", ruin_b), ("column", column), ("column_fallen", column_fallen),
+            ("driftwood", driftwood), ("strand", strand), ("marram", marram)]
 
 nodes = []
 for i, (name, build) in enumerate(BUILDERS):
@@ -298,10 +419,12 @@ for i, (name, build) in enumerate(BUILDERS):
 # bake each piece standing alone on its own patch of ground, then bring it home
 for i, node in enumerate(nodes):
     node.location = (i * 60.0, 0, 0)
-plants = nodes[:3]
+plants = nodes[:3] + [nodes[-1]]
 cw.finish(plants, max_edge=3.0, smooth_angle=80, ao_distance=4.0, ao_samples=40, floor=0.0)
-cw.finish(nodes[3:], max_edge=3.0, ao_distance=4.0, ao_samples=40, floor=0.0)
+cw.finish(nodes[3:-1], max_edge=3.0, ao_distance=4.0, ao_samples=40, floor=0.0)
+for plant in nodes[:3]:
+    soften(plant)
 layout = os.environ.get("CW_LAYOUT")
 for i, node in enumerate(nodes):
-    node.location = ((i % 4) * 24.0 - 36.0, (i // 4) * 26.0 - 13.0, 0) if layout else (0, 0, 0)
+    node.location = ((i % 5) * 24.0 - 48.0, (i // 5) * 26.0 - 26.0, 0) if layout else (0, 0, 0)
 cw.export("r1-islet-flora-layout" if layout else "r1-islet-flora")
