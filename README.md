@@ -38,5 +38,5 @@ npm run typecheck
 npm run build           # static site in dist/
 npm run verify          # plays the built site with real input in headless Chromium
 npm run build:models    # rebuilds public/models, needs Blender 5.3 as `blender` or $BLENDER
-npm run build:paintings # repaints the views through the gate from the built site
+npm run build:paintings # repaints the world seen through the gate
 ```
