@@ -4,7 +4,7 @@ import type { UiActions, UiState } from './contract';
 import { button, el, Flag, replay } from './dom';
 
 /** Seconds into the epilogue before its card is offered, so the crossing and the awakened realm are watched first. */
-const EPILOGUE_AFTER = 9;
+const EPILOGUE_AFTER = 18;
 
 /** What each realm says once it is awake, under its name. */
 const LAST_LINES: Partial<Record<RealmId, string>> = {

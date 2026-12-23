@@ -3,6 +3,8 @@ import { glassMeridian } from '../src/realms/glass-meridian';
 import type { View } from '../src/sim/camera';
 import { Game, STEP } from '../src/sim/game';
 import { wrapAngle, type Vec3 } from '../src/sim/math';
+import { HULL_RADIUS, RIDE_HEIGHT } from '../src/sim/craft';
+import { newHit } from '../src/sim/solids';
 import type { Progress } from '../src/sim/world';
 import { controls, openSea, Pilot } from './pilot';
 
@@ -231,27 +233,118 @@ describe('the title', () => {
 });
 
 describe('the epilogue', () => {
-  it('lets the skiff fly on through the gate while the camera glides to a halt, never losing it', () => {
+  const gate = { x: glassMeridian.gate.at.x, y: glassMeridian.gate.centre, z: glassMeridian.gate.at.z };
+  const astrolabe = glassMeridian.relays[0]!.reveal;
+  const arch = { x: 0, y: 200, z: 560 };
+  const hull = newHit();
+
+  /** Flies through the open gate and on into the epilogue, watching every step after the crossing. */
+  const crossing = (watch: (g: Game) => void = () => {}) => {
     const pilot = new Pilot(meridian({ x: 3, z: -560, y: 58, yaw: 0, speed: 38 }, awake(true, true, true)));
     for (let t = 0; pilot.game.phase !== 'epilogue' && t < 10; t += STEP) {
       pilot.fly(STEP, { throttle: 0.6 }, (g) => expect(inFrame(g.sample().view, g.sample().craft)).toBe(true));
     }
     expect(pilot.game.phase).toBe('epilogue');
-    let slowest = Infinity;
-    let farthest = 0;
+    return { pilot, fly: (until: number) => pilot.fly(until - pilot.game.phaseTime, {}, watch) };
+  };
+
+  it('finds gate, astrolabe and arch in one frame for most of the first fifteen seconds, never losing the skiff', () => {
+    let together = 0;
+    let steps = 0;
     let lost = 0;
-    let last = { ...pilot.game.sample().view.position };
-    pilot.fly(20 - pilot.game.phaseTime, {}, (g) => {
+    crossing((g) => {
       const { view, craft } = g.sample();
-      const speed = Math.hypot(view.position.x - last.x, view.position.z - last.z) / STEP;
-      last = { ...view.position };
-      if (g.phaseTime > 1.5 && g.phaseTime < 4) slowest = Math.min(slowest, speed / Math.hypot(craft.vx, craft.vz));
-      farthest = Math.max(farthest, Math.hypot(craft.x - view.position.x, craft.z - view.position.z));
+      steps++;
+      if (inFrame(view, gate) && inFrame(view, astrolabe) && inFrame(view, arch)) together++;
       if (!inFrame(view, craft)) lost++;
-    });
-    expect(slowest).toBeLessThan(0.33);
-    expect(farthest).toBeGreaterThan(100);
+    }).fly(15);
+    expect(together / steps).toBeGreaterThan(0.6);
     expect(lost).toBe(0);
+  }, 20_000);
+
+  it('flies the skiff home clear of every stone and brings it to rest on the water facing the arch', () => {
+    let closest = Infinity;
+    const { pilot, fly } = crossing((g) => {
+      const c = g.craft;
+      closest = Math.min(closest, g.solids.nearest(c.x, c.y + HULL_RADIUS - RIDE_HEIGHT, c.z, 60, hull).distance - HULL_RADIUS);
+      expect(c.y).toBeGreaterThan(-0.5);
+    });
+    fly(80);
+    const { craft, view } = pilot.game.sample();
+    expect(closest).toBeGreaterThan(10);
+    expect(pilot.game.phase).toBe('epilogue');
+    expect(Math.hypot(craft.vx, craft.vz)).toBeLessThan(1);
+    expect(craft.skim).toBeGreaterThan(0.9);
+    expect(inFrame(view, arch)).toBe(true);
+    expect(inFrame(view, craft)).toBe(true);
+  }, 20_000);
+
+  it('keeps the camera out of stone and moving gently for as long as the player stays, and when they sail on', () => {
+    const seams = new Seams();
+    let closest = Infinity;
+    const watch = (g: Game) => {
+      seams.watch(g);
+      const eye = g.sample().view.position;
+      closest = Math.min(closest, g.solids.nearest(eye.x, eye.y, eye.z, 60, hull).distance);
+    };
+    const { pilot, fly } = crossing(watch);
+    fly(90);
+    pilot.game.sailOn();
+    pilot.fly(10, { throttle: 0.6 }, watch);
+    expect(closest).toBeGreaterThan(12);
+    expect(seams.worstMove).toBeLessThan(30);
+    expect(seams.worstTurn).toBeLessThan(2.2);
+    expect(seams.worstZoom).toBeLessThan(18);
+  }, 20_000);
+
+  it('hands the skiff back heading into the realm when the player sails on, and eases the camera home', () => {
+    const seams = new Seams();
+    const { pilot, fly } = crossing();
+    fly(12);
+    pilot.game.sailOn();
+    const c = pilot.game.craft;
+    const heading = { x: -Math.sin(c.yaw), z: -Math.cos(c.yaw) };
+    expect(heading.z).toBeGreaterThan(0.9);
+    expect(Math.hypot(c.vx, c.vz)).toBeGreaterThan(20);
+    expect(c.y).toBeGreaterThan(30);
+    pilot.fly(12, {}, (g) => seams.watch(g));
+    expect(seams.worstMove).toBeLessThan(30);
+    expect(seams.worstTurn).toBeLessThan(1.5);
+    const behind = wrapAngle(eyeBearing(pilot.game) - pilot.game.craft.yaw);
+    expect(Math.abs(behind)).toBeLessThan(0.35);
+  });
+
+  it('breathes slowly through the crossing and is back to full pace within two seconds, the same every time', () => {
+    // Game time gained over each quarter second of real time, which steps in whole sim ticks.
+    const WINDOW = 0.25;
+    const run = () => {
+      let slowest = 1;
+      let slowed = 0;
+      const pilot = new Pilot(meridian({ x: 3, z: -560, y: 58, yaw: 0, speed: 38 }, awake(true, true, true)));
+      for (let t = 0; t < 14; t += WINDOW) {
+        const from = pilot.game.time;
+        pilot.fly(WINDOW, { throttle: 0.6 });
+        const pace = (pilot.game.time - from) / WINDOW;
+        slowest = Math.min(slowest, pace);
+        if (pace < 0.97) slowed += WINDOW;
+      }
+      return { slowest, slowed, at: { ...pilot.game.craft } };
+    };
+    const once = run();
+    expect(once.slowest).toBeGreaterThan(0.35);
+    expect(once.slowest).toBeLessThan(0.5);
+    expect(once.slowed).toBeLessThanOrEqual(2);
+    expect(run()).toEqual(once);
+  });
+
+  it('opens a save from after the crossing at full pace', () => {
+    const progress = { ...awake(true, true, true), crossed: true };
+    const game = new Game(glassMeridian, { progress, craft: { x: 0, y: 0, z: -700, yaw: 0 } });
+    const pilot = new Pilot(game);
+    const from = game.time;
+    pilot.fly(3, { throttle: 1 });
+    expect(game.time - from).toBeCloseTo(3, 1);
+    expect(game.phase).toBe('playing');
   });
 });
 
