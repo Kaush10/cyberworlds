@@ -1,15 +1,23 @@
-"""The light of World I, shared by the bake and the engine: a low hard sun in clear air."""
+"""The light of World I, shared by the bake and the engine: a low hard sun under a photographed dusk sky.
+
+The sky is "Belfast Sunset (Pure Sky)" from Poly Haven (CC0). It is not kept in the repository: put the 4k HDR at
+tmp/traced/sky.hdr before baking. Without it the bake falls back to a plain graded sky.
+"""
 
 import math
+from pathlib import Path
 
 import bpy
+import numpy as np
 from mathutils import Vector
 
-# Towards the sun, Blender axes (x east, y north, z up): low in the south-west, 7 degrees up, behind the lens
-# for anyone on the north side. The engine holds the same vector in materials.ts.
-SUN = Vector((-0.7018, -0.7018, 0.1219)).normalized()
-SUN_COLOR = (1.0, 0.76, 0.52)
-SUN_STRENGTH = 6.5
+# Towards the sun, Blender axes (x east, y north, z up): in the north-west, 46 degrees north of west, 7 degrees up.
+# It comes in under the crown of the leaning ring. The engine holds the same vector in materials.ts.
+SUN_AZ, SUN_EL = math.radians(46.0), math.radians(7.0)
+SUN = Vector((-math.cos(SUN_AZ) * math.cos(SUN_EL), math.sin(SUN_AZ) * math.cos(SUN_EL), math.sin(SUN_EL))).normalized()
+SUN_COLOR = (1.0, 0.72, 0.47)
+SUN_STRENGTH = 6.0
+SKY = Path(__file__).resolve().parents[3] / "tmp" / "traced" / "sky.hdr"
 
 
 def gpu(scene, samples):
@@ -29,6 +37,9 @@ def gpu(scene, samples):
 
 
 def world(scene):
+    if SKY.exists():
+        photographed_sky(scene)
+        return
     w = bpy.data.worlds.new("morning")
     scene.world = w
     w.use_nodes = True
@@ -58,6 +69,44 @@ def world(scene):
     e.color = (0.20, 0.30, 0.48, 1)
     nt.links.new(ramp.outputs["Color"], bg.inputs["Color"])
     bg.inputs["Strength"].default_value = 0.7
+    nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+
+
+def photographed_sky(scene):
+    """The photographed sky, turned about the vertical so its own sunset stands under SUN, its sun disc clamped (the
+    sun lamp carries the sun) and warmed a touch."""
+    w = bpy.data.worlds.new("dusk")
+    scene.world = w
+    w.use_nodes = True
+    nt = w.node_tree
+    nt.nodes.clear()
+    im = bpy.data.images.load(str(SKY))
+    W, H = im.size
+    px = np.empty(W * H * 4, np.float32)
+    im.pixels.foreach_get(px)
+    lum = px.reshape(H, W, 4)[H // 2:, :, :3].sum(2)  # the upper half: rows run bottom to top
+    _r, c = np.unravel_index(np.argmax(lum), lum.shape)
+    u = (c + 0.5) / W
+    a_im = math.pi - math.tau * u  # the direction at u in Blender's equirectangular mapping, as an angle about z
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Rotation"].default_value = (0, 0, a_im - math.atan2(SUN.y, SUN.x))
+    env = nt.nodes.new("ShaderNodeTexEnvironment")
+    env.image = im
+    lim = nt.nodes.new("ShaderNodeVectorMath")
+    lim.operation = "MINIMUM"
+    lim.inputs[1].default_value = (12, 12, 12)
+    tint = nt.nodes.new("ShaderNodeVectorMath")
+    tint.operation = "MULTIPLY"
+    tint.inputs[1].default_value = (1.08, 0.97, 0.9)
+    bg = nt.nodes.new("ShaderNodeBackground")
+    bg.inputs["Strength"].default_value = 1.0
+    out = nt.nodes.new("ShaderNodeOutputWorld")
+    nt.links.new(tc.outputs["Generated"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], env.inputs["Vector"])
+    nt.links.new(env.outputs["Color"], lim.inputs[0])
+    nt.links.new(lim.outputs["Vector"], tint.inputs[0])
+    nt.links.new(tint.outputs["Vector"], bg.inputs["Color"])
     nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
 
 

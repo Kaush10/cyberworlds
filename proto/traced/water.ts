@@ -18,7 +18,7 @@ export interface Caster {
 }
 
 /**
- * The sea: calm, an honest mirror. Inside the basin it is 1,100 m deep and black; outside, 2 to 6 m of clear water
+ * The sea: calm, an honest mirror. Over the deep it is 1,100 m deep and black; outside, 2 to 6 m of clear water
  * over pale stone, with the seabed's ribs every 140 m showing through. The ring's shadow on it is traced
  * analytically per pixel (the tilted rim, the feet, the lens as a faint dimming), so it is exact and never shimmers.
  */
@@ -26,7 +26,7 @@ export function createWater(
   width: number,
   height: number,
   ring: { cy: number; r0: number; r1: number; half: number; tilt: number },
-  basin: { x: number; y: number },
+  deep: { x: number; south: number; north: number; saddleX: number; saddleNorth: number },
   boxes: Caster[],
 ): { mesh: Mesh; material: ShaderMaterial } {
   const target = new WebGLRenderTarget(width, height, { type: HalfFloatType, samples: 4 });
@@ -37,13 +37,15 @@ export function createWater(
         textureMatrix: { value: textureMatrix },
         uTime: { value: 0 },
         uExposure: shared.uExposure,
+        uSky: shared.uSky,
         uSunDir: { value: SUN_DIR },
         uSunColor: { value: SUN_COLOR },
         uCraft: { value: new Vector3() },
         uRing: { value: new Vector3(ring.cy, ring.r0, ring.r1) },
         uHalf: { value: ring.half },
         uTilt: { value: ring.tilt },
-        uBasin: { value: new Vector3(basin.x - basin.y, basin.y, 0) },
+        uDeep: { value: new Vector4(deep.x, deep.south, deep.north, deep.saddleNorth) },
+        uDeepSaddle: { value: deep.saddleX },
         uBoxMin: { value: boxes.map((b) => b.min) },
         uBoxMax: { value: boxes.map((b) => b.max) },
       },
@@ -68,7 +70,8 @@ export function createWater(
         uniform vec3 uRing;
         uniform float uHalf;
         uniform float uTilt;
-        uniform vec3 uBasin;
+        uniform vec4 uDeep;
+        uniform float uDeepSaddle;
         #if NBOX > 0
         uniform vec3 uBoxMin[NBOX];
         uniform vec3 uBoxMax[NBOX];
@@ -114,14 +117,20 @@ export function createWater(
           vec3 toCam = cameraPosition - vWorld;
           float dist = length(toCam);
           vec3 v = toCam / dist;
-          // fine calm ripples, fading with distance so the far sea is a clean mirror
+          // a long low swell, and a short chop over it; each ripple fades where it grows smaller than a pixel, so the
+          // chop never sparkles into noise and the far sea settles to a mirror
           vec2 p = vWorld.xz;
-          float fade = exp(-dist / 600.0);
+          float px = length(fwidth(p));
           vec2 d = vec2(0.0);
           d += vec2(0.6, 0.2) * cos(dot(p, vec2(0.6, 0.2)) * 0.9 + t * 1.1);
           d += vec2(-0.3, 0.7) * cos(dot(p, vec2(-0.3, 0.7)) * 1.7 + t * 1.5) * 0.7;
-          d += vec2(0.8, -0.4) * cos(dot(p, vec2(0.8, -0.4)) * 3.1 + t * 2.2) * 0.4;
-          d *= 0.012 * fade + 0.002;
+          d *= 0.005 * exp(-dist / 900.0) + 0.0015;
+          vec2 c = vec2(0.0);
+          c += vec2(0.8, -0.4) * cos(dot(p, vec2(0.8, -0.4)) * 3.1 + t * 2.2) * clamp(1.0 - px * 1.5, 0.0, 1.0);
+          c += vec2(0.2, 0.9) * cos(dot(p, vec2(0.2, 0.9)) * 6.3 + t * 3.1) * 0.8 * clamp(1.0 - px * 3.0, 0.0, 1.0);
+          c += vec2(-0.85, 0.5) * cos(dot(p, vec2(-0.85, 0.5)) * 9.7 + t * 3.8) * 0.6 * clamp(1.0 - px * 4.6, 0.0, 1.0);
+          c += vec2(0.55, 0.75) * cos(dot(p, vec2(0.55, 0.75)) * 14.9 + t * 4.6) * 0.45 * clamp(1.0 - px * 7.0, 0.0, 1.0);
+          d += c * 0.045;
           // the craft's wake: a clean V of white behind it
           vec2 rel = vWorld.xz - uCraft.xz;
           float yaw = uCraft.y;
@@ -138,14 +147,23 @@ export function createWater(
             d += side * sin(abs(across) * 3.0 - along * 1.5) * exp(-abs(abs(across) - along * 0.34) * 0.5) * f * 0.03;
           }
           vec3 n = normalize(vec3(-d.x, 1.0, -d.y));
-          vec2 uv = vUv.xy / vUv.w + n.xz * 0.6 / (1.0 + dist * 0.01);
-          vec3 refl = texture2D(tDiffuse, uv).rgb;
+          // what the sea holds: shifted by the ripples, mostly up and down the screen (a ripple tilted towards the eye
+          // shows sky from higher or lower), and drawn out into short upright streaks as rough water draws it
+          vec2 uv0 = vUv.xy / vUv.w;
+          vec2 toward = normalize(v.xz + 1e-5);
+          vec2 off = vec2(dot(n.xz, vec2(-toward.y, toward.x)) * 0.2, dot(n.xz, toward) * 0.9) / (1.0 + dist * 0.004);
+          vec3 refl = vec3(0.0);
+          for (int k = 0; k < 5; k++) refl += texture2D(tDiffuse, uv0 + off + vec2(0.0, (float(k) - 2.0) * 0.005)).rgb;
+          refl *= 0.2 * 0.85;
           float cosv = max(dot(n, v), 0.0);
-          float F = clamp((0.02 + 0.98 * pow(1.0 - cosv, 5.0)) * 1.15 + 0.05, 0.0, 1.0);
+          float F = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
           float sun = sunlight(vWorld);
           // what lies under the surface: black depth in the basin, pale stone and its ribs under the shallows
-          vec2 bq = vec2(max(abs(vWorld.x) - uBasin.x, 0.0), vWorld.z);
-          float bd = length(bq) - uBasin.y;
+          // distance outside the deep (engine z is south): a long pit under the ring, further north at the saddles
+          float north = -vWorld.z, ax = abs(vWorld.x);
+          vec2 qa = vec2(max(ax - uDeep.x, 0.0), max(max(north - uDeep.z, -uDeep.y - north), 0.0));
+          vec2 qb = vec2(max(max(ax - uDeep.x, uDeepSaddle - ax), 0.0), max(max(north - uDeep.w, -uDeep.y - north), 0.0));
+          float bd = min(length(qa), length(qb));
           float depth = 4.0 + 2.0 * (noise(vWorld.xz * 0.004) - 0.5) * 2.0;
           vec2 rib = abs(fract(vWorld.xz / 140.0 + 0.5) - 0.5) * 140.0;
           float ribs = 1.0 - smoothstep(2.5, 3.5 + fwidth(rib.x) * 1.5, min(rib.x, rib.y));

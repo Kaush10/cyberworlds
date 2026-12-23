@@ -27,6 +27,7 @@ MATS = {
     "glow": ((1.0, 0.62, 0.25), 0.5, 5),  # amber: small lamps, a soft wide pool rather than a hot spot
     "sea": ((0.012, 0.018, 0.02), 0.2, 0),  # the basin, 1,100 m deep
     "shallows": ((0.10, 0.12, 0.10), 0.3, 0),  # 2 to 6 m of clear water over pale stone
+    "hollow": ((0.07, 0.07, 0.065), 0.9, 0),  # the soot-dark back walls between the harbour's ribs
 }
 MAT_NAMES = list(MATS)
 MAT_INDEX = {n: i for i, n in enumerate(MAT_NAMES)}
