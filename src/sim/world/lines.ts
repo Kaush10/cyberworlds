@@ -62,7 +62,8 @@ export function nearestOnLine(line: RunLine, pose: Pose, at: Vec3): { s: number;
     const t = nearestOnSegment(local, a, b);
     const q = v3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
     const gap = dist(q, local);
-    if (gap < best.gap) best = { s: p.lengths[i - 1]! + t * (p.lengths[i]! - p.lengths[i - 1]!), gap, dir: norm(sub(b, a)), point: q };
+    // At a corner both segments are equally near; the later one wins, so a run past a bend turns into it.
+    if (gap <= best.gap + 1e-9) best = { s: p.lengths[i - 1]! + t * (p.lengths[i]! - p.lengths[i - 1]!), gap, dir: norm(sub(b, a)), point: q };
   }
   const wdir = sub(apply(pose, add(best.point, best.dir)), apply(pose, best.point));
   return { ...best, dir: norm(wdir), point: apply(pose, best.point) };

@@ -4,6 +4,9 @@ import type { Story, WorldEvent, WorldPlan, WorldState } from '../../sim/world/t
 import type { Hands } from '../../sim/world/voyager';
 import { BAY_ROWS, JAM, lampAt, LAMP_COUNT, LIT_NOW, SET_ANGLE, TILT_AFTER, TILT_NOW, type SlatInfo } from './plan';
 
+/** How near upright a let-go blade must be to drop into its detent. */
+const DETENT = 8 * DEG;
+
 /**
  * What happens at the Meridian. Pure: it reads the step's events and writes the world's angles, lamps, people and words.
  * Every beat happens once, acts only move forward, and every line is set off by a place or an event.
@@ -101,6 +104,7 @@ const ringPose = (state: WorldState) => state.poses.get('ring') ?? POSE0;
 const onRing = (state: WorldState, local: Vec3): Vec3 => apply(ringPose(state), local);
 
 export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<MeridianScene> {
+  const slats = plan.slats;
   const falls = restartFalls(plan.slats);
   const slatIds = plan.slats.map((s) => s.id);
   const jamIds = plan.slats.filter((s) => s.row === JAM.row && s.x0 > 900 && s.x0 < 1000).map((s) => s.id);
@@ -159,6 +163,17 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
 
       for (const e of state.events) handle(plan, state, e, dt);
 
+      // A blade let go near upright drops into its detent with a click: the bay ladder needs them true.
+      for (const slat of slats) {
+        const a = state.angles.get(slat.id);
+        if (a === undefined || Math.abs(a - SET_ANGLE) > DETENT || a === SET_ANGLE) continue;
+        if (state.ears.get(`${slat.id}-e`)?.hearing || state.ears.get(`${slat.id}-w`)?.hearing) continue;
+        const turn = 12 * DEG * dt;
+        const next = Math.abs(a - SET_ANGLE) <= turn ? SET_ANGLE : a + Math.sign(SET_ANGLE - a) * turn;
+        state.angles.set(slat.id, next);
+        if (next === SET_ANGLE) sound(state, 'click', apply(state.poses.get(slat.id) ?? POSE0, v3(slat.x1 - 3, slat.row, 0)), 40, 0.6);
+      }
+
       // The opening.
       if (now > 6) say(plan, state, 'instructions');
       if (v.mode === 'seed' && v.at.y < 3300 && s.departed === undefined && !s.returned) say(plan, state, 'first-sight');
@@ -167,13 +182,13 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
         setAct(state, 'shards');
       }
 
-      // The jammed slat swings back unless a carrier holds it open; the hanging ones turn in the wind.
+      // The jammed slat swings back unless a carrier holds it open; the hanging ones dangle and turn in the wind.
       for (const id of jamIds) {
         const held = state.ears.get(`${id}-w`)?.hearing || state.ears.get(`${id}-e`)?.hearing;
         const a = state.angles.get(id) ?? JAM.rest;
         state.angles.set(id, held ? Math.min(JAM.open, a + 30 * DEG * dt) : Math.max(JAM.rest, a - 12 * DEG * dt));
       }
-      for (let i = 0; i < 3; i++) if (!state.free.has(`hanging-${i}`)) state.angles.set(`hanging-${i}`, (60 + i * 15) * DEG + Math.sin(now * 0.15 + i * 2) * 6 * DEG);
+      for (let i = 0; i < 3; i++) if (!state.free.has(`hanging-${i}`)) state.angles.set(`hanging-${i}`, -(78 + i * 5) * DEG + Math.sin(now * 0.15 + i * 2) * 4 * DEG);
 
       keeper(plan, state, dt);
       people(state, dt);
@@ -222,7 +237,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
             s.watching = TORN;
             loosen(state, TORN, v3(0.02, 0, 0.3));
             s.fallen.push(TORN);
-            sound(state, 'tear', apply(state.poses.get(TORN) ?? POSE0, v3(1160, 690, 0)), 300, 1);
+            sound(state, 'tear', apply(state.poses.get(TORN) ?? POSE0, v3(1020, 690, 0)), 300, 1);
             sound(state, 'clunk', apply(state.poses.get('drive-e') ?? POSE0, v3(1612, 16, -100)), 60, 1);
           }
         }

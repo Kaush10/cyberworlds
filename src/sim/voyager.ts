@@ -49,6 +49,8 @@ export interface RailHit {
   px?: number;
   py?: number;
   pz?: number;
+  /** Run every line, not only steep ones, along its own tangent in three dimensions, held to it exactly. */
+  exact?: boolean;
 }
 
 /** A line steeper than this, with its nearest point given, is run along its own tangent in three dimensions. */
@@ -135,6 +137,10 @@ export interface Voyager {
   signal: { held: number; carrier: Medium | null; broken: boolean };
   time: number;
   last: { leap: boolean; signal: boolean };
+  /** The way it went along a line run in three dimensions last step, so steering never turns a run round. */
+  runDir?: { x: number; y: number; z: number } | undefined;
+  /** Speed along a steep run, kept by the run itself between steps. */
+  runPace?: number | undefined;
 }
 
 export type VoyagerEvent =
@@ -211,7 +217,7 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   const touchingWall = wallLike && hit.distance < 3;
   w.rail(v.x, v.y, v.z, rail);
   const heading = speed > 1 ? { x: v.vx / speed, z: v.vz / speed } : { x: fx, z: fz };
-  const steep = rail.px !== undefined && Math.abs(rail.ty) > STEEP;
+  const steep = rail.px !== undefined && (rail.exact === true || Math.abs(rail.ty) > STEEP);
   const railAlong = steep ? 1 : Math.abs(heading.x * rail.tx + heading.z * rail.tz) / (Math.hypot(rail.tx, rail.tz) || 1);
   const onRail = 1 - smoothstep(rail.inner, rail.outer, rail.distance);
   // A wall face is a line too, when the hull runs close along it.
@@ -352,11 +358,17 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
     if (v.vy < floorMost) v.vy = damp(v.vy, floorMost, 18, dt);
   }
   v.vy = Math.max(v.vy, -60);
-  if (v.mode === 'run' && steep && onRail > 0.15) runSteep(v, t, onRail, dt);
+  const steepRun = v.mode === 'run' && steep && onRail > 0.15;
+  if (steepRun) runSteep(v, t, onRail, dt);
+  else {
+    v.runDir = undefined;
+    v.runPace = undefined;
+  }
 
   const wasAir = v.air;
   const wasUnder = submerged;
-  cushionStone(v, w, dt);
+  // On a line laid up a face, the line carries it: stone ahead is where the line turns, not a wall to shy from.
+  if (!steepRun) cushionStone(v, w, dt);
   v.x += v.vx * dt;
   v.y += v.vy * dt;
   v.z += v.vz * dt;
@@ -400,23 +412,29 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
  * square. It gains going down and bleeds going up but never stalls, and is drawn in to the line across it.
  */
 function runSteep(v: Voyager, t: Tuning, onRail: number, dt: number): void {
-  const along = v.vx * rail.tx + v.vy * rail.ty + v.vz * rail.tz;
   const speed = Math.hypot(v.vx, v.vy, v.vz);
-  let sense = along >= 0 ? 1 : -1;
-  if (Math.abs(along) < 0.3 * speed) sense = rail.ty >= 0 ? 1 : -1;
+  const was = v.runDir ?? { x: v.vx / (speed || 1), y: v.vy / (speed || 1), z: v.vz / (speed || 1) };
+  const toward = was.x * rail.tx + was.y * rail.ty + was.z * rail.tz;
+  let sense = toward >= 0 ? 1 : -1;
+  // Met square: up a steep line, otherwise on along the line the way it was laid.
+  if (Math.abs(toward) < 0.3) sense = Math.abs(rail.ty) > 0.3 ? Math.sign(rail.ty) : 1;
+  const along = v.runDir ? (v.runPace ?? speed) * sense : v.vx * rail.tx + v.vy * rail.ty + v.vz * rail.tz;
   const up = rail.ty * sense;
   const slow = rail.pace < 1;
-  const aim = clamp(t.run * rail.pace - 25 * up, t.cruise * (slow ? 1 : 1.5), t.run * 1.15);
-  const pace = damp(Math.max(Math.abs(along), t.cruise), aim, 2, dt);
+  // Toward a line's stopping end it brakes hard, so it steps off at a walk.
+  const aim = slow ? t.cruise * Math.max(rail.pace, 0.6) : clamp(t.run - 25 * up, t.cruise * 1.5, t.run * 1.15);
+  const pace = damp(Math.max(Math.abs(along), slow ? 0 : t.cruise), aim, slow ? 5 : 2, dt);
   const ex = rail.px! - v.x;
   const ey = rail.py! - v.y;
   const ez = rail.pz! - v.z;
   const off = ex * rail.tx + ey * rail.ty + ez * rail.tz;
-  const pull = 6 * onRail;
+  const pull = 20 * onRail;
   v.vx = rail.tx * sense * pace + (ex - rail.tx * off) * pull;
   v.vy = rail.ty * sense * pace + (ey - rail.ty * off) * pull;
   v.vz = rail.tz * sense * pace + (ez - rail.tz * off) * pull;
   if (Math.hypot(rail.tx, rail.tz) > 0.3) v.yaw = Math.atan2(-rail.tx * sense, -rail.tz * sense);
+  v.runDir = { x: rail.tx * sense, y: rail.ty * sense, z: rail.tz * sense };
+  v.runPace = pace;
 }
 
 /** A tap sends a pulse at once; held past TAP it becomes a carrier through what it touches, until let go or that changes. */

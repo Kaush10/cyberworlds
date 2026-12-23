@@ -3,7 +3,7 @@ import { FEELS } from '../tunings';
 import { newVoyager as newBody, RIDE, stepVoyager as stepBodyPhysics, TAP, type RailHit, type Tuning, type VoyagerEvent, type World as BodyWorld } from '../voyager';
 import type { Frame } from './frame';
 import { lineLength, lineNear, nearestOnLine } from './lines';
-import { apply, clamp, dist, POSE0, qConj, qMul, qRot, unapply, v3, type Pose, type Vec3 } from './space';
+import { add, apply, clamp, dist, dot, len, POSE0, qConj, qMul, qRot, scale, sub, unapply, v3, type Pose, type Vec3 } from './space';
 import type { RunLine, WorldPlan, WorldState } from './types';
 import type { Hands, Mode, VoyagerState } from './voyager';
 
@@ -14,7 +14,7 @@ import type { Hands, Mode, VoyagerState } from './voyager';
 
 export const TUNING: Tuning = FEELS[1]!.tuning; // lively
 const VOID_ABOVE = 3500;
-const SEED_FALL = 60;
+const SEED_FALL = 75;
 const WINGS_AT = 1500;
 const SOLID_REACH = 40;
 
@@ -42,7 +42,7 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
       return out;
     },
     floor(x, z, y) {
-      const hit = ctx.frame.floor(v3(x, y, z), 0.5, y + 20);
+      const hit = ctx.frame.floor(v3(x, y, z), 1, y + 20);
       return hit && hit.point.y > 0.01 && hit.normal.y > 0.5 ? hit.point.y : 0;
     },
     lift() {
@@ -54,13 +54,22 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
       if (!state) return out;
       const at = v3(x, y, z);
       delete ctx.nearest;
+      // Where lines cross, the one that goes the way the body is going wins, and the line it is already on holds it.
+      const vel = state.voyager.vel;
+      const speed = len(vel);
+      const current = state.voyager.run?.line;
+      let best = 1e9;
       for (const line of ctx.plan.lines) {
         if (state.gone.has(line.part) || state.free.has(line.part)) continue;
         const pose = poseOf(state, line.part);
         const reach = line.width / 2 + 14;
-        if (!lineNear(line, pose, at, Math.min(reach, out.distance))) continue;
+        if (!lineNear(line, pose, at, reach)) continue;
         const n = nearestOnLine(line, pose, at);
-        if (n.gap >= out.distance) continue;
+        if (n.gap >= reach) continue;
+        const across = speed > 5 ? 1 - Math.abs(dot(n.dir, vel)) / speed : 0;
+        const score = n.gap + 8 * across - (line.id === current ? 3 : 0);
+        if (score >= best) continue;
+        best = score;
         out.distance = n.gap;
         out.tx = n.dir.x;
         out.ty = n.dir.y;
@@ -69,6 +78,7 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
         out.px = n.point.x;
         out.py = n.point.y;
         out.pz = n.point.z;
+        out.exact = true;
         out.pace = line.stop ? clamp((lineLength(line) - n.s) / 80, 0.1, 1) : 1;
         out.inner = line.width / 2 + 1.5;
         out.outer = reach;
@@ -121,12 +131,17 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
   const before = v.mode;
 
   if (v.mode === 'seed') {
-    // Falling in from space, closed. The plates open when the air is thick enough to hold them.
-    v.at = v3(v.at.x, v.at.y - SEED_FALL * dt, v.at.z);
-    v.vel = v3(0, -SEED_FALL, 0);
+    // Falling in from space, closed, along a straight slant. The plates open when the air is thick enough to hold them.
+    const wings = ctx.plan.start.wings ?? v3(v.at.x, WINGS_AT, v.at.z);
+    const to = sub(wings, v.at);
+    const left = Math.hypot(to.x, to.y, to.z);
+    const dir = left > 1 ? scale(to, 1 / left) : v3(0, -1, 0);
+    v.vel = scale(dir, SEED_FALL);
+    v.at = add(v.at, scale(v.vel, dt));
+    if (Math.hypot(dir.x, dir.z) > 0.05) v.yaw = Math.atan2(-dir.x, -dir.z);
     seedSignal(v, hands, dt);
     v.touch = { medium: v.at.y > VOID_ABOVE ? 'void' : 'air' };
-    if (v.at.y <= WINGS_AT && state.story.act !== 'departed') {
+    if (v.at.y <= wings.y + 0.5 && state.story.act !== 'departed') {
       Object.assign(b, { x: v.at.x, y: v.at.y, z: v.at.z, vx: -Math.sin(v.yaw) * 24, vy: -4, vz: -Math.cos(v.yaw) * 24, yaw: v.yaw, mode: 'lift', touching: 'air' });
       b.glide.value = 1;
       b.support = 0;

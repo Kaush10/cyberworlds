@@ -110,7 +110,8 @@ export interface WorldPlan {
   places: Place[];
   seats: Seat[];
   words: Line[];
-  start: { at: Vec3; yaw: number; mode: 'seed' | 'air' | 'skim' };
+  /** Where it starts; a seed falls in a straight line to `wings`, where its plates open. */
+  start: { at: Vec3; yaw: number; mode: 'seed' | 'air' | 'skim'; wings?: Vec3 };
   /** Unit vector toward the sun. */
   sun: Vec3;
 }
