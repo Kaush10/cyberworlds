@@ -40,6 +40,16 @@ float meadow(vec3 world, float base) {
   return base * smoothstep(edge, edge + 0.9, world.y) * patchy;
 }
 
+/** Tussocks: grass gathers in clumps about a metre across with bare ground between. 0..1, high at a clump's heart. */
+float tussock(vec2 xz) {
+  return smoothstep(0.32, 0.72, vnoise(xz * 0.95) * 0.65 + vnoise(xz * 2.6 + 7.0) * 0.35);
+}
+
+/** Cover broken into tussocks toward its edge: deep in a meadow everything grows, out toward the sand only the clumps. */
+float tufted(float cover, vec2 xz) {
+  return clamp(cover * 1.6 - (1.0 - tussock(xz)) * 1.15 * (1.0 - cover * cover), 0.0, 1.0);
+}
+
 /** Slope and paint part of the grass cover: flat enough, not rock or dressed stone, thin on dunes. */
 float meadowBase(float up, vec3 paint) {
   return smoothstep(0.8, 0.9, up) * (1.0 - smoothstep(0.15, 0.6, max(max(paint.x, paint.y), paint.z * 0.5)));

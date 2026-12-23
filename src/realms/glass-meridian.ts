@@ -197,6 +197,7 @@ export const glassMeridian: RealmDefinition = {
   flora: {
     model: 'r1-islet-flora',
     placed: LAGOON,
+    finds: ['find_shrine', 'find_gear', 'find_bell', 'find_lens'],
     scatter: [
       { node: 'tree_a', perIslet: 7, low: 3, high: 60, scale: [0.75, 1.35] },
       { node: 'tree_b', perIslet: 6, low: 2.4, high: 80, scale: [0.7, 1.3] },

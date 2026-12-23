@@ -113,7 +113,8 @@ export interface RealmDefinition {
   paint: Terrain['paint'];
   /** Islet centres, for scattering plants and stones. */
   islets: readonly { x: number; z: number; radius: number }[];
-  flora: { model: string; scatter: readonly Scatter[]; placed?: readonly Planting[] };
+  /** `finds` are small things left on the islets, one to each, taken from the list in turn. */
+  flora: { model: string; scatter: readonly Scatter[]; placed?: readonly Planting[]; finds?: readonly string[] };
   /** Unit vector toward the sun. */
   sun: Vec3;
   structures: readonly Structure[];

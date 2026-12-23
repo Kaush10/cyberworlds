@@ -86,6 +86,12 @@ function landMaterial(ctx: RenderContext): MeshStandardMaterial {
       .replace('#include <color_fragment>', 'Ground cw = paintGround(vWorld, normalize(vUp), vPaint);\ndiffuseColor.rgb = cw.albedo;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = cw.roughness;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(cw.bump, 0.0)).xyz);')
+      // Dry sand in shade is lit by the sunlit sand round it as much as by the sky, and its grains scatter the sky's
+      // glare rather than mirror it: warm grey-violet, never slate.
+      .replace(
+        '#include <lights_fragment_end>',
+        '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse *= mix(vec3(1.0), mix(vec3(1.14, 1.06, 1.12), vec3(1.4, 1.12, 1.18), smoothstep(0.0, 1.0, uAwaken)), cw.sand);\nreflectedLight.indirectSpecular *= 1.0 - 0.65 * cw.sand;',
+      )
       .replace('#include <fog_fragment>', 'gl_FragColor.rgb = throughAir(gl_FragColor.rgb, cameraPosition, vWorld);');
   };
   return material;
@@ -97,6 +103,8 @@ struct Ground {
   vec3 albedo;
   float roughness;
   vec3 bump;
+  /** How much of this is open sand above the water. */
+  float sand;
 };
 
 /** Slope of an asymmetric ripple across its crests, faded out before it can alias. */
@@ -145,6 +153,34 @@ float litter(vec2 xz, float cell, float density, out float kind, out vec2 grad) 
   return smoothstep(1.0, 0.55, r2) * seen;
 }
 
+/**
+ * A bird's tracks across damp sand: three-toed prints stepping left and right along wandering lines, the
+ * contours of a slow noise. 0..1, how deep a print is pressed here. Fades out before the toes could alias.
+ */
+float prints(vec2 xz) {
+  vec2 q = xz / 6.0 + 31.0;
+  float field = vnoise(q);
+  float e = 0.04;
+  vec2 grad = vec2(vnoise(q + vec2(e, 0.0)) - field, vnoise(q + vec2(0.0, e)) - field) / (e * 6.0);
+  float g = length(grad) + 1e-4;
+  float across = (field - 0.5) / g;
+  if (abs(across) > 0.09 || vnoise(xz / 21.0 - 5.0) < 0.45) return 0.0;
+  vec2 along = vec2(-grad.y, grad.x) / g;
+  vec2 local = xz - floor(xz / 8.0) * 8.0;
+  float s = dot(local, along) / 0.1;
+  float k = floor(s);
+  float side = mod(k, 2.0) * 2.0 - 1.0;
+  vec2 p = vec2((s - k - 0.3) * 0.1, across - side * 0.022);
+  float d = 1.0;
+  for (int i = -1; i <= 1; i++) {
+    vec2 toe = vec2(cos(float(i) * 0.6), sin(float(i) * 0.6));
+    float t = clamp(dot(p, toe), 0.0, 0.042);
+    d = min(d, length(p - toe * t));
+  }
+  float seen = 1.0 - smoothstep(0.004, 0.012, fwidth(xz.x));
+  return (1.0 - smoothstep(0.003, 0.007, d)) * seen;
+}
+
 /** Bedded rock, far landforms: horizontal beds, pale and dark, with fine partings, read the same at any slope. */
 vec3 beds(float h, vec2 xz, vec3 pale, vec3 dark) {
   float drift = vnoise(xz / 170.0) * 1.6 + vnoise(xz / 23.0) * 0.25;
@@ -178,7 +214,7 @@ vec3 farLand(vec3 p, vec3 n, vec3 paint, float wake) {
 }
 
 Ground paintGround(vec3 p, vec3 n, vec3 paint) {
-  Ground g = Ground(vec3(0.0), 1.0, vec3(0.0));
+  Ground g = Ground(vec3(0.0), 1.0, vec3(0.0), 0.0);
   float wake = smoothstep(0.0, 1.0, uAwaken);
   vec2 xz = p.xz;
   float h = p.y;
@@ -239,7 +275,7 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
   // Meadow: grass and bracken on the heights. Deep in a meadow the ground is the shaded floor between blades.
   float cover = 0.0;
   if (h > 1.1 && up > 0.79) {
-    cover = meadow(p, meadowBase(up, paint));
+    cover = tufted(meadow(p, meadowBase(up, paint)), xz);
     if (cover > 0.0) {
       vec3 grass = meadowColor(p, wake) * mix(1.0, 0.72, smoothstep(0.4, 1.0, cover)) * (0.9 + 0.2 * field);
       vec3 soil = mix(dry, vec3(0.34, 0.29, 0.21), 0.6) * (0.85 + 0.3 * n2 + 0.15 * grain);
@@ -334,25 +370,24 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
     vec2 turned = normalize(WIND + vec2(-WIND.y, WIND.x) * (vnoise(xz / 23.0) - 0.5) * 0.9);
     float train = smoothstep(0.3, 0.7, vnoise(xz / 9.0 + 5.0));
     float tidal = mix(ripple(xz, WIND, 0.8, warp), ripple(xz, turned, 0.62, warp * 1.3), train) * under * (1.0 - smoothstep(5.0, 12.0, depth)) * (1.0 - seagrass);
-    float blown = ripple(xz, turned, 0.42, warp) * smoothstep(lap + 0.3, lap + 0.8, h) * (0.6 + 0.4 * paint.z);
+    // Dry sand: fine wind ripples in patches, their crests breaking and forking, smooth slip faces between them.
+    float blownOn = smoothstep(lap + 0.35, lap + 0.9, h) * smoothstep(0.42, 0.68, vnoise(xz / 5.5 + 9.0)) * (0.55 + 0.45 * paint.z);
+    float blown = ripple(xz, turned, 0.17, warp * 2.2) * blownOn * smoothstep(0.25, 0.6, vnoise(xz * 1.3 + 2.0));
     // A tilt of the normal: minus the slope of the little surface each of these adds.
-    vec2 tilt = WIND * -(tidal * 0.05 * patches + blown * 0.055 * mix(0.45, 1.0, patches));
-    // Gentle hummocks a couple of metres across, so a beach is never a plaster dome.
-    float e = 0.6;
-    float hum = vnoise(xz / 1.7);
-    tilt -= vec2(vnoise((xz + vec2(e, 0.0)) / 1.7) - hum, vnoise((xz + vec2(0.0, e)) / 1.7) - hum) / e * 0.09 * above;
-    // Megaripples a few metres apart, pale on the crests, dark lag grit in the troughs: the scale that reads from a boat.
-    float megaPhase = dot(xz, turned) / 3.8 + warp * 0.8 + n1 * 1.5;
-    float megaFade = 1.0 - smoothstep(0.2, 0.5, fwidth(megaPhase));
-    float mf = fract(megaPhase);
-    float crest = mf < 0.72 ? mf / 0.72 : (1.0 - mf) / 0.28;
-    float megaOn = smoothstep(lap + 0.45, lap + 0.95, h) * smoothstep(0.3, 0.6, vnoise(xz / 17.0 + 11.0)) * above;
-    ground *= mix(1.0, mix(0.95, mix(0.78, 1.07, smoothstep(0.15, 0.85, crest)), megaFade), megaOn);
-    tilt -= turned * ripple(xz, turned, 3.8, warp * 0.8 + n1 * 1.5) * 0.07 * megaOn;
-    // The wrack: a broken band of dried weed and grit at the top of the tide, wide enough never to alias into a scratch.
-    float wrackAt = lap + 0.8 + 0.2 * n1;
-    float wrack = smoothstep(0.22, 0.03, abs(h - wrackAt)) * smoothstep(0.45, 0.7, vnoise(xz / 2.6 + 4.0) * 0.7 + n2 * 0.3) * (1.0 - smoothstep(0.08, 0.25, fwidth(h)));
-    ground = mix(ground, mix(vec3(0.3, 0.29, 0.26), vec3(0.32, 0.27, 0.19), wake) * (0.8 + 0.4 * n2), wrack * 0.55 * (1.0 - under));
+    vec2 tilt = WIND * -(tidal * 0.05 * patches) - turned * blown * 0.02;
+    // Grit lags in the lee of each crest, so the ripples still read when the sun is behind the eye.
+    ground *= 1.0 + 0.025 * blown;
+    // Soft swells a few metres across, slip faces and hollows between: never a plaster dome, never a ploughed field.
+    float e = 1.2;
+    float hum = vnoise(xz / 4.5);
+    tilt -= vec2(vnoise((xz + vec2(e, 0.0)) / 4.5) - hum, vnoise((xz + vec2(0.0, e)) / 4.5) - hum) / e * 0.22 * above;
+    ground *= 1.0 + (hum - 0.5) * 0.08 * above;
+    // The wrack: a thin broken line of dried weed at the top of the tide, faded out before it could alias into a scratch.
+    float wrackAt = lap + 0.85 + 0.25 * n1;
+    float wrack = smoothstep(0.045, 0.01, abs(h - wrackAt + 0.04 * vnoise(xz * 2.0))) * smoothstep(0.5, 0.72, vnoise(xz / 1.8 + 4.0) * 0.45 + vnoise(xz * 3.1) * 0.3 + vnoise(xz * 9.0) * 0.25) * (1.0 - smoothstep(0.03, 0.1, fwidth(h)));
+    ground = mix(ground, mix(vec3(0.2, 0.19, 0.17), vec3(0.24, 0.19, 0.12), wake) * (0.75 + 0.5 * n2), wrack * 0.6 * (1.0 - under));
+    // Birds have walked the damp sand below it.
+    ground *= 1.0 - 0.35 * prints(xz) * smoothstep(lap + 0.05, lap + 0.3, h) * (1.0 - smoothstep(lap + 0.9, lap + 1.3, h));
     float kind = 0.0;
     vec2 grad = vec2(0.0);
     float hollow = litter(xz, 1.4, 0.16 * above, kind, grad);
@@ -361,7 +396,7 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
     float strand = smoothstep(lap + 0.1, lap + 0.45, h) * (1.0 - smoothstep(lap + 0.9, lap + 1.6, h + 0.3 * n1));
     float bits = litter(xz + 17.0, 0.32, 0.05 + 0.4 * strand * smoothstep(0.35, 0.65, n2), kind, grad);
     vec3 shell = mix(vec3(0.9, 0.86, 0.78), vec3(0.9, 0.72, 0.64), step(0.8, kind));
-    vec3 pebble = mix(vec3(0.2, 0.2, 0.21), vec3(0.42, 0.4, 0.37), hash12(vec2(kind * 97.0, 1.0)));
+    vec3 pebble = mix(vec3(0.3, 0.29, 0.28), vec3(0.52, 0.49, 0.45), hash12(vec2(kind * 97.0, 1.0)));
     vec3 weed = mix(vec3(0.13, 0.11, 0.07), vec3(0.2, 0.17, 0.08), wake);
     vec3 bit = kind < 0.45 ? shell : kind < 0.8 ? pebble : weed;
     ground = mix(ground, bit, bits * sandy * (1.0 - under));
@@ -374,6 +409,7 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
 
   g.albedo = ground;
   g.roughness = roughness;
+  g.sand = sandy * (1.0 - under) * (1.0 - wet);
   return g;
 }
 `;
