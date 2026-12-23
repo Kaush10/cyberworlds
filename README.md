@@ -32,10 +32,11 @@ Needs Node 20 or newer.
 
 ```sh
 npm ci
-npm run dev            # local server
-npm test               # simulation and logic
+npm run dev             # local server
+npm test                # simulation and logic
 npm run typecheck
-npm run build          # static site in dist/
-npm run verify         # plays the built site with real input in headless Chromium
-npm run build:models   # rebuilds public/models, needs Blender 5.3 as `blender` or $BLENDER
+npm run build           # static site in dist/
+npm run verify          # plays the built site with real input in headless Chromium
+npm run build:models    # rebuilds public/models, needs Blender 5.3 as `blender` or $BLENDER
+npm run build:paintings # repaints the views through the gate from the built site
 ```
