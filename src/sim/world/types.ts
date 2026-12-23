@@ -1,0 +1,218 @@
+import type { Pose, Vec3 } from './space';
+import type { Hands, VoyagerState } from './voyager';
+
+/**
+ * Any world as data. A plan says what is there; a story says what happens; the stepper runs both.
+ * Axes: x east, y up, z SOUTH (north is -z). Sea level is y = 0. Metres and seconds.
+ */
+
+export type Medium = 'air' | 'water' | 'structure' | 'void';
+export type PartId = string;
+export type WorldId = string;
+
+/** A part turns about one line through its parent's space. With no pivot it rides its parent rigidly. */
+export interface Pivot {
+  at: Vec3;
+  axis: Vec3;
+}
+
+/**
+ * A box in its part's own space. Everything in a plan is written as it stands with every angle at zero,
+ * so a part's space is its parent's space before it turns.
+ */
+export interface Solid {
+  at: Vec3;
+  size: Vec3;
+  /** Euler turn of the box, radians: X, then Z, then Y (heading last). */
+  rot?: Vec3;
+  /** Drawn but never collided with: glass the Voyager would only bounce off, haze cards. */
+  ghost?: boolean;
+  /** A tag the picture may read: 'glass', 'lamp', 'stone', 'metal'. */
+  look?: string;
+}
+
+export interface Part {
+  id: PartId;
+  parent?: PartId;
+  pivot?: Pivot;
+  /** Angle about the pivot at the start, radians. */
+  angle?: number;
+  solids: Solid[];
+}
+
+/** The signal runs along links between parts at 5000 m/s. A broken link stops it dead. */
+export interface Link {
+  a: PartId;
+  b: PartId;
+  /** Extra path length through the joint, beyond the straight distance. */
+  metres: number;
+  broken?: boolean;
+}
+
+/** A continuous line of structure the Voyager can run along: a groove, a rail, a lip, a rim. */
+export interface RunLine {
+  id: string;
+  part: PartId;
+  points: Vec3[];
+  width: number;
+}
+
+export type JobId = string;
+
+/** Where an organ listens. */
+export interface Ear {
+  id: string;
+  part: PartId;
+  at: Vec3;
+  job: JobId;
+  /** A carrier held this long passes the organ's point; after that it goes on alone. */
+  latchSeconds?: number;
+  /** A carrier drives this ear only from within this many metres (held into it). Taps reach it from anywhere connected. */
+  hold?: number;
+  /** It stands in or under the sea, so a wave in the water reaches it. */
+  wet?: boolean;
+  /** Pitch of its answer in Hz; silent ears only light. */
+  tone?: number;
+  /** A carrier drives it only from the seat it was made for. */
+  seat?: string;
+}
+
+export interface Place {
+  id: string;
+  part?: PartId;
+  at: Vec3;
+  /** Half extents of a box around `at`; a place is entered when the Voyager is inside it. */
+  half: Vec3;
+}
+
+/** One line of the Voyager's record. 14 words at most. */
+export interface Line {
+  id: string;
+  text: string;
+}
+
+export interface Seat {
+  id: string;
+  part: PartId;
+  at: Vec3;
+  /** Facing, radians about y in the part's space (0 faces north). */
+  yaw: number;
+}
+
+export interface WorldPlan {
+  id: WorldId;
+  parts: Part[];
+  links: Link[];
+  lines: RunLine[];
+  ears: Ear[];
+  places: Place[];
+  seats: Seat[];
+  words: Line[];
+  start: { at: Vec3; yaw: number; mode: 'seed' | 'air' | 'skim' };
+  /** Unit vector toward the sun. */
+  sun: Vec3;
+}
+
+export interface Wave {
+  id: number;
+  origin: Vec3;
+  medium: Medium;
+  part?: PartId;
+  born: number;
+  carrier: boolean;
+  /** When the carrier was let go or broke; a tap ends as it starts. */
+  ended?: number;
+  /** When the wave front reaches each ear it can reach. */
+  arrivals: Map<string, number>;
+  /** Through structure: every part it runs to, with the extra length of the joints on the way. */
+  reached?: Map<PartId, number>;
+}
+
+export interface EarState {
+  /** Time it last lit, or -Infinity. */
+  lit: number;
+  /** Seconds of carrier it holds; falls back slowly when the carrier stops. */
+  held: number;
+  latched: boolean;
+  /** It hears a carrier this instant. */
+  hearing: boolean;
+}
+
+/** Something that makes a noise somewhere; it reaches the Voyager at 340 m/s. */
+export interface Sound {
+  kind: string;
+  at: Vec3;
+  /** Time it was made. */
+  made: number;
+  pitch?: number;
+  gain?: number;
+}
+
+/** A body knocked loose: it falls on its own until it meets the sea. */
+export interface FreeBody {
+  part: PartId;
+  pose: Pose;
+  vel: Vec3;
+  spin: Vec3;
+  /** It lies in the shallows now. */
+  rest?: boolean;
+}
+
+export type WorldEvent =
+  | { kind: 'lit'; ear: string; wave: number }
+  | { kind: 'tap'; ear: string }
+  | { kind: 'answer'; ear: string }
+  | { kind: 'heard'; ear: string; held: number }
+  | { kind: 'latched'; ear: string }
+  | { kind: 'enter'; place: string }
+  | { kind: 'leave'; place: string }
+  | { kind: 'seat'; seat: string }
+  | { kind: 'landed'; medium: Medium }
+  | { kind: 'signal'; carrier: boolean; medium: Medium }
+  | { kind: 'splash'; part: PartId };
+
+export interface StoryState {
+  act: string;
+  since: number;
+  /** Beats that have happened, each once. */
+  beats: Set<string>;
+}
+
+export interface WorldState<Scene = unknown> {
+  time: number;
+  voyager: VoyagerState;
+  /** Angle of every part that turns. */
+  angles: Map<PartId, number>;
+  /** Parts that are gone: fallen and sunk, or never there. They neither stand nor carry a wave. */
+  gone: Set<PartId>;
+  free: Map<PartId, FreeBody>;
+  /** World pose of every part, derived from angles, free bodies and parents. */
+  poses: Map<PartId, Pose>;
+  broken: Set<number>;
+  waves: Wave[];
+  ears: Map<string, EarState>;
+  story: StoryState;
+  /** The line on screen, with the time it appeared. */
+  words?: { line: Line; at: number };
+  queue: Line[];
+  said: Set<string>;
+  /** Sounds on their way to the Voyager, and those that arrived this step. */
+  travelling: Sound[];
+  heard: Sound[];
+  /** Places the Voyager is inside. */
+  inside: Set<string>;
+  events: WorldEvent[];
+  /** What the world's own story keeps for its picture: lamps, people, beams. */
+  scene: Scene;
+}
+
+/** What happens in one world. Pure: reads events, writes state. */
+export interface Story<Scene> {
+  scene(plan: WorldPlan): Scene;
+  /** Runs after the Voyager and the signal moved, once per step. */
+  step(plan: WorldPlan, state: WorldState<Scene>, hands: Hands, dt: number): void;
+  /** Something across a line at this point: the shove that knocks the Voyager off it, or undefined to run on. */
+  blocks?(plan: WorldPlan, state: WorldState<Scene>, line: string, at: Vec3): Vec3 | undefined;
+  /** May this ear be driven by a carrier now? */
+  deaf?(state: WorldState<Scene>, ear: string): boolean;
+}
