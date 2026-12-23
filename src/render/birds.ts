@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh } from 'three';
+import { BufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh } from 'three';
 import { clamp, damp, random, type Vec3 } from '../sim/math';
 import { type AirKit, FRAME_GLSL, solidMaterial } from './airkit';
 import { LAYER, onLayer, type Piece, type RenderContext } from './contract';
@@ -38,7 +38,7 @@ interface Bird {
 }
 
 /** One long-winged bird: a slim body, a fanned tail and two jointed wings. Forward is -Z. */
-function birdGeometry(): BufferGeometry {
+function birdGeometry(): InstancedBufferGeometry {
   const position: number[] = [];
   const normal: number[] = [];
   const tone: number[] = [];
@@ -102,7 +102,7 @@ function birdGeometry(): BufferGeometry {
         else index.push(a, c, b, b, c, d);
       }
   }
-  const geometry = new BufferGeometry();
+  const geometry = new InstancedBufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
   geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normal), 3));
   geometry.setAttribute('aTone', new BufferAttribute(new Float32Array(tone), 1));
@@ -187,7 +187,7 @@ export function createBirds(ctx: RenderContext, kit: AirKit): Piece {
 
   const data = new Float32Array(count * STRIDE);
   const buffer = new InstancedInterleavedBuffer(data, STRIDE);
-  const geometry = new InstancedBufferGeometry().copy(birdGeometry() as unknown as InstancedBufferGeometry);
+  const geometry = birdGeometry();
   geometry.setAttribute('aSpot', new InterleavedBufferAttribute(buffer, 4, 0));
   geometry.setAttribute('aHeading', new InterleavedBufferAttribute(buffer, 4, 4));
   geometry.setAttribute('aWing', new InterleavedBufferAttribute(buffer, 2, 8));

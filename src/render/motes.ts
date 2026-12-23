@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, Points } from 'three';
 import { random } from '../sim/math';
-import { type AirKit, fxMaterial } from './airkit';
+import { type AirKit, fxMaterial, ribbon } from './airkit';
 import { LAYER, onLayer, type Piece, type RenderContext } from './contract';
 
 /** Sides of the boxes that travel with the camera, in metres. Everything inside wraps, so nothing pops. */
@@ -23,9 +23,7 @@ vec3 wrapAround(vec3 p, float box) {
 `;
 
 const quads = (count: number, seed: number): InstancedBufferGeometry => {
-  const geometry = new InstancedBufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array([0, -1, 0, 1, -1, 0, 0, 1, 0, 1, 1, 0]), 3));
-  geometry.setIndex([0, 1, 2, 1, 3, 2]);
+  const geometry = ribbon(1);
   geometry.setAttribute('aSeed', new InstancedBufferAttribute(seeds(count, 4, seed), 4));
   geometry.instanceCount = count;
   return geometry;

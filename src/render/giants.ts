@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh } from 'three';
+import { BufferAttribute, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh } from 'three';
 import { damp, smoothstep } from '../sim/math';
 import { type AirKit, FRAME_GLSL, solidMaterial } from './airkit';
 import { LAYER, onLayer, type Piece, type RenderContext } from './contract';
@@ -20,7 +20,7 @@ const trailing = (a: number) => 10 - 3 * a - 4 * Math.sin(Math.PI * a);
 const thickness = (a: number, v: number) => 2.6 * (1 - a) ** 1.6 * Math.sin(Math.PI * v) ** 0.7;
 
 /** A ray-like glider: a lens-shaped body and fins, closed top and bottom, and a long whip of a tail. Forward is -Z. */
-function gliderGeometry(): BufferGeometry {
+function gliderGeometry(): InstancedBufferGeometry {
   const position: number[] = [];
   const local: number[] = [];
   const index: number[] = [];
@@ -60,7 +60,7 @@ function gliderGeometry(): BufferGeometry {
     const a = tail + k * 2;
     index.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
   }
-  const geometry = new BufferGeometry();
+  const geometry = new InstancedBufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
   geometry.setAttribute('aLocal', new BufferAttribute(new Float32Array(local), 3));
   geometry.setIndex(index);
@@ -85,7 +85,7 @@ export function createGiants(ctx: RenderContext, kit: AirKit): Piece {
   ];
   const data = new Float32Array(giants.length * STRIDE);
   const buffer = new InstancedInterleavedBuffer(data, STRIDE);
-  const geometry = new InstancedBufferGeometry().copy(gliderGeometry() as unknown as InstancedBufferGeometry);
+  const geometry = gliderGeometry();
   geometry.setAttribute('aSpot', new InterleavedBufferAttribute(buffer, 4, 0));
   geometry.setAttribute('aHeading', new InterleavedBufferAttribute(buffer, 4, 4));
   geometry.setAttribute('aLife', new InterleavedBufferAttribute(buffer, 2, 8));
@@ -183,7 +183,7 @@ export function createGiants(ctx: RenderContext, kit: AirKit): Piece {
   mesh.frustumCulled = false;
   ctx.scene.add(mesh);
 
-  let life = smoothstep(0.55, 0.95, ctx.game.world.awaken);
+  let life = smoothstep(0.7, 0.98, ctx.game.world.awaken);
   let time = 0;
   const place = () => {
     for (let k = 0; k < giants.length; k++) {
@@ -212,7 +212,7 @@ export function createGiants(ctx: RenderContext, kit: AirKit): Piece {
     update({ dt }) {
       if (dt <= 0) return;
       time += dt;
-      const goal = smoothstep(0.55, 0.95, ctx.game.world.awaken);
+      const goal = smoothstep(0.7, 0.98, ctx.game.world.awaken);
       life = Math.abs(goal - life) < 0.004 ? goal : damp(life, goal, 0.35, dt);
       for (const g of giants) {
         g.angle += (g.speed / g.radius) * dt;

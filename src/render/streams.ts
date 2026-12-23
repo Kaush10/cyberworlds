@@ -1,14 +1,13 @@
-import { BufferAttribute, DataTexture, FloatType, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, RGBAFormat, Vector4 } from 'three';
+import { BackSide, BufferAttribute, DataTexture, FloatType, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, RGBAFormat, Vector4 } from 'three';
 import type { IsOpen, Stream } from '../sim/flow';
 import { random, type Vec3 } from '../sim/math';
-import { type AirKit, fxMaterial } from './airkit';
+import { type AirKit, fxMaterial, ribbon, type Uniforms } from './airkit';
 import { LAYER, onLayer, type Piece, type RenderContext } from './contract';
 
 /** Metres between baked path samples. */
 const STEP = 4;
 /** Long drifters bend with the path; short ones are a single quad. */
 const SEGMENTS = { long: 24, short: 1 };
-const RIVER_SEGMENTS = 480;
 /** How fast a newly opened stream sweeps into being along its path, m/s. */
 const SWEEP = { sky: 190, water: 120 };
 
@@ -103,6 +102,11 @@ const PATH_GLSL = /* glsl */ `
 uniform sampler2D uPath;
 /** x length, y revealed metres, z radius, w 1 for sky. */
 uniform vec4 uStream[STREAMS];
+/** The streams carry their own light, so they read away from the sun as well as toward it. */
+vec3 streamLight(vec3 view) {
+  float sun = min(phaseHG(dot(view, uSunDir), 0.5), 4.0);
+  return uSunColor * (0.2 + 0.08 * sun) + skyRadiance(vec3(0.0, 1.0, 0.0)) * 0.6 + uHorizon * 0.3;
+}
 vec3 pathAt(int k, float s, out vec3 tangent) {
   float x = clamp(s, 0.0, uStream[k].x) / float(STEP);
   int i = int(x);
@@ -112,16 +116,8 @@ vec3 pathAt(int k, float s, out vec3 tangent) {
 }
 `;
 
-const strip = (segments: number): { position: BufferAttribute; index: number[] } => {
-  const position = new Float32Array((segments + 1) * 6);
-  const index: number[] = [];
-  for (let i = 0; i <= segments; i++) position.set([i / segments, -1, 0, i / segments, 1, 0], i * 6);
-  for (let i = 0; i < segments; i++) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
-  return { position: new BufferAttribute(position, 3), index };
-};
-
 /** Everything of one length class that drifts along any stream, in one draw. */
-function drifters(kit: AirKit, streams: readonly Stream[], lengths: number[], uniforms: object, long: boolean): Mesh {
+function drifters(kit: AirKit, streams: readonly Stream[], lengths: number[], uniforms: Uniforms, long: boolean): Mesh {
   const rand = random(71);
   const a: number[] = [];
   const b: number[] = [];
@@ -136,16 +132,13 @@ function drifters(kit: AirKit, streams: readonly Stream[], lengths: number[], un
       }
     }
   });
-  const geometry = new InstancedBufferGeometry();
-  const { position, index } = strip(long ? SEGMENTS.long : SEGMENTS.short);
-  geometry.setAttribute('position', position);
-  geometry.setIndex(index);
+  const geometry = ribbon(long ? SEGMENTS.long : SEGMENTS.short);
   geometry.setAttribute('aA', new InstancedBufferAttribute(new Float32Array(a), 4));
   geometry.setAttribute('aB', new InstancedBufferAttribute(new Float32Array(b), 4));
   geometry.instanceCount = a.length / 4;
   const material = fxMaterial(kit, {
     defines: { STREAMS: streams.length, STEP },
-    uniforms: uniforms as never,
+    uniforms,
     vertex: /* glsl */ `
       ${PATH_GLSL}
       attribute vec4 aA;
@@ -221,7 +214,7 @@ function drifters(kit: AirKit, streams: readonly Stream[], lengths: number[], un
         vAlpha = shown * fade * reach;
         vKind = kind;
         vUv = vec2(u, position.y);
-        vColor = airLight(view, 0.6) * airClear(cameraPosition, p);
+        vColor = (kind == ${KIND.petal} ? airLight(view, 0.5) : streamLight(view)) * airClear(cameraPosition, p);
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }`,
     fragment: /* glsl */ `
@@ -265,61 +258,92 @@ function drifters(kit: AirKit, streams: readonly Stream[], lengths: number[], un
   return mesh;
 }
 
-/** The broad glowing river each sky stream makes, so it reads from across the realm. */
-function rivers(kit: AirKit, streams: readonly Stream[], uniforms: object): Mesh | null {
+/** Rings and sides of the tube each sky river's glow is drawn on. */
+const TUBE = { rings: 200, sides: 14 };
+
+/**
+ * The glowing body of each sky river: a tube whose inside faces integrate a soft column of light along each
+ * view ray. From afar it is a luminous band; from inside, a bright tunnel running on ahead.
+ */
+function rivers(kit: AirKit, streams: readonly Stream[], uniforms: Uniforms): Mesh | null {
   const sky = streams.flatMap((s, k) => (s.medium === 'sky' ? [k] : []));
   if (sky.length === 0) return null;
   const geometry = new InstancedBufferGeometry();
-  const { position, index } = strip(RIVER_SEGMENTS);
-  geometry.setAttribute('position', position);
+  const position: number[] = [];
+  const index: number[] = [];
+  for (let r = 0; r <= TUBE.rings; r++) for (let a = 0; a <= TUBE.sides; a++) position.push(r / TUBE.rings, a / TUBE.sides, 0);
+  for (let r = 0; r < TUBE.rings; r++)
+    for (let a = 0; a < TUBE.sides; a++) {
+      const i = r * (TUBE.sides + 1) + a;
+      const j = i + TUBE.sides + 1;
+      index.push(i, j, i + 1, i + 1, j, j + 1);
+    }
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
   geometry.setIndex(index);
   geometry.setAttribute('aStream', new InstancedBufferAttribute(new Float32Array(sky), 1));
   geometry.instanceCount = sky.length;
   const material = fxMaterial(kit, {
+    side: BackSide,
     defines: { STREAMS: streams.length, STEP },
-    uniforms: uniforms as never,
+    uniforms,
     vertex: /* glsl */ `
       ${PATH_GLSL}
       attribute float aStream;
-      varying vec3 vColor;
+      varying vec3 vWorld;
+      varying vec3 vAxis;
+      varying vec3 vTangent;
       varying float vS;
-      varying float vSide;
-      varying float vFade;
+      varying float vAround;
+      flat varying int vK;
       void main() {
         int k = int(aStream);
         vec4 st = uStream[k];
         float s = position.x * st.x;
         vec3 tangent;
-        vec3 p = pathAt(k, s, tangent);
-        vec3 toCam = cameraPosition - p;
-        float dist = length(toCam);
-        vec3 across = cross(tangent, toCam / dist);
-        float broadside = length(across);
-        p += across / max(broadside, 1e-3) * position.y * st.z * 1.1;
-        float shown = 1.0 - smoothstep(st.y - 60.0, st.y, s);
-        float ends = smoothstep(0.0, 60.0, s) * (1.0 - smoothstep(st.x - 80.0, st.x, s));
-        // Inside the river, or looking straight down it, the threads carry the picture instead.
-        float near = smoothstep(st.z * 1.2, st.z * 4.0, dist) * smoothstep(0.15, 0.5, broadside);
-        vFade = shown * ends * near;
+        vec3 axis = pathAt(k, s, tangent);
+        vec3 side = normalize(cross(tangent, vec3(0.0, 1.0, 0.0)));
+        vec3 up = cross(side, tangent);
+        float a = position.y * 6.2832;
+        vWorld = axis + (side * cos(a) + up * sin(a)) * st.z * 1.25;
+        vAxis = axis;
+        vTangent = tangent;
         vS = s;
-        vSide = position.y;
-        vColor = airLight(-toCam / dist, 0.5) * airClear(cameraPosition, p);
-        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        vAround = a;
+        vK = k;
+        gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
       }`,
     fragment: /* glsl */ `
-      varying vec3 vColor;
+      ${PATH_GLSL}
+      varying vec3 vWorld;
+      varying vec3 vAxis;
+      varying vec3 vTangent;
       varying float vS;
-      varying float vSide;
-      varying float vFade;
+      varying float vAround;
+      flat varying int vK;
       void main() {
-        float v = vSide;
-        float core = exp(-v * v * 2.2);
-        float f1 = sin(vS * 0.031 - uClock * 2.4 + v * 5.0);
-        float f2 = sin(vS * 0.013 - uClock * 1.1 - v * 9.0 + 1.7);
-        float f3 = sin(vS * 0.07 - uClock * 4.0 + v * 17.0 + 4.1);
-        float filaments = 0.45 + 0.25 * f1 + 0.18 * f2 + 0.12 * f3;
-        vec3 tint = mix(vec3(0.75, 0.95, 1.0), vec3(1.0, 0.88, 0.68), core);
-        gl_FragColor = vec4(vColor * tint * core * filaments * vFade * 0.34, 0.0);
+        vec4 st = uStream[vK];
+        vec3 rd = normalize(vWorld - cameraPosition);
+        vec3 t = normalize(vTangent);
+        vec3 n = cross(rd, t);
+        float across = length(n);
+        // Nearest the ray comes to the river's centre line, and how much river it passes through.
+        float d = abs(dot(cameraPosition - vAxis, n)) / max(across, 1e-3);
+        float sigma = st.z * 0.42;
+        float run = sigma * 1.7725 / max(across, sigma * 1.7725 / 170.0);
+        // Riding inside, the air right around the craft stays clear and the river glows on ahead.
+        vec3 off = cameraPosition - vAxis;
+        float inside = 1.0 - smoothstep(st.z * 0.9, st.z * 1.8, length(off - t * dot(off, t)));
+        float ahead = mix(1.0, smoothstep(30.0, 170.0, run), inside);
+        float light = exp(-d * d / (sigma * sigma)) * run * ahead * ahead;
+        float glow = 1.0 - exp(-light * mix(0.04, 0.02, inside));
+        float f1 = sin(vS * 0.031 - uClock * 2.4 + vAround * 2.0);
+        float f2 = sin(vS * 0.013 - uClock * 1.1 - vAround * 3.0 + 1.7);
+        float filaments = 0.7 + 0.18 * f1 + 0.12 * f2;
+        float shown = 1.0 - smoothstep(st.y - 60.0, st.y, vS);
+        float ends = smoothstep(0.0, 60.0, vS) * (1.0 - smoothstep(st.x - 80.0, st.x, vS));
+        vec3 tint = mix(vec3(0.78, 0.95, 1.0), vec3(1.0, 0.86, 0.64), clamp(light / (sigma * 4.0), 0.0, 1.0));
+        vec3 color = streamLight(rd) * tint * glow * filaments * shown * ends * 0.7;
+        gl_FragColor = vec4(color * airClear(cameraPosition, mix(cameraPosition, vAxis, 0.5)), 0.0);
       }`,
   });
   const mesh = new Mesh(geometry, material);

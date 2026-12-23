@@ -1,18 +1,7 @@
-import {
-  BackSide,
-  BufferAttribute,
-  CylinderGeometry,
-  InstancedBufferAttribute,
-  InstancedBufferGeometry,
-  Mesh,
-  Points,
-  BufferGeometry,
-  Vector4,
-} from 'three';
-import type { Thermal } from '../sim/flow';
+import { BackSide, BufferAttribute, BufferGeometry, CylinderGeometry, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, Points, Vector4 } from 'three';
 import { damp, random } from '../sim/math';
-import type { IsOpen } from '../sim/flow';
-import { type AirKit, fxMaterial } from './airkit';
+import type { IsOpen, Thermal } from '../sim/flow';
+import { type AirKit, fxMaterial, ribbon, type Uniforms } from './airkit';
 import { LAYER, onLayer, type Piece, type RenderContext } from './contract';
 
 const STRANDS = 12;
@@ -26,23 +15,9 @@ uniform vec4 uColumn[THERMALS];
 uniform float uOpen[THERMALS];
 `;
 
-const strip = (segments: number): BufferAttribute => {
-  const uv = new Float32Array((segments + 1) * 6);
-  for (let i = 0; i <= segments; i++) uv.set([i / segments, -1, 0, i / segments, 1, 0], i * 6);
-  return new BufferAttribute(uv, 3);
-};
-
-const stripIndex = (segments: number): number[] => {
-  const index: number[] = [];
-  for (let i = 0; i < segments; i++) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
-  return index;
-};
-
 /** Helical streamers of light rising up each column, each a turn or so long, fading in and out as they climb. */
-function ribbons(kit: AirKit, count: number, uniforms: object): Mesh {
-  const geometry = new InstancedBufferGeometry();
-  geometry.setAttribute('position', strip(RIBBON_SEGMENTS));
-  geometry.setIndex(stripIndex(RIBBON_SEGMENTS));
+function ribbons(kit: AirKit, count: number, uniforms: Uniforms): Mesh {
+  const geometry = ribbon(RIBBON_SEGMENTS);
   const rand = random(11);
   const strand = new Float32Array(count * STRANDS * 4);
   for (let t = 0; t < count; t++)
@@ -51,7 +26,7 @@ function ribbons(kit: AirKit, count: number, uniforms: object): Mesh {
   geometry.instanceCount = count * STRANDS;
   const material = fxMaterial(kit, {
     defines: { THERMALS: count },
-    uniforms: uniforms as never,
+    uniforms,
     vertex: /* glsl */ `
       ${COLUMNS_GLSL}
       attribute vec4 aStrand;
@@ -106,10 +81,8 @@ function ribbons(kit: AirKit, count: number, uniforms: object): Mesh {
 }
 
 /** Slow rings of brighter air drifting up each column. They flare and widen around the craft as it climbs through. */
-function rings(kit: AirKit, count: number, uniforms: object): Mesh {
-  const geometry = new InstancedBufferGeometry();
-  geometry.setAttribute('position', strip(RING_SEGMENTS));
-  geometry.setIndex(stripIndex(RING_SEGMENTS));
+function rings(kit: AirKit, count: number, uniforms: Uniforms): Mesh {
+  const geometry = ribbon(RING_SEGMENTS);
   const rand = random(23);
   const ring = new Float32Array(count * RINGS * 4);
   for (let t = 0; t < count; t++) for (let r = 0; r < RINGS; r++) ring.set([t, (r + rand() * 0.8) / RINGS, rand(), rand()], (t * RINGS + r) * 4);
@@ -117,7 +90,7 @@ function rings(kit: AirKit, count: number, uniforms: object): Mesh {
   geometry.instanceCount = count * RINGS;
   const material = fxMaterial(kit, {
     defines: { THERMALS: count },
-    uniforms: uniforms as never,
+    uniforms,
     vertex: /* glsl */ `
       ${COLUMNS_GLSL}
       attribute vec4 aRing;
@@ -172,10 +145,11 @@ function rings(kit: AirKit, count: number, uniforms: object): Mesh {
 }
 
 /** The column itself: an analytic volume of pale warm air, readable as a luminous pillar from across the realm. */
-function columns(kit: AirKit, thermals: readonly Thermal[], uniforms: object): Mesh {
+function columns(kit: AirKit, thermals: readonly Thermal[], uniforms: Uniforms): Mesh {
   const base = new CylinderGeometry(1, 1, 1, 32, 1, false).translate(0, 0.5, 0);
-  const geometry = new InstancedBufferGeometry().copy(base as unknown as InstancedBufferGeometry);
-  base.dispose();
+  const geometry = new InstancedBufferGeometry();
+  geometry.setAttribute('position', base.getAttribute('position'));
+  geometry.setIndex(base.getIndex());
   const column = new Float32Array(thermals.length);
   thermals.forEach((_, i) => (column[i] = i));
   geometry.setAttribute('aColumn', new InstancedBufferAttribute(column, 1));
@@ -184,7 +158,7 @@ function columns(kit: AirKit, thermals: readonly Thermal[], uniforms: object): M
     side: BackSide,
     depthTest: false,
     defines: { THERMALS: thermals.length },
-    uniforms: uniforms as never,
+    uniforms,
     vertex: /* glsl */ `
       ${COLUMNS_GLSL}
       attribute float aColumn;
@@ -285,7 +259,7 @@ const NEAR_BOX = '44.0';
  * Seed fluff and bright dust carried up each column. Most of it rides a column; the rest is a dense cloud
  * wrapped round the camera that only shows where it stands inside warm air.
  */
-function fluff(kit: AirKit, count: number, perColumn: number, near: number, uniforms: object): Points {
+function fluff(kit: AirKit, count: number, perColumn: number, near: number, uniforms: Uniforms): Points {
   const geometry = new BufferGeometry();
   const rand = random(37);
   const total = count * perColumn + near;
@@ -299,7 +273,7 @@ function fluff(kit: AirKit, count: number, perColumn: number, near: number, unif
   geometry.setAttribute('aColumn', new BufferAttribute(column, 1));
   const material = fxMaterial(kit, {
     defines: { THERMALS: count, NEAR_BOX },
-    uniforms: uniforms as never,
+    uniforms,
     vertex: /* glsl */ `
       ${COLUMNS_GLSL}
       attribute float aColumn;

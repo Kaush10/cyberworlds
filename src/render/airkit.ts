@@ -1,5 +1,7 @@
 import {
+  BufferAttribute,
   CustomBlending,
+  InstancedBufferGeometry,
   DoubleSide,
   type IUniform,
   OneFactor,
@@ -14,6 +16,8 @@ import type { Shared } from './contract';
 /** Seconds of air time. It only moves with the frame's dt, so Photo Mode freezes every creature and mote. */
 export type Clock = { value: number };
 
+export type Uniforms = Record<string, IUniform>;
+
 export interface AirKit {
   shared: Shared;
   clock: Clock;
@@ -21,7 +25,7 @@ export interface AirKit {
   density: number;
 }
 
-const common = (kit: AirKit): Record<string, IUniform> => ({
+const common = (kit: AirKit): Uniforms => ({
   ...airUniforms(kit.shared),
   uClock: kit.clock,
   uAwaken: kit.shared.uAwaken,
@@ -92,7 +96,7 @@ const FRAGMENT = `${AIR_GLSL}\n${DEPTH_GLSL}\n${KIT_GLSL}\n${FRAGMENT_GLSL}`;
  */
 export function fxMaterial(
   kit: AirKit,
-  shaders: { vertex: string; fragment: string; uniforms?: Record<string, IUniform>; defines?: Record<string, number | string>; side?: Side; depthTest?: boolean },
+  shaders: { vertex: string; fragment: string; uniforms?: Uniforms; defines?: Record<string, number | string>; side?: Side; depthTest?: boolean },
 ): ShaderMaterial {
   return new ShaderMaterial({
     transparent: true,
@@ -112,7 +116,7 @@ export function fxMaterial(
 }
 
 /** Solid creatures: drawn with the opaque layer so the water mirrors them, and clipped like everything there. */
-export function solidMaterial(kit: AirKit, shaders: { vertex: string; fragment: string; uniforms?: Record<string, IUniform> }): ShaderMaterial {
+export function solidMaterial(kit: AirKit, shaders: { vertex: string; fragment: string; uniforms?: Uniforms }): ShaderMaterial {
   return new ShaderMaterial({
     side: DoubleSide,
     clipping: true,
@@ -135,3 +139,15 @@ mat3 creatureFrame(vec3 forward, float bank) {
   return mat3(rb, ub, -f);
 }
 `;
+
+/** A ribbon along x from 0 to 1, y from -1 to 1, ready to be instanced and bent in a vertex shader. */
+export function ribbon(segments: number): InstancedBufferGeometry {
+  const position = new Float32Array((segments + 1) * 6);
+  const index: number[] = [];
+  for (let i = 0; i <= segments; i++) position.set([i / segments, -1, 0, i / segments, 1, 0], i * 6);
+  for (let i = 0; i < segments; i++) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+  const geometry = new InstancedBufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(position, 3));
+  geometry.setIndex(index);
+  return geometry;
+}
