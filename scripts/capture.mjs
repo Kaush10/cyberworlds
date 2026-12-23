@@ -1,7 +1,7 @@
 // Photographs the built game at 2x for review. Usage: node scripts/capture.mjs <output folder> [name ...]
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { launch, ready, resumeFrom, watch } from './browser.mjs';
+import { launch, ready, resumeFrom, shut, watch } from './browser.mjs';
 import { serveDist } from './serve.mjs';
 
 const [folder = 'tmp/captures', ...only] = process.argv.slice(2);
@@ -146,9 +146,10 @@ const worker = async () => {
   }
 };
 await Promise.all([worker(), worker(), worker()]);
-await browser.close();
+await shut(browser);
 site.close();
 if (problems.length > 0) {
   console.error(problems.join('\n'));
   process.exit(1);
 }
+process.exit();

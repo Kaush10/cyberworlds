@@ -3,7 +3,7 @@
 //   npm run build && npm run verify
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { KeyPilot, launch, read, ready, resumeFrom, watch } from './browser.mjs';
+import { KeyPilot, launch, read, ready, resumeFrom, shut, watch } from './browser.mjs';
 import { serveDist } from './serve.mjs';
 
 const OUT = path.resolve('tmp', 'verify');
@@ -54,7 +54,7 @@ async function leg(name, options, play) {
   } catch (error) {
     check(`${name}: completed`, false, error.message.split('\n')[0]);
   } finally {
-    await browser.close();
+    await shut(browser);
   }
   check(`${name}: no console, page, shader or network errors`, problems.length === 0, problems.slice(0, 3).join(' | '));
 }
@@ -219,7 +219,7 @@ const unsupported = async () => {
   const page = await browser.newPage();
   await page.goto(site.url);
   check('no WebGL: shows a clear message', await page.getByText('WebGL 2').first().isVisible());
-  await browser.close();
+  await shut(browser);
 };
 
 /** Alone on the machine, without a frame cap, so the numbers describe the game and not the display. */
@@ -259,7 +259,7 @@ async function performanceReceipts() {
       await context.close();
     }
   } finally {
-    await browser.close();
+    await shut(browser);
   }
   check('performance: high at 2x holds 60 frames per second', receipts['high 1440x900@2x'].p95Ms < 16.6, `p95 ${receipts['high 1440x900@2x'].p95Ms} ms`);
 }

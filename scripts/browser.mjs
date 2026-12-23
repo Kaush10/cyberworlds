@@ -11,6 +11,9 @@ export const launch = (extra = []) =>
     args: [...platformArgs, '--mute-audio', '--enable-precise-memory-info', '--autoplay-policy=no-user-gesture-required', ...extra],
   });
 
+/** A busy machine can leave Chromium's goodbye unanswered. The process is killed on exit either way, so stop waiting. */
+export const shut = (browser) => Promise.race([browser.close(), new Promise((resolve) => setTimeout(resolve, 6000))]);
+
 /** Collects console errors, page errors, failed requests and HTTP errors. */
 export function watch(page, problems) {
   page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text().slice(0, 600)}`));
