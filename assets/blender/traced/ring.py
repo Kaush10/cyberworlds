@@ -154,15 +154,15 @@ def arch(g, a, M0):
     pts = []  # (outer, inner) outline pairs along the arch, legs included
     for k in range(4):
         t = 35.0 * k / 3
-        pts.append((base - tangent * 25.0 + radial * t, base - tangent * 17.0 + radial * t))
+        pts.append((base - tangent * 25.0 + radial * t, base - tangent * 13.0 + radial * t))
     n = 14
     for k in range(1, n):
         phi = math.pi * k / n
         pts.append((centre - tangent * 25.0 * math.cos(phi) + radial * 25.0 * math.sin(phi),
-                    centre - tangent * 17.0 * math.cos(phi) + radial * 17.0 * math.sin(phi)))
+                    centre - tangent * 13.0 * math.cos(phi) + radial * 13.0 * math.sin(phi)))
     for k in range(3, -1, -1):
         t = 35.0 * k / 3
-        pts.append((base + tangent * 25.0 + radial * t, base + tangent * 17.0 + radial * t))
+        pts.append((base + tangent * 25.0 + radial * t, base + tangent * 13.0 + radial * t))
     y0, y1 = HALF - 1.0, HALF + 8.0
     v, f = [], []
     for o, i in pts:
@@ -190,9 +190,9 @@ def arch(g, a, M0):
     Mb[:3, 0], Mb[:3, 1], Mb[:3, 2] = radial, tangent, (0, 1, 0)
     if np.linalg.det(Mb[:3, :3]) < 0:
         Mb[:3, 1] *= -1
-    Mb[:3, 3] = centre + radial * 21.0
-    cyl(g, "concrete", 5.0, 5.0, 11.0, 20, M0 @ Mb @ T(0, 0, y0))
-    cyl(g, "metal", 2.5, 2.5, 11.6, 14, M0 @ Mb @ T(0, 0, y0))
+    Mb[:3, 3] = centre + radial * 19.0
+    cyl(g, "concrete", 7.0, 7.0, 12.0, 24, M0 @ Mb @ T(0, 0, y0))
+    cyl(g, "metal", 3.5, 3.5, 12.6, 16, M0 @ Mb @ T(0, 0, y0))
 
 
 def foot(sx):
@@ -369,7 +369,7 @@ def main():
     for sx in (-1, 1):
         a_water = math.asin((FOOT_H - CZ) / R_IN)
         for k in range(12):
-            a = a_water + math.radians(1.4 + 2.5 * k)
+            a = a_water + math.radians(1.4 + 2.9 * k)
             arch("feet", a if sx > 0 else math.pi - a, M0)
     foot(1)
     foot(-1)

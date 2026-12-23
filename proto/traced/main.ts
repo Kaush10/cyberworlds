@@ -184,6 +184,8 @@ function glassMaterial(cy: number, rIn: number): ShaderMaterial {
           star *= smoothstep(0.42, 0.0, length(fract(g) - 0.5));
           field += vec3(0.85, 0.92, 1.0) * star * (i == 0 ? 3.0 : 1.4);
         }
+        // what is left of the field's glow, faint, so each blade's strip visibly fails to meet the next
+        field += vec3(0.010, 0.013, 0.02) * smoothstep(0.35, 0.8, fbm(sd * 5.0 + 3.0)) * (0.4 + rim);
         // the sun behind the glass: a green-white glow, and each blade's own flash
         float fwd = pow(max(dot(v, uSunDir), 0.0), 8.0);
         vec3 glow = vec3(0.16, 0.24, 0.19) * (0.03 + 0.35 * fwd) * (0.7 + 0.6 * seed);
@@ -193,8 +195,9 @@ function glassMaterial(cy: number, rIn: number): ShaderMaterial {
         vec3 s2 = vec3(s1.x * cb + s1.z * sb, s1.y, -s1.x * sb + s1.z * cb);
         float flash = pow(max(dot(v, s2), 0.0), 500.0) * 8.0;
         vec3 col = field + glow + vec3(0.85, 1.0, 0.9) * flash;
-        float F = pow(1.0 - abs(dot(n, v)), 5.0);
-        col = mix(col, airColour(reflect(v, n)) * 0.8, F * 0.7);
+        // a blade turned further off true catches more of the bright sky: the lens breaks into strips of tone
+        float F = pow(1.0 - abs(dot(n, v)), 5.0) + 0.05 + 0.22 * smoothstep(0.02, 0.075, abs(ang));
+        col = mix(col, airColour(reflect(v, n)) * 0.8, min(F, 1.0) * 0.7);
         col = mix(col, vec3(0.008), frame);
         col *= uExposure;
         col = air(col, vWorld);
@@ -558,7 +561,7 @@ async function main(): Promise<void> {
 
   // ---------------------------------------------------------------- the run
   // From 4 km north-north-west, low over the sea, to the Shards, along the basin lip to the east foot's ledge.
-  const slow: [number, number][] = [[600, -600], [900, -395], [1250, -230], [1460, -175]];
+  const slow: [number, number][] = [[600, -600], [900, -395], [1200, -260], [1400, -205]];
   const craft = { x: -1500, z: -3700, yaw: 0, speed: 0, yawRate: 0 };
   craft.yaw = Math.atan2(-(slow[0]![0] - craft.x), -(slow[0]![1] - craft.z));
   const keys = new Set<string>();
@@ -608,7 +611,7 @@ async function main(): Promise<void> {
     const close = Math.max(0, 1 - near / 900);
     const far = Math.min(1, Math.max(0, (near - 1500) / 2500));
     const wantPos = new Vector3(craft.x, 2.4 + sp * 2 + close * 4, craft.z).addScaledVector(fw, -(7 + sp * 6 + close * 6));
-    const wantLook = new Vector3(craft.x, 3.0 + 7 * far + 9 * close, craft.z).addScaledVector(fw, 30 + close * 40);
+    const wantLook = new Vector3(craft.x, 3.0 + 7 * far + 22 * close, craft.z).addScaledVector(fw, 30 + close * 40);
     if (first) {
       camPos.copy(wantPos);
       camLook.copy(wantLook);

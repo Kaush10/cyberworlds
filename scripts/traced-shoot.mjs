@@ -29,7 +29,7 @@ const [width, height] = values.size.split('x').map(Number);
 // The run, as a player steers it: waypoints in engine metres (x east, z south), reached by holding W and tapping
 // A or D. It starts 4 km north-north-west, low over the sea, with the whole ring in view, runs fast across open
 // water to the Shards, then along the basin lip to the east foot's observing ledge. No cut, no loading.
-const ROUTE = [[600, -600], [900, -395], [1250, -230], [1460, -175]];
+const ROUTE = [[600, -600], [900, -395], [1200, -260], [1400, -205]];
 // The plan's views, from fixed eyes: [name, eye, look, fov, craft x, z, yaw].
 const KEYS = [
   ['k1-far', [-1500, 30, -3700], [80, 700, 0], 52, -1480, -3660, Math.PI * 0.9],
