@@ -227,7 +227,7 @@ function glassMaterial(cy: number, rIn: number): ShaderMaterial {
         float flash = spec * (0.8 * exp(-along / (20.0 + 70.0 * seed)) + 2.4 * exp(-along / 3.0));
         vec3 col = field + glow + vec3(0.92, 1.0, 0.86) * flash;
         // the faces give back only a little dark green of the sky: the lens stays the darkest thing against it
-        float F = pow(1.0 - abs(dot(n, v)), 5.0) * 0.35 + 0.008 + 0.025 * smoothstep(0.02, 0.075, abs(ang));
+        float F = pow(1.0 - abs(dot(n, v)), 5.0) * 0.16 + 0.008 + 0.025 * smoothstep(0.02, 0.075, abs(ang));
         col = mix(col, airColour(reflect(v, n)) * vec3(0.45, 0.62, 0.55), min(F, 1.0));
         col = mix(col, vec3(0.004), frame);
         col *= uExposure;
