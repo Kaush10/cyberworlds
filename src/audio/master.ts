@@ -1,14 +1,20 @@
 import { createReverb } from './reverb';
 
 /**
- * Groups → scene filters → glue compressor → limiter → soft ceiling → volume.
- * The ceiling curve tops out at 0.88 (about -1.1 dBFS), so nothing past it can clip.
+ * Groups → scene filters → limiter → soft ceiling → volume. There is no glue compressor: the browser's
+ * compressor adds its own makeup gain, and a calm score wants its dynamics, not a louder floor.
+ * The ceiling curve tops out at 0.8 (about -1.9 dBFS), so even the peaks between samples stay under -1.5 dBTP.
  */
+/** A group's dry path and its send into the shared hall, scaled together so a group can be faded whole. */
+export interface Group {
+  dry: GainNode;
+  send: GainNode;
+}
+
 export interface Master {
-  music: GainNode;
-  foley: GainNode;
-  cues: GainNode;
-  reverbIn: GainNode;
+  music: Group;
+  foley: Group;
+  cues: Group;
   reverbReturn: GainNode;
   highpass: BiquadFilterNode;
   lowpass: BiquadFilterNode;
@@ -16,33 +22,36 @@ export interface Master {
 }
 
 export function createMaster(ctx: BaseAudioContext, destination: AudioNode, seed: number): Master {
-  const sum = ctx.createGain();
-  const music = ctx.createGain();
-  const foley = ctx.createGain();
-  const cues = new GainNode(ctx, { gain: 0.8 });
+  // Sets the whole score near -18 LUFS integrated, measured by scripts/listen.mjs.
+  const sum = new GainNode(ctx, { gain: 1.2 });
   const reverb = createReverb(ctx, seed);
   const reverbReturn = ctx.createGain();
-  for (const group of [music, foley, cues]) group.connect(sum);
   reverb.output.connect(reverbReturn).connect(sum);
+  const group = (): Group => {
+    const dry = ctx.createGain();
+    const send = ctx.createGain();
+    dry.connect(sum);
+    send.connect(reverb.input);
+    return { dry, send };
+  };
+  const [music, foley, cues] = [group(), group(), group()] as const;
 
   const highpass = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 20, Q: 0.5 });
   const lowpass = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 20000, Q: 0.5 });
-  const glue = new DynamicsCompressorNode(ctx, { threshold: -20, knee: 12, ratio: 2.2, attack: 0.04, release: 0.4 });
-  const makeup = new GainNode(ctx, { gain: 1.25 });
-  const limiter = new DynamicsCompressorNode(ctx, { threshold: -4, knee: 0, ratio: 20, attack: 0.002, release: 0.15 });
+  const limiter = new DynamicsCompressorNode(ctx, { threshold: -5, knee: 0, ratio: 20, attack: 0.002, release: 0.2 });
   const ceiling = new WaveShaperNode(ctx, { curve: ceilingCurve() });
   const volume = ctx.createGain();
-  sum.connect(highpass).connect(lowpass).connect(glue).connect(makeup).connect(limiter).connect(ceiling).connect(volume);
+  sum.connect(highpass).connect(lowpass).connect(limiter).connect(ceiling).connect(volume);
   volume.connect(destination);
 
-  return { music, foley, cues, reverbIn: reverb.input, reverbReturn, highpass, lowpass, volume };
+  return { music, foley, cues, reverbReturn, highpass, lowpass, volume };
 }
 
 function ceilingCurve(): Float32Array<ArrayBuffer> {
   const size = 4096;
   const curve = new Float32Array(size);
-  const knee = 0.6;
-  const room = 0.28;
+  const knee = 0.55;
+  const room = 0.25;
   for (let i = 0; i < size; i++) {
     const x = (i / (size - 1)) * 2 - 1;
     const m = Math.abs(x);
