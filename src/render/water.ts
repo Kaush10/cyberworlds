@@ -5,7 +5,6 @@ import {
   HalfFloatType,
   LinearFilter,
   LinearMipmapLinearFilter,
-  Matrix4,
   Mesh,
   OrthographicCamera,
   PerspectiveCamera,
@@ -14,20 +13,20 @@ import {
   RGBAFormat,
   Scene,
   ShaderMaterial,
-  Plane,
   Vector2,
-  Vector3,
   Vector4,
   WebGLRenderTarget,
 } from 'three';
+import type { RealmDefinition } from '../realms/types';
 import type { Stream } from '../sim/flow';
 import { hash2, random } from '../sim/math';
 import { AIR_GLSL, airUniforms, DEPTH_GLSL } from './atmosphere';
 import { CLOUDS_GLSL, cloudUniforms } from './clouds';
 import { LAYER, onLayer, type Piece, type RenderContext } from './contract';
-import { createWake, type Wake } from './wake';
+import { createMirror } from './mirror';
+import { createWake, WAKE_HEIGHT_GLSL, WAKE_SPEED, type Wake } from './wake';
 import { NOISE_GLSL, RIPPLE_FRAGMENT, SEA_MAPS_GLSL, STREAMS_GLSL, WAVES_GLSL } from './water-glsl';
-import { bakeSeaMaps, setWavePhases, waveUniforms } from './waves';
+import { bakeSeaMaps, sampleSeaMaps, type SeaMaps, seaMapTexture, setWavePhases, waveUniforms } from './waves';
 
 export interface Water extends Piece {
   /** Draws the mirrored scene. Called by the stage after the opaque pass, with only the opaque layer visible. */
@@ -39,6 +38,8 @@ export interface Water extends Piece {
 /** Furthest ring of the sea mesh, inside the camera's far plane. */
 const REACH = 8600;
 const RIPPLE_SIZE = 256;
+/** Metres from the craft's centre forward to where the bow cuts the water. */
+const BOW = 2.4;
 const RIPPLE_WAVES = 24;
 /** The fine ripple tile is animated as if it were this many metres across. */
 const RIPPLE_METRES = 4;
@@ -97,7 +98,10 @@ function rippleSpectrum(heading: number) {
   return { waves, omega, variance };
 }
 
-/** Lacy foam: bubble walls at two scales, plus a soft noise for breaking up coverage. Tiles seamlessly. */
+/**
+ * Lacy foam: equalised clumps, a soft noise for breaking up coverage, wide bubble walls, and in alpha the distance to the
+ * nearest wall of a finer bubble net, which thresholds cleanly at any wall width. Tiles seamlessly.
+ */
 function bakeLace(size: number): DataTexture {
   const rand = random(5);
   const layer = (cells: number) => {
@@ -122,6 +126,7 @@ function bakeLace(size: number): DataTexture {
   };
   const big = layer(9);
   const small = layer(23);
+  const bubbles = layer(14);
   const noise = (u: number, v: number, period: number) => {
     const x = u * period;
     const y = v * period;
@@ -146,7 +151,7 @@ function bakeLace(size: number): DataTexture {
       clumps[k] = 0.45 * grain + 0.35 * Math.exp(-big(u, v) * 4) + 0.2 * Math.exp(-small(u, v) * 5) + 0.25 * soft;
       data[k * 4 + 1] = soft * 255;
       data[k * 4 + 2] = Math.exp(-big(u, v) * 11) * 255;
-      data[k * 4 + 3] = 255;
+      data[k * 4 + 3] = Math.min(bubbles(u, v) * 1.6, 1) * 255;
     }
   }
   // Equalised, so a foam coverage of c turns exactly a fraction c of the water white.
@@ -178,15 +183,41 @@ function streamSegments(streams: readonly Stream[]) {
   return segments;
 }
 
+/**
+ * Bakes the sea maps on a worker while the page compiles its shaders. `now` waits for nobody: if the worker has not
+ * answered by the first frame that needs the maps, they are baked here instead.
+ */
+function bakeOffThread(realm: RealmDefinition, done: (maps: SeaMaps) => void) {
+  let finished = false;
+  const finish = (maps: SeaMaps) => {
+    finished = true;
+    worker.terminate();
+    done(maps);
+  };
+  const worker = new Worker(new URL('./sea-maps.worker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = ({ data }: MessageEvent<SeaMaps>) => {
+    // Bounds cross as plain objects.
+    for (const map of [data.far, data.near]) map.bounds = new Vector4().copy(map.bounds);
+    finish(data);
+  };
+  worker.postMessage(realm.id);
+  return {
+    now() {
+      if (!finished) finish(bakeSeaMaps(realm.sea, realm.ground));
+    },
+    cancel: () => worker.terminate(),
+  };
+}
+
 const VERTEX = /* glsl */ `
 uniform vec2 uCentre;
 uniform float uSpacing;
-uniform sampler2D uWake;
 uniform vec3 uWakeOrigin;
 varying vec3 vWorld;
 varying vec2 vRest;
 ${SEA_MAPS_GLSL}
 ${WAVES_GLSL}
+${WAKE_HEIGHT_GLSL}
 void main() {
   vec2 local = position.xz;
   vec2 rest = uCentre + local;
@@ -194,7 +225,7 @@ void main() {
   // Like \`Sea.height\`, the swell is read where the surface ends up, not where it started.
   offset *= seaMaps(rest + offset.xz * seaMaps(rest).x).x;
   vec2 wakeUv = (rest - uWakeOrigin.xy) / uWakeOrigin.z + 0.5;
-  if (all(greaterThan(wakeUv, vec2(0.0))) && all(lessThan(wakeUv, vec2(1.0)))) offset.y += textureLod(uWake, wakeUv, 0.0).z;
+  if (all(greaterThan(wakeUv, vec2(0.0))) && all(lessThan(wakeUv, vec2(1.0)))) offset.y += wakeHeight(wakeUv);
   vWorld = vec3(rest.x, 0.0, rest.y) + offset;
   vRest = rest;
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
@@ -214,6 +245,9 @@ uniform sampler2D uRipple;
 uniform sampler2D uLace;
 uniform sampler2D uWake;
 uniform vec3 uWakeOrigin;
+uniform vec3 uCraftPos;
+uniform vec3 uCraftVel;
+uniform float uSkim;
 uniform sampler2D uReflection;
 uniform mat4 uReflectMatrix;
 varying vec3 vWorld;
@@ -250,6 +284,40 @@ float caustics(vec2 p) {
   return min(a, b) * 3.0;
 }
 
+/**
+ * Sea lace: a net of bubble walls at two scales. Dense foam fattens the walls until only pores of water remain,
+ * thin foam leaves bare threads. Where the cells are too small to see it settles to the share of white it would show.
+ */
+float lacework(vec2 p, float density, float footprint) {
+  vec2 q = p + (vec2(vnoise(p * 0.8), vnoise(p * 0.8 + 17.0)) - 0.5) * 0.7;
+  float a = texture(uLace, q * 0.27).a;
+  float b = texture(uLace, mat2(0.8, 0.6, -0.6, 0.8) * q * 0.63 + 0.37).a;
+  float clump = texture(uLace, q * 0.08).r;
+  float walls = min(a, b * 1.25);
+  // Walls thick in one place and hair-thin in the next, and open water where the foam is thin.
+  float width = mix(0.02, 0.4, density) * (0.5 + clump);
+  float soft = 0.035 + fwidth(walls) * 0.75;
+  float net = (1.0 - smoothstep(width - soft, width + soft, walls)) * smoothstep(0.0, 0.3, clump - (1.0 - density) * 0.85);
+  return mix(net, density * density * 0.8, smoothstep(0.04, 0.2, footprint));
+}
+
+/** The bow wave peeling off either side of the hull: a crisp bright V that frays into lace a few lengths astern. */
+float bowWave(vec2 p) {
+  vec2 vel = uCraftVel.xz;
+  float speed = length(vel);
+  if (speed < 3.0 || uSkim <= 0.0) return 0.0;
+  vec2 ahead = vel / speed;
+  vec2 rel = p - uCraftPos.xz;
+  float behind = BOW - dot(rel, ahead);
+  float side = abs(ahead.x * rel.y - ahead.y * rel.x);
+  float sine = clamp(WAKE_SPEED / speed, 0.3, 0.9);
+  float arm = side - 0.3 - max(behind, 0.0) * sine / sqrt(1.0 - sine * sine);
+  float width = 0.1 + 0.035 * max(behind, 0.0);
+  // Sharp on the outside where the crest breaks, feathered inside where it spills down the back.
+  float line = exp(-arm * arm / (width * width * (arm > 0.0 ? 0.5 : 4.0)));
+  return line * smoothstep(-0.6, 0.4, behind) * exp(-max(behind, 0.0) / 9.0) * smoothstep(4.0, 16.0, speed) * uSkim;
+}
+
 void main() {
   vec3 toSurface = vWorld - cameraPosition;
   float dist = length(toSurface);
@@ -276,15 +344,20 @@ void main() {
     float drift = stream.along - uTime * stream.push * 0.45;
     float lines = stream.across * 0.32 + (vnoise(vec2(stream.across * 0.09, drift * 0.012)) - 0.5) * 3.0;
     float streak = smoothstep(0.2, 0.75, vnoise(vec2(stream.across * 0.45, drift * 0.022)));
-    float resolve = 1.0 - smoothstep(0.2, 0.9, footprint);
+    // The combed strands are 0.4 m apart, and the mirror magnifies every wobble of them: they must be gone well before a
+    // pixel spans half of that, or reflections break into hatching. The ribbons last longer.
+    float resolve = 1.0 - smoothstep(0.025, 0.08, footprint);
+    float broad = 1.0 - smoothstep(0.5, 1.6, footprint);
     vec2 across = vec2(-stream.dir.y, stream.dir.x);
     float band = smoothstep(0.15, 0.85, sin(lines * 6.2831853) * 0.5 + 0.5) * streak;
     vec2 q = vec2(stream.across * 2.4, drift * 0.22);
     float combed = vnoise(q + vec2(0.3, 0.0)) - vnoise(q - vec2(0.3, 0.0));
-    slope += across * (sin(lines * 6.2831853) * 0.06 * streak + combed * 0.35 * band) * stream.strength * resolve;
-    variance += (1.0 - resolve) * 0.002 * stream.strength;
-    float thread = texture(uLace, vec2(stream.across * 0.09, drift * 0.011)).r;
-    threads = smoothstep(0.955, 0.995, thread) * streak * stream.strength * 0.45 * resolve;
+    slope += across * (sin(lines * 6.2831853) * 0.06 * streak * broad + combed * 0.25 * band * resolve) * stream.strength;
+    variance += ((1.0 - resolve) * 0.002 + (1.0 - broad) * 0.0008) * stream.strength;
+    // Foam threads a few centimetres wide: softened by the pixel's own span and gone before they thin to dotted lines.
+    float thread = texture(uLace, vec2(stream.across * 0.06, drift * 0.011)).r;
+    float edge = 0.02 + fwidth(thread);
+    threads = smoothstep(0.975 - edge, 0.975 + edge, thread) * streak * stream.strength * 0.45 * (1.0 - smoothstep(0.04, 0.15, footprint));
     wind *= 1.0 - 0.85 * stream.strength;
   }
 
@@ -295,7 +368,12 @@ void main() {
   slope += wake.xy;
 
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
-  float a2 = clamp(2.0 * variance + 0.0005 + footprint * 0.0003, 0.0005, 0.4);
+  // A normal that swings across a pixel widens the lobe by as much: a crest thinner than a pixel then glints as one soft
+  // streak instead of a dotted line, and the mirror blurs it instead of combing it.
+  vec3 dNx = dFdx(N);
+  vec3 dNy = dFdy(N);
+  float swing = min(0.5 * (dot(dNx, dNx) + dot(dNy, dNy)), 0.2);
+  float a2 = clamp(2.0 * variance + 0.0005 + footprint * 0.0003 + swing, 0.0005, 0.4);
   float NoV = max(dot(N, -V), 0.02);
   float fresnel = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
 
@@ -306,7 +384,11 @@ void main() {
 #ifdef PLANAR
   vec4 clip = uReflectMatrix * vec4(vWorld + R * (30.0 + dist * 0.4), 1.0);
   vec2 ruv = clip.xy / clip.w;
-  float lod = log2(1.0 + sqrt(a2) * 60.0);
+  // Where the surface bends sharply, neighbouring pixels look up texels far apart and hard edges in the mirror break
+  // into dotted combs: filter over the span once it passes two texels, never sooner, so calm water stays crisp.
+  vec2 size = vec2(textureSize(uReflection, 0));
+  float span = sqrt(length(dFdx(ruv) * size) * length(dFdy(ruv) * size));
+  float lod = max(log2(1.0 + sqrt(a2) * 60.0), log2(max(span, 1.0)) - 1.0);
   float smear = sqrt(a2) * 0.05;
   vec3 mirrored = textureLod(uReflection, ruv, lod).rgb * 0.5
     + textureLod(uReflection, ruv + vec2(0.0, smear), lod).rgb * 0.25
@@ -377,12 +459,27 @@ void main() {
   float swash = smoothstep(0.0, 0.05, roll) * (1.0 - smoothstep(0.05, 0.45, roll)) * (1.0 - smoothstep(2.0, 16.0, offshore)) * 0.5;
   float contact = (1.0 - smoothstep(0.05, 0.9, column0)) * 0.5;
   float caps = smoothstep(0.84, 0.7, wave.jacobian) * open * open * (1.0 - smoothstep(0.5, 4.0, footprint)) * 0.7;
-  float coverage = max(max(shore, swash), contact) + caps + wake.w * wake.w * 0.75;
+  float coverage = max(max(shore, swash), contact) + caps;
   float pattern = mix(fine.r, lace.r, 0.35);
   float foam = smoothstep(1.0 - coverage, 1.2 - coverage, pattern) * mix(0.6, 1.0, min(coverage, 1.0));
   foam = max(mix(foam, coverage * 0.6, smoothstep(0.2, 2.0, footprint)), threads);
   vec3 foamLight = uSunColor * (0.35 + 0.65 * NoL) * 0.55 + (uZenith + uMid + uHorizon) * 0.42;
-  color = mix(color, vec3(0.9, 0.93, 0.92) * foamLight, clamp(foam, 0.0, 1.0) * 0.92);
+  vec3 white = vec3(0.9, 0.93, 0.92) * foamLight;
+
+  // The wake: milky aerated water under the lace, the lace itself thinning into threads astern, fresh froth at the hull.
+  float froth = max(wake.w, bowWave(vRest));
+  float aerated = wake.z;
+  if (aerated + froth > 0.01) {
+    vec3 milk = mix(uWaterShallow * light * 1.5, white, 0.35);
+    color = mix(color, milk, smoothstep(0.0, 0.9, aerated) * 0.5);
+    float density = clamp(froth * 0.95 + aerated * aerated * 0.5, 0.0, 1.0);
+    // Old foam tears: the net survives only along the streaks the hull combed into the track.
+    float tear = smoothstep(0.15, 0.55, aerated + froth * 0.6 + (fine.g - 0.5) * 0.5);
+    float net = lacework(vRest, density, footprint) * tear;
+    vec3 tone = mix(mix(white, milk, 0.45), white * 1.08, smoothstep(0.2, 0.9, froth));
+    color = mix(color, tone, net * mix(0.7, 0.97, froth));
+  }
+  color = mix(color, white, clamp(foam, 0.0, 1.0) * 0.92);
 
   // The resonance pulse runs out across the water as a ring of light.
   if (uPulse.w >= 0.0) {
@@ -398,7 +495,6 @@ void main() {
 }
 `;
 
-const UP = new Vector3(0, 1, 0);
 const RIPPLE_VERTEX = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
 export function createWater(ctx: RenderContext): Water {
@@ -406,7 +502,7 @@ export function createWater(ctx: RenderContext): Water {
   const sea = game.sea;
   const planar = profile.reflection > 0;
 
-  const maps = bakeSeaMaps(realm.sea, realm.ground);
+  let maps: SeaMaps | null = null;
   const waves = waveUniforms(sea);
   const spectrum = rippleSpectrum(realm.sea.waves[0]?.heading ?? 0);
   const segments = streamSegments(realm.streams);
@@ -436,13 +532,15 @@ export function createWater(ctx: RenderContext): Water {
   const rippleScene = new Scene().add(rippleQuad);
   const rippleCamera = new OrthographicCamera();
 
+  // Antialiased: a stair-stepped edge in the mirror, stretched by the waves, reads as a comb on the water.
   const reflection = new WebGLRenderTarget(1, 1, {
     type: HalfFloatType,
+    samples: Math.min(profile.msaa, 4),
     minFilter: LinearMipmapLinearFilter,
     magFilter: LinearFilter,
     generateMipmaps: true,
   });
-  const reflectMatrix = new Matrix4();
+  const mirror = createMirror(ctx, (x, z) => !maps || sampleSeaMaps(maps, 1, x, z) < 0.1);
   const wake = createWake(ctx);
   const lace = bakeLace(256);
 
@@ -452,6 +550,8 @@ export function createWater(ctx: RenderContext): Water {
       WAVES: sea.terms.length,
       STREAM_SEGMENTS: segments.length,
       RIPPLE_VARIANCE: spectrum.variance.toFixed(6),
+      WAKE_SPEED: WAKE_SPEED.toFixed(1),
+      BOW: BOW.toFixed(2),
       ...(planar ? { PLANAR: '' } : {}),
     },
     uniforms: {
@@ -468,61 +568,39 @@ export function createWater(ctx: RenderContext): Water {
       uSceneColor: shared.uSceneColor,
       uSceneDepth: shared.uSceneDepth,
       uClip: shared.uClip,
-      uSeaNear: { value: maps.near.texture },
-      uSeaFar: { value: maps.far.texture },
-      uSeaNearBounds: { value: maps.near.bounds },
-      uSeaFarBounds: { value: maps.far.bounds },
+      uSeaNear: { value: null },
+      uSeaFar: { value: null },
+      uSeaNearBounds: { value: new Vector4() },
+      uSeaFarBounds: { value: new Vector4() },
       uStreamSeg: { value: segments.map((s) => s.seg) },
       uStreamInfo: { value: segments.map((s) => s.info) },
       uRipple: { value: ripples.texture },
       uLace: { value: lace },
       uWake: { value: wake.texture },
+      uWakeState: wake.state,
+      uCraftPos: shared.uCraftPos,
+      uCraftVel: shared.uCraftVel,
+      uSkim: shared.uSkim,
       uWakeOrigin: { value: wake.origin },
       uReflection: { value: reflection.texture },
-      uReflectMatrix: { value: reflectMatrix },
+      uReflectMatrix: { value: mirror.matrix },
       uCentre: { value: new Vector2() },
       uSpacing: { value: (2 * Math.PI) / segmentsTheta },
     },
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
   });
+  const finishBake = bakeOffThread(realm, (baked) => {
+    maps = baked;
+    const u = material.uniforms;
+    u.uSeaNear!.value = seaMapTexture(baked.near);
+    u.uSeaFar!.value = seaMapTexture(baked.far);
+    u.uSeaNearBounds!.value = baked.near.bounds;
+    u.uSeaFarBounds!.value = baked.far.bounds;
+  });
   const surface = onLayer(new Mesh(radialMesh(segmentsTheta), material), LAYER.sea);
   surface.frustumCulled = false;
   ctx.scene.add(surface);
-
-  const mirror = new PerspectiveCamera();
-  const eye = new Vector3();
-  const ahead = new Vector3();
-  const waterline = new Plane();
-  const plane = new Vector4();
-  const corner = new Vector4();
-  const bias = new Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
-
-  /** Mirrors the camera in the still waterline, then tilts its near plane onto the water so nothing below it is drawn. */
-  const placeMirror = (camera: PerspectiveCamera) => {
-    eye.setFromMatrixPosition(camera.matrixWorld);
-    ahead.set(0, 0, -1).transformDirection(camera.matrixWorld).add(eye);
-    mirror.position.set(eye.x, -eye.y, eye.z);
-    mirror.up.set(0, 1, 0).transformDirection(camera.matrixWorld);
-    mirror.up.y = -mirror.up.y;
-    mirror.lookAt(ahead.x, -ahead.y, ahead.z);
-    mirror.updateMatrixWorld();
-    mirror.projectionMatrix.copy(camera.projectionMatrix);
-    reflectMatrix.multiplyMatrices(bias, mirror.projectionMatrix).multiply(mirror.matrixWorldInverse);
-
-    // Lengyel's oblique near plane, with the water plane y = 0 taken into the mirror's view space.
-    waterline.set(UP, 0).applyMatrix4(mirror.matrixWorldInverse);
-    plane.set(waterline.normal.x, waterline.normal.y, waterline.normal.z, waterline.constant);
-    const p = mirror.projectionMatrix.elements;
-    corner.set((Math.sign(plane.x) + p[8]!) / p[0]!, (Math.sign(plane.y) + p[9]!) / p[5]!, -1, (1 + p[10]!) / p[14]!);
-    plane.multiplyScalar(2 / plane.dot(corner));
-    p[2] = plane.x;
-    p[6] = plane.y;
-    p[10] = plane.z + 1 - 0.003;
-    p[14] = plane.w;
-    mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert();
-    mirror.layers.mask = camera.layers.mask;
-  };
 
   return {
     wake,
@@ -531,12 +609,10 @@ export function createWater(ctx: RenderContext): Water {
       const w = Math.max(1, Math.round(shared.uResolution.value.x * profile.reflection));
       const h = Math.max(1, Math.round(shared.uResolution.value.y * profile.reflection));
       if (reflection.width !== w || reflection.height !== h) reflection.setSize(w, h);
-      placeMirror(camera);
-      renderer.shadowMap.needsUpdate = false;
-      renderer.setRenderTarget(reflection);
-      renderer.render(ctx.scene, mirror);
+      mirror.render(camera, reflection);
     },
     update(frame) {
+      finishBake.now();
       setWavePhases(sea, frame.time, waves.uWavePhase.value);
       const phases = rippleMaterial.uniforms.uRipplePhase!.value as Float32Array;
       for (let i = 0; i < phases.length; i++) phases[i] = (spectrum.omega[i]! * frame.time) % (Math.PI * 2);
@@ -559,9 +635,11 @@ export function createWater(ctx: RenderContext): Water {
       rippleQuad.geometry.dispose();
       ripples.dispose();
       reflection.dispose();
+      mirror.dispose();
       lace.dispose();
-      maps.near.texture.dispose();
-      maps.far.texture.dispose();
+      finishBake.cancel();
+      material.uniforms.uSeaNear!.value?.dispose();
+      material.uniforms.uSeaFar!.value?.dispose();
       surface.removeFromParent();
     },
   };
