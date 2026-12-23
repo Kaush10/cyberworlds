@@ -21,22 +21,8 @@ cw.reset(seed=17)
 rng = random.Random(17)
 
 
-def blob(center, radii, mat="verdigris", nu=12, nv=7, flat=0.45, jitter=0.07, lean=(0.0, 0.0), name="clump"):
-    """A painterly foliage clump: a squashed, jittered ellipsoid with a flatter underside."""
-    rx, ry, rz = radii
-    verts = [(0, 0, -rz * flat)]
-    for j in range(1, nv):
-        v = math.pi * j / nv
-        z = -math.cos(v)
-        k = flat if z < 0 else 1.0
-        for i in range(nu):
-            u = TAU * i / nu + (0.5 * TAU / nu if j % 2 else 0.0)
-            n = 1.0 + rng.uniform(-jitter, jitter)
-            verts.append((rx * math.sin(v) * math.cos(u) * n, ry * math.sin(v) * math.sin(u) * n, rz * z * k * n))
-    verts.append((0, 0, rz))
-    faces = []
-    for i in range(nu):
-        faces.append((0, 1 + (i + 1) % nu, 1 + i))
+def _sphere_faces(nu, nv):
+    faces = [(0, 1 + (i + 1) % nu, 1 + i) for i in range(nu)]
     for j in range(nv - 2):
         a, b = 1 + j * nu, 1 + (j + 1) * nu
         for i in range(nu):
@@ -45,10 +31,39 @@ def blob(center, radii, mat="verdigris", nu=12, nv=7, flat=0.45, jitter=0.07, le
                 faces += [(a + i, a + i2, b + i), (a + i2, b + i2, b + i)]
             else:
                 faces += [(a + i, a + i2, b + i2), (a + i, b + i2, b + i)]
-    top, last = len(verts) - 1, 1 + (nv - 2) * nu
-    for i in range(nu):
-        faces.append((last + i, last + (i + 1) % nu, top))
-    obj = cw.mesh(verts, faces, mat, name)
+    top, last = 1 + (nv - 1) * nu, 1 + (nv - 2) * nu
+    faces += [(last + i, last + (i + 1) % nu, top) for i in range(nu)]
+    return faces
+
+
+def puff(center, radii, seed, lumps=8, nu=18, nv=10, flat=0.42, lean=(0.0, 0.0), name="clump"):
+    """A sculpted foliage clump: a cloud of rounded lobes over a flat, shadowed underside."""
+    r = random.Random(seed)
+    lobes = []
+    for _ in range(lumps):
+        az, el = r.uniform(0, TAU), r.uniform(-0.05, 1.3)
+        lobes.append((Vector((math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el))), r.uniform(0.2, 0.42)))
+    rx, ry, rz = radii
+
+    def point(n):
+        k = 1.0
+        for d, a in lobes:
+            t = max(0.0, (n.dot(d) - 0.66) / 0.34)
+            k += a * t * t * (3 - 2 * t)
+        x, y, z = n.x * k, n.y * k, n.z * k
+        if z < 0:
+            z *= flat
+            x, y = x * (1 + 0.12 * z), y * (1 + 0.12 * z)
+        return (rx * x, ry * y, rz * z)
+
+    verts = [point(Vector((0, 0, -1)))]
+    for j in range(1, nv):
+        v = math.pi * j / nv
+        for i in range(nu):
+            u = TAU * i / nu + (0.5 * TAU / nu if j % 2 else 0.0)
+            verts.append(point(Vector((math.sin(v) * math.cos(u), math.sin(v) * math.sin(u), -math.cos(v)))))
+    verts.append(point(Vector((0, 0, 1))))
+    obj = cw.mesh(verts, _sphere_faces(nu, nv), "verdigris", name)
     shear = Matrix(((1, 0, lean[0], 0), (0, 1, lean[1], 0), (0, 0, 1, 0), (0, 0, 0, 1)))
     obj.data.transform(Matrix.Translation(center) @ shear)
     return obj
@@ -68,51 +83,87 @@ def bezier(p0, p1, p2, p3, n=7):
     return pts
 
 
+def heading(az, el):
+    return Vector((math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)))
+
+
+def grow(r, base, direction, length, radius, depth, spread, rise, wind, limbs, tips):
+    """One bough and, below `depth`, its children. The bough bows up at the end and leans leeward."""
+    d = Vector(direction).normalized()
+    end = Vector(base) + d * length + Vector((wind * length, 0, 0))
+    bend = Vector(base) + d * length * 0.45 + Vector((0, 0, -0.12 * length * (1 - abs(d.z))))
+    limbs.append(limb(bezier(tuple(base), tuple(bend), tuple(bend.lerp(end, 0.5) + Vector((0, 0, 0.1 * length))), tuple(end), 6),
+                      radius, radius * 0.6, 6 if radius > 0.2 else 5))
+    if depth == 0:
+        tips.append((end, d, length))
+        return
+    count = 2 if depth == 1 else 3
+    az0 = math.atan2(d.y, d.x)
+    for k in range(count):
+        az = az0 + (k - (count - 1) / 2) * spread + r.uniform(-0.25, 0.25)
+        el = rise + r.uniform(-0.12, 0.12)
+        grow(r, end, heading(az, el), length * r.uniform(0.6, 0.75), radius * 0.62, depth - 1, spread * 0.85, rise * 0.8, wind, limbs, tips)
+
+
 # ---------------------------------------------------------------- trees
 
 
 def tree_a():
-    """Umbrella pine bent by the sea wind: a leaning, forking trunk under a flat layered crown."""
-    parts = [limb(bezier((0, 0, -0.6), (0.2, 0, 4.0), (1.2, 0.2, 7.5), (3.4, 0.3, 10.6), 8), 0.62, 0.3, 7)]
-    forks = [((3.4, 0.3, 10.6), (6.4, 1.4, 12.0), (7.6, 1.8, 12.6)), ((2.6, 0.2, 9.6), (1.0, -2.2, 11.6), (0.2, -3.0, 12.4)),
-             ((3.0, 0.3, 10.2), (3.6, 3.0, 11.8), (3.4, 3.8, 12.7)), ((3.4, 0.3, 10.6), (4.6, -1.6, 12.2), (5.2, -2.4, 13.0))]
-    for a, b, c in forks:
-        parts.append(limb(bezier(a, b, b, c, 5), 0.3, 0.12, 5))
-    crown = [((3.6, 0.2, 13.6), (4.6, 4.2, 1.5)), ((7.4, 1.6, 13.2), (3.0, 2.8, 1.2)), ((0.6, -2.6, 13.0), (3.0, 2.6, 1.2)),
-             ((3.6, 3.6, 13.1), (2.8, 2.4, 1.1)), ((5.4, -2.4, 13.6), (3.0, 2.6, 1.2)), ((2.2, 0.6, 14.4), (3.0, 2.8, 1.0)),
-             ((5.8, 0.6, 14.6), (2.8, 2.6, 1.0)), ((-0.6, 0.6, 12.6), (2.2, 2.0, 0.9)), ((8.8, -0.4, 12.5), (2.0, 1.8, 0.8)),
-             ((4.2, 1.4, 15.2), (2.0, 1.8, 0.7)), ((1.0, -1.0, 14.2), (1.6, 1.5, 0.6))]
-    for c, r in crown:
-        parts.append(blob(c, r, nu=16, nv=8, flat=0.4, jitter=0.05, lean=(0.08, 0.0)))
+    """Umbrella pine bent by the sea wind: a leaning trunk that opens into boughs carrying
+    separate flat-bottomed pads of foliage, with sky and branches showing between them."""
+    r = random.Random(5)
+    top = Vector((3.4, 0.3, 10.2))
+    parts = [limb(bezier((0, 0, -0.6), (0.2, 0, 4.0), (1.2, 0.2, 7.3), tuple(top), 9), 0.66, 0.36, 8)]
+    tips = []
+    for k, az in enumerate((0.15, 1.35, 2.5, 3.6, 4.9)):
+        el = 0.5 + 0.12 * math.cos(az)
+        grow(r, top, heading(az, el), 3.6 + 1.2 * math.cos(az), 0.34, 1, 0.9, 0.32, 0.12, parts, tips)
+    for i, (p, d, length) in enumerate(tips):
+        size = 1.8 + 0.6 * r.random()
+        lift = Vector((0, 0, 0.5 + 0.9 * r.random()))
+        parts.append(puff(p + lift, (size * 1.15, size, size * 0.6), seed=100 + i, flat=0.3, lean=(0.06, 0.0)))
+        out = Vector((d.x, d.y, 0)).normalized() * size * 0.9
+        parts.append(puff(p + lift + out + Vector((0, 0, 0.35)), (size * 0.6, size * 0.55, size * 0.4), seed=150 + i, lumps=6,
+                          nu=14, nv=8, flat=0.3))
+    # a crown pad over the fork and a few inner pads to keep the silhouette full, not solid
+    parts.append(puff(top + Vector((0.8, 0.2, 3.6)), (2.8, 2.5, 1.3), seed=90, lumps=9, nu=20, nv=10, flat=0.3))
+    parts.append(puff(top + Vector((2.6, -1.6, 2.4)), (1.8, 1.6, 0.9), seed=91, lumps=6, nu=14, nv=8, flat=0.32))
     return parts
 
 
 def tree_b():
-    """Coastal cypress: a tall flame of stacked clumps swept leeward."""
-    parts = [limb(bezier((0, 0, -0.5), (0.1, 0, 1.8), (0.3, 0, 3.4), (0.6, 0, 4.8), 5), 0.42, 0.26, 6)]
-    spine = bezier((0.4, 0, 3.4), (0.7, 0, 6.8), (1.6, 0.2, 10.4), (3.0, 0.5, 13.6), 13)
-    for i, p in enumerate(spine):
-        t = i / (len(spine) - 1)
-        r = 1.75 * math.sin(math.pi * (0.18 + 0.82 * t)) ** 0.7 * (1 - 0.55 * t) + 0.35
-        side = (-1) ** i * 0.3 * r
-        parts.append(blob((p[0] + side * 0.4 + 0.5 * t, p[1] + side, p[2] + 0.4), (r * 1.05, r * 0.9, r * 1.55),
-                          nu=12, nv=7, flat=0.6, jitter=0.06, lean=(0.16, 0.0)))
-    parts.append(blob((3.4, 0.5, 14.4), (0.45, 0.45, 1.1), nu=9, nv=5, flat=0.6))
+    """Coastal cypress: a flame of clumps in three loose tiers swept leeward, the spine and its
+    short boughs showing in the gaps."""
+    r = random.Random(11)
+    parts = [limb(bezier((0, 0, -0.5), (0.1, 0, 2.0), (0.35, 0, 3.8), (0.7, 0, 5.2), 6), 0.44, 0.28, 7)]
+    spine = bezier((0.7, 0, 5.2), (1.0, 0, 8.2), (1.8, 0.2, 11.2), (3.0, 0.5, 14.4), 9)
+    parts.append(limb(spine, 0.28, 0.08, 6))
+    clumps = [(0.10, 1.9, 0.6), (0.2, 1.7, 3.0), (0.3, 1.8, 5.0), (0.47, 1.55, 1.7), (0.56, 1.45, 4.1), (0.62, 1.2, 0.2),
+              (0.76, 1.1, 2.6), (0.84, 0.95, 4.8), (0.95, 0.7, 1.0)]
+    for i, (t, size, az) in enumerate(clumps):
+        k = t * (len(spine) - 1)
+        a, b = spine[int(k)], spine[min(int(k) + 1, len(spine) - 1)]
+        p = Vector(a).lerp(Vector(b), k - int(k))
+        out = heading(az, 0.0) * size * 0.75 + Vector((0.35 * size, 0, 0))
+        c = p + out + Vector((0, 0, 0.5 * size))
+        parts.append(limb([tuple(p), tuple(p.lerp(c, 0.5) + Vector((0, 0, 0.2))), tuple(c)], 0.14 * size / 1.9 + 0.05, 0.05, 5))
+        parts.append(puff(c, (size * 1.05, size * 0.95, size * 1.15), seed=200 + i, lumps=7, nu=16, nv=9, flat=0.5, lean=(0.12, 0.0)))
+    parts.append(puff(Vector(spine[-1]) + Vector((0.3, 0, 0.4)), (0.55, 0.5, 0.95), seed=230, lumps=3, nu=10, nv=6, flat=0.6))
     return parts
 
 
 def shrub():
     parts = []
-    for c, r in (((0, 0, 0.5), (1.6, 1.5, 1.2)), ((1.2, 0.6, 0.4), (1.1, 1.0, 0.9)), ((-0.9, 0.8, 0.35), (1.0, 0.9, 0.8)),
-                 ((0.3, -1.0, 0.3), (1.0, 0.9, 0.7))):
-        parts.append(blob(c, r, nu=12, nv=6, flat=0.3, jitter=0.1))
+    for i, (c, rad) in enumerate((((0, 0, 0.55), (1.6, 1.5, 1.15)), ((1.3, 0.6, 0.4), (1.1, 1.0, 0.85)),
+                                   ((-1.0, 0.8, 0.35), (1.0, 0.9, 0.75)), ((0.3, -1.1, 0.3), (1.0, 0.9, 0.7)))):
+        parts.append(puff(Vector(c), rad, seed=300 + i, lumps=6, nu=14, nv=8, flat=0.3))
     return parts
 
 
 # ---------------------------------------------------------------- rocks
 
 
-def rock(size, height, seed, notch=1.0, points=42, name="rock"):
+def rock(size, height, seed, notch=1.0, points=26, name="rock"):
     """Faceted sea rock: a jittered convex hull, cut by a wave notch near the waterline."""
     r = random.Random(seed)
     bm = bmesh.new()
@@ -121,7 +172,9 @@ def rock(size, height, seed, notch=1.0, points=42, name="rock"):
         k = r.uniform(0.75, 1.0)
         bm.verts.new((size[0] * math.sin(v) * math.cos(u) * k, size[1] * math.sin(v) * math.sin(u) * k, height * (math.cos(v) * 0.5 + 0.5) * k))
     bmesh.ops.convex_hull(bm, input=bm.verts)
-    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True)
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=2, use_grid_fill=True)
+    for _ in range(2):  # relax the hull so its edges read worn and rounded, its faces still broad
+        bmesh.ops.smooth_vert(bm, verts=bm.verts[:], factor=0.4, use_axis_x=True, use_axis_y=True, use_axis_z=True)
     for v in bm.verts:
         z = v.co.z
         bite = 1.0 - 0.16 * notch * math.exp(-((z - 1.1) / 0.9) ** 2)
@@ -156,7 +209,7 @@ def columns(seed, count=15, spread=4.4, h0=1.6, h1=6.5):
         verts = [(p[0] + x, p[1] + y, -0.8) for x, y in ring] + [(p[0] + x, p[1] + y, h + sl * x - 0.1 * y) for x, y in ring]
         faces = [(5, 4, 3, 2, 1, 0), (6, 7, 8, 9, 10, 11)] + [(i, (i + 1) % 6, 6 + (i + 1) % 6, 6 + i) for i in range(6)]
         col = cw.mesh(verts, faces, "basalt", "column")
-        cw.bevel(col, 0.08, 1)
+        cw.bevel(col, 0.16, 2)
         cw.place(col, at=(-p[0], -p[1], 0))
         cw.place(col, at=(p[0], p[1], 0), rot=(r.uniform(-5, 5), r.uniform(-5, 5) + 4.0, 0))
         parts.append(col)
@@ -233,7 +286,7 @@ def ruin_b():
 
 # ---------------------------------------------------------------- assemble
 
-BUILDERS = [("tree_a", tree_a), ("tree_b", tree_b), ("shrub", shrub), ("rock_a", lambda: rock((7.0, 4.6), 9.5, 1, 1.2, points=70)),
+BUILDERS = [("tree_a", tree_a), ("tree_b", tree_b), ("shrub", shrub), ("rock_a", lambda: rock((7.0, 4.6), 9.5, 1, 1.2, points=40)),
             ("rock_b", lambda: columns(4) + rock((3.6, 2.4), 3.0, 8, 0.6)), ("rock_c", lambda: rock((2.2, 1.8), 3.6, 3, 0.7)),
             ("ruin_a", ruin_a), ("ruin_b", ruin_b)]
 
