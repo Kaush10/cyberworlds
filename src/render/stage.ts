@@ -259,6 +259,7 @@ export class Stage {
     for (const piece of this.pieces) piece.dispose();
     this.surfaces.dispose();
     this.post.dispose();
+    this.copy.material.dispose();
     this.opaque.dispose();
     this.main.dispose();
     this.renderer.dispose();
