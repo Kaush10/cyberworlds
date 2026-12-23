@@ -79,6 +79,11 @@ const WATER_CLEARANCE = 1.1;
 const FLOOR_SOFTNESS = 0.6;
 const RAD = Math.PI / 180;
 
+/** How far from the middle of the frame a tall sight's crown and the skiff's hub may sit, so that neither loses its edge. */
+const VISTA_EDGE = { top: 0.8, skiff: 0.72 };
+/** Degrees the lens may open for it. */
+const VISTA_OPEN = 13;
+
 export const newView = (): View => ({ position: vec(), look: vec(), fov: 58, roll: 0 });
 
 const smootherstep = (t: number): number => {
@@ -219,12 +224,12 @@ export class ChaseCamera {
         const flat = Math.cos(this.pitch.value) * reach;
         const rise = Math.sin(this.pitch.value) * reach + 2.6;
         const base = Math.atan2(1.1 - Math.sin(this.pitch.value) * (reach + 26), flat + 26 * Math.cos(this.pitch.value));
-        const skiff = Math.atan2(-rise + 2.1, flat);
+        const skiff = Math.atan2(-rise + 0.2, flat);
         const top = Math.atan2(vistaAt.top - craft.y - rise, away + flat);
         const half = (this.fov.value * RAD) / 2;
-        const gaze = clamp(top - 0.8 * half, base, skiff + 0.78 * half);
+        const gaze = clamp(top - VISTA_EDGE.top * half, base, skiff + VISTA_EDGE.skiff * half);
         wantTilt += (gaze - base) * facing;
-        wantFov += (clamp((top - skiff) / 1.58 - half, 0, 8 * RAD) * 2 * facing) / RAD;
+        wantFov += clamp((2 * (top - skiff)) / (VISTA_EDGE.top + VISTA_EDGE.skiff) / RAD - wantFov, 0, VISTA_OPEN) * facing;
       }
       wantFov -= this.pull.value * 2;
     }

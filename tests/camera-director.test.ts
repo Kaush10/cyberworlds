@@ -395,13 +395,17 @@ describe('free flight with feeling', () => {
     expect(dive(true)).toBeLessThan(dive(false) - 4);
   });
 
-  it('lifts its gaze so the whole Observatory Arch fits as the skiff sails up to it', () => {
+  it('lifts its gaze so the whole Observatory Arch fits above the whole skiff as it sails up', () => {
     const pilot = new Pilot(meridian({ x: 0, z: 960, yaw: 0, speed: 30 }));
     let worst = -Infinity;
+    let stern = Infinity;
     pilot.fly(9, { throttle: 0.7 }, (g) => {
       if (g.craft.z > 950 || g.craft.z < 790) return;
-      worst = Math.max(worst, onScreen(g.sample().view, { x: 0, y: 242, z: 560 }).y);
+      const { view, craft } = g.sample();
+      worst = Math.max(worst, onScreen(view, { x: 0, y: 242, z: 560 }).y);
+      stern = Math.min(stern, onScreen(view, { x: craft.x + Math.sin(craft.yaw) * 3.5, y: craft.y - 0.4, z: craft.z + Math.cos(craft.yaw) * 3.5 }).y);
     });
+    expect(stern).toBeGreaterThan(-0.92);
     expect(worst).toBeGreaterThan(-Infinity);
     expect(worst).toBeLessThan(1);
   });
