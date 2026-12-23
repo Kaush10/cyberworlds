@@ -297,6 +297,8 @@ describe('the camera', () => {
       expect(r.size).toBeGreaterThan(0.12);
       expect(r.size).toBeLessThan(0.18);
       expect(r.horizonWorst).toBe(0);
+      // Keys flicked left and right every second swing the view without whipping it.
+      expect(r.eyeJerk).toBeLessThan(700);
     }
   });
 
