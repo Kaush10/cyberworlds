@@ -1,0 +1,13 @@
+{
+  "licence": "CC0 1.0 Universal (public domain), ambientCG, https://ambientcg.com/",
+  "size": 1024,
+  "grains": [
+    { "id": "cast", "source": "Concrete042A", "use": "cast stone, I and VII base, II and VI underlayer" },
+    { "id": "plate", "source": "Concrete034", "use": "pale plate and glazed ceramic body, I and III" },
+    { "id": "paint", "source": "Metal041B", "use": "painted steel, black iron body, IV and VI" },
+    { "id": "rust", "source": "Rust009", "use": "rust and scale, II, IV and VI" },
+    { "id": "moss", "source": "Moss002", "use": "moss and root mat, II" },
+    { "id": "rock", "source": "Rock035", "use": "graphite stone, VII, and dark wet metal underlayer in II" },
+    { "id": "salt", "source": "Plaster003", "use": "salt crust and limescale, I and V" }
+  ]
+}

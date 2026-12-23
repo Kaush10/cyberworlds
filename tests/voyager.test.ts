@@ -259,9 +259,18 @@ describe('the shell', () => {
     const sight = { x: 40, y: 20, z: 0 };
     const { pose, moods } = flyShell(openWater, 8, () => ({}), undefined, [sight]);
     expect(moods).toContain('curious');
-    // The sight is off to the right: the slit turns to it, well round from straight ahead.
-    expect(pose.slit.yaw).toBeLessThan(-1.2);
+    // The sight is off to the right: the slit turns to that side.
+    expect(pose.slit.yaw).toBeLessThan(0);
+    expect(pose.slit.yaw).toBeGreaterThan(-2.2);
     expect(pose.slit.pitch).toBeGreaterThan(0.2);
+  });
+
+  it('keeps its light where the player behind it can see it, whatever it looks at', () => {
+    const seen = (pose: { slit: { yaw: number } }) => Math.abs(pose.slit.yaw);
+    expect(seen(flyShell(openWater, 3, () => ({ throttle: 1 }), cruising(1)).pose)).toBeGreaterThan(3);
+    expect(seen(flyShell(openWater, 3, () => ({ throttle: 1, steer: 1 }), cruising(1)).pose)).toBeGreaterThan(1.9);
+    expect(seen(flyShell(openWater, 8, () => ({}), undefined, [{ x: 0, y: 10, z: -60 }]).pose)).toBeGreaterThan(1.9);
+    expect(seen(flyShell(wallAt(6), 2, () => ({ throttle: 1 }), (k) => Object.assign(k, { yaw: -0.6, vx: 14, vz: -20 })).pose)).toBeGreaterThan(1.9);
   });
 
   it('grieves by a wound: the light sinks and dims, and the petals close over the core', () => {
@@ -281,7 +290,9 @@ describe('the shell', () => {
     expect(flyShell(channel(5000), 6, () => ({ throttle: 1 }), cruising(1)).moods).toContain('swift');
     const awe = flyShell(openWater, 4, () => ({}), undefined, [], 1);
     expect(awe.pose.mood).toBe('awe');
-    expect(awe.pose.offsets.core.y).toBeGreaterThan(0.6);
+    // Free of its petals, but never so far that it looks torn off.
+    expect(awe.pose.offsets.core.y).toBeGreaterThan(0.35);
+    expect(awe.pose.offsets.core.y).toBeLessThan(0.6);
     expect(awe.pose.slit.pitch).toBeGreaterThan(0.5);
   });
 });
