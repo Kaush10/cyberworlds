@@ -85,9 +85,7 @@ export function shore(def: Shore): Terrain {
     if (near.length > 0) {
       const rough = fbm2(x / 70 + 31, z / 70 - 12, 3) - 0.44;
       for (const index of near) {
-        let h = index < def.islets.length ? islet(def, def.islets[index]!, x, z, rough, paint) : stack(def.stacks[index - def.islets.length]!, x, z, paint);
-        // Lanes stay as deep as the open floor even where an islet's apron reaches into them.
-        if (h < 0 && lane > 0) h = lerp(h, Math.min(h, floor - 3), lane);
+        const h = index < def.islets.length ? islet(def, def.islets[index]!, x, z, rough, lane, paint) : stack(def.stacks[index - def.islets.length]!, x, z, paint);
         height = smax(height, h, 3);
       }
     }
@@ -116,7 +114,7 @@ function smax(a: number, b: number, k: number): number {
 /** Raised knolls of rock on the lagoon floor. */
 const reef = (x: number, z: number): number => smoothstep(0.64, 0.8, noise2(x / 47 + 3.1, z / 47 - 8.7) * 0.75 + noise2(x / 19, z / 19) * 0.25);
 
-function islet(def: Shore, i: Islet, x: number, z: number, rough: number, paint: Paint | null): number {
+function islet(def: Shore, i: Islet, x: number, z: number, rough: number, lane: number, paint: Paint | null): number {
   const dx = x - i.x;
   const dz = z - i.z;
   const d = Math.hypot(dx, dz) + 1e-6;
@@ -133,6 +131,8 @@ function islet(def: Shore, i: Islet, x: number, z: number, rough: number, paint:
     // Sand shelf a couple of metres deep, then the drop to the floor. Headlands drop at once.
     const shelf = Math.max(24, i.radius * 0.45) * (1 - 0.8 * head);
     h = -0.15 - 2.6 * smoothstep(0, shelf, -s) - 80 * smoothstep(shelf * 0.7, shelf * 2.4 + 60, -s);
+    // A lane that runs up to a beach shelves away into its depth, so the channel stays clear without a sheer wall at the sand.
+    h = lerp(h, Math.min(h, -0.15 + 0.12 * s - 0.035 * s * s), lane);
   } else {
     const t = Math.min(s / beachW, 1);
     const sand = (1.35 + i.radius * 0.004) * (1 - (1 - t) * (1 - t));

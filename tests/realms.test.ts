@@ -35,6 +35,21 @@ describe.each(REALMS.filter((r) => r.world).map((r) => [r.name, r.world!] as con
     expect(worst).toBeLessThan(0.2);
   });
 
+  it('lets the beach round every relay island shelve into the water, even where a current runs up to it', () => {
+    for (const { at } of realm.relays.slice(0, 2)) {
+      let steepest = 0;
+      for (let turn = 0; turn < 72; turn++) {
+        const dx = Math.sin((turn * Math.PI) / 36);
+        const dz = Math.cos((turn * Math.PI) / 36);
+        for (let r = 16; r < 60; r++) {
+          const near = realm.ground(at.x + dx * r, at.z + dz * r);
+          if (near > -4 && near < 2) steepest = Math.max(steepest, near - realm.ground(at.x + dx * (r + 1), at.z + dz * (r + 1)));
+        }
+      }
+      expect(steepest).toBeLessThan(1.4);
+    }
+  });
+
   it('keeps every water stream over navigable water and clear of stone', () => {
     const { solids } = game();
     for (const stream of realm.streams.filter((s) => s.medium === 'water')) {
