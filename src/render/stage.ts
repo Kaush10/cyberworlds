@@ -11,6 +11,7 @@ import {
   OrthographicCamera,
   PerspectiveCamera,
   PlaneGeometry,
+  Points,
   Scene,
   ShaderMaterial,
   Vector2,
@@ -27,7 +28,7 @@ import type { Game, GameEvent } from '../sim/game';
 import { lerp, smoothstep } from '../sim/math';
 import { PULSE_RANGE } from '../sim/world';
 import { createAir } from './air';
-import { disposeModels, loadModels, type Model } from './assets';
+import { disposeModels, loadModels, type Model, releaseModel, releaseOnUpload } from './assets';
 import { SHADOW_LAYER } from './batch';
 import { LAYER, PROFILES, type Piece, type Profile, type RenderContext, type RenderFrame, type Shared } from './contract';
 import { buildLand, createLand } from './land';
@@ -246,6 +247,7 @@ export class Stage {
     await Promise.all([preparing, linking, ...held]);
     await this.prime(frame, (r) => progress('programs', 0.8 + r * 0.2));
     progress('frame', 1);
+    for (const name of batched) releaseModel(models.get(name)!);
     built();
   }
 
@@ -303,10 +305,10 @@ export class Stage {
 
   /** Measures, a slice at a time, the bounds that culling would otherwise measure all at once on the first frame. */
   private async measure(): Promise<void> {
-    const meshes: Mesh[] = [];
-    this.scene.traverse((o) => o instanceof Mesh && meshes.push(o));
+    const drawn: (Mesh | Points)[] = [];
+    this.scene.traverse((o) => (o instanceof Mesh || o instanceof Points) && drawn.push(o));
     let slice = performance.now();
-    for (const o of meshes) {
+    for (const o of drawn) {
       o.geometry.boundingSphere ?? o.geometry.computeBoundingSphere();
       if (o instanceof InstancedMesh || o instanceof BatchedMesh) o.boundingSphere ?? o.computeBoundingSphere();
       if (performance.now() - slice > SLICE_MS) {
@@ -331,7 +333,10 @@ export class Stage {
     await breathe();
     const from = this.scene.children.length;
     const made = make();
-    for (const o of this.scene.children.slice(from)) o.userData.piece ??= name;
+    for (const o of this.scene.children.slice(from)) {
+      o.userData.piece ??= name;
+      o.traverse((node) => (node instanceof Mesh || node instanceof Points) && releaseOnUpload(node.geometry));
+    }
     return made;
   }
 

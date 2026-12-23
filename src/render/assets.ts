@@ -1,4 +1,4 @@
-import { type AnimationClip, type Group, Mesh } from 'three';
+import { type AnimationClip, BufferAttribute, type BufferGeometry, type Group, InstancedBufferAttribute, Mesh, StaticDrawUsage } from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -25,6 +25,26 @@ export async function loadModels(names: Iterable<string>, onProgress: (ratio: nu
   );
   draco.dispose();
   return new Map(entries);
+}
+
+function release(this: BufferAttribute): void {
+  this.array = this.array.slice(0, 0);
+}
+
+/** The parts of a geometry that never change once drawn. */
+const lasting = (geometry: BufferGeometry): BufferAttribute[] =>
+  [...Object.values(geometry.attributes), geometry.index].filter(
+    (a): a is BufferAttribute => a instanceof BufferAttribute && !(a instanceof InstancedBufferAttribute) && a.usage === StaticDrawUsage,
+  );
+
+/** Drops the page's own copy of a geometry as soon as the graphics card has one: a phone cannot spare both. */
+export function releaseOnUpload(geometry: BufferGeometry): void {
+  for (const attribute of lasting(geometry)) attribute.onUpload(release);
+}
+
+/** Drops the shapes of a model that was only copied from. */
+export function releaseModel({ scene }: Model): void {
+  scene.traverse((node) => node instanceof Mesh && lasting(node.geometry).forEach((a) => release.call(a)));
 }
 
 /** Frees the loaded geometry. The pieces own whatever they built from it, the surfaces own the materials. */
