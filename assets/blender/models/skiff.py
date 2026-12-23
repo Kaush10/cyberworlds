@@ -153,7 +153,8 @@ def refine(obj, inside, max_len=0.06, rounds=3):
         bmesh.ops.subdivide_edges(bm, edges=edges, cuts=1, use_grid_fill=True)
         bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
     faces = [f for f in bm.faces if inside(f.calc_center_median())]
-    edges = list({e for f in faces for e in f.edges if all(inside(v.co) for v in e.verts)})
+    # In the order they are met: a set would order edges by address, and give a different hull every build.
+    edges = list(dict.fromkeys(e for f in faces for e in f.edges if all(inside(v.co) for v in e.verts)))
     bmesh.ops.beautify_fill(bm, faces=faces, edges=edges)
     bm.to_mesh(obj.data)
     bm.free()

@@ -380,6 +380,8 @@ def _merge(objs, name):
             bmesh.ops.transform(bm, matrix=o.matrix_world, verts=bm.verts[nv:])
         for f in bm.faces[nf:]:
             f.material_index = slots[f.material_index]
+    # The parts go first: one of them may hold the name the whole is to have.
+    delete(*objs)
     data = bpy.data.meshes.new(name)
     bm.to_mesh(data)
     bm.free()
@@ -387,7 +389,6 @@ def _merge(objs, name):
         data.materials.append(m)
     obj = bpy.data.objects.new(name, data)
     bpy.context.scene.collection.objects.link(obj)
-    delete(*objs)
     return obj
 
 
