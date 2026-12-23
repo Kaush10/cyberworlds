@@ -393,9 +393,9 @@ void main() {
   vec2 wakeUv = (vRest - uWakeOrigin.xy) / uWakeOrigin.z + 0.5;
   vec4 wake = all(greaterThan(wakeUv, vec2(0.0))) && all(lessThan(wakeUv, vec2(1.0))) ? texture(uWake, wakeUv) : vec4(0.0);
   slope += wake.xy;
-  // Behind the hull the water still boils, too finely to draw: its furrows would otherwise mirror the wings as long smooth
-  // bands curling after the skiff.
-  variance += 0.03 * smoothstep(0.0, 0.4, wake.z + wake.w) + 0.3 * dot(wake.xy, wake.xy);
+  // Behind the hull the water still boils, too finely to draw.
+  float churn = wake.z + wake.w;
+  variance += 0.03 * smoothstep(0.0, 0.4, churn) + 0.3 * dot(wake.xy, wake.xy);
 
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
   // A normal that swings across a pixel widens the lobe by as much: a crest thinner than a pixel then glints as one soft
@@ -425,8 +425,10 @@ void main() {
   vec3 mirrored = textureLod(uReflection, ruv, lod).rgb * 0.5
     + textureLod(uReflection, ruv + vec2(0.0, smear), lod).rgb * 0.25
     + textureLod(uReflection, ruv - vec2(0.0, smear), lod).rgb * 0.25;
+  // Boiling water keeps no image of the wings over it, which would lie on the sea as a brown stain.
   vec2 inside = min(ruv, 1.0 - ruv);
-  vec3 reflected = mix(skyWithClouds(R, sqrt(a2)), mirrored, smoothstep(0.0, 0.02, min(inside.x, inside.y)));
+  float holds = smoothstep(0.0, 0.02, min(inside.x, inside.y)) * (1.0 - byCraft * smoothstep(0.0, 0.08, churn));
+  vec3 reflected = mix(skyWithClouds(R, sqrt(a2)), mirrored, holds);
 #else
   vec3 reflected = skyWithClouds(R, sqrt(a2));
 #endif
