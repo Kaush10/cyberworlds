@@ -6,6 +6,7 @@ import astrolabeSolids from './colliders/r1-sunken-astrolabe.json';
 import bridgeSolids from './colliders/r1-wayfinder-bridge.json';
 import gateSolids from './colliders/meridian-gate.json';
 import spireSolids from './colliders/r1-thermal-spire.json';
+import { RELAY_CORE } from './relay';
 import { islands, type Islet } from './terrain';
 import type { RealmDefinition, Structure } from './types';
 
@@ -134,7 +135,7 @@ export const glassMeridian: RealmDefinition = {
     {
       id: 'tide',
       at: TIDE,
-      core: 17,
+      core: RELAY_CORE,
       conduits: [],
       reveal: vec(0, 60, 0),
       echo: {
@@ -145,7 +146,7 @@ export const glassMeridian: RealmDefinition = {
     {
       id: 'chord',
       at: CHORD,
-      core: 17,
+      core: RELAY_CORE,
       conduits: CONDUITS,
       reveal: vec(0, 90, -760),
       echo: {
@@ -156,7 +157,7 @@ export const glassMeridian: RealmDefinition = {
     {
       id: 'sky',
       at: CROWN,
-      core: 17,
+      core: RELAY_CORE,
       conduits: [],
       reveal: vec(0, 60, -500),
       echo: {
