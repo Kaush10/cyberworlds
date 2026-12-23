@@ -1,0 +1,66 @@
+{
+  "sampleRate": 32000,
+  "pad": 8000,
+  "stems": {
+    "hum": {
+      "file": "hum.mp3",
+      "loopSamples": 3200000,
+      "seconds": 100.0,
+      "feel": "The ring itself, humming: felt in the chest more than heard."
+    },
+    "count": {
+      "file": "count.mp3",
+      "loopSamples": 1944000,
+      "seconds": 60.75,
+      "feel": "The years being counted off: patient, indifferent, slightly out of step."
+    },
+    "explore": {
+      "file": "explore.mp3",
+      "loopSamples": 4224000,
+      "seconds": 132.0,
+      "feel": "Alone in an enormous, nearly silent place; a melody remembered from another room."
+    },
+    "before": {
+      "file": "before.mp3",
+      "loopSamples": 2688000,
+      "seconds": 84.0,
+      "feel": "Dread and awe: the size of what is ahead pressing in, nothing yet happening."
+    },
+    "run": {
+      "file": "run.mp3",
+      "loopSamples": 2194240,
+      "seconds": 68.57,
+      "feel": "Weight and momentum: something huge moving with you, not cheering you on."
+    }
+  },
+  "oneShots": {
+    "restart": {
+      "file": "restart.mp3",
+      "seconds": 71.93,
+      "downbeat": 0.25,
+      "feel": "Overwhelming, beautiful and frightening at once; then a hush, and one note beginning again."
+    }
+  },
+  "states": {
+    "exploring": [
+      "hum",
+      "count",
+      "explore"
+    ],
+    "before": [
+      "hum",
+      "count",
+      "before"
+    ],
+    "run": [
+      "hum",
+      "count",
+      "run"
+    ],
+    "restart": [
+      "hum",
+      "restart"
+    ]
+  },
+  "note": "Each stem file holds `pad` samples of its loop's end, the loop, then `pad` samples of its start. Loop [pad, pad + loopSamples) after decoding; the file is periodic, so a decoder delay under `pad` cannot open a gap. Stems have different lengths on purpose and drift against one another. The count stops when the restart begins and returns when it has faded."
+}
