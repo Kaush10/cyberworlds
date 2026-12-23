@@ -151,7 +151,9 @@ const ascent = () =>
     await page.waitForTimeout(500);
     await page.reload();
     await ready(page);
-    check('save: the finished realm survives a reload', (await read(page)).gate === 'crossed');
+    const resumed = await read(page);
+    check('save: the finished realm survives a reload', resumed.gate === 'crossed');
+    check('save: a journey saved in the air resumes on the water, where the title can see it', resumed.craft.height < 3, `${resumed.craft.height.toFixed(1)} m up`);
   });
 
 const panels = () =>

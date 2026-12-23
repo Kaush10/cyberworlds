@@ -52,6 +52,8 @@ export class App {
   private last = 0;
   private world: RealmDefinition;
   private readonly bearings: Bearing[] = [];
+  /** Where the craft last rode the surface. A journey resumes there, because the title holds its camera at the waterline. */
+  private readonly harbour: Save['craft'];
   private canWake = false;
 
   constructor(
@@ -64,6 +66,8 @@ export class App {
     this.world = entry?.world ?? REALMS[0]!.world!;
     this.resumed = Boolean(save && entry?.world && save.progress.relays.some((r) => r.awake || r.conduits.some(Boolean)));
     this.game = new Game(this.world, this.resumed ? save! : undefined);
+    const { x, y, z, yaw } = this.game.craft;
+    this.harbour = { x, y, z, yaw };
     this.ui = createInterface(overlay, {
       begin: () => this.begin(),
       open: (panel) => this.open(panel),
@@ -192,9 +196,16 @@ export class App {
     void this.raise();
   }
 
+  private moor(): void {
+    const { craft } = this.game;
+    this.harbour.x = craft.x;
+    this.harbour.y = craft.y;
+    this.harbour.z = craft.z;
+    this.harbour.yaw = craft.yaw;
+  }
+
   private save(): void {
-    const { x, y, z, yaw } = this.game.craft;
-    const save: Save = { version: 1, realm: this.world.id, progress: this.game.world.progress(), craft: { x, y, z, yaw }, settings: this.settings };
+    const save: Save = { version: 1, realm: this.world.id, progress: this.game.world.progress(), craft: this.harbour, settings: this.settings };
     writeSave(this.slot, save);
     this.sinceSave = 0;
   }
@@ -214,6 +225,7 @@ export class App {
     if (running) {
       events = game.advance(dt, { ...controls, pulse: controls.pulse || this.wantsPulse });
       this.wantsPulse = false;
+      if (game.craft.skim > 0.9) this.moor();
     }
     const frame = { ...game.sample(), dt: game.time - before };
     if (this.panel === 'photo') {
