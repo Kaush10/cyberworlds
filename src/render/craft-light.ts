@@ -50,6 +50,8 @@ export function createCraftLight(ctx: RenderContext, hull: Object3D, lanternCore
   const hullGlow = { value: 1 };
   const lanternGlow = { value: 1 };
   const lamp = new PointLight(LANTERN, 0, 18, 2);
+  // A light missing from one pass changes the light set twice a frame, and every lit material pays for it.
+  lamp.layers.enableAll();
   lamp.castShadow = false;
   ctx.scene.add(lamp);
 
