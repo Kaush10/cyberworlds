@@ -20,6 +20,10 @@ Jost typeface
 Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type/Jost)
 SIL Open Font License 1.1, below.
 
+Belfast Sunset (Pure Sky), the sky over the Glass Meridian and the light baked from it
+Poly Haven (https://polyhaven.com/a/belfast_sunset_puresky)
+CC0 1.0 Universal, public domain: https://creativecommons.org/publicdomain/zero/1.0/
+
 
 ================================================================
 MIT License

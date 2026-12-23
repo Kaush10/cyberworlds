@@ -3,10 +3,12 @@ import {
   BufferGeometry,
   DoubleSide,
   Float32BufferAttribute,
+  Group,
   InstancedBufferAttribute,
   InstancedMesh,
   type Material,
   Matrix4,
+  Mesh,
   Quaternion,
   ShaderMaterial,
   Vector3,
@@ -33,7 +35,7 @@ export function glassMaterial(cy: number, rIn: number): ShaderMaterial {
     side: DoubleSide,
     transparent: true,
     depthWrite: true,
-    uniforms: { ...shared, uCy: { value: cy }, uRin: { value: rIn } },
+    uniforms: { ...shared, uCy: { value: cy }, uRin: { value: rIn }, uWet: { value: 1 } },
     vertexShader: /* glsl */ `
       attribute vec3 aSlat;
       varying vec3 vWorld;
@@ -53,6 +55,7 @@ export function glassMaterial(cy: number, rIn: number): ShaderMaterial {
     fragmentShader: /* glsl */ `
       uniform float uCy;
       uniform float uRin;
+      uniform float uWet; // 1 as the ring lies now, 0 once it stands and the rain has run out
       uniform float uExposure;
       uniform vec3 uSunColor;
       varying vec3 vWorld;
@@ -81,20 +84,20 @@ export function glassMaterial(cy: number, rIn: number): ShaderMaterial {
         float river = exp(-across * across / 0.007);
         float dust = fbm(sr * 7.0 + 11.0);
         float lanes = smoothstep(0.48, 0.72, fbm(vec2(alongR * 5.0, across * 26.0) + 4.0));
-        vec3 field = vec3(0.0015, 0.005, 0.0035);
-        field += vec3(0.26, 0.20, 0.12) * river * (0.08 + 2.2 * dust * dust * dust) * (1.0 - 0.9 * lanes);
+        vec3 field = vec3(0.021, 0.050, 0.028) * (0.55 + 0.9 * noise(sr * 9.0));
+        field += vec3(0.62, 0.47, 0.28) * river * (0.08 + 2.2 * dust * dust * dust) * (1.0 - 0.9 * lanes);
         for (int i = 0; i < 4; i++) {
           float fi = float(i);
           float sc = 80.0 * pow(2.15, fi);
           vec2 g = (sd0 + jog * (1.0 + 0.35 * (3.0 - fi))) * sc;
           vec2 c = floor(g);
-          float dens = (0.018 + 0.30 * river * (1.0 - 0.7 * lanes)) * (i == 0 ? 0.3 : 1.0);
+          float dens = (0.045 + 0.30 * river * (1.0 - 0.7 * lanes)) * (i == 0 ? 0.3 : 1.0);
           float star = step(1.0 - dens, hash(c + fi * 17.0)) * pow(hash(c + 7.0 + fi), 3.0);
           vec2 o = vec2(hash(c + 3.1), hash(c + 5.7)) - 0.5;
           float px = max(length(fwidth(g)), 1e-4);
           float rad = max(0.18, px * 0.7);
           star *= smoothstep(rad, 0.0, length(fract(g) - 0.5 - o * 0.6)) * min(1.0, (0.18 * 0.18) / (rad * rad));
-          field += mix(vec3(1.0, 0.80, 0.55), vec3(0.8, 0.92, 1.0), hash(c + 9.3) * (1.0 - 0.7 * river)) * star * (i == 0 ? 7.0 : i == 1 ? 3.6 : i == 2 ? 2.0 : 1.2);
+          field += mix(vec3(1.0, 0.80, 0.55), vec3(0.8, 0.92, 1.0), hash(c + 9.3) * (1.0 - 0.7 * river)) * star * (i == 0 ? 21.0 : i == 1 ? 11.0 : i == 2 ? 6.0 : 3.6);
         }
         // the sun behind the glass: a deep green, brightest toward the sun, a little more or less per blade
         float c = max(dot(v, uSunDir), 0.0);
@@ -117,23 +120,46 @@ export function glassMaterial(cy: number, rIn: number): ShaderMaterial {
         float along = abs(vUv.x - (0.12 + 0.76 * fract(seed * 7.13))) * len;
         float across2 = (vUv.y - 0.5) * 31.2;
         float spot = exp(-(along * along) / (60.0 + 240.0 * seed) - across2 * across2 / 90.0);
-        float flash = spec * (2.6 * spot + 0.12 * exp(-along / 45.0));
+        float flash = spec * (0.7 * spot + 0.10 * exp(-along / 45.0));
         vec3 col = field + glow + mix(uSunColor, vec3(1.0), 0.45) * flash;
         // the faces give back only a little of the sky, more at a slant: the lens stays the darkest thing against it
         float F = pow(1.0 - abs(dot(n, v)), 4.0) * 0.26 + 0.008 + 0.025 * smoothstep(0.02, 0.075, abs(ang));
-        // upward it holds the photographed sky; downward, the dark sea, which gives back a little of the same sky
+        // upward it holds the photographed sky (blades seen from below by the tear catch the sunset and go gold); downward, the dark sea, which gives back a little of the same sky
         vec3 r = reflect(v, n);
-        vec3 held = r.y > 0.0 ? skyAt(r) : skyAt(vec3(r.x, -r.y, r.z)) * 0.08;
+        vec3 held = r.y > 0.0 ? min(skyAt(r), vec3(v.y < 0.0 ? 2.0 : 12.0)) : skyAt(vec3(r.x, -r.y, r.z)) * 0.08;
         col = mix(col, held * vec3(0.55, 0.8, 0.7), min(F, 1.0));
-        col = mix(col, vec3(0.004), frame);
+        col = mix(col, vec3(0.012), frame);
+        // ages of rain. The blade slopes, so water lies against the frame along its lower edge, widest where the blade
+        // sags, and moss lines the wet corners. From above the water is level and gives back the sky; from below it is a
+        // clouded band with a pale rim where it ends. The water runs out when the ring stands; the moss stays
+        {
+          vec3 up = n.y < 0.0 ? -n : n;
+          float along = vUv.x * len, off = vUv.y * 31.2 - 1.6, soft = max(fwidth(off), 0.05);
+          float sag = smoothstep(0.35, 0.75, noise(vec2(along * 0.012, seed * 37.0)));
+          float reach = sag * (3.0 + 4.0 * seed) * uWet + 0.25 * (noise(vec2(along * 0.4, seed * 91.0)) - 0.5);
+          float pool = (1.0 - smoothstep(reach - soft, reach + soft, off)) * step(0.0, off) * smoothstep(0.1, 0.6, reach);
+          float grow = fbm(vec2(along * 0.06, seed * 53.0 + off * 0.12));
+          float fringe = (0.3 + 5.5 * smoothstep(0.42, 0.75, grow)) * (0.35 + 0.65 * sag);
+          float ragged = off - fringe * (0.45 + 1.1 * noise(vec2(along * 0.9, off * 0.9)));
+          float moss = (1.0 - smoothstep(-soft, soft, ragged)) * step(0.0, off) * smoothstep(0.40, 0.55, grow);
+          if (dot(up, v) < 0.0) {
+            vec3 sky = min(skyAt(reflect(v, vec3(0.0, 1.0, 0.0))), vec3(2.4)); // never a second sun
+            col = mix(col, sky * (0.03 + 0.97 * pow(1.0 - abs(v.y), 5.0)) + vec3(0.010, 0.016, 0.010), pool);
+            col = mix(col, vec3(0.075, 0.095, 0.030) * (0.7 + uSunColor * 5.0 * max(dot(up, uSunDir), 0.0)), moss * 0.9);
+          } else {
+            float rim = exp(-abs(off - reach) / max(0.22, soft)) * min(1.0, 0.22 / soft) * smoothstep(0.1, 0.6, reach);
+            col = mix(col, col * 0.35 + vec3(0.012, 0.022, 0.012), pool) + vec3(0.10, 0.20, 0.13) * rim;
+            col = mix(col, vec3(0.016, 0.022, 0.008), moss * 0.85);
+          }
+        }
         // the lower long edge of every blade glows a thin green: it draws the great plane of glass in perspective.
         // Spread over the pixel when far, so it thins to a faint line instead of breaking up.
         float ew = max(fwidth(e.y), 1e-3);
         float lower = step(vUv.y, 0.5) * (1.0 - smoothstep(0.0, max(1.6, ew * 1.5), e.y)) * min(1.0, 1.6 / ew) * step(1.6, e.x);
-        col += vec3(0.10, 0.55, 0.38) * lower * (0.32 + 0.9 * pow(1.0 - abs(dot(n, v)), 2.0));
+        col += vec3(0.17, 0.86, 0.36) * lower * (0.55 + 0.9 * pow(1.0 - abs(dot(n, v)), 2.0));
         col *= uExposure;
         col = air(col, vWorld);
-        gl_FragColor = vec4(col, mix(0.96, 1.0, frame));
+        gl_FragColor = vec4(col, mix(0.99, 1.0, frame));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -345,4 +371,84 @@ export function shards(glass: ShaderMaterial): InstancedMesh {
   mesh.frustumCulled = false;
   mesh.renderOrder = 5;
   return mesh;
+}
+
+/**
+ * The still lake by the crown. As the ring leans, the rim's upper face slopes down to its inner edge, where a gutter
+ * wall stands; rain has filled the corner. The wall follows the ring's curve down to both sides and the water is
+ * level, so the lake is a long thin crescent, widest at the crown. In the ring's frame, level for this one `tilt`;
+ * near upright there is nothing to hold it and `water` has no triangles.
+ */
+export function gutterLake(ring: { cz: number; rIn: number; half: number }, wall: Material, tilt: number): Group {
+  const WALL = 9; // how far the gutter wall stands proud of the rim's face
+  const BRIM = 1.2;
+  const cos = Math.cos(tilt);
+  const sin = -Math.sin(tilt);
+  const R = ring.rIn + 24; // where the last of the rim's inner steps meets its upper face
+  const edge = (x: number) => ring.cz + Math.sqrt(R * R - x * x);
+  const depth = WALL * sin - BRIM;
+  const group = new Group();
+
+  const N = 48;
+  const reach = depth > 0 ? Math.sqrt((2 * R * depth) / cos) : 0;
+  const water: number[] = [];
+  const stone: number[] = [];
+  const quad = (to: number[], a: number[], b: number[], c: number[], d: number[]) => to.push(...a, ...b, ...c, ...a, ...c, ...d);
+  const shore = (i: number): [number[], number[]] => {
+    const x = (i / N) * 2 * reach - reach;
+    const y = edge(x);
+    const deep = Math.max(depth - (edge(0) - y) * cos, 0); // water standing over the edge here, plumb
+    const up = deep / cos; // how far up the sloping face it reaches
+    return [
+      [x, y, ring.half + deep / sin],
+      [x * (1 + up / R), y + up, ring.half + 0.05],
+    ];
+  };
+  if (reach > 0) for (let i = 0; i < N; i++) quad(water, shore(i)[0], shore(i + 1)[0], shore(i + 1)[1], shore(i)[1]);
+  const LONG = 230;
+  for (let i = 0; i < N; i++) {
+    const x0 = (i / N) * 2 * LONG - LONG;
+    const x1 = ((i + 1) / N) * 2 * LONG - LONG;
+    const [y0, y1, z0, z1] = [edge(x0), edge(x1), ring.half - 20, ring.half + WALL];
+    quad(stone, [x0, y0 - 2.5, z0], [x1, y1 - 2.5, z0], [x1, y1 - 2.5, z1], [x0, y0 - 2.5, z1]);
+    quad(stone, [x0, y0 - 2.5, z1], [x1, y1 - 2.5, z1], [x1, y1, z1], [x0, y0, z1]);
+    quad(stone, [x0, y0, z1], [x1, y1, z1], [x1, y1, z0], [x0, y0, z0]);
+  }
+  const mesh = (at: number[], material: Material) => {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new Float32BufferAttribute(at, 3));
+    g.computeVertexNormals();
+    return new Mesh(g, material);
+  };
+  group.add(mesh(stone, wall));
+  if (water.length) group.add(mesh(water, stillWater()));
+  return group;
+}
+
+/** Level water out of the wind: the sky, upside down, over a dark bed. */
+function stillWater(): ShaderMaterial {
+  return new ShaderMaterial({
+    side: DoubleSide,
+    uniforms: { ...shared },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorld;
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vWorld = w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 vWorld;
+      ${AIR}
+      void main() {
+        vec3 v = normalize(vWorld - cameraPosition);
+        float F = 0.02 + 0.98 * pow(1.0 - abs(v.y), 5.0);
+        vec3 col = mix(vec3(0.020, 0.030, 0.018), skyAt(reflect(v, vec3(0.0, 1.0, 0.0))), F);
+        gl_FragColor = vec4(air(col, vWorld), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
 }
