@@ -94,13 +94,14 @@ export class Flow {
         const away = Math.hypot(cx, cy, cz);
         const strength = 1 - smoothstep(s.radius * 0.45, s.radius, away);
         if (strength <= out.current) continue;
-        // Bend gently toward the centre line so the stream carries rather than ejects.
-        const pull = (0.35 * away) / s.radius / Math.max(away, 1e-6);
         out.current = strength;
         out.push = s.push * strength;
-        out.dir.x = ex / len + cx * pull;
-        out.dir.y = ey / len + cy * pull;
-        out.dir.z = ez / len + cz * pull;
+        roundCorner(s, i, t * len, out.dir);
+        // Bend gently toward the centre line so the stream carries rather than ejects.
+        const pull = (0.35 * away) / s.radius / Math.max(away, 1e-6);
+        out.dir.x += cx * pull;
+        out.dir.y += cy * pull;
+        out.dir.z += cz * pull;
       }
     }
     for (const t of this.thermals) {
@@ -118,4 +119,49 @@ export class Flow {
     out.homeZ = r > 0 ? -p.z / r : 0;
     return out;
   }
+}
+
+const leg = { x: 0, y: 0, z: 0 };
+
+/** Puts the unit direction of a stream's leg `i` in `leg` and returns the leg's length. */
+function legOf(s: Stream, i: number): number {
+  const a = s.path[i]!;
+  const b = s.path[i + 1]!;
+  leg.x = b.x - a.x;
+  leg.y = s.medium === 'sky' ? b.y - a.y : 0;
+  leg.z = b.z - a.z;
+  const len = Math.hypot(leg.x, leg.y, leg.z);
+  leg.x /= len;
+  leg.y /= len;
+  leg.z /= len;
+  return len;
+}
+
+/**
+ * The stream's heading `along` metres into leg `i`, rounded into the neighbouring leg near each bend, so a carried
+ * hull turns and climbs through a bend instead of being snapped onto the next leg's heading. Both legs agree halfway
+ * round, where the nearest leg changes.
+ */
+function roundCorner(s: Stream, i: number, along: number, out: Vec3): void {
+  const len = legOf(s, i);
+  const x = leg.x;
+  const y = leg.y;
+  const z = leg.z;
+  let w = 0;
+  if (along > len / 2 && i + 2 < s.path.length) {
+    const next = legOf(s, i + 1);
+    const round = Math.min(s.radius, len / 2, next / 2);
+    w = 0.5 * smoothstep(len - round, len, along);
+  } else if (along < len / 2 && i > 0) {
+    const prev = legOf(s, i - 1);
+    const round = Math.min(s.radius, len / 2, prev / 2);
+    w = 0.5 * (1 - smoothstep(0, round, along));
+  }
+  out.x = x + (leg.x - x) * w;
+  out.y = y + (leg.y - y) * w;
+  out.z = z + (leg.z - z) * w;
+  const size = Math.hypot(out.x, out.y, out.z);
+  out.x /= size;
+  out.y /= size;
+  out.z /= size;
 }
