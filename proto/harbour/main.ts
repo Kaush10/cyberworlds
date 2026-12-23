@@ -247,7 +247,7 @@ function sea(sky: Texture): { mesh: Mesh; draw: (r: WebGLRenderer, s: Scene, cam
         float gust = mix(0.4, 1.0, smoothstep(-0.25, 0.25, slope(gc).x * 0.5));
         d = squash * (d * turn) * gust;
         vec3 n = normalize(vec3(-d.x, 1.0, -d.y));
-        vec3 refl = wetGlint(vWorld, n, v, sqrt(lost * gust * gust + 0.0003), 0.5, 0.017);
+        vec3 refl = wetGlint(vWorld, n, v, sqrt(lost * gust * gust + 0.0004), 0.5, 0.017);
         vec3 col = (vec3(0.004, 0.017, 0.014) * 0.35 + refl) * uExposure;
         gl_FragColor = vec4(haze(col, vWorld), 1.0);
         #include <tonemapping_fragment>

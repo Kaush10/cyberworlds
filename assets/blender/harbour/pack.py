@@ -2,7 +2,7 @@
 
 python assets/blender/harbour/pack.py 50 10 albedo sky grain geometry
 Light is denoised inside its charts, dilated past their edges, and stored as sqrt(E / RANGE) in 8 bits (WebP);
-harbour.json holds the lamps and the sun's tint.
+harbour.json holds the lamps, the points the roof beams turn about, and the sun's tint.
 """
 
 import json
@@ -112,5 +112,6 @@ if __name__ == "__main__":
         for f in done.values():
             f.result()
     if tints:
-        lamps = json.loads((WORK / "lamps.json").read_text())
-        (OUT / "harbour.json").write_text(json.dumps({"range": RANGE, "sunTint": tints, "lamps": lamps}))
+        meta = OUT / "harbour.json"
+        old = json.loads(meta.read_text())["sunTint"] if meta.exists() else {}
+        meta.write_text(json.dumps({"range": RANGE, "sunTint": {**old, **tints}, **json.loads((WORK / "points.json").read_text())}))

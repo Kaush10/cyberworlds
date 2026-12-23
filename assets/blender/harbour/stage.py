@@ -11,7 +11,7 @@ from pathlib import Path
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -83,7 +83,7 @@ def face_out(me):
 def materials(lean, clay=False):
     M = lambda n: bpy.data.materials.get(n) or bpy.data.materials.new(n)
     if clay:
-        for n in ("wall", "rim", "paving", "seat", "craft", "hollow", "iron", "leaf", "mullion"):
+        for n in ("wall", "rim", "paving", "seat", "craft", "hollow", "iron", "rod", "leaf", "mullion"):
             look.plain(M(n), (.42, .4, .37), .8)
     else:
         lo, hi = (.27, .26, .235), (.6, .58, .53)
@@ -94,6 +94,7 @@ def materials(lean, clay=False):
         look.weathered_stone(M("seat"), (.2, .18, .15), (.36, .33, .28), plate=(9, 9), seam=False)
         look.weathered_stone(M("craft"), (.08, .07, .06), (.2, .18, .15), plate=(3, .6), seam=False)
         look.iron(M("iron"), worn=(.93, .76))
+        look.iron(M("rod"), worn=(.93, .76))
         look.iron(M("mullion"))
         look.iron(M("leaf"), (.05, .04, .032), worn=(.93, .76))
         look.weathered_stone(M("hollow"), (.05, .05, .047), (.1, .1, .092), plate=(9, 5), arc=arc)
@@ -212,6 +213,16 @@ def lamps(scene, the_bay):
     return out
 
 
+def turn_rods(me, rods, lean):
+    """Turns each roof beam about its point in the rib's head, by as much as the ring has risen."""
+    turn = Matrix.Rotation(math.radians(bay.LEAN - lean), 3, "X")
+    for v, r in zip(me.vertices, me.attributes["rod"].data):
+        if r.value:
+            at = Vector(rods[r.value - 1])
+            v.co = at + turn @ (v.co - at)
+    me.update()
+
+
 def stage(lean=bay.LEAN, clay=False, haze=HAZE, sea_plane=True, sky_strength=SKY_STRENGTH):
     """A fresh scene with the bay, the ring's stand-in at `lean`, sky, sun and lamps. Returns (scene, the bay)."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -220,6 +231,9 @@ def stage(lean=bay.LEAN, clay=False, haze=HAZE, sea_plane=True, sky_strength=SKY
     b = bay.build()
     for name, (V, F) in b.groups.items():
         me = mesh_object(scene, name, V, F, smooth=True).data
+        if name == "rod":  # which roof beam each point belongs to, counted from 1
+            n = len(V) // len(b.rods)
+            me.attributes.new("rod", "INT", "POINT").data.foreach_set("value", [i // n + 1 for i in range(len(V))])
         face_out(me)
         me.set_sharp_from_angle(angle=math.radians(32))
     for name, (V, F) in bay.ring(lean).groups.items():

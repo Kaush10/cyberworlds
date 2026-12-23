@@ -68,6 +68,7 @@ class Bay:
     def __init__(self):
         self.groups = {}
         self.lamps = []
+        self.rods = []
         self.rng = random.Random(5)
 
     def emit(self, name, V, F):
@@ -108,12 +109,11 @@ class Bay:
             rings.append([P(ang(u0 - w + ch), vf, z), P(ang(u0 + w - ch), vf, z), P(ang(u0 + w), vf - ch, z),
                           P(ang(u0 + wb), vb, z), P(ang(u0 - wb), vb, z), P(ang(u0 - w), vf - ch, z)])
         self.loft("wall", rings)
-        vt = h * .26  # the head: stacked iron blocks that take the roof
-        self.box("iron", u0, vt - 9, h - 9, 19, 17, 7)
-        self.box("iron", u0, vt - 3, h - 2, 15, 19, 6)
-        self.box("iron", u0, vt + 5, h - 12, 10, 9, 8)
+        # the head: an iron collar round the rib's top and two heavy cheeks that clamp the roof beam between them
+        vt = h * .26
+        self.box("iron", u0, vt - 4, h - 15, 25, 15, 8)
         for k in (-1, 1):
-            self.box("iron", u0 + k * 5.5, vt + 8, h - 8, 3.5, 6, 9)
+            self.box("iron", u0 + k * 5.6, vt + 1.5, h - 16, 7.6, 14, 20)
         for t in np.arange(.14, .97, .07):  # clamps over the face's edges; its middle 10 m stay smooth, to run up
             z = 1 + (h - 1) * t
             half = 11.75 - 3 * t
@@ -122,17 +122,17 @@ class Bay:
         self.roof_beam(u0, vt, h)
 
     def roof_beam(self, u, vt, h):
-        """From the head out under the glass, ending broken."""
+        """From between the head's cheeks out under the glass, ending broken. It hangs in them, and turns with the ring
+        so that it always lies along the glass: `rods` holds the points they turn about."""
         sn, cs = math.sin(math.radians(LEAN)), math.cos(math.radians(LEAN))
-        L = ROOF[FINS.index(u) % len(ROOF)]
         a = ang(u)
         nr = Vector((0.0, cs, -sn))
-        p0 = Vector(P(a, vt - 6, h + 3))
+        p0 = Vector(P(a, vt - 2, h))
         d = (Vector((0, sn, cs)) + Vector((-math.sin(a) * .35, 0, 0))).normalized()
-        p1 = p0 + d * L
         side = d.cross(nr).normalized()
-        c = [p + side * a_ + nr * b_ for p, k in ((p0, 1), (p1, .45)) for a_, b_ in ((-1, -1), (1, -1), (1, 5 * k), (-1, 5 * k))]
-        self.emit("iron", [tuple(q) for q in c], [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (0, 3, 2, 1), (4, 5, 6, 7)])
+        L = ROOF[FINS.index(u) % len(ROOF)]
+        self.loft("rod", [[tuple(p0 + d * s + side * x * w + nr * y * w) for x, y in ((-1.3, -1), (1.3, -1), (1.3, 4.5), (-1.3, 4.5))] for s, w in ((-7, 1), (L * .55, .8), (L, .5))])
+        self.rods.append(tuple(p0))
 
     # ------------------------------------------------ the hollow behind the ribs
     def hollow(self):

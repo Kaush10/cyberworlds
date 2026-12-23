@@ -6,7 +6,7 @@ blender --background --factory-startup --python-exit-code 1 --python assets/blen
     sky  the sky, the lamps and the lit slits;
     albedo  the surfaces' own colour and roughness (tmp/harbour/albedo.npy: rgb, roughness, coverage).
 Writes tmp/harbour/lm-<lean>-<pass>.npy (float32 RGB irradiance, alpha = coverage), read by pack.py, and with the
-ring at its first lean also tmp/harbour/bay.glb, standin.glb and lamps.json.
+ring at its first lean also tmp/harbour/bay.glb, standin.glb and points.json.
 """
 
 import json
@@ -100,6 +100,15 @@ bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method="FRACTION", margi
 bpy.ops.object.mode_set(mode="OBJECT")
 print(f"uv {len(target.data.polygons)} faces: {time.time() - t0:.1f}s")
 
+# the roof beams turn only now, so that every lean of the ring shares one atlas; the engine reads which is which from
+# a second pair of texture coordinates
+mark = target.data.uv_layers.new(name="mark")
+which_rod = target.data.attributes["rod"].data
+for l in target.data.loops:
+    mark.data[l.index].uv = (which_rod[l.vertex_index].value / 32, 0.0)
+target.data.uv_layers.active = target.data.uv_layers["lm"]
+stage.turn_rods(target.data, the_bay.rods, lean)
+
 img = bpy.data.images.new("lm", size, size, alpha=True, float_buffer=True)
 for mat in target.data.materials:
     node = mat.node_tree.nodes.new("ShaderNodeTexImage")
@@ -139,7 +148,7 @@ for which in passes:
         # the stone's own colour, its masses of stain, tide, salt and green, and its roughness in alpha
         # iron gives its whole colour here (a metal has no diffuse of its own); the engine knows what is metal
         scene.cycles.samples = 16
-        for n in ("iron", "leaf"):
+        for n in ("iron", "rod", "leaf"):
             m = bpy.data.materials[n].node_tree
             sock = m.nodes["Principled BSDF"].inputs["Metallic"]
             for l in list(sock.links):
@@ -171,5 +180,6 @@ if lean == bay.LEAN:
     bpy.ops.export_scene.gltf(filepath=str(WORK / "standin.glb"), use_selection=True, export_format="GLB", export_texcoords=False,
                               export_normals=True, export_materials="EXPORT", export_yup=True)
     # engine axes: x east, y up, z south
-    (WORK / "lamps.json").write_text(json.dumps([[round(p[0], 2), round(p[2], 2), round(-p[1], 2), round(h, 2), r] for p, h, r, on in the_bay.lamps]))
+    at = lambda p: [round(p[0], 2), round(p[2], 2), round(-p[1], 2)]
+    (WORK / "points.json").write_text(json.dumps({"lamps": [[*at(p), round(h, 2), r] for p, h, r, on in the_bay.lamps], "rods": [at(p) for p in the_bay.rods]}))
     print("wrote", WORK / "bay.glb", len(the_bay.lamps), "lamps")

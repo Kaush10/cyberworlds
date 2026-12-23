@@ -29,7 +29,8 @@ VIEWS = {
     "under": (P(ang(UC - 100), 10, 4), (-.5, .35, .8), 80),
 }
 
-scene, _ = stage.stage(float(A.get("lean", bay.LEAN)), clay=A.get("clay") == "1", haze=float(A.get("haze", stage.HAZE)), sky_strength=float(A.get("skyk", stage.SKY_STRENGTH)))
+scene, the_bay = stage.stage(float(A.get("lean", bay.LEAN)), clay=A.get("clay") == "1", haze=float(A.get("haze", stage.HAZE)), sky_strength=float(A.get("skyk", stage.SKY_STRENGTH)))
+stage.turn_rods(bpy.data.objects["rod"].data, the_bay.rods, float(A.get("lean", bay.LEAN)))
 eye, d, fov = VIEWS[A.get("view", "water")]
 cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
 scene.collection.objects.link(cam)

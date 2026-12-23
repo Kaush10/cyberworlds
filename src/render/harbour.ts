@@ -144,6 +144,8 @@ interface Meta {
   sunTint: Record<string, [number, number, number]>;
   /** foot x, y, z (engine), height of the glass above it, radius of the glass */
   lamps: number[][];
+  /** where each roof beam hangs in its rib's head, engine axes */
+  rods: [number, number, number][];
 }
 
 interface Part {
@@ -153,6 +155,8 @@ interface Part {
   plates?: boolean;
   /** Wet stone underfoot that mirrors the bay. */
   wet?: boolean;
+  /** Roof beams: each turns about its rib's head as the ring rises, and stays along the glass. */
+  rod?: boolean;
   glow?: [number, number, number];
 }
 
@@ -161,6 +165,7 @@ const PARTS: Record<string, Part> = {
   hollow: { plates: true },
   paving: { wet: true },
   iron: { metal: 1 },
+  rod: { metal: 1, rod: true },
   leaf: { metal: 1 },
   slit: { glow: [60, 30, 10.8] },
 };
@@ -177,6 +182,7 @@ function bayMaterial(part: Part, maps: { lm: [Texture, Texture]; albedo: Texture
   if (part.metal) defines.METAL = 1;
   if (part.plates) defines.PLATES = 1;
   if (part.wet) defines.WET = 1;
+  if (part.rod) defines.RODS = meta.rods.length;
   return new ShaderMaterial({
     defines,
     uniforms: {
@@ -189,15 +195,28 @@ function bayMaterial(part: Part, maps: { lm: [Texture, Texture]; albedo: Texture
       uTint0: { value: new Color(...t0) },
       uTint1: { value: new Color(...t1) },
       uEmit: { value: new Color(...(part.glow ?? [0, 0, 0])) },
+      ...(part.rod && { uRods: { value: meta.rods.map((p) => new Vector3(...p)) } }),
     },
     vertexShader: /* glsl */ `
       varying vec2 vLm;
       varying vec3 vWorld;
       varying vec3 vNormal;
+      #ifdef RODS
+        attribute vec2 uv1; // which beam, counted from 1, over 32
+        uniform vec3 uRods[RODS];
+        uniform float uRisen;
+      #endif
       void main() {
         vLm = uv;
         vNormal = normalize(mat3(modelMatrix) * normal);
         vec4 world = modelMatrix * vec4(position, 1.0);
+        #ifdef RODS
+          float turn = radians(40.0) * uRisen, c = cos(turn), s = sin(turn);
+          mat3 rise = mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c);
+          vec3 at = uRods[int(uv1.x * 32.0 + 0.5) - 1];
+          world.xyz = at + rise * (world.xyz - at);
+          vNormal = rise * vNormal;
+        #endif
         vWorld = world.xyz;
         gl_Position = projectionMatrix * viewMatrix * world;
       }
@@ -233,6 +252,8 @@ function bayMaterial(part: Part, maps: { lm: [Texture, Texture]; albedo: Texture
         vec3 alb = a.rgb;
         float rough = a.a;
         vec3 n0 = normalize(vNormal);
+        // the bright sea lights undersides too; the bake does not follow light off the water
+        sky += vec3(0.05, 0.04, 0.036) * (0.6 - 0.4 * n0.y);
         vec3 v = normalize(cameraPosition - vWorld);
 
         // the bay's own directions: u along the arc, v out to sea, y up
@@ -299,13 +320,13 @@ function bayMaterial(part: Part, maps: { lm: [Texture, Texture]; albedo: Texture
           float pool = texture2D(uGrain, vWorld.xz * 0.021).r * 0.65 + texture2D(uGrain, vWorld.zx * 0.083 + 0.4).r * 0.35;
           pool = smoothstep(0.5, 0.6, pool + g * 0.06) * (1.0 - smoothstep(0.2, 0.35, rough));
           rough = mix(rough, 0.05, pool);
-          diffuse *= 1.0 - 0.5 * pool;
+          diffuse *= 1.0 - 0.15 * pool;
           float wet = (1.0 - smoothstep(0.18, 0.35, rough + g * 0.12)) * smoothstep(0.8, 0.95, n0.y);
           if (wet > 0.01) {
             // the water lies in slow swells over worn slabs: lights bend in it before they blur
             vec2 slow = textureLod(uGrain, vWorld.xz / 17.0, 3.0).gb + textureLod(uGrain, vWorld.zx / 41.0 + 0.3, 3.0).gb - 1.0;
             vec3 film = normalize(n0 + vec3(slow.x, 0.0, slow.y) * 0.05 + bump * vec3(0.08, 0.0, 0.08) * smoothstep(0.06, 0.2, rough));
-            sheen = mix(sheen, wetGlint(vWorld, film, v, 0.012 + rough * 0.22, 0.6 + rough * 6.0, 0.026), wet);
+            sheen = mix(sheen, wetGlint(vWorld, film, v, 0.02 + rough * 0.22, 0.6 + rough * 6.0, 0.07), wet);
             glint *= 1.0 - wet;
           }
         #endif
@@ -360,6 +381,7 @@ function lampPosts(lamps: number[][]): InstancedMesh {
     `,
     fragmentShader: /* glsl */ `
       uniform float uExposure;
+      uniform float uMirrorOn;
       varying vec3 vWorld;
       varying vec3 vNormal;
       varying float vKind;
@@ -369,6 +391,7 @@ function lampPosts(lamps: number[][]): InstancedMesh {
         vec3 n = normalize(vNormal), v = normalize(cameraPosition - vWorld);
         const vec3 flame = vec3(90.0, 49.5, 18.0);
         vec3 col = flame * mix(0.12, 1.0, pow(max(dot(n, v), 0.0), 0.7));  // thinner light at the glass's edge
+        if (uMirrorOn < 0.5) col *= 2.4;  // in the mirror image the flame inside counts too, as it does in the traced target
         if (vKind > 0.5) {
           float d2 = dot(vFrom, vFrom);
           vec3 glow = flame * (max(dot(n, -vFrom) / sqrt(d2), 0.0) + 0.02) / d2;
