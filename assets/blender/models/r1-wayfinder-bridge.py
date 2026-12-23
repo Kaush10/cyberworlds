@@ -671,6 +671,8 @@ def pointed_head(uc, half, pitch_half, base, top, rise):
 # archivolt section (radial offset, across): a narrower inner order under a full-width outer order
 RING_SEC = [(0.0, -5.8), (0.4, -6.2), (1.4, -6.2), (1.4, -6.8), (1.9, -WALL - 0.5), (RING_DEPTH, -WALL - 0.5),
             (RING_DEPTH, WALL + 0.5), (1.9, WALL + 0.5), (1.4, 6.8), (1.4, 6.2), (0.4, 6.2), (0.0, 5.8)]
+HOOD_SEC = [(RING_DEPTH - 0.4, -0.6), (RING_DEPTH + 1.0, -0.6), (RING_DEPTH + 1.0, 0.6), (RING_DEPTH - 0.4, 0.6)]
+RIB_SEC = [(-0.8, -0.4), (0.1, -0.4), (0.1, 0.4), (-0.8, 0.4)]  # a soffit rib, radial offset by across
 COURSES = (33.0, 36.4, 44.4, 47.6)
 
 
@@ -753,8 +755,6 @@ def span(parts, x1, x2, broken_from=None, rng=None):
     stations, modelled about the span middle. With `broken_from` (local u), everything at u < broken_from is gone."""
     local = []
     ring_sec = RING_SEC
-    hood_sec = [(RING_DEPTH - 0.4, -0.6), (RING_DEPTH + 1.0, -0.6), (RING_DEPTH + 1.0, 0.6), (RING_DEPTH - 0.4, 0.6)]
-    rib_sec = [(-0.8, -0.4), (0.1, -0.4), (0.1, 0.4), (-0.8, 0.4)]
     sp = Acc()
     for side in ((-1, 1) if broken_from is None else (1,)):
         pts = arch_half(0.0, side, n=22)
@@ -764,9 +764,9 @@ def span(parts, x1, x2, broken_from=None, rng=None):
         local.append(cw.sweep(flip(ring_sec), [Vector((u, 0, z)) for u, z in pts], "alabaster", up=(0, 1, 0), name="archivolt"))
         coarse = pts[::2] if len(pts) % 2 else pts[::2] + pts[-1:]
         for v in (-1, 1):
-            local.append(cw.sweep(flip(hood_sec), [Vector((u, v * (WALL + 0.4), z)) for u, z in coarse], "alabaster_dark", up=(0, 1, 0), name="hood"))
+            local.append(cw.sweep(flip(HOOD_SEC), [Vector((u, v * (WALL + 0.4), z)) for u, z in coarse], "alabaster_dark", up=(0, 1, 0), name="hood"))
         for v in RIB_V:
-            local.append(cw.sweep(flip(rib_sec), [Vector((u, v, z)) for u, z in coarse], "alabaster_dark", up=(0, 1, 0), name="soffitrib"))
+            local.append(cw.sweep(flip(RIB_SEC), [Vector((u, v, z)) for u, z in coarse], "alabaster_dark", up=(0, 1, 0), name="soffitrib"))
     if broken_from is None:
         local.append(cw.box((2.4, 2 * WALL + 1.8, 4.2), "bronze", at=(0, 0, CROWN + 1.4), bevel_width=0.3, segments=1, taper=1.3))
     # The spandrel is a hidden core plus a face shell. The shell starts just outside the hood moulds and the
@@ -1143,11 +1143,123 @@ def lantern(a, x_tip, v):
     a.box("bronze", c + Vector((0, 0, 1.25)), (1.6, 1.6, 0.7), yaw=heading(arm_end), taper=0.25)
 
 
+# ---------------------------------------------------------------- the lost span, fallen
+
+VOUSSOIR_ARC = 2.7 / ARCH_R  # each voussoir's share of the ring, measured on the soffit
+FALLEN = {True: [], False: []}  # per end (east?), the box (station, u, v, z0, z1, half_u, half_v) of each fallen piece above the water
+
+
+def ring_arc(t0, t1, radial, across, mat, name):
+    """A length of the archivolt between angles t0 > t1 about the soffit centre, cut to `across` (v0, v1) of the
+    section `radial`, modelled with the crown's soffit at the origin."""
+    centre = Vector((0.0, 0.0, -ARCH_R))
+    section = clip_band(radial, *across)
+    path = [centre + Vector((math.cos(t), 0.0, math.sin(t))) * ARCH_R for t in (t0, (t0 + t1) / 2, t1)]
+    return cw.sweep(section, path, mat, up=(0, 1, 0), name=name)
+
+
+def arch_fragment(count, blocks, broken):
+    """`count` voussoirs of the lost archivolt still jointed, each laid in the bridge's three blocks across the ring
+    with its soffit ribs and hood moulds; `blocks` picks which of the three survive, and the blocks named in `broken`
+    (voussoir, block) are gone, leaving the end stepped where the ring tore along its joints."""
+    joint = 0.1 / ARCH_R
+    pieces = []
+    for i in range(count):
+        t0 = math.pi / 2 + count * VOUSSOIR_ARC / 2 - i * VOUSSOIR_ARC - joint
+        t1 = t0 - VOUSSOIR_ARC + 2 * joint
+        for j in blocks:
+            if (i, j) in broken:
+                continue
+            v0, v1 = BLOCKS[i % 2][j]
+            pieces.append(cw.bevel(ring_arc(t0, t1, RING_SEC, (v0, v1), "alabaster", "fallenvoussoir"), 0.09, 1))
+            for v in RIB_V:
+                if v0 + 0.5 < v < v1 - 0.5:
+                    pieces.append(ring_arc(t0, t1, [(r, a + v) for r, a in RIB_SEC], (v0, v1), "alabaster_dark", "fallenrib"))
+            for v in (-WALL - 0.4, WALL + 0.4):
+                if v0 < v < v1:
+                    pieces.append(ring_arc(t0, t1, [(r, a + v) for r, a in HOOD_SEC], (v0 - 1, v1 + 1), "alabaster_dark", "fallenhood"))
+    return pieces
+
+
+def string_course(length):
+    """A length of the string course with three corbels of its table still bedded under one edge."""
+    pieces = [cw.box((length, 2.6, 1.0), "alabaster_dark", at=(0, 0, 0), bevel_width=0.25, segments=1, name="fallencourse")]
+    for k in range(3):
+        u = (k - 1) * 3.3
+        pieces.append(cw.box((0.75, 1.0, 1.3), "alabaster_dark", at=(u, -0.8, -1.15), taper=1.25, name="fallencorbel"))
+    return pieces
+
+
+def lancet_head(depth):
+    """A slice of one gallery bay's pointed head, broken off along its bedding joints, that fell upright."""
+    pitch = 68.0 / 9
+    return [cw.prism(pointed_head(0.0, 2.35, pitch / 2, 0.0, GALLERY_TOP - 55.0, 1.3), depth, "alabaster", bevel_width=0.1, name="fallenlancet")]
+
+
+def pier_drum(courses, slips):
+    """A gallery pier still jointed in its courses, each slipped a little on the one below as it fell."""
+    side = 68.0 / 9 - 2 * 2.35
+    rise = (55.0 - STRING_Z - 0.7) / courses
+    return [cw.place(cw.box((side, side * 1.6, rise - 0.08), "alabaster", at=(du, 0, (k + 0.5) * rise), bevel_width=0.12, segments=1,
+                            name="fallendrum"), rot=(0, 0, turn))
+            for k, (du, turn) in zip(range(courses), slips)]
+
+
+def tie(points, radius=0.11):
+    """A bronze tie torn from its cramps and bent where the masonry let it go."""
+    return [cw.sweep(cw.circle(radius, 5), [Vector(p) for p in points], "bronze", name="fallentie")]
+
+
+def lay(local, solids, pieces, x, v, z, rot):
+    """Turn the pieces about their own origin, set them down at station x, offset v across and height z, and note
+    the box of what stands above the water for the colliders."""
+    for p in pieces:
+        cw.place(p, rot=rot)
+        cw.place(p, at=(0, v, z))
+        put(p, x)
+    local += pieces
+    origin, ang = station(x)
+    back = Matrix.Rotation(-ang, 3, "Z")
+    pts = [back @ (p.matrix_world @ w.co - origin) for p in pieces for w in p.data.vertices]
+    wet = [q for q in pts if q.z > 0.0]
+    if not wet:
+        return
+    lo = Vector([min(q[i] for q in wet) for i in range(3)])
+    hi = Vector([max(q[i] for q in wet) for i in range(3)])
+    solids.append((x, (lo.x + hi.x) / 2, (lo.y + hi.y) / 2, -3.0, hi.z, (hi.x - lo.x) / 2, (hi.y - lo.y) / 2))
+
+
+# Where each end's pieces lie, in its +X modelling frame (station, offset across, height, turn in degrees). The crown
+# stood over the islet's shore, so most of it came down on the beach; the water along the shore, where skiffs run in
+# to the relay, stays clear, and only a gallery head thrown wide stands out in the shallows.
+PILES = {
+    False: {"arch": (8.0, 20.0, 0.3, (-62, 0, 248)), "course": (-5.0, 24.0, 0.9, (10, -16, 160)), "drum": (-14.0, 19.0, 0.7, (0, 84, 120)),
+            "third": (1.0, 28.0, -0.6, (0, 76, 290)), "lancet": (18.0, 23.0, 0.1, (-16, 0, -90))},
+    True: {"arch": (37.0, 10.0, 0.6, (62, 0, 195)), "course": (48.0, 14.5, 1.2, (-10, -16, 62)), "drum": (28.0, 17.5, 0.9, (0, 84, 160)),
+           "third": (21.0, 24.0, -0.6, (0, 76, 155)), "lancet": (50.0, 4.0, 0.1, (16, 0, 10))},
+}
+
+
+def fallen_span(local, east):
+    """The crown of the lost arch and the spandrel above it came down almost straight, so they lie under the torn
+    end in the order they fell: four voussoirs of the archivolt still jointed, rolled on their side with the broken
+    end turned to the relay and a bronze tie sprung from it; the string course that slid off them, its corbels still
+    bedded; the third block of the ring, which split away and stands on its end in the sand; a pier of the arcade
+    toppled on the beach; and a gallery head thrown wider, standing in the shallows with its lancet open."""
+    pile = PILES[east]
+    root = Vector((2.75, -6.0, 1.4))
+    arch = arch_fragment(4, (0, 1), {(3, 0)}) + tie([root, root + Vector((1.5, -0.4, 1.0)), root + Vector((2.3, 0.8, 2.6))])
+    pieces = {"arch": arch, "course": string_course(9.5), "third": arch_fragment(1, (2,), set()), "lancet": lancet_head(2.4),
+              "drum": pier_drum(3, ((0.0, 0.0), (0.25, 4.0), (-0.2, -3.0)))}
+    for name, objs in pieces.items():
+        lay(local, FALLEN[east], objs, *pile[name])
+
+
 def torn_end(parts, rng, east, jag, arch_end):
     """The torn end, modelled for +X (the caller mirrors the west side): slab strips snapped at different lengths
     with some pieces hanging from their cracks, a broken balustrade, the bronze grillage that carried the slab with its
     ribs drooping where they lost support, hanging rods and a sagging cable, reinforcement bristling from the broken
-    masonry, a scaffold left hanging under the deck, fallen masonry and voussoirs in the shallows. The west end keeps
+    masonry, a scaffold left hanging under the deck, and the lost span lying in pieces below. The west end keeps
     the crane that still holds the lost keystone; the east end keeps a lantern burning."""
     local = []
     a = Acc()
@@ -1229,19 +1341,7 @@ def torn_end(parts, rng, east, jag, arch_end):
         lantern(a, ends[(4.0, 8.3)], 6.1)
     else:
         crane(local, a)
-    # fallen masonry and two voussoirs of the lost arch in the shallows
-    for k in range(9):
-        x = rng.uniform(TEAR - 6.0, TEAR + 14.0)
-        v = rng.uniform(-16.0, 16.0)
-        sz = rng.uniform(3.0, 8.0)
-        blk = cw.box((sz, sz * rng.uniform(0.6, 1.0), sz * rng.uniform(0.5, 0.8)), "alabaster", bevel_width=0.2 * sz, segments=1)
-        cw.place(blk, rot=(rng.uniform(-35, 35), rng.uniform(-35, 35), rng.uniform(0, 360)))
-        local.append(put(cw.place(blk, at=(0, v, rng.uniform(-6.0, 1.5))), x))
-    for k in range(2):
-        arc = [Vector((ARCH_R * math.cos(t), 0, ARCH_R * math.sin(t) - ARCH_R)) for t in (math.pi / 2 + 0.08, math.pi / 2, math.pi / 2 - 0.08)]
-        vou = cw.sweep(RING_SEC, arc, "alabaster", up=(0, 1, 0), name="voussoir")
-        cw.place(vou, rot=(rng.uniform(-70, 70), rng.uniform(-30, 30), rng.uniform(0, 360)))
-        local.append(put(cw.place(vou, at=(0, rng.uniform(-13.0, 13.0), rng.uniform(-3.0, -0.5))), rng.uniform(TEAR - 4.0, TEAR + 12.0)))
+    fallen_span(local, east)
     local += a.build("torn")
     parts += local
 
@@ -1411,6 +1511,8 @@ def colliders():
             for s in (-1, 1):
                 collide_local((a + b) / 2, 0.0, s * 7.5 + sag / 2, DECK_Z, 63.85, (b - a) / 2, 0.55 + sag / 2, sign)
         collide_local(sum(SCAFFOLD) / 2, 0.0, 0.0, SCAFFOLD_FOOT[east] - 2.6, 52.0, (SCAFFOLD[1] - SCAFFOLD[0]) / 2 + 0.6, 7.0, sign)
+        for box in FALLEN[east]:
+            collide_local(*box, sign)
     xm, vm = CRANE
     mast = to_world((0, vm, DECK_Z), xm)
     tip = Vector(CRANE_TIP)
@@ -1421,13 +1523,15 @@ def colliders():
 
 
 def stain_tide(obj):
-    """Darken the baked shading below the old tide line, where the sea has stained the stone."""
+    """Darken the baked shading below the old tide line, where the sea has stained the stone, and most of all in the
+    band of weed the water keeps wet."""
     attr = obj.data.color_attributes["shade"]
     colour = np.empty(len(obj.data.vertices) * 4, dtype=np.float32)
     attr.data.foreach_get("color", colour)
     z = np.empty(len(obj.data.vertices) * 3, dtype=np.float32)
     obj.data.vertices.foreach_get("co", z)
     colour[0::4] *= 0.6 + 0.4 * np.clip((z[2::3] - TIDE) / 0.4, 0.0, 1.0)
+    colour[0::4] *= 1.0 - 0.3 * np.clip(1.0 - np.abs(z[2::3] - 0.25) / 0.55, 0.0, 1.0)
     attr.data.foreach_set("color", colour)
 
 
