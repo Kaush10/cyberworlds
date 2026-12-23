@@ -533,7 +533,8 @@ const PAINT_GLSL = /* glsl */ `
         float clumps = smoothstep(0.2, 0.6, vnoise(at * 1.1 + seed));
         float reach = inner - 0.55 * smoothstep(0.55, 0.9, vnoise(vec2(theta * 2.6, seed)));
         float dense = smoothstep(reach, reach + 0.45, rho) * (0.8 + 0.35 * cos(theta - 2.3) + 0.35 * smoothstep(-0.3, -0.9, sin(theta))) * (0.35 + 0.8 * clumps);
-        if (h.x > dense) continue;
+        // Leaves may hang into the view from above, but one standing clear of the undergrowth would float.
+        if (h.x > dense || rho < 2.95 * smoothstep(0.0, -0.5, sin(theta))) continue;
         // A spray of five leaves fanning from one twig, reaching in toward the opening and drooping.
         vec2 inward = normalize(-at);
         float main = atan(inward.x, inward.y);
