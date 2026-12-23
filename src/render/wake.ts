@@ -103,8 +103,9 @@ void main() {
   float under = exp(-pow(hull / uHullShape.x, 2.0));
   h -= under * uHullShape.y;
   h -= exp(-pow(hull / (uHullShape.x * 2.2), 2.0)) * uSplash;
-  float ring = uRing.w > 0.0 ? exp(-pow((length(here - uRing.xy) - uRing.z) / 2.5, 2.0)) * uRing.w : 0.0;
-  h += ring;
+  // The pulse heaves water from behind its front to ahead of it, and adds none.
+  float front = (length(here - uRing.xy) - uRing.z) / 2.5;
+  h += front * exp(-front * front) * uRing.w;
 
   // The hull churns a track as wide as its beam, combed into streaks that run along it and slowly wander.
   vec2 dir = uHull.zw - uHull.xy;
@@ -277,7 +278,7 @@ export function createWake(ctx: RenderContext): Wake {
           ring.z = pulse.z;
         }
         const reach = ring.from < 0 ? 0 : ring.from + (pulse.w - ring.from) * t1;
-        u.uRing!.value.set((ring.x - origin.x) / TEXEL + SIZE / 2, (ring.z - origin.y) / TEXEL + SIZE / 2, reach / TEXEL, 0.05 * (1 - reach / PULSE_RANGE));
+        u.uRing!.value.set((ring.x - origin.x) / TEXEL + SIZE / 2, (ring.z - origin.y) / TEXEL + SIZE / 2, reach / TEXEL, 0.2 * smoothstep(0, 12, reach) * (1 - reach / PULSE_RANGE));
       } else u.uRing!.value.w = 0;
       u.uState!.value = read.texture;
       renderer.setRenderTarget(write);
