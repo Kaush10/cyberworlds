@@ -106,7 +106,7 @@ const PAINT_GLSL = /* glsl */ `
   }
   /** Ragged strands of greenery hanging below the edge top(x), between x0 and x1. */
   float strands(vec2 p, float top, float x0, float x1, float len, float seed) {
-    float span = smoothstep(x0, x0 + 0.02, p.x) * smoothstep(x1, x1 - 0.02, p.x);
+    float span = smoothstep(x0, x0 + 0.02, p.x) * (1.0 - smoothstep(x1 - 0.02, x1, p.x));
     float reach = len * span * (0.3 + 0.7 * pow(vnoise(vec2(p.x * 170.0 / len * 0.03, seed)), 1.5) + 0.25 * vnoise(vec2(p.x * 600.0, seed + 3.0)));
     float d = max(p.y - top, (top - reach) - p.y);
     return max(d, abs(p.x - 0.5 * (x0 + x1)) - 0.5 * (x1 - x0));
@@ -162,16 +162,16 @@ const PAINT_GLSL = /* glsl */ `
   vec3 greatArc(vec2 p, vec3 c, vec2 centre, float radius, float width, float ribs) {
     vec2 o = p - centre;
     float d = length(o) - radius;
-    float band = smoothstep(width + uTexel, width - uTexel, abs(d));
+    float band = 1.0 - smoothstep(width - uTexel, width + uTexel, abs(d));
     float up = p.y - HZ;
     // Seen through kilometres of morning air: the higher, the clearer.
     float clear = smoothstep(-0.02, 0.6, up) * 0.55;
     float lit = smoothstep(-width * 0.2, width, d);
-    float rib = smoothstep(0.08, 0.0, abs(fract(atan(o.y, o.x) * ribs) - 0.5) - 0.42);
+    float rib = 1.0 - smoothstep(0.0, 0.08, abs(fract(atan(o.y, o.x) * ribs) - 0.5) - 0.42);
     vec3 metal = mix(vec3(0.74, 0.8, 0.74), vec3(1.42, 1.32, 1.02), lit) * c * (1.0 - 0.18 * rib);
     c = mix(c, mix(c, metal, clear + 0.18), band);
     // A thin companion track just inside.
-    float track = smoothstep(width * 0.22 + uTexel, width * 0.22 - uTexel, abs(d + width * 2.6));
+    float track = 1.0 - smoothstep(width * 0.22 - uTexel, width * 0.22 + uTexel, abs(d + width * 2.6));
     return mix(c, c * mix(0.86, 1.18, lit), track * (clear + 0.15));
   }
 
@@ -191,12 +191,12 @@ const PAINT_GLSL = /* glsl */ `
     giant = min(giant, trunk(p, 0.8 + 0.04 * up, 0.017 + 0.04 * exp(-max(up, 0.0) * 10.0)));
     giant = min(giant, pad(p, vec2(0.84, 0.5), vec2(0.2, 0.045), 12.0));
     giant = min(giant, pad(p, vec2(0.7, 0.3), vec2(0.1, 0.026), 14.0));
-    float far = smoothstep(uTexel, -uTexel, giant);
-    c = mix(c, c * vec3(0.78, 0.87, 0.82), far * (0.6 - 0.35 * smoothstep(0.3, 0.0, up)));
+    float far = 1.0 - smoothstep(-uTexel, uTexel, giant);
+    c = mix(c, c * vec3(0.78, 0.87, 0.82), far * (0.6 - 0.35 * (1.0 - smoothstep(0.0, 0.3, up))));
 
     // The far side of the valley: a long forested ridge, its crest lit.
     float ridge = HZ + 0.006 + 0.014 * fbm5(vec2(p.x * 6.0, 2.0)) + 0.006 * crowns(p.x * 70.0, 5.0);
-    float onRidge = smoothstep(ridge + uTexel, ridge - uTexel, p.y);
+    float onRidge = 1.0 - smoothstep(ridge - uTexel, ridge + uTexel, p.y);
     vec3 ridgeTone = mix(haze(p) * vec3(0.8, 0.9, 0.8), haze(p) * 1.08, exp(min(p.y - ridge, 0.0) / 0.004));
     c = mix(c, ridgeTone, onRidge);
 
@@ -206,15 +206,15 @@ const PAINT_GLSL = /* glsl */ `
     valley *= 0.92 + 0.12 * fbm5(p * vec2(40.0, 90.0));
     float meander = river(p.y).x;
     float width = river(p.y).y;
-    float lake = smoothstep(width + uTexel, width - uTexel, abs(p.x - meander)) * smoothstep(HZ - 0.002, HZ - 0.012, p.y);
+    float lake = (1.0 - smoothstep(width - uTexel, width + uTexel, abs(p.x - meander))) * (1.0 - smoothstep(HZ - 0.012, HZ - 0.002, p.y));
     vec3 mirrored = sky(vec2(p.x, 2.0 * HZ - p.y)) * 0.85;
     float glitter = exp(-abs(p.x - meander * 0.3) * 70.0) * (0.6 + 0.8 * vnoise(vec2(p.x * 300.0, p.y * 900.0)));
     vec3 water = mirrored + vec3(1.6, 1.4, 1.0) * glitter * 0.9;
     valley = mix(valley, water, lake);
-    c = mix(c, valley, onRidge * smoothstep(ridge - 0.01, ridge - 0.03, p.y));
+    c = mix(c, valley, onRidge * (1.0 - smoothstep(ridge - 0.03, ridge - 0.01, p.y)));
 
     float r = length(p - STAR);
-    c += vec3(14.0, 12.6, 9.4) * smoothstep(0.0095 + uTexel, 0.0095 - uTexel, r) + vec3(2.2, 1.9, 1.3) * exp(-r * 40.0);
+    c += vec3(14.0, 12.6, 9.4) * (1.0 - smoothstep(0.0095 - uTexel, 0.0095 + uTexel, r)) + vec3(2.2, 1.9, 1.3) * exp(-r * 40.0);
     return c;
   }
 
@@ -314,11 +314,11 @@ const PAINT_GLSL = /* glsl */ `
     garden = mix(garden, vec3(1.0, 0.62, 0.3), bloom * 0.85);
     c = mix(c, garden, step(gardens, min(wood, leaves) + 0.0004));
     // The rings: pale gold of the old machine, panelled, warm on top and bronze in shadow.
-    float panel = smoothstep(0.03, 0.0, abs(fract(around(p, STAR, R1, A1) * 48.0) - 0.5) - 0.44);
+    float panel = 1.0 - smoothstep(0.0, 0.03, abs(fract(around(p, STAR, R1, A1) * 48.0) - 0.5) - 0.44);
     vec3 metal = mix(vec3(0.09, 0.075, 0.05), vec3(0.55, 0.44, 0.26), 0.3 + 0.7 * clamp(n.y + 0.4, 0.0, 1.0)) * (1.0 - 0.25 * panel);
     c = mix(c, metal, step(rings, min(min(wood, leaves), gardens) + 0.0004));
     // Kilometres of bright air, thickest low down where the mist pools.
-    c = mix(c, haze(p), 0.03 + 0.4 * smoothstep(0.12, -0.03, up));
+    c = mix(c, haze(p), 0.03 + 0.4 * (1.0 - smoothstep(-0.03, 0.12, up)));
     c += vec3(1.7, 1.25, 0.66) * rimLight(p, d, n, 0.003) * 1.1;
     return c;
   }
@@ -397,7 +397,7 @@ const PAINT_GLSL = /* glsl */ `
       // The river, glimpsed between the rows, holding the bright sky.
       vec2 rv = river(p.y);
       float scale = 1.0 + 0.55 * row.x;
-      float water = smoothstep(rv.y * 0.4 + uTexel, rv.y * 0.4 - uTexel, abs(p.x - rv.x)) * smoothstep(0.006 * scale, 0.014 * scale, row.y);
+      float water = (1.0 - smoothstep(rv.y * 0.4 - uTexel, rv.y * 0.4 + uTexel, abs(p.x - rv.x))) * smoothstep(0.006 * scale, 0.014 * scale, row.y);
       vec3 shine = sky(vec2(p.x, 2.0 * HZ - p.y)) * 0.8 + vec3(1.2, 1.0, 0.7) * exp(-abs(p.x - rv.x) / (rv.y * 0.12)) * 0.6;
       foliage = mix(foliage, shine, water);
     }
@@ -408,7 +408,7 @@ const PAINT_GLSL = /* glsl */ `
     float ceramic = step(min(tray(p, vec2(-0.124, 0.049), 0.014), tray(p, vec2(0.134, 0.052), 0.015)), 0.0004);
     garden = mix(garden, vec3(0.45, 0.38, 0.28), ceramic);
     c = mix(c, garden, step(gardens, min(wood, leaves) + 0.0003));
-    float air = 0.05 + 0.2 * smoothstep(0.06, -0.03, p.y) * step(row.x, 0.5);
+    float air = 0.05 + 0.2 * (1.0 - smoothstep(-0.03, 0.06, p.y)) * step(row.x, 0.5);
     c = mix(c, haze(p), air);
     c += vec3(1.45, 1.05, 0.55) * rimLight(p, d, n, 0.0025) * 0.8;
     return c;
@@ -421,7 +421,7 @@ const PAINT_GLSL = /* glsl */ `
   const float NEAR_ROWS = 4.0;
 
   /** The foreground bank climbs toward both sides and dips in the middle, where the river runs away from us. */
-  float nearRise(float x) { return 0.22 * smoothstep(-0.3, -1.1, x) + 0.1 * smoothstep(0.35, 1.2, x) - 0.07 * exp(-x * x / 0.05); }
+  float nearRise(float x) { return 0.22 * (1.0 - smoothstep(-1.1, -0.3, x)) + 0.1 * smoothstep(0.35, 1.2, x) - 0.07 * exp(-x * x / 0.05); }
   float nearWood(vec2 p) {
     float d = trunk(p, 0.52 + 0.035 * sin(p.y * 2.5), 0.05 + 0.08 * exp(-(p.y + 0.5) * 4.0) + 0.005 * (vnoise(vec2(p.y * 20.0, 3.0)) - 0.5));
     float rise = nearRise(p.x);
@@ -476,9 +476,9 @@ const PAINT_GLSL = /* glsl */ `
         float theta = atan(at.y, at.x);
         float clumps = smoothstep(0.2, 0.6, vnoise(at * 1.1 + seed));
         float reach = inner - 0.55 * smoothstep(0.55, 0.9, vnoise(vec2(theta * 2.6, seed)));
-        float dense = smoothstep(reach, reach + 0.45, rho) * (0.8 + 0.35 * cos(theta - 2.3) + 0.35 * smoothstep(-0.3, -0.9, sin(theta))) * (0.35 + 0.8 * clumps);
+        float dense = smoothstep(reach, reach + 0.45, rho) * (0.8 + 0.35 * cos(theta - 2.3) + 0.35 * (1.0 - smoothstep(-0.9, -0.3, sin(theta)))) * (0.35 + 0.8 * clumps);
         // Leaves may hang into the view from above, but one standing clear of the undergrowth would float.
-        if (h.x > dense || rho < 2.95 * smoothstep(0.0, -0.5, sin(theta))) continue;
+        if (h.x > dense || rho < 2.95 * (1.0 - smoothstep(-0.5, 0.0, sin(theta)))) continue;
         // A spray of five leaves fanning from one twig, reaching in toward the opening and drooping.
         vec2 inward = normalize(-at);
         float main = atan(inward.x, inward.y);
@@ -514,16 +514,16 @@ const PAINT_GLSL = /* glsl */ `
   vec4 partsFrame(vec2 p) {
     float rho = length(p * vec2(0.86, 1.08));
     float theta = atan(p.y, p.x);
-    float heavy = 0.55 * smoothstep(-0.35, -0.95, sin(theta)) + 0.3 * smoothstep(0.6, 0.95, cos(theta - 2.3));
+    float heavy = 0.55 * (1.0 - smoothstep(-0.95, -0.35, sin(theta))) + 0.3 * smoothstep(0.6, 0.95, cos(theta - 2.3));
     return vec4(frameLeaf(p).x, frameBough(p), 3.45 + 0.35 * fbm5(vec2(theta * 3.0, 1.0)) + heavy * (0.6 + 0.4 * fbm5(vec2(theta * 9.0, 4.0))) - rho, 1e9);
   }
   vec3 paintFrame(vec2 p, float d, vec2 n, vec4 s) {
     vec4 l = frameLeaf(p);
     vec3 c = vec3(0.006, 0.018, 0.011) * (0.6 + 0.8 * l.y);
     // Here and there a leaf the light shines straight through.
-    c = mix(c, vec3(0.05, 0.11, 0.025), smoothstep(0.82, 0.95, l.y) * step(l.x, 0.0) * smoothstep(-0.02, -0.08, l.x) * 0.8);
+    c = mix(c, vec3(0.05, 0.11, 0.025), smoothstep(0.82, 0.95, l.y) * step(l.x, 0.0) * (1.0 - smoothstep(-0.08, -0.02, l.x)) * 0.8);
     // A midrib and veins, and the thin margin where the light comes through.
-    float vein = smoothstep(0.012, 0.0, abs(l.z)) + 0.5 * smoothstep(0.008, 0.0, abs(fract(l.w * 7.0 + abs(l.z) * 6.0) - 0.5) - 0.44);
+    float vein = (1.0 - smoothstep(0.0, 0.012, abs(l.z))) + 0.5 * (1.0 - smoothstep(0.0, 0.008, abs(fract(l.w * 7.0 + abs(l.z) * 6.0) - 0.5) - 0.44));
     float glow = exp(min(l.x, 0.0) / 0.012) * step(l.x, 0.01) * max(dot(n, normalize(-p)), 0.0);
     c += vec3(0.09, 0.15, 0.03) * glow * (0.5 + 0.5 * l.y) + vec3(0.01, 0.02, 0.006) * vein * step(l.x, 0.0);
     c += vec3(1.2, 0.95, 0.4) * rimLight(p * 0.12, d, n, 0.02) * 0.35;

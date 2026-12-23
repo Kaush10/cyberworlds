@@ -181,10 +181,10 @@ export function createRayWater(ctx: RenderContext, random: () => number): RayWat
             // Mist: a ragged cloud, never a disc.
             float n = rwNoise(vUv * 1.6 + seed) * 0.6 + rwNoise(vUv * 3.9 - seed) * 0.4;
             float r = length(vUv) + (n - 0.5) * 0.9;
-            a = pow(smoothstep(1.0, 0.1, r), 1.5) * 0.07;
+            a = pow((1.0 - smoothstep(0.1, 1.0, r)), 1.5) * 0.07;
           } else {
             float prof = 1.0 - across * across;
-            float ends = smoothstep(-0.02, 0.3, along) * smoothstep(1.02, 0.85, along);
+            float ends = smoothstep(-0.02, 0.3, along) * (1.0 - smoothstep(0.85, 1.02, along));
             if (kind < 0.5) {
               // A veil: fine strands along its fall that part into gaps as it ages.
               float n = rwNoise(vec2(across * 2.6 + seed, along * 1.4 + seed * 0.3)) * 0.6 + rwNoise(vec2(across * 7.0 - seed, along * 3.0)) * 0.4;
@@ -193,7 +193,7 @@ export function createRayWater(ctx: RenderContext, random: () => number): RayWat
             } else if (kind < 1.5) {
               a = prof * prof * smoothstep(-0.02, 0.5, along) * (0.6 + 0.4 * rwNoise(vec2(seed, along * 6.0))) * 0.75;
             } else {
-              a = prof * smoothstep(-0.02, 0.7, along) * smoothstep(1.02, 0.9, along) * 0.95;
+              a = prof * smoothstep(-0.02, 0.7, along) * (1.0 - smoothstep(0.9, 1.02, along)) * 0.95;
             }
           }
           a *= vShape.z;
@@ -273,7 +273,7 @@ export function createRayWater(ctx: RenderContext, random: () => number): RayWat
           float thin = mix(0.5, 0.86, smoothstep(0.0, 0.7, t));
           float fresh = 1.0 - smoothstep(0.0, 0.3, t);
           float foam = max(fresh * smoothstep(0.25, 0.55, n1 * 0.5 + n2 * 0.5 + 0.1), smoothstep(thin, thin + 0.1, net));
-          float inside = smoothstep(front * 0.95, front * 0.45, r);
+          float inside = 1.0 - smoothstep(front * 0.45, front * 0.95, r);
           float a = (band * 0.4 * (1.0 - t) + vPatch.z * inside * foam * 0.85 * (1.0 - t * t)) * vPatch.w;
           if (a <= 0.003) discard;
           gl_FragColor = vec4(throughAir(waterLight(vWorld, 0.0) * 1.15, cameraPosition, vWorld), clamp(a, 0.0, 0.95));
@@ -339,9 +339,9 @@ export function createRayWater(ctx: RenderContext, random: () => number): RayWat
           // Stretched thin over the rising body the water turns white in streaks, from the top outward.
           vec2 q = vec2(atan(n.z, n.x) * 6.0, vR * 4.0 - uTime * 0.8);
           float streak = rwNoise(q) * 0.6 + rwNoise(q * 2.7) * 0.4;
-          float white = smoothstep(0.75, 0.15, vR) * smoothstep(0.55 - 0.4 * uDomeShape.z, 0.85, streak) * uDomeShape.z;
+          float white = (1.0 - smoothstep(0.15, 0.75, vR)) * smoothstep(0.55 - 0.4 * uDomeShape.z, 0.85, streak) * uDomeShape.z;
           c = mix(c, waterLight(vWorld, 0.0) * 1.2, clamp(white, 0.0, 1.0));
-          float a = smoothstep(1.0, 0.55, vR) * smoothstep(tear * 0.9 - 0.1, tear * 0.9 + 0.1, vR);
+          float a = (1.0 - smoothstep(0.55, 1.0, vR)) * smoothstep(tear * 0.9 - 0.1, tear * 0.9 + 0.1, vR);
           if (a < 0.01) discard;
           gl_FragColor = vec4(throughAir(c, cameraPosition, vWorld), a);
         }`,

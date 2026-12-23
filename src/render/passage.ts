@@ -178,20 +178,20 @@ const MOTE_FRAGMENT = /* glsl */ `
     if (vKind < 1.5) {
       // A bead of water: a bright core and a soft rim.
       float d = length(q);
-      a = smoothstep(1.0, 0.35, d);
+      a = 1.0 - smoothstep(0.35, 1.0, d);
       gl_FragColor = vec4(vColour * (0.5 + 1.5 * exp(-d * d * 5.0)) * a * vAlpha, a * vAlpha * 0.85);
       return;
     }
     if (vKind < 2.5) {
       // A petal: rounded, narrowing to its base, a small notch at its tip.
-      float d = length(vec2(q.x * (1.25 - 0.35 * q.y), q.y)) - 0.92 + 0.25 * smoothstep(0.25, 0.0, abs(q.x)) * step(0.6, q.y);
-      a = smoothstep(0.08, -0.08, d);
+      float d = length(vec2(q.x * (1.25 - 0.35 * q.y), q.y)) - 0.92 + 0.25 * (1.0 - smoothstep(0.0, 0.25, abs(q.x))) * step(0.6, q.y);
+      a = 1.0 - smoothstep(-0.08, 0.08, d);
     } else {
       // A leaf: pointed at both ends, with a paler midrib.
       float w = 0.48 * (1.0 - q.y * q.y);
-      a = smoothstep(0.06, -0.06, abs(q.x) - w);
+      a = 1.0 - smoothstep(-0.06, 0.06, abs(q.x) - w);
     }
-    float rib = vKind > 2.5 ? 1.0 + 0.4 * smoothstep(0.06, 0.0, abs(q.x)) : 1.0 - 0.15 * length(q);
+    float rib = vKind > 2.5 ? 1.0 + 0.4 * (1.0 - smoothstep(0.0, 0.06, abs(q.x))) : 1.0 - 0.15 * length(q);
     gl_FragColor = vec4(vColour * rib * a * vAlpha, a * vAlpha);
   }`;
 

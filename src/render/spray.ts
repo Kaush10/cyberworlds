@@ -303,7 +303,7 @@ export function createSpray(ctx: RenderContext): Piece {
         } else if (vKind < 1.5) {
           // Late in its life a string swells into the beads it is breaking into.
           float beads = 0.7 + 0.3 * sin(vQuad.y * vAspect * 2.2 + vSeed * 40.0);
-          form = (1.0 - smoothstep(0.35, 1.0, capsule() / mix(1.0, beads, smoothstep(0.2, 0.7, vLife))));
+          form = 1.0 - smoothstep(0.35, 1.0, capsule() / mix(1.0, beads, smoothstep(0.2, 0.7, vLife)));
         } else if (vKind < 2.5) {
           vec2 q = vQuad + vSeed * 37.0;
           // Torn water is fibrous: strands drawn out along its flight, crisp-edged, holed as it thins.

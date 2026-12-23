@@ -92,7 +92,7 @@ vec3 grade(vec3 c, vec2 uv) {
   c *= 1.0 - 0.25 * smoothstep(0.18, 0.75, dot(q, q) * 2.2);
   // A soft grad over the lowest third: the foreground settles darker than the distance, and the type laid
   // over the bottom of the picture keeps its ground.
-  c *= 1.0 - 0.16 * smoothstep(0.42, 0.0, uv.y);
+  c *= 1.0 - 0.16 * (1.0 - smoothstep(0.0, 0.42, uv.y));
   return clamp(c, 0.0, 1.0);
 }
 

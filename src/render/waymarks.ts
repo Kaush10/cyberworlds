@@ -168,7 +168,7 @@ function haloMesh(ctx: RenderContext, count: number): { mesh: Mesh; lamps: Insta
           glow = 0.3 * exp(-r2 * 4.0) + 0.55 * exp(-r2 * 22.0);
         } else {
           float shimmer = 0.65 + 0.35 * sin(vUv.y * 9.0 - uTime * 2.3 + vUv.w * 40.0);
-          glow = exp(-vUv.x * vUv.x * 5.0) * smoothstep(1.0, 0.3, abs(vUv.y)) * shimmer * 0.45;
+          glow = exp(-vUv.x * vUv.x * 5.0) * (1.0 - smoothstep(0.3, 1.0, abs(vUv.y))) * shimmer * 0.45;
         }
         gl_FragColor = vec4(vTint * glow, 1.0);
       }`,

@@ -213,7 +213,7 @@ const WAVE_FRAGMENT = /* glsl */ `
         if (tHit <= 0.0 || tHit >= t) continue;
         vec3 q = cameraPosition + dir * tHit;
         float graze = 0.25 / max(abs(dot(dir, (q - uWave.xyz) / r)), 0.25);
-        light += exp(-max(q.y, 0.0) / bank) * smoothstep(bank * 4.0, bank, q.y) * graze * gathered * smoothstep(0.0, bank * 3.0, t - tHit);
+        light += exp(-max(q.y, 0.0) / bank) * (1.0 - smoothstep(bank, bank * 4.0, q.y)) * graze * gathered * smoothstep(0.0, bank * 3.0, t - tHit);
       }
     }
     light *= uStrength;

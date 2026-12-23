@@ -158,7 +158,7 @@ float litter(vec2 xz, float cell, float density, out float kind, out vec2 grad) 
   float r2 = dot(d, d);
   if (r2 >= 1.0) return 0.0;
   grad = -2.0 * d / (size * cell) * (1.0 - r2) * seen;
-  return smoothstep(1.0, 0.55, r2) * seen;
+  return (1.0 - smoothstep(0.55, 1.0, r2)) * seen;
 }
 
 /**
@@ -264,7 +264,7 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
 
   // Seabed: bright sand, seagrass meadows at middle depths, coral-tinted rock on the reefs.
   float depth = max(-h, 0.0);
-  float under = smoothstep(-0.1, -0.7, h);
+  float under = 1.0 - smoothstep(-0.7, -0.1, h);
   float seagrass = 0.0;
   if (under > 0.0) {
     vec3 bed = mix(vec3(0.6, 0.58, 0.5), vec3(0.74, 0.66, 0.5), wake) * (0.84 + 0.2 * n1 + 0.08 * n2 + 0.08 * grain);
@@ -275,7 +275,7 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
     if (paint.y > 0.0) {
       vec3 coral = mix(vec3(0.34, 0.24, 0.2), vec3(0.56, 0.31, 0.25), n2 * wake + 0.3 * n1);
       coral = mix(coral, vec3(0.28, 0.31, 0.25), smoothstep(0.45, 0.8, vnoise(xz / 1.7)));
-      bed = mix(bed, coral, paint.y * smoothstep(-0.3, -1.5, h));
+      bed = mix(bed, coral, paint.y * (1.0 - smoothstep(-1.5, -0.3, h)));
     }
     ground = mix(ground, bed, under);
     roughness = mix(roughness, 0.85, under);
@@ -328,11 +328,11 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
     float nests = litter(xz, 0.9, 0.22 * ledge * paint.y, kind, nest);
     rock = mix(rock, mix(vec3(0.3, 0.24, 0.16), vec3(0.85, 0.83, 0.78), step(0.5, kind)), nests);
     // The wet band: dark and green where the swell washes, a crust of barnacles at its top.
-    rock = mix(rock, rock * vec3(0.5, 0.6, 0.52), smoothstep(1.4, 0.2, h));
-    float barnacle = smoothstep(0.55, 0.75, vnoise(xz * 2.3 + h)) * smoothstep(0.1, 0.0, abs(h - 0.55 - 0.2 * n1));
+    rock = mix(rock, rock * vec3(0.5, 0.6, 0.52), (1.0 - smoothstep(0.2, 1.4, h)));
+    float barnacle = smoothstep(0.55, 0.75, vnoise(xz * 2.3 + h)) * (1.0 - smoothstep(0.0, 0.1, abs(h - 0.55 - 0.2 * n1)));
     rock = mix(rock, vec3(0.62, 0.6, 0.55), barnacle * 0.6);
     ground = mix(ground, rock, rockMask);
-    roughness = mix(roughness, mix(0.75, 0.4, smoothstep(1.0, 0.2, h)), rockMask);
+    roughness = mix(roughness, mix(0.75, 0.4, (1.0 - smoothstep(0.2, 1.0, h))), rockMask);
     // Rough knobbly relief, so smooth-shaded faces never read as folded card.
     float e = 0.35;
     vec3 q = p / 1.4;
@@ -359,7 +359,7 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
     float stain = smoothstep(0.55, 0.8, vnoise(xz / 1.6 + slab * 0.3));
     stone = mix(stone, stone * vec3(0.82, 0.8, 0.72), stain * 0.6);
     stone *= mix(1.0, 0.62, steep);
-    stone = mix(stone, vec3(0.14, 0.17, 0.1), smoothstep(0.5, -0.3, h) * 0.8);
+    stone = mix(stone, vec3(0.14, 0.17, 0.1), (1.0 - smoothstep(-0.3, 0.5, h)) * 0.8);
     float buried = smoothstep(0.62, 0.85, vnoise(xz / 5.0) * 0.7 + n2 * 0.3) * (1.0 - steep) * smoothstep(0.0, 0.6, h);
     laid = paint.x * (1.0 - buried);
     ground = mix(ground, stone, laid);
@@ -394,7 +394,7 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
     ground *= 1.0 + (hum - 0.5) * 0.08 * above;
     // The wrack: a thin broken line of dried weed at the top of the tide, faded out before it could alias into a scratch.
     float wrackAt = lap + 0.85 + 0.25 * n1;
-    float wrack = smoothstep(0.045, 0.01, abs(h - wrackAt + 0.04 * vnoise(xz * 2.0))) * smoothstep(0.5, 0.72, vnoise(xz / 1.8 + 4.0) * 0.45 + vnoise(xz * 3.1) * 0.3 + vnoise(xz * 9.0) * 0.25) * (1.0 - smoothstep(0.03, 0.1, span.y));
+    float wrack = (1.0 - smoothstep(0.01, 0.045, abs(h - wrackAt + 0.04 * vnoise(xz * 2.0)))) * smoothstep(0.5, 0.72, vnoise(xz / 1.8 + 4.0) * 0.45 + vnoise(xz * 3.1) * 0.3 + vnoise(xz * 9.0) * 0.25) * (1.0 - smoothstep(0.03, 0.1, span.y));
     ground = mix(ground, mix(vec3(0.2, 0.19, 0.17), vec3(0.24, 0.19, 0.12), wake) * (0.75 + 0.5 * n2), wrack * 0.6 * (1.0 - under));
     // Birds have walked the damp sand below it.
     ground *= 1.0 - 0.35 * prints(xz) * smoothstep(lap + 0.05, lap + 0.3, h) * (1.0 - smoothstep(lap + 0.9, lap + 1.3, h));

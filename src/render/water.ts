@@ -415,7 +415,7 @@ void main() {
   R.y = abs(R.y) + 0.002;
   R = normalize(R);
 #ifdef PLANAR
-  float byCraft = smoothstep(13.0, 5.0, distance(vWorld.xz, uCraftPos.xz)) * smoothstep(5.0, 1.0, uCraftPos.y);
+  float byCraft = (1.0 - smoothstep(5.0, 13.0, distance(vWorld.xz, uCraftPos.xz))) * (1.0 - smoothstep(1.0, 5.0, uCraftPos.y));
   vec4 clip = uReflectMatrix * vec4(vWorld + R * mix(30.0 + dist * 0.4, 3.0, byCraft), 1.0);
   vec2 ruv = clip.xy / clip.w;
   // Where the surface bends sharply, neighbouring pixels look up texels far apart and hard edges in the mirror break
@@ -514,7 +514,7 @@ void main() {
   // Whatever stands in the water and is not the seabed wears a collar of foam. The seabed's own waterline is drawn by
   // the smooth shore above, never by the facets of the land mesh.
   float contact = (1.0 - smoothstep(0.05, 0.9, column0)) * smoothstep(0.4, 1.4, depth) * 0.55;
-  float caps = smoothstep(0.84, 0.7, wave.jacobian) * open * open * (1.0 - smoothstep(0.5, 4.0, footprint)) * 0.7;
+  float caps = (1.0 - smoothstep(0.7, 0.84, wave.jacobian)) * open * open * (1.0 - smoothstep(0.5, 4.0, footprint)) * 0.7;
   float coverage = max(max(shore, swash), contact) + caps;
   vec3 foam = lacework(vRest * 1.25 + lace.g * 3.0, min(coverage * 1.15, 1.0), footprint);
 

@@ -112,7 +112,7 @@ const LIVE_GLSL = /* glsl */ `
     float w = max(width * (1.0 + 2.5 * h * h), foot);
     float dx = p.x - x0 - 0.002 * h * h;
     if (abs(dx) > w * 3.0) return c;
-    float body = smoothstep(w, w * 0.25, abs(dx)) * (1.0 - smoothstep(0.35, 1.0, h));
+    float body = (1.0 - smoothstep(w * 0.25, w, abs(dx))) * (1.0 - smoothstep(0.35, 1.0, h));
     float streak = 0.55 + 0.45 * vnoise(vec2(dx / w * 2.5, p.y * 900.0 / (top - bottom) * 0.04 + time * 1.6));
     float spray = exp(-pow(dx / (w * 2.2), 2.0)) * smoothstep(0.45, 1.0, h) * (1.0 - smoothstep(1.0, 1.25, h));
     vec3 water = vec3(1.55, 1.5, 1.28);
@@ -135,7 +135,7 @@ const LIVE_GLSL = /* glsl */ `
       vec2 q = o - at;
       float beat = sin(time * 6.0 + fi * 1.7);
       q.y -= abs(q.x) * (0.55 * beat) - 0.0006;
-      bird = max(bird, smoothstep(0.0011, 0.0004, abs(q.y)) * smoothstep(0.0038, 0.002, abs(q.x)));
+      bird = max(bird, (1.0 - smoothstep(0.0004, 0.0011, abs(q.y))) * (1.0 - smoothstep(0.002, 0.0038, abs(q.x))));
     }
     return mix(c, c * vec3(0.42, 0.48, 0.44), bird * 0.85);
   }
@@ -169,7 +169,7 @@ const LIVE_GLSL = /* glsl */ `
     #if RICH
     rays += smoothstep(0.65, 0.95, vnoise(vec2(angle * 37.0 + 5.0, time * 0.03))) * 0.45;
     #endif
-    rays *= exp(-rs * 1.7) * smoothstep(0.02, 0.12, rs) * (0.25 + 0.75 * smoothstep(0.2, -0.7, fromStar.y / max(rs, 1e-4)));
+    rays *= exp(-rs * 1.7) * smoothstep(0.02, 0.12, rs) * (0.25 + 0.75 * (1.0 - smoothstep(-0.7, 0.2, fromStar.y / max(rs, 1e-4))));
     vec3 shaft = vec3(1.0, 0.86, 0.56) * rays;
     c += shaft * 0.3;
 
@@ -187,7 +187,7 @@ const LIVE_GLSL = /* glsl */ `
 
     // Mist drifting along the valley between the giants and the grove.
     vec2 m = v + hit / 1500.0;
-    float band = smoothstep(HZ - 0.08, HZ + 0.0, m.y) * smoothstep(HZ + 0.15, HZ + 0.015, m.y);
+    float band = smoothstep(HZ - 0.08, HZ + 0.0, m.y) * (1.0 - smoothstep(HZ + 0.015, HZ + 0.15, m.y));
     float drift = MIST(vec2(m.x * 5.0 + time * 0.006, m.y * 26.0));
     c = mix(c, vec3(1.3, 1.24, 0.95), band * (0.15 + 0.5 * drift) * 0.45);
     c += shaft * 0.06;
@@ -205,7 +205,7 @@ const LIVE_GLSL = /* glsl */ `
 
     // Morning mist lying on the treetops.
     vec2 low = v + hit / 600.0;
-    float lying = smoothstep(HZ - 0.16, HZ - 0.06, low.y) * smoothstep(HZ + 0.02, HZ - 0.04, low.y);
+    float lying = smoothstep(HZ - 0.16, HZ - 0.06, low.y) * (1.0 - smoothstep(HZ - 0.04, HZ + 0.02, low.y));
     float wisps = MIST(vec2(low.x * 7.0 - time * 0.009, low.y * 30.0 + 4.0));
     c = mix(c, vec3(1.2, 1.18, 0.92), lying * (0.15 + 0.55 * wisps) * 0.55);
 

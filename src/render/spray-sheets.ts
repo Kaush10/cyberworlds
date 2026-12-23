@@ -274,7 +274,7 @@ export function createSheets(ctx: RenderContext): Sheets {
         // The lip breaks into fingers, each swelling into the bead it is about to shed; tearing eats down from it.
         float fingers = noise(vec2(along * 2.4, 0.5)) * 0.65 + noise(vec2(along * 6.5, 3.5)) * 0.35;
         float tip = 1.0 - 0.16 * fingers - 0.55 * tear * (0.5 + fingers);
-        float body = smoothstep(tip + 0.012, tip - 0.012, v);
+        float body = 1.0 - smoothstep(tip - 0.012, tip + 0.012, v);
         float rim = exp(-pow((v - tip + 0.04) / 0.045, 2.0));
         // Flow lines: the film is thick and white along them, thin and glassy between.
         float streak = noise(vFlow) * 0.6 + noise(vFlow * vec2(2.3, 1.7) + 7.0) * 0.4;
@@ -285,7 +285,7 @@ export function createSheets(ctx: RenderContext): Sheets {
         float film = smoothstep(open - 0.06, open + 0.06, holes);
         float lace = smoothstep(0.5, 0.85, streak) * (0.6 + 0.4 * grain) * film;
         // Where it leaves the sea the water is churned white.
-        float foam = smoothstep(0.35, 0.0, v) * (0.6 + 0.4 * grain) * (1.0 - 0.6 * tear);
+        float foam = (1.0 - smoothstep(0.0, 0.35, v)) * (0.6 + 0.4 * grain) * (1.0 - 0.6 * tear);
         float white = clamp(rim * 0.95 + foam * 0.85 + lace * 0.6, 0.0, 1.0);
 
         vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));

@@ -432,7 +432,7 @@ const FLORA_COLOUR: Record<Kind, string> = {
   // Young leaves at the points are lighter and warmer.
   leaf = mix(leaf, leaf * vec3(1.32, 1.26, 0.82), vFringe * 0.55);
   // The heart of a crown and the underside of every pad are cool and quiet.
-  float under = smoothstep(0.15, -0.7, up.y);
+  float under = 1.0 - smoothstep(-0.7, 0.15, up.y);
   diffuseColor.rgb = leaf * mix(0.22, 1.0, pow(ao, 1.3)) * mix(vec3(1.0), vec3(0.42, 0.66, 0.92), clamp((1.0 - ao) * 0.7 + under * 0.8, 0.0, 1.0));`,
   grass: /* glsl */ `
   float wake = smoothstep(0.0, 1.0, uAwaken);
@@ -469,11 +469,11 @@ const FLORA_COLOUR: Record<Kind, string> = {
   vec3 crust = mix(vec3(0.42, 0.44, 0.38), mix(vec3(0.46, 0.45, 0.4), vec3(0.62, 0.38, 0.12), wake), step(0.62, vnoise(q.xz * 0.9 + 3.0)));
   rock = mix(rock, crust * (0.85 + 0.3 * grain), lichen * 0.85);
   // A salt-white tide mark crusted with barnacles; below it wet and dark, with weed at the foot.
-  float mark = smoothstep(0.3, 0.0, abs(q.y - tide)) * smoothstep(0.42, 0.72, vnoise(q.xz * 3.0 + q.y * 2.0));
+  float mark = (1.0 - smoothstep(0.0, 0.3, abs(q.y - tide))) * smoothstep(0.42, 0.72, vnoise(q.xz * 3.0 + q.y * 2.0));
   rock = mix(rock, vec3(0.56, 0.55, 0.51), mark * 0.6);
-  wet = smoothstep(tide + 0.05, tide - 0.35, q.y);
+  wet = 1.0 - smoothstep(tide - 0.35, tide + 0.05, q.y);
   rock = mix(rock, rock * vec3(0.45, 0.5, 0.48), wet);
-  float weed = smoothstep(tide - 0.3, tide - 1.0, q.y) * smoothstep(0.38, 0.6, vnoise(q.xz * 2.0 + q.y));
+  float weed = (1.0 - smoothstep(tide - 1.0, tide - 0.3, q.y)) * smoothstep(0.38, 0.6, vnoise(q.xz * 2.0 + q.y));
   rock = mix(rock, mix(vec3(0.05, 0.07, 0.045), vec3(0.08, 0.12, 0.04), wake), weed * 0.8);
   diffuseColor.rgb = rock * mix(0.35, 1.0, ao);`,
   solid: /* glsl */ `
@@ -489,9 +489,9 @@ const FLORA_COLOUR: Record<Kind, string> = {
   float moss = smoothstep(0.55, 0.9, up.y) * smoothstep(1.3, 2.0, vWorld.y) * smoothstep(0.5, 0.7, vnoise(vWorld.xz * 2.2) * 0.7 + vnoise(vWorld.xz * 7.0) * 0.3);
   vec3 mossy = mix(vec3(0.3, 0.33, 0.28), mix(vec3(0.17, 0.26, 0.07), vec3(0.32, 0.34, 0.11), tone), wake);
   diffuseColor.rgb = mix(diffuseColor.rgb, mossy * mix(0.5, 1.0, ao), moss * 0.75 * (1.0 - 0.6 * metallic));
-  wet = smoothstep(0.6, -0.2, vWorld.y + 0.2 * vnoise(vWorld.xz * 1.3));
+  wet = 1.0 - smoothstep(-0.2, 0.6, vWorld.y + 0.2 * vnoise(vWorld.xz * 1.3));
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.4, 0.5, 0.38), wet);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.52), smoothstep(0.12, 0.0, abs(vWorld.y - 0.75)) * 0.35);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.52), (1.0 - smoothstep(0.0, 0.12, abs(vWorld.y - 0.75))) * 0.35);
   metal = metallic * 0.6 * (1.0 - patina);`,
 };
 

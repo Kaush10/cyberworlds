@@ -298,7 +298,7 @@ function drifters(kit: AirKit, streams: readonly Stream[], lengths: number[], un
         } else {
           // A petal: a leaf-shaped silhouette, sea-green asleep, rose once the realm wakes.
           float outline = pow(sin(3.14159 * u), 0.6);
-          float a = smoothstep(outline, outline * 0.7, abs(v)) * vAlpha * 0.6;
+          float a = (1.0 - smoothstep(outline * 0.7, outline, abs(v))) * vAlpha * 0.6;
           vec3 albedo = mix(vec3(0.5, 0.66, 0.64), vec3(0.95, 0.62, 0.5), uAwaken);
           gl_FragColor = vec4(vColor * albedo * a * (0.75 + 0.25 * vGlow), a);
         }

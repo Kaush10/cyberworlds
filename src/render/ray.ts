@@ -154,7 +154,7 @@ function buildRig(root: Object3D, size: number, shadows: boolean): Rig {
 const RIPPLE_GLSL = /* glsl */ `
 vRest = position;
 vRestN = normal;
-float cwMargin = smoothstep(9.0, 18.5, abs(transformed.x)) + 0.6 * smoothstep(-4.0, -8.0, -transformed.z) * smoothstep(3.0, 8.0, abs(transformed.x));
+float cwMargin = smoothstep(9.0, 18.5, abs(transformed.x)) + 0.6 * (1.0 - smoothstep(-8.0, -4.0, -transformed.z)) * smoothstep(3.0, 8.0, abs(transformed.x));
 transformed.y += cwMargin * uRipple * sin(transformed.z * 0.55 + abs(transformed.x) * 0.32 - uTime * 2.1);
 `;
 
@@ -168,7 +168,7 @@ const HIDE_GLSL = /* glsl */ `
 {
   float skin = smoothstep(0.02, 0.08, cwI.tone);
   float pale = clamp((cwI.tone - 0.18) / 0.8, 0.0, 1.0);
-  float below = smoothstep(0.25, -0.3, normalize(vRestN).y);
+  float below = 1.0 - smoothstep(-0.3, 0.25, normalize(vRestN).y);
   float margin = smoothstep(0.5, 0.95, abs(vRest.x) / 19.0);
   float blot = texture(uNoise, vRest.xz * 0.07).g * 0.65 + texture(uNoise, vRest.xz * 0.23 + 0.31).b * 0.35;
   float dapple = smoothstep(0.5, 0.66, blot) * (0.3 + 0.7 * margin);
@@ -188,12 +188,12 @@ const HIDE_GLSL = /* glsl */ `
   float vein = exp(-pow(d1 / (0.05 + 0.004 * r), 2.0)) + 0.4 * smoothstep(5.0, 9.0, r) * exp(-pow(d2 / 0.04, 2.0));
   float halo = exp(-d1 / 0.35) * 0.12;
   float front = uVeinReach * 24.0;
-  float lit = smoothstep(front + 1.5, front - 2.5, r) + exp(-pow((r - front) / 1.8, 2.0)) * (1.0 - uVeinReach) * 1.5;
+  float lit = (1.0 - smoothstep(front - 2.5, front + 1.5, r)) + exp(-pow((r - front) / 1.8, 2.0)) * (1.0 - uVeinReach) * 1.5;
   float resolve = clamp(1.4 - cwI.fp * 8.0, 0.3, 1.0);
   cwS.emissive += vec3(0.42, 0.86, 0.72) * (vein * resolve + halo) * lit * uVeinGlow * mix(1.0, 0.3, below) * skin * 0.4;
 }
 #endif
-float cwWet = max(uWet, smoothstep(0.5, -0.2, vWorld.y));
+float cwWet = max(uWet, (1.0 - smoothstep(-0.2, 0.5, vWorld.y)));
 diffuseColor.rgb *= mix(1.0, 0.62, cwWet);
 roughnessFactor = mix(roughnessFactor, 0.2, cwWet);
 `;

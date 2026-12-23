@@ -50,7 +50,7 @@ const MEMBRANE_VERTEX = /* glsl */ `
     vec2 q = position.xy;
     vec2 o = q - uBow.xy;
     float reach2 = uBow.w * uBow.w;
-    float z = uBow.z * exp(-dot(o, o) / reach2) * smoothstep(uRadius, uRadius * 0.7, length(q));
+    float z = uBow.z * exp(-dot(o, o) / reach2) * (1.0 - smoothstep(uRadius * 0.7, uRadius, length(q)));
     vSlope = -2.0 * o / reach2 * z;
     vLocal = q;
     vWorld = (modelMatrix * vec4(q, z, 1.0)).xyz;
@@ -84,7 +84,7 @@ const membraneFragment = (beyond: string, motion: boolean, rich: boolean) => /* 
     float order = abs(centre - 0.5) * 2.0;
     bool major = mod(k, 6.0) < 0.5;
     float inner = major ? 0.885 : 0.915;
-    float mark = smoothstep(0.1, 0.05, abs(f - 0.5)) * smoothstep(inner - 0.003, inner + 0.003, r) * smoothstep(0.962, 0.956, r);
+    float mark = (1.0 - smoothstep(0.05, 0.1, abs(f - 0.5))) * smoothstep(inner - 0.003, inner + 0.003, r) * (1.0 - smoothstep(0.956, 0.962, r));
     float since = run - order;
     flash = since > 0.0 ? exp(-since * 14.0) : 0.0;
     return mark * step(0.0, since);
@@ -184,7 +184,7 @@ const membraneFragment = (beyond: string, motion: boolean, rich: boolean) => /* 
     float fray = vnoise(out1 * 7.0 + t * 0.15) * 0.6 + vnoise(out1 * 2.5 - t * 0.1 + 7.0) * 0.4;
     float edge = iris * 1.12;
     float front = r + 0.06 * (fray - 0.5);
-    float kindled = smoothstep(edge + 0.02, edge - 0.08, front) * step(0.001, iris);
+    float kindled = (1.0 - smoothstep(edge - 0.08, edge + 0.02, front)) * step(0.001, iris);
     float irisLine = exp(-pow((front - edge) / (0.025 + 0.04 * (1.0 - iris)), 2.0)) * step(0.001, iris) * (1.0 - smoothstep(0.85, 1.1, edge));
 
     vec3 open = vec3(0.0);
@@ -268,7 +268,7 @@ const SPILL_FRAGMENT = /* glsl */ `
       if (hit > 0.0) {
         vec3 h = p + bounce * hit - uCentre;
         vec2 at = vec2(dot(h, uAcross), h.y) / uRadius;
-        float inside = smoothstep(1.0, 0.8, length(at));
+        float inside = 1.0 - smoothstep(0.8, 1.0, length(at));
         float fresnel = 0.04 + 0.96 * pow(1.0 + dir.y, 5.0);
         // The window's own bands: dark leaves round it, the jade valley low, the bright star above.
         vec3 mirrored = mix(vec3(0.03, 0.07, 0.04), vec3(0.5, 0.62, 0.42), smoothstep(-0.7, -0.1, at.y)) + vec3(1.5, 1.3, 0.85) * exp(-pow((at.y + 0.02) / 0.25, 2.0) - at.x * at.x * 4.0);
@@ -278,7 +278,7 @@ const SPILL_FRAGMENT = /* glsl */ `
         light += mirrored * inside * fresnel * glint * 0.8;
       }
     }
-    float fadeOut = smoothstep(uReach, uReach * 0.7, far);
+    float fadeOut = 1.0 - smoothstep(uReach * 0.7, uReach, far);
     gl_FragColor = vec4(light * uOpen * fadeOut * transmit(cameraPosition, p), 0.0);
   }`;
 

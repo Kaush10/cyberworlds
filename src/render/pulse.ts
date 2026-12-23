@@ -48,13 +48,13 @@ const SHELL_FRAGMENT = /* glsl */ `
     float spacing = ${HARMONIC.toFixed(1)} + r * 0.05;
 
     // Seen from outside, the wavefront and the ripples trailing it gather light where the view grazes them.
-    float front = band(b, d2, tEnd, r, w) * smoothstep(r, r - w * 0.4, sqrt(d2));
+    float front = band(b, d2, tEnd, r, w) * (1.0 - smoothstep(r - w * 0.4, r, sqrt(d2)));
     float ripples = 0.0;
     float rippleLight = 0.0;
     for (int k = 1; k <= 3; k++) {
       float rk = r - float(k) * spacing;
       if (rk < 1.0) break;
-      float g = band(b, d2, tEnd, rk, w * 0.7) * smoothstep(rk, rk - w * 0.3, sqrt(d2));
+      float g = band(b, d2, tEnd, rk, w * 0.7) * (1.0 - smoothstep(rk - w * 0.3, rk, sqrt(d2)));
       ripples += g * pow(0.5, float(k));
       rippleLight += pow(g, 2.5) * pow(0.4, float(k));
     }

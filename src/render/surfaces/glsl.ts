@@ -126,7 +126,7 @@ float cwTide(inout CwSurface s, CwIn i) {
   s.albedo *= mix(1.0, 0.55, wet) * (1.0 - 0.18 * stain);
   s.albedo = mix(s.albedo, weed, growth * 0.9);
   // Centuries of silt and weed below the tide: what goes down into the deep melts away instead of ending in a pale edge.
-  s.albedo = mix(s.albedo, vec3(0.03, 0.05, 0.042) * (0.7 + 0.6 * i.n1.g), smoothstep(-0.7, -4.2, y) * 0.92);
+  s.albedo = mix(s.albedo, vec3(0.03, 0.05, 0.042) * (0.7 + 0.6 * i.n1.g), (1.0 - smoothstep(-4.2, -0.7, y)) * 0.92);
   #ifndef CW_LOW
   float barnacle = smoothstep(0.74, 0.8, i.n2.a + (i.n1.g - 0.5) * 0.5) * (1.0 - smoothstep(0.0, 0.35, abs(y - 0.45))) * cwShow(i.fp, 0.04);
   s.albedo = mix(s.albedo, vec3(0.2, 0.19, 0.17), barnacle * 0.7);
@@ -565,7 +565,7 @@ vec3 cwIrradiance(vec3 irradiance, vec3 nW, vec3 wp) {
 
 /** The same swap for reflections that point below the horizon: they should find the sea, shaded as the water shades it. */
 vec3 cwRadiance(vec3 radiance, vec3 r) {
-  float below = smoothstep(0.02, -0.2, r.y);
+  float below = 1.0 - smoothstep(-0.2, 0.02, r.y);
   if (below <= 0.0) return radiance;
   float f = 0.02 + 0.98 * pow(1.0 - abs(r.y), 5.0);
   vec3 sky = mix(uHorizon, uMid, 1.0 - exp(r.y * 5.5));
@@ -593,7 +593,7 @@ vec3 cwBake = clamp(vColor.rgb, 0.0, 1.0);
 cwI.ao = 0.2 + 0.8 * cwBake.r;
 // Low-poly faces interpolate their corners' wear, so only the strongest values mark a real edge or crevice.
 cwI.edge = smoothstep(0.62, 0.95, cwBake.g);
-cwI.hollow = smoothstep(0.4, 0.1, cwBake.g);
+cwI.hollow = 1.0 - smoothstep(0.1, 0.4, cwBake.g);
 cwI.tone = cwBake.b;
 cwI.fp = max(length(fwidth(vObj)) * 0.5, 1e-4);
 cwI.n1 = cwTri(vObj * CW_SCALE, cwW);

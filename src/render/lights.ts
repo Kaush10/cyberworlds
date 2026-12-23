@@ -281,11 +281,11 @@ export function createStrands(ctx: RenderContext, count: number, order: number):
         float y = vAlong.y;
         float across = exp(-y * y * 4.0) * (1.0 - y * y) + vCore * 0.8 * exp(-y * y * 26.0);
         float drawn = vDraw.y;
-        float mask = smoothstep(drawn + 0.004, drawn - 0.004, s);
+        float mask = 1.0 - smoothstep(drawn - 0.004, drawn + 0.004, s);
         float head = vDraw.z * exp(-pow((s - drawn) * vLength / 6.0, 2.0)) * step(drawn, 0.999);
         // A slow glint travels along every thread, so even still ones hum.
         float glint = 0.8 + 0.2 * sin(s * vLength / 14.0 - uTime * 2.2);
-        float ends = smoothstep(0.0, 0.015, s) * smoothstep(1.0, 0.985, s);
+        float ends = smoothstep(0.0, 0.015, s) * (1.0 - smoothstep(0.985, 1.0, s));
         float seen;
         if (vMirror > 0.5) {
           vec3 dir = normalize(vWorld - cameraPosition);
@@ -433,7 +433,7 @@ export function createPools(ctx: RenderContext, count: number, order: number): P
           float k2 = vTint.w * vTint.w;
           light += vLamp.x * k2 / (k2 + far * far) * mix(facing, glitter * 0.6, sea);
         }
-        light *= smoothstep(reach, reach * 0.8, d);
+        light *= 1.0 - smoothstep(reach * 0.8, reach, d);
         gl_FragColor = vec4(vTint.rgb * light * transmit(cameraPosition, p), 0.0);
       }`,
   });
