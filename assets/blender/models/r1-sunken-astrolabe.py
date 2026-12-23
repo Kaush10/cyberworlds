@@ -36,6 +36,7 @@ DROWNED = (0.0, 0.0, -20.0)  # shared centre of the collapsed instrument, down i
 HEART_RADIUS = 35.0
 WELL = 40.0
 PILLAR_RING = 152.0  # beyond the reach of the limb's throne, so nothing standing is ever swept by a ring
+FLUTES, FLUTE_DEPTH = 12, 0.12  # of every pillar shaft, the depth as a fraction of its radius
 
 
 class Acc:
@@ -485,17 +486,45 @@ def engraving(acc, rng):
             p = q
 
 
-def column(parts, rng, base, height, tilt, lean_dir, broken, capital=True, radius=4.2, pedestal=True):
-    """A fluted alabaster pillar leaning from its foot. Whole ones keep a bronze capital and the saddle that carried
-    the horizon ring; broken ones are cut on a slant."""
-    col = cw.fluted_column(radius, height, "alabaster", flutes=10, depth=0.08, entasis=0.1, rows=6, per_flute=3, name="column")
+def scale_face(acc):
+    """The graduated band of the heaved sector, cut with its scale: basalt-filled circles and half-degree ticks,
+    brass five-degree ticks and numeral bars."""
+    z = DIAL_Z + 0.56
+    a0, a1 = F_UP[0] + 0.012, F_UP[1] - 0.012
+
+    def line(mat, p, q, width):
+        d = q - p
+        acc.frame_box(mat, (p + q) / 2, d.normalized(), d.normalized().cross(UP), UP, d.length / 2, width / 2, 0.12, skip=-1)
+
+    for rr in (117.0, 119.5, 127.0, 130.4):
+        pts = [polar(a0 + (a1 - a0) * i / 14, rr, z) for i in range(15)]
+        for p, q in zip(pts, pts[1:]):
+            line("basalt", p, q, 0.3)
+    for half in range(math.ceil(math.degrees(a0) * 2), math.floor(math.degrees(a1) * 2) + 1):
+        th = math.radians(half / 2)
+        if half % 10 == 0:
+            line("brass", polar(th, 119.5, z), polar(th, 127.0, z), 0.55)
+            for i in range(1 + (half // 10) % 4):
+                off = (i - (half // 10) % 4 / 2) * 0.75 / 128.7
+                line("brass", polar(th + off, 127.7, z), polar(th + off, 129.7, z), 0.32)
+        elif half % 2 == 0:
+            line("basalt", polar(th, 122.0, z), polar(th, 127.0, z), 0.32)
+        else:
+            line("basalt", polar(th, 124.5, z), polar(th, 127.0, z), 0.22)
+
+
+def column(parts, rng, ruin, base, height, tilt, lean_dir, broken, capital=True, radius=4.2, pedestal=True, belted=True):
+    """A fluted alabaster pillar leaning from its foot, belted in bronze unless `belted` is False. Whole ones keep a
+    capital with a chipped abacus and the saddle that carried the horizon ring; broken ones are cut on a slant. `rng`
+    draws the break, `ruin` the weathering."""
+    col = cw.fluted_column(radius, height, "alabaster", flutes=FLUTES, depth=FLUTE_DEPTH, entasis=0.1, rows=6, per_flute=3, name="column")
     pieces = [col]
     if pedestal:
         ped = cw.box((radius * 2.9, radius * 2.9, 4.0), "basalt", at=(0, 0, -1.0), bevel_width=0.4, segments=1)
         foot = cw.lathe([(radius * 1.25, 0.0), (radius * 1.25, 1.1), (radius * 1.1, 1.6), (radius * 1.02, 2.2), (0, 2.2)], "alabaster_dark", segments=20)
         pieces += [ped, foot]
     band = [(0.45, -0.5), (0.45, 0.5), (-0.3, 0.5), (-0.3, -0.5)]
-    for zz in (height * 0.3, height * 0.62):
+    for zz in (height * 0.3, height * 0.62) if belted else ():
         if not broken or zz < height * broken - 2:
             pieces.append(cw.place(cw.ring(radius * 0.97, band, "bronze", segments=20, name="colband"), at=(0, 0, zz)))
     if broken:
@@ -512,6 +541,11 @@ def column(parts, rng, base, height, tilt, lean_dir, broken, capital=True, radiu
         cap = cw.lathe([(radius * 0.92, top), (radius * 1.05, top + 0.7), (radius * 1.45, top + 2.6), (radius * 1.7, top + 3.1),
                         (radius * 1.7, top + 3.9), (0, top + 3.9)], "bronze", segments=20)
         abacus = cw.box((radius * 3.6, radius * 3.6, 1.4), "alabaster", at=(0, 0, top + 4.6), bevel_width=0.3, segments=1)
+        chip = cw.box((radius * 1.5, radius * 1.5, radius * 1.5), "alabaster")
+        cw.place(chip, rot=(ruin.uniform(-30, 30), ruin.uniform(-30, 30), 45))
+        cw.place(chip, at=(radius * 1.9, radius * 1.9, top + 5.3))
+        cw.place(chip, rot=(0, 0, 90 * ruin.randrange(4) + ruin.uniform(-12, 12)))
+        cw.cut(abacus, chip)
         saddle = [cw.box((radius * 3.0, radius * 0.7, 3.4), "bronze", at=(0, s * radius * 1.1, top + 6.8), bevel_width=0.25, segments=1) for s in (-1, 1)]
         pieces += [cap, abacus] + saddle
     for p in pieces:
@@ -521,12 +555,104 @@ def column(parts, rng, base, height, tilt, lean_dir, broken, capital=True, radiu
     return pieces
 
 
+def shaft_frame(base, tilt, lean_dir):
+    """From a pillar's own axis to the world, as `column` leans it."""
+    return Matrix.Translation(base) @ Matrix.Rotation(math.radians(lean_dir), 4, "Z") @ Matrix.Rotation(math.radians(tilt), 4, "X")
+
+
 def pillar_top(base, height, tilt, lean_dir):
-    m = Matrix.Translation(base) @ Matrix.Rotation(math.radians(lean_dir), 4, "Z") @ Matrix.Rotation(math.radians(tilt), 4, "X")
-    return m @ Vector((0, 0, height))
+    return shaft_frame(base, tilt, lean_dir) @ Vector((0, 0, height))
+
+
+def on_shaft(obj, base, tilt, lean_dir):
+    """Carry a piece modelled about a pillar's own axis onto the leaning pillar."""
+    obj.data.transform(shaft_frame(base, tilt, lean_dir))
+    return obj
+
+
+def turned(x_deg, y_deg, z_deg):
+    return (Matrix.Rotation(math.radians(z_deg), 4, "Z") @ Matrix.Rotation(math.radians(y_deg), 4, "Y")
+            @ Matrix.Rotation(math.radians(x_deg), 4, "X"))
+
+
+def drum(radius, height, ruin):
+    """One loose drum of a fluted shaft, with a bite knocked out of one edge."""
+    cols = FLUTES * 3
+    ring = []
+    for c in range(cols):
+        a = TAU * c / cols
+        k = radius * (1 - FLUTE_DEPTH * abs(math.sin(a * FLUTES / 2)) ** 0.8)
+        ring.append((k * math.cos(a), k * math.sin(a)))
+    verts = [(x, y, 0.0) for x, y in ring] + [(x, y, height) for x, y in ring]
+    faces = cw.grid_faces(2, cols, wrap_cols=True) + [tuple(reversed(range(cols))), tuple(range(cols, 2 * cols))]
+    obj = cw.mesh(verts, faces, "alabaster", "drum")
+    bite = cw.box((radius, radius, radius), "alabaster", at=(radius * 1.05, 0, height))
+    cw.place(bite, rot=(ruin.uniform(-20, 20), ruin.uniform(20, 40), ruin.uniform(0, 360)))
+    cw.cut(obj, bite)
+    return obj
+
+
+def weed_line(base, tilt, lean_dir, radius, z, thick, ruin, arc=1.0):
+    """A ragged mat of weed clinging to a leaning shaft level at height z, where a tide once stood: all round, or
+    over `arc` of a turn thinning out at both ends."""
+    t = math.radians(tilt)
+    n = 14 if arc == 1.0 else 9
+    start = ruin.uniform(0, TAU)
+    pts, size = [], []
+    for k in range(n):
+        f = k / n if arc == 1.0 else k / (n - 1)
+        a = start + TAU * arc * f
+        x, y = radius * math.cos(a), radius * math.sin(a)
+        pts.append(Vector((x, y, (z - base.z - y * math.sin(t)) / math.cos(t) + ruin.uniform(-0.5, 0.5))))
+        size.append(ruin.uniform(0.45, 1.3) * (1.0 if arc == 1.0 else math.sin(math.pi * f) ** 0.6 + 0.05))
+    mat = cw.sweep(cw.circle(thick, 4, squash=2.4), pts, "verdigris", scale=lambda f: size[round(f * (n - 1))],
+                   closed_path=arc == 1.0, name="weed")
+    return on_shaft(mat, base, tilt, lean_dir)
+
+
+def lodged_capital(frame, top, radius, ruin):
+    """The head of a neighbour thrown down and tipped across a low stump: a drum of its shaft still under the bronze
+    bell, and a corner of its abacus broken away."""
+    bell = cw.lathe([(radius * 0.92, 0.0), (radius * 1.05, 0.7), (radius * 1.45, 2.6), (radius * 1.7, 3.1), (radius * 1.7, 3.9), (0, 3.9)],
+                    "bronze", segments=20)
+    abacus = cw.box((radius * 3.6, radius * 3.6, 1.4), "alabaster", at=(0, 0, 4.6), bevel_width=0.3, segments=1)
+    chip = cw.box((radius * 2.2, radius * 2.2, radius * 2.2), "alabaster")
+    cw.place(chip, rot=(ruin.uniform(-30, 30), ruin.uniform(-30, 30), 45))
+    cw.place(chip, at=(radius * 1.9, radius * 1.9, 5.3))
+    cw.cut(abacus, chip)
+    neck = cw.place(drum(radius * 0.92, 3.2, ruin), at=(0, 0, -3.2))
+    lay = frame @ Matrix.Translation((0.8, 0.0, top - 1.6)) @ turned(0, 72, ruin.uniform(0, 360))
+    for p in (bell, abacus, neck):
+        p.data.transform(lay)
+    return [bell, abacus, neck], (lay @ Vector((0, 0, -3.2)), lay @ Vector((0, 0, 5.3)), radius * 1.7)
+
+
+def weather(parts, colliders, ruin, az, base, top, tilt, lean_dir, radius=4.2):
+    """Weed lines at the old tides on every standing shaft, a drum slipped askew on one stump and a fallen capital
+    lodged on another."""
+    frame = shaft_frame(base, tilt, lean_dir)
+    crest = (frame @ Vector((0, 0, top))).z
+    for z, thick, arc in ((0.4, 0.3, 1.0), (3.6, 0.2, 0.55)):
+        if crest > z + 1.5:
+            parts.append(weed_line(base, tilt, lean_dir, radius * 0.97, z, thick, ruin, arc))
+    if az == SLIPPED_DRUM:
+        loose = drum(radius * 0.97, 5.2, ruin)
+        tip = turned(ruin.uniform(8, 13), ruin.uniform(-5, 5), 0)
+        lay = frame @ turned(0, 0, ruin.uniform(0, 360)) @ Matrix.Translation((1.6, 0.0, top - 0.9)) @ tip
+        loose.data.transform(lay)
+        parts.append(loose)
+        colliders.append(("capsule", lay @ Vector((0, 0, 0)), lay @ Vector((0, 0, 5.2)), radius))
+    if az == LODGED_CAPITAL:
+        pieces, solid = lodged_capital(frame, top, radius, ruin)
+        parts += pieces
+        colliders.append(("capsule", *solid))
+
+
+SLIPPED_DRUM, LODGED_CAPITAL = 238, 212  # azimuths of the stumps that carry them
 
 
 def build_base(rng, colliders):
+    ruin = random.Random(5)
     parts = []
     # the plate around the well where the heart was seated
     parts.append(cw.lathe([(WELL + 2.0, SEABED - 1.0), (OUTER + 0.6, SEABED - 1.0), (OUTER + 0.6, DIAL_Z - 0.3), (WELL + 2.0, DIAL_Z - 0.3)],
@@ -542,7 +668,7 @@ def build_base(rng, colliders):
     acc = Acc()
     # bronze course bands down the well, and a narrow stair spiralling down its wall
     for zz in (-22.0, -32.0, -44.0, -56.0):
-        parts.append(cw.place(cw.ring(WELL - 0.3, [(0.5, -0.45), (0.5, 0.45), (-0.5, 0.45), (-0.5, -0.45)], "bronze", segments=72, name="wellband"), at=(0, 0, zz)))
+        parts.append(cw.place(cw.ring(WELL - 0.3, [(0.5, -0.45), (0.5, 0.45), (-0.5, 0.45), (-0.5, -0.45)], "bronze", segments=48, name="wellband"), at=(0, 0, zz)))
     for k in range(90):
         th = k * 0.105 + 0.6
         rad, tan = frame(th)
@@ -559,7 +685,7 @@ def build_base(rng, colliders):
     # heaved fragment: the rim sector rearing out of the water, hinged at its inner edge
     hinge = Matrix.Translation(polar(sum(F_UP) / 2, OUTER, DIAL_Z)) @ Matrix.Rotation(sum(F_UP) / 2, 4, "Z")
     thrown = Matrix.Translation(polar(sum(F_UP) / 2, 52.0, -2.5))
-    lift = thrown @ hinge @ Matrix.Rotation(math.radians(-30), 4, "Y") @ Matrix.Rotation(math.radians(5), 4, "X") @ hinge.inverted()
+    lift = thrown @ hinge @ Matrix.Rotation(math.radians(-44), 4, "Y") @ Matrix.Rotation(math.radians(5), 4, "X") @ hinge.inverted()
     frag = dial_sector((F_UP[0] + 0.01, F_UP[1] - 0.01), rng=rng)
     frag.data.transform(lift)
     parts.append(frag)
@@ -571,6 +697,7 @@ def build_base(rng, colliders):
     for k in range(6):
         th = F_UP[0] + (k + 0.5) * (F_UP[1] - F_UP[0]) / 6
         fa.strip("bronze", polar(th, OUTER + 1.0, DIAL_Z + 0.05), polar(th, 110.0, DIAL_Z + 0.05), 0.55, 0.7)
+    scale_face(fa)
     # the dial's hidden underside, now heaved into view: basalt ribs with bronze straps
     for k in range(5):
         th = F_UP[0] + (k + 0.5) * (F_UP[1] - F_UP[0]) / 5
@@ -610,14 +737,15 @@ def build_base(rng, colliders):
         base = polar(th, PILLAR_RING, SEABED + 0.8)
         if height == 0.0:
             # fallen: lying on the seabed beyond the rim
-            col = column(parts, rng, Vector((0, 0, 0)), 36.0, 0.0, 0.0, 0.9, capital=False, pedestal=False)
+            col = column(parts, rng, ruin, Vector((0, 0, 0)), 36.0, 0.0, 0.0, 0.9, capital=False, pedestal=False)
             parts.append(cw.box((12.2, 12.2, 4.0), "basalt", at=tuple(base + Vector((0, 0, -1.0))), bevel_width=0.4, segments=1))
             for p in col:
                 cw.place(p, rot=(0, 87, 0))
                 cw.place(p, at=tuple(polar(th, PILLAR_RING + 8.0, SEABED + 4.0)), rot=(0, 0, az + rng.uniform(40, 70)))
             continue
         lean = az + 90 + rng.uniform(-50, 50)
-        column(parts, rng, base, height, tilt, lean, broken, capital=cap)
+        column(parts, rng, ruin, base, height, tilt, lean, broken, capital=cap, belted=not broken)
+        weather(parts, colliders, ruin, az, base, height * (broken or 1.0), tilt, lean)
         top = pillar_top(base, height * (broken or 1.0) + (6.0 if cap else 0.0), tilt, lean)
         tops[az] = top
         if top.z > -1.0:
@@ -682,8 +810,22 @@ def lowest_point(objs):
     return low
 
 
-cw.reset(seed=23)
-rng = random.Random(23)
+# The moving parts draw their jitter and tones from the global stream after the base has spent one tone on each of
+# its loose pieces. They were composed against the base as it stood then, so the stream is set back to that point
+# after the base is finished: the ruins can change without reshuffling the rings.
+SEED = 23
+BASE_TONES = 1190
+
+
+def stream_as_composed():
+    gen = random.Random(SEED)
+    for _ in range(BASE_TONES):
+        gen.random()
+    return gen.getstate()
+
+
+cw.reset(seed=SEED)
+rng = random.Random(SEED)
 colliders = []
 groups = {
     "astrolabe_base": lambda: build_base(rng, colliders),
@@ -698,6 +840,8 @@ for name, make in groups.items():
     isolate_finish([node], list(nodes.values()), max_edge=9.0 if name == "astrolabe_base" else 6.5,
                    ao_distance=22.0 if name == "astrolabe_base" else 10.0, floor=None)
     nodes[name] = node
+    if name == "astrolabe_base":
+        random.setstate(stream_as_composed())
     print(f"NODE {name} tris={sum(len(p.vertices) - 2 for p in nodes[name].data.polygons)}")
 
 for kind, *args in colliders:
