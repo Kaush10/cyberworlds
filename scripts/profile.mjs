@@ -7,6 +7,8 @@
 // Passes: shadow0 and shadow1 are the sun's cascades, opaque the main opaque layer, mirror the water's
 // reflection, copy the depth hand-over, sea and fx the layers drawn over it, post everything after.
 // GPU columns are the 20th percentile of the sampled frames, since other work on a shared GPU only adds time.
+// A timer query also counts the GPU waiting on the CPU inside a pass, so the header adds the frame's throughput:
+// milliseconds per frame over frames drawn back to back and then read back, the larger of CPU and GPU cost.
 // The last line of each view is the frame's GPU time saved when that piece alone is hidden.
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
@@ -104,6 +106,7 @@ function instrument() {
   };
   const frame = stage.render.bind(stage);
   stage.render = (...args) => {
+    state.args = args;
     state.frame = blank();
     const start = performance.now();
     frame(...args);
@@ -125,6 +128,18 @@ function instrument() {
       else p.frame.gpu[p.label] = (p.frame.gpu[p.label] ?? 0) + ns / 1e6;
       return false;
     });
+  };
+  /** Milliseconds per frame over `n` frames drawn back to back, ended by a read the GPU must finish first. */
+  probe.throughput = (n) => {
+    const pixel = new Uint8Array(4);
+    const run = () => {
+      const start = performance.now();
+      for (let i = 0; i < n; i++) frame(...state.args);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return (performance.now() - start) / n;
+    };
+    run();
+    return Math.min(run(), run(), run());
   };
   probe.frames = [];
   probe.collect = collect;
@@ -229,6 +244,7 @@ try {
     await page.waitForTimeout(name === 'title' ? 16000 : 3000);
     const frames = Number(values.frames);
     const measured = await sample(page, frames);
+    measured.frameMs = await page.evaluate(() => window.__cyberworlds.throughput(30));
     measured.toggled = await toggles(page, frames);
     report.views[name] = measured;
     print(name, measured);
@@ -246,7 +262,7 @@ function print(name, m) {
   const k = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : `${n}`);
   const pad = (s, w) => String(s).padStart(w);
   const total = Object.values(m.passes).reduce((a, p) => ({ calls: a.calls + p.calls, tris: a.tris + p.tris }), { calls: 0, tris: 0 });
-  console.log(`\n== ${name} (${values.quality})  calls ${total.calls}  tris ${k(total.tris)}  cpu ${m.cpuTotal.toFixed(2)} ms  gpu ${m.gpuTotal.toFixed(2)} ms  (${m.timedFrames} timed frames)`);
+  console.log(`\n== ${name} (${values.quality})  calls ${total.calls}  tris ${k(total.tris)}  cpu ${m.cpuTotal.toFixed(2)} ms  gpu ${m.gpuTotal.toFixed(2)} ms  frame ${m.frameMs.toFixed(2)} ms  (${m.timedFrames} timed frames)`);
   console.log(`${'pass'.padEnd(10)}${pad('calls', 7)}${pad('tris', 9)}${pad('cpu ms', 8)}${pad('gpu ms', 8)}`);
   const labels = [...ORDER.filter((l) => m.passes[l]), ...Object.keys(m.passes).filter((l) => !ORDER.includes(l))];
   for (const l of labels) {

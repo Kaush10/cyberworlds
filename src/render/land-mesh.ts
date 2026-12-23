@@ -4,8 +4,8 @@ import { clamp } from '../sim/math';
 const ROOT = 8192;
 const DEPTH = 13;
 const PLAYABLE = 1450;
-/** Quadtree level of a tile: 128 m squares, each culled on its own. Cells coarser than this are tiles by themselves. */
-const TILE_LEVEL = 6;
+/** Quadtree level of a tile: 256 m squares, each culled on its own. Cells coarser than this are tiles by themselves. */
+const TILE_LEVEL = 5;
 
 /**
  * The landscape as plain arrays, ready to cross from a worker. Each tile has its own vertices, so tiles can be

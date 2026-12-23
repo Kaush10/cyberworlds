@@ -1,4 +1,4 @@
-import type { AnimationClip, Group } from 'three';
+import { type AnimationClip, type Group, Mesh } from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -25,4 +25,9 @@ export async function loadModels(names: Iterable<string>, onProgress: (ratio: nu
   );
   draco.dispose();
   return new Map(entries);
+}
+
+/** Frees the loaded geometry. The pieces own whatever they built from it, the surfaces own the materials. */
+export function disposeModels(models: Map<string, Model>): void {
+  for (const { scene } of models.values()) scene.traverse((node) => node instanceof Mesh && node.geometry.dispose());
 }

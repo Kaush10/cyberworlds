@@ -23,9 +23,12 @@ import type { Game, GameEvent } from '../sim/game';
 import { lerp, smoothstep } from '../sim/math';
 import { PULSE_RANGE } from '../sim/world';
 import { createAir } from './air';
-import { loadModels } from './assets';
+import { disposeModels, loadModels, type Model } from './assets';
+import { SHADOW_LAYER } from './batch';
 import { LAYER, PROFILES, type Piece, type Profile, type RenderContext, type RenderFrame, type Shared } from './contract';
 import { buildLand, createLand } from './land';
+import { levelsReady } from './levels';
+import { prepareLevels } from './levels-pool';
 import { createMonuments } from './monuments';
 import { createPost, type Post } from './post';
 import { createResonance } from './resonance';
@@ -77,8 +80,9 @@ export class Stage {
   private readonly sun = new SunLight(0xffffff, 1);
   private readonly opaque: WebGLRenderTarget;
   private readonly main: WebGLRenderTarget;
-  private readonly copy: { scene: Scene; camera: OrthographicCamera; material: ShaderMaterial };
+  private readonly copy: { scene: Scene; camera: OrthographicCamera; mesh: Mesh<PlaneGeometry, ShaderMaterial> };
   private pieces: Piece[] = [];
+  private models = new Map<string, Model>();
   private water!: Water;
   private post!: Post;
   private surfaces!: Surfaces;
@@ -102,6 +106,7 @@ export class Stage {
     this.sun.shadow.mapSize.setScalar(Math.max(profile.shadow, 1));
     this.sun.shadow.camera.far = SHADOW_REACH;
     this.sun.shadow.camera.near = 1;
+    this.sun.shadow.camera.layers.enable(SHADOW_LAYER);
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.35;
     this.sun.shadow.radius = 2.2;
@@ -119,7 +124,8 @@ export class Stage {
           gl_FragDepth = texture(uSceneDepth, vUv).r;
         }`,
     });
-    this.copy = { scene: new Scene().add(new Mesh(new PlaneGeometry(2, 2), material)), camera: new OrthographicCamera(), material };
+    const mesh = new Mesh(new PlaneGeometry(2, 2), material);
+    this.copy = { scene: new Scene().add(mesh), camera: new OrthographicCamera(), mesh };
   }
 
   static async create(canvas: HTMLCanvasElement, game: Game, quality: Profile['name'], onProgress: (ratio: number) => void): Promise<Stage> {
@@ -134,8 +140,9 @@ export class Stage {
 
   private async build(onProgress: (ratio: number) => void): Promise<void> {
     const { realm } = this.game;
-    const land = buildLand(realm.id);
-    const models = await loadModels(['skiff', RELAY_MODEL, realm.flora.model, ...realm.structures.map((s) => s.model)], (r) => onProgress(r * 0.6));
+    const batched = [RELAY_MODEL, realm.flora.model, ...realm.structures.map((s) => s.model)];
+    const [models, tiles] = await Promise.all([loadModels(['skiff', ...batched], (r) => onProgress(r * 0.6)), buildLand(realm.id), levelsReady]);
+    this.models = models;
     const ctx: RenderContext = {
       renderer: this.renderer,
       scene: this.scene,
@@ -146,12 +153,15 @@ export class Stage {
       realm,
       game: this.game,
     };
-    const tiles = await land;
     this.applyMood();
     this.surfaces = createSurfaces(ctx);
     const sky = this.claim('sky', () => createSky(ctx));
     this.water = this.claim('water', () => createWater(ctx));
     this.post = createPost(ctx);
+    // The batches' distance levels are worked out in workers while the clouds bake.
+    const geometries = tiles.map((t) => t.geometry);
+    for (const name of batched) models.get(name)!.scene.traverse((node) => node instanceof Mesh && geometries.push(node.geometry));
+    await Promise.all([prepareLevels(geometries), sky.prepare((r) => onProgress(0.6 + r * 0.35))]);
     this.pieces = [
       sky,
       this.claim('land', () => createLand(ctx, this.surfaces, models.get(realm.flora.model)!, tiles)),
@@ -162,7 +172,6 @@ export class Stage {
       this.claim('air', () => createAir(ctx)),
       this.claim('resonance', () => createResonance(ctx)),
     ];
-    await sky.prepare((r) => onProgress(0.6 + r * 0.35));
     this.renderer.compile(this.scene, this.camera);
     onProgress(1);
   }
@@ -273,9 +282,12 @@ export class Stage {
 
   dispose(): void {
     for (const piece of this.pieces) piece.dispose();
+    disposeModels(this.models);
     this.surfaces.dispose();
     this.post.dispose();
-    this.copy.material.dispose();
+    this.sun.dispose();
+    this.copy.mesh.material.dispose();
+    this.copy.mesh.geometry.dispose();
     this.opaque.dispose();
     this.main.dispose();
     this.renderer.dispose();
