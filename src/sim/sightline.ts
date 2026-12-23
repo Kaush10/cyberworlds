@@ -13,7 +13,7 @@ export const NEAREST_SIDE: number = SIDES[0];
 const CHOOSE_RADIUS = 3;
 const KEEP_RADIUS = 0.8;
 /** The subject's own stone, rings and all, reaches this far out from its middle, and never counts as in the way. */
-const SUBJECT_RADIUS = 100;
+export const SUBJECT_RADIUS = 100;
 /** Seconds of its present speed a skiff left alone still covers. */
 const GLIDE = 2.8;
 
@@ -31,22 +31,23 @@ export function standOff(anchor: Vec3, subject: Vec3, side: number, out: Vec3): 
 
 const eye = vec();
 
-function sees(anchor: Vec3, subject: Vec3, side: number, radius: number, solids: Solids): boolean {
+function sees(anchor: Vec3, subject: Vec3, side: number, radius: number, solids: Solids, own: number): boolean {
   standOff(anchor, subject, side, eye);
   if (solids.clearFraction(anchor, eye, CAMERA_RADIUS) < 1) return false;
   const length = Math.hypot(subject.x - eye.x, subject.y - eye.y, subject.z - eye.z);
-  return solids.clearFraction(eye, subject, radius) * length > length - SUBJECT_RADIUS - radius;
+  return solids.clearFraction(eye, subject, radius) * length > length - own - radius;
 }
 
-/** Whether a side already taken still shows the subject. */
-export const stillSees = (anchor: Vec3, subject: Vec3, side: number, solids: Solids): boolean => sees(anchor, subject, side, KEEP_RADIUS, solids);
+/** Whether a side already taken still shows the subject, whose own stone reaches `own` metres out. */
+export const stillSees = (anchor: Vec3, subject: Vec3, side: number, solids: Solids, own = SUBJECT_RADIUS): boolean =>
+  sees(anchor, subject, side, KEEP_RADIUS, solids, own);
 
 /** The side nearest the line with a clear sight of the subject, on the hand of `current` first; `current` when there is none. */
-export function clearSide(anchor: Vec3, subject: Vec3, current: number, solids: Solids): number {
+export function clearSide(anchor: Vec3, subject: Vec3, current: number, solids: Solids, own = SUBJECT_RADIUS): number {
   const hand = Math.sign(current);
   for (const side of SIDES) {
-    if (sees(anchor, subject, side * hand, CHOOSE_RADIUS, solids)) return side * hand;
-    if (sees(anchor, subject, -side * hand, CHOOSE_RADIUS, solids)) return -side * hand;
+    if (sees(anchor, subject, side * hand, CHOOSE_RADIUS, solids, own)) return side * hand;
+    if (sees(anchor, subject, -side * hand, CHOOSE_RADIUS, solids, own)) return -side * hand;
   }
   return current;
 }

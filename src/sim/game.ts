@@ -125,6 +125,7 @@ export class Game {
   private readonly unspoken: GameEvent[] = [];
   private readonly camera: Director;
   private steer = 0;
+  private hands = false;
   private readonly helm: Intent = { ...IDLE };
   private readonly course = new Course();
   private readonly aim = vec();
@@ -262,6 +263,7 @@ export class Game {
 
     const free = this.phase === 'playing' || this.phase === 'departing';
     this.steer = free ? controls.steer : 0;
+    this.hands = free && (controls.steer !== 0 || controls.throttle !== 0 || controls.ascend !== 0 || controls.dive !== 0);
     const intent = free ? controls : this.phase === 'epilogue' ? this.homeward() : IDLE;
     if (free && (pulse || this.pendingPulse)) this.world.sendPulse(c, this.emit);
     this.pendingPulse = false;
@@ -345,7 +347,7 @@ export class Game {
   private stepCamera(look: Look, dt: number): void {
     const here = this.camera.view.position;
     const floor = Math.max(this.sea.height(here.x, here.z, this.time), this.realm.ground(here.x, here.z));
-    const cue = { phase: this.phase, since: this.phaseTime, time: this.time, focus: this.focus, look, steer: this.steer, steady: this.steady, ending: this.ending };
+    const cue = { phase: this.phase, since: this.phaseTime, time: this.time, focus: this.focus, look, steer: this.steer, helm: this.hands, steady: this.steady, ending: this.ending };
     this.camera.step(this.craft, cue, this.realm.vistas, this.air, this.solids, floor, dt);
     copyView(this.camera.view, this.view);
   }
