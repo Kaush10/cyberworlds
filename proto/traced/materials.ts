@@ -28,23 +28,18 @@ vec3 airColour(vec3 dir) {
   vec3 warm = vec3(0.98, 0.66, 0.42);
   return mix(cool, warm, pow(s, 1.6) * 0.85) * 0.62;
 }
+// The haze lies low on the water: what it veils is set by how high the thing seen stands, so the feet dissolve
+// while the crown, a third of the ring's height and more above the sea, stays crisp from anywhere.
+float airDepth(vec3 world) {
+  return length(world - cameraPosition) * 0.00052 * exp(-max(world.y, 0.0) / 250.0);
+}
 vec3 air(vec3 col, vec3 world) {
-  vec3 d = world - cameraPosition;
-  float dist = length(d);
-  vec3 dir = d / max(dist, 1e-3);
-  float h0 = max(cameraPosition.y, 0.0), h1 = max(world.y, 0.0);
-  float k = 1.0 / 450.0;
-  float dh = h1 - h0;
-  float avg = abs(dh) < 1.0 ? exp(-h0 * k) : (exp(-h0 * k) - exp(-h1 * k)) / (dh * k);
-  float tau = dist * 0.00028 * avg;
-  return mix(col, airColour(dir), 1.0 - exp(-tau));
+  vec3 dir = normalize(world - cameraPosition);
+  return mix(col, airColour(dir), 1.0 - exp(-airDepth(world)));
 }
 /** What survives of a light through the same air: lamps dim with distance but are not painted over. */
 float airPass(vec3 world) {
-  vec3 d = world - cameraPosition;
-  float h0 = max(cameraPosition.y, 0.0), h1 = max(world.y, 0.0), k = 1.0 / 450.0, dh = h1 - h0;
-  float avg = abs(dh) < 1.0 ? exp(-h0 * k) : (exp(-h0 * k) - exp(-h1 * k)) / (dh * k);
-  return exp(-length(d) * 0.00028 * avg);
+  return exp(-airDepth(world));
 }
 `;
 

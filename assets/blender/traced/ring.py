@@ -165,8 +165,24 @@ def pchip(xs, ys):
 
 # The cradle, along |x|: its height, and its width over both walls at the sea (the plan's "The cradle").
 CRADLE_X = [650, 700, 1000, 1250, 1430, 1660, 1700]
-cradle_h = pchip(CRADLE_X, [-2, 4, 25, 60, 110, 260, 285])
-cradle_w = pchip(CRADLE_X, [40, 60, 190, 330, 420, 600, 620])
+_rise_h = pchip(CRADLE_X, [-2, 4, 25, 60, 110, 260, 330])
+_rise_w = pchip(CRADLE_X, [40, 60, 190, 330, 420, 600, 620])
+HORN_TIP, HORN_TAIL = 1700.0, 150.0  # past the tip the horn's outer edge sweeps down in one curve into the sea
+CRADLE_END = HORN_TIP + HORN_TAIL
+
+
+def cradle_h(x):
+    if x <= HORN_TIP:
+        return float(_rise_h(x))
+    u = min((x - HORN_TIP) / HORN_TAIL, 1.0)
+    return max(float(_rise_h(HORN_TIP)) * (1 - u) ** 2.0, 1.0)
+
+
+def cradle_w(x):
+    if x <= HORN_TIP:
+        return float(_rise_w(x))
+    u = min((x - HORN_TIP) / HORN_TAIL, 1.0)
+    return float(_rise_w(HORN_TIP)) * (1 - 0.45 * u)
 SLOT, LEAN = 85.0, math.tan(math.radians(24.0))  # the slot: 170 wide at the sea, opening 24 degrees each way
 LEDGE_X = (1340.0, 1520.0)  # the observing ledge on the east cradle's north toe, 180 long and 22 deep, at +2
 NF = 14  # points down the concave north face
@@ -246,7 +262,7 @@ def cradle(sx):
     The drum, the bull gear and pinion house."""
     g = "feet"
     lived = sx > 0
-    xs = list(np.arange(650.0, 1700.0, 10.0)) + [1700.0]
+    xs = list(np.arange(650.0, HORN_TIP, 10.0)) + list(np.arange(HORN_TIP, CRADLE_END, 6.0)) + [CRADLE_END]
     secs = [cradle_section(x, lived) for x in xs]
     rows = [section_points(s) for s in secs]
     m = len(rows[0])
@@ -331,7 +347,7 @@ def cradle(sx):
     Md[:3, 3] = (sx * 1270.0, 0, 0)
     cyl(g, "metal", 90.0, 90.0, 16.0, 64, Md)
     cyl(g, "stone", 60.0, 60.0, 20.0, 48, Md)
-    # bull gear on the horn's sheer outer end, and the pinion house that turns it
+    # bull gear in the slot under the horn's tip, and the pinion house that turns it
     outer = sx * 1700.0
     Mg = Md.copy()
     Mg[:3, 2] *= -1
@@ -343,8 +359,8 @@ def cradle(sx):
         Mt = Mg @ T(112.5 * math.cos(a), 112.5 * math.sin(a), 0, rz=a)
         box(g, "metal", -2.5, -2.2, 0.0, 2.5, 2.2, 14.0, Mt)
     xa, xb_ = sorted((outer, outer + sx * 30))
-    box(g, "stone", xa, -20, 124, xb_, 20, 154)
-    box(g, "metal", outer + sx * 30 - 0.2, -1, 138, outer + sx * 30 + 0.2, 1, 140)
+    box(g, "stone", xa, -20, 118, xb_, 20, 148)
+    box(g, "metal", outer + sx * 30 - 0.2, -1, 132, outer + sx * 30 + 0.2, 1, 134)
     kit.mark("foot", sx * FOOT_X, 0.0, 0.0)
 
 
@@ -383,39 +399,6 @@ def buttress(g, xb, s, zh, wb):
 
     f = kit.oriented(v, f, outward)
     emit(g, "stone", v, f)
-
-
-def rib(g, a, M0, D=30.0, T_=9.0):
-    """A great arch across the rim's inner face, as in the first picture: its legs flow out of the face's north and
-    south edges, wider and deeper as they go down, and its crown stands D proud of the face with an opening under it."""
-    tangent = np.array((-math.sin(a), 0, math.cos(a)))
-    n = 24
-    v, mids = [], []
-    for k in range(n + 1):
-        th = math.pi * k / n
-        sn = math.sin(th)
-        y = 56.0 * math.cos(th)
-        rx = 1434.0 - (24.0 + D) * sn
-        rn = rx + T_ + 14.0 * (1 - sn) ** 2
-        w = 7.0 + 6.0 * (1 - sn) ** 2
-        for r in (rx, rn):
-            p = np.array((r * math.cos(a), y, CZ + r * math.sin(a)))
-            v += [p - tangent * w, p + tangent * w]
-        r_mid = (rx + rn) / 2
-        mids.append(np.array((r_mid * math.cos(a), y, CZ + r_mid * math.sin(a))))
-    f = []
-    for k in range(n):
-        b0, b1 = 4 * k, 4 * (k + 1)
-        # per station: (rx,-w), (rx,+w), (rn,-w), (rn,+w)
-        f += [(b0 + 0, b0 + 1, b1 + 1, b1 + 0), (b0 + 2, b1 + 2, b1 + 3, b0 + 3),
-              (b0 + 1, b0 + 3, b1 + 3, b1 + 1), (b0 + 0, b1 + 0, b1 + 2, b0 + 2)]
-
-    def outward(c):
-        m = min(mids, key=lambda q: float(np.sum((q - c) ** 2)))
-        return c - m
-
-    f = kit.oriented(v, f, outward)
-    emit(g, "concrete", v, f, M0)
 
 
 def crown():
@@ -515,12 +498,6 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     kit.make_materials()
     module()
-    M0 = tilt_matrix()
-    a_start = math.asin((95.0 - CZ) / R_IN)
-    for k in range(6):
-        a = a_start + math.radians(1.5 + 3.4 * k)
-        rib("feet", a, M0)
-        rib("feet", math.pi - a, M0)
     cradle(1)
     cradle(-1)
     crown()
@@ -559,9 +536,9 @@ def main():
         "instances": [{"i": i, "a": a, "tile": list(t)} for i, a, t in instances],
         "foot": {"x": FOOT_X, "w": FOOT_W, "d": FOOT_D, "h": FOOT_H},
         "basin": {"x": BASIN_X, "y": BASIN_Y},
-        "cradle": {"x": [float(x) for x in np.arange(650.0, 1701.0, 10.0)],
-                   "h": [float(cradle_h(x)) for x in np.arange(650.0, 1701.0, 10.0)],
-                   "w": [float(cradle_w(x)) for x in np.arange(650.0, 1701.0, 10.0)]},
+        "cradle": {"x": [float(x) for x in np.arange(650.0, CRADLE_END + 1, 10.0)],
+                   "h": [float(cradle_h(x)) for x in np.arange(650.0, CRADLE_END + 1, 10.0)],
+                   "w": [float(cradle_w(x)) for x in np.arange(650.0, CRADLE_END + 1, 10.0)]},
         "sun": list(light.SUN),
         "markers": kit.MARKERS,
     }

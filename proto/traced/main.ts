@@ -1,4 +1,8 @@
 import {
+  Color,
+  DirectionalLight,
+  HemisphereLight,
+  PMREMGenerator,
   ACESFilmicToneMapping,
   AdditiveBlending,
   BackSide,
@@ -38,8 +42,10 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { AIR, bakedMaterial, liveMaterial, NOISE, shared } from './materials';
+import { AIR, bakedMaterial, liveMaterial, NOISE, shared, SUN_COLOR, SUN_DIR } from './materials';
 import { type Caster, createWater } from './water';
+import { Voyager } from '../../src/voyager/model';
+import { pose } from '../../src/voyager/pose';
 
 /** What ring.py writes: the plan's numbers, the module copies and their atlas tiles, marks on the feet. */
 interface RingInfo {
@@ -172,33 +178,45 @@ function glassMaterial(cy: number, rIn: number): ShaderMaterial {
         vec2 e = vec2(min(vUv.x, 1.0 - vUv.x) * len, min(vUv.y, 1.0 - vUv.y) * 31.2);
         float edge = min(e.x, e.y);
         float frame = 1.0 - smoothstep(1.5, 1.6 + fwidth(edge), edge);
-        // the enlarged far field, shifted per blade by its wrong angle
-        vec2 sd = v.xy / max(abs(v.z), 0.08);
-        sd.y += ang * 2.6;
-        sd.x += (seed - 0.5) * 0.03;
-        float q = length(vec2(vWorld.x, vWorld.y - uCy)) / uRin;
-        float rim = smoothstep(0.72, 0.99, q) + 0.02;
-        vec3 field = vec3(0.004, 0.006, 0.008);
-        for (int i = 0; i < 2; i++) {
-          float sc = i == 0 ? 240.0 : 560.0;
-          vec2 g = sd * sc;
+        // the far sky held in the glass, enlarged and seen deep inside it; each blade's wrong angle shifts its strip,
+        // nearer layers more than farther ones, so the strips do not quite join and the field has depth
+        vec2 sd0 = v.xy / max(abs(v.z), 0.08);
+        vec2 jog = vec2((seed - 0.5) * 0.03, ang * 2.6);
+        // one river of light across the whole lens: dust and crowded small stars, cut by dark lanes. It lies across
+        // the lens itself and slides a little with the view, so every view through the lens holds it
+        vec2 lp = vec2(vWorld.x, vWorld.y - uCy) / uRin;
+        vec2 sr = lp * 0.55 + sd0 * 0.2 + jog;
+        float across = dot(sr, vec2(0.62, 0.78)) - 0.03;
+        float alongR = dot(sr, vec2(0.78, -0.62));
+        float river = exp(-across * across / 0.006);
+        float dust = fbm(sr * 7.0 + 11.0);
+        float lanes = smoothstep(0.48, 0.72, fbm(vec2(alongR * 5.0, across * 26.0) + 4.0));
+        vec3 field = vec3(0.0015, 0.005, 0.0035);
+        field += vec3(0.16, 0.17, 0.14) * river * (0.25 + 0.95 * dust) * (1.0 - 0.8 * lanes);
+        for (int i = 0; i < 4; i++) {
+          float fi = float(i);
+          float sc = 80.0 * pow(2.15, fi);
+          vec2 g = (sd0 + jog * (1.0 + 0.35 * (3.0 - fi))) * sc;
           vec2 c = floor(g);
-          float h = hash(c + float(i) * 17.0);
-          float star = step(1.0 - 0.09 * rim, h) * pow(hash(c + 7.0), 3.0);
-          star *= smoothstep(0.42, 0.0, length(fract(g) - 0.5));
-          field += vec3(0.85, 0.92, 1.0) * star * (i == 0 ? 3.0 : 1.4);
+          float dens = (0.018 + 0.16 * river * (1.0 - 0.6 * lanes)) * (i == 0 ? 0.3 : 1.0);
+          float star = step(1.0 - dens, hash(c + fi * 17.0)) * pow(hash(c + 7.0 + fi), 3.0);
+          vec2 o = vec2(hash(c + 3.1), hash(c + 5.7)) - 0.5;
+          float px = max(length(fwidth(g)), 1e-4);
+          float rad = max(0.18, px * 0.7);
+          star *= smoothstep(rad, 0.0, length(fract(g) - 0.5 - o * 0.6)) * min(1.0, (0.18 * 0.18) / (rad * rad));
+          field += mix(vec3(1.0, 0.86, 0.7), vec3(0.8, 0.92, 1.0), hash(c + 9.3)) * star * (i == 0 ? 7.0 : i == 1 ? 3.6 : i == 2 ? 2.0 : 1.2);
         }
-        // what is left of the field's glow, faint, so each blade's strip visibly fails to meet the next
-        field += vec3(0.010, 0.013, 0.02) * smoothstep(0.35, 0.8, fbm(sd * 5.0 + 3.0)) * (0.4 + rim);
-        // the sun behind the glass: a deep green-white glow, brightest toward the sun; each blade passes a little
-        // more or less by its angle, so the glow too breaks into strips
+        // the sun behind the glass: a deep green, brightest toward the sun, a little more or less per blade
         float c = max(dot(v, uSunDir), 0.0);
         float broad = c * c * c, tight = pow(c, 24.0);
         float pass = (0.7 + 0.6 * seed) * (1.0 - 4.0 * abs(ang));
-        vec3 glow = (vec3(0.035, 0.115, 0.075) * (0.12 + 1.25 * broad) + vec3(0.45, 0.72, 0.56) * tight) * pass;
-        // the thick glass lights along each blade's long edges, just inside the frame
-        float lip = exp(-max(e.y - 1.6, 0.0) / 1.2) * (1.0 - frame);
-        glow += vec3(0.07, 0.16, 0.11) * lip * (0.2 + 1.6 * broad);
+        vec3 glow = (vec3(0.010, 0.036, 0.022) * (0.1 + 1.3 * broad) + vec3(0.30, 0.50, 0.38) * tight) * pass;
+        // a bright thin line where each blade's long side catches the sun; spread over the pixel when it is far,
+        // so it dims to a faint grain instead of flickering into bars
+        float pw = max(fwidth(e.y), 1e-3);
+        float lw = max(0.28, pw);
+        float lip = exp(-max(e.y - 1.6, 0.0) / lw) * min(1.0, 0.28 / pw) * (1.0 - frame);
+        glow += vec3(0.70, 0.95, 0.78) * lip * 3.0 * pow(c, 8.0) * pass;
         // a blade at a wrong angle throws the sun back as one long glint, hot at its heart, fading along the blade
         float ca = cos(ang * 9.0), sa = sin(ang * 9.0);
         vec3 s1 = vec3(uSunDir.x, uSunDir.y * ca - uSunDir.z * sa, uSunDir.y * sa + uSunDir.z * ca);
@@ -206,15 +224,15 @@ function glassMaterial(cy: number, rIn: number): ShaderMaterial {
         vec3 s2 = vec3(s1.x * cb + s1.z * sb, s1.y, -s1.x * sb + s1.z * cb);
         float spec = pow(max(dot(v, s2), 0.0), 160.0);
         float along = abs(vUv.x - (0.12 + 0.76 * fract(seed * 7.13))) * len;
-        float flash = spec * (1.4 * exp(-along / (20.0 + 70.0 * seed)) + 4.0 * exp(-along / 3.0)) * (0.6 + 0.4 * lip);
+        float flash = spec * (0.8 * exp(-along / (20.0 + 70.0 * seed)) + 2.4 * exp(-along / 3.0));
         vec3 col = field + glow + vec3(0.92, 1.0, 0.86) * flash;
-        // only a little of the bright sky in the faces: the glass reads dark against its own glow
-        float F = pow(1.0 - abs(dot(n, v)), 5.0) * 0.6 + 0.015 + 0.05 * smoothstep(0.02, 0.075, abs(ang));
-        col = mix(col, airColour(reflect(v, n)) * 0.8, min(F, 1.0));
-        col = mix(col, vec3(0.005), frame);
+        // the faces give back only a little dark green of the sky: the lens stays the darkest thing against it
+        float F = pow(1.0 - abs(dot(n, v)), 5.0) * 0.35 + 0.008 + 0.025 * smoothstep(0.02, 0.075, abs(ang));
+        col = mix(col, airColour(reflect(v, n)) * vec3(0.45, 0.62, 0.55), min(F, 1.0));
+        col = mix(col, vec3(0.004), frame);
         col *= uExposure;
         col = air(col, vWorld);
-        gl_FragColor = vec4(col, mix(0.93, 1.0, frame));
+        gl_FragColor = vec4(col, mix(0.96, 1.0, frame));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -554,39 +572,6 @@ function shards(glass: ShaderMaterial): InstancedMesh {
   return mesh;
 }
 
-/**
- * The Voyager: a small pale core and long shell plates floating round it with no joints. On water the plates close
- * under it into a hull with foils. One plate is a replacement from somewhere else.
- */
-function voyager(): { group: Group; plates: Mesh[]; core: Mesh } {
-  const group = new Group();
-  const shell = liveMaterial([0.78, 0.76, 0.72], { sheen: 0.5, scorch: 1 });
-  const odd = liveMaterial([0.22, 0.16, 0.12], { sheen: 0.9 });
-  const core = new Mesh(new SphereGeometry(0.42, 24, 16), liveMaterial([1.0, 0.92, 0.8], { emissive: 1.6, sheen: 0.4 }));
-  core.position.y = 0.85;
-  group.add(core);
-  const plate = new SphereGeometry(1, 28, 12);
-  const plates: Mesh[] = [];
-  const layout: [number, number, number, number, number, number, number, number, Material][] = [
-    // x, y, z, rotZ, sx, sy, sz, rotX, material
-    [-0.55, 0.35, 0.1, 0.55, 0.42, 0.09, 2.3, 0.0, shell],
-    [0.55, 0.35, 0.1, -0.55, 0.42, 0.09, 2.3, 0.0, odd],
-    [0.0, 0.05, 0.3, 0.0, 0.3, 0.08, 2.6, 0.02, shell],
-    [0.0, 1.32, 0.55, 0.0, 0.28, 0.05, 1.5, -0.12, shell],
-    [-1.25, 0.12, 0.6, 0.12, 0.7, 0.03, 0.42, 0.0, shell],
-    [1.25, 0.12, 0.6, -0.12, 0.7, 0.03, 0.42, 0.0, shell],
-  ];
-  for (const [x, y, z, rz, sx, sy, sz, rx, mat] of layout) {
-    const m = new Mesh(plate, mat);
-    m.position.set(x, y, z);
-    m.rotation.set(rx, 0, rz);
-    m.scale.set(sx, sy, sz);
-    m.userData.home = m.position.clone();
-    plates.push(m);
-    group.add(m);
-  }
-  return { group, plates, core };
-}
 
 async function main(): Promise<void> {
   const loader = new GLTFLoader();
@@ -643,7 +628,7 @@ async function main(): Promise<void> {
   scene.add(sky());
 
   // what casts on the sea besides the rim and lens: the two feet
-  const bands = [650, 850, 1000, 1120, 1240, 1350, 1450, 1540, 1620, 1700];
+  const bands = [650, 850, 1000, 1120, 1240, 1350, 1450, 1540, 1620, 1700, 1760, 1850];
   const casters: Caster[] = [];
   for (const sx of [-1, 1]) {
     for (let k = 0; k + 1 < bands.length; k++) {
@@ -658,7 +643,22 @@ async function main(): Promise<void> {
   const water = createWater(Math.floor(size.x * 0.5), Math.floor(size.y * 0.5), { cy: info.cz, r0: info.rIn, r1: info.R, half: info.half, tilt: info.tilt }, info.basin, casters);
   scene.add(water.mesh);
 
-  const v = voyager();
+  // the Voyager, the finished model: lit by a sun and sky of its own (everything else carries its light baked)
+  const vy = await Voyager.load();
+  vy.detail = 'near';
+  vy.apply(pose({ water: 1 }));
+  scene.add(vy.object);
+  const sunLight = new DirectionalLight(SUN_COLOR.clone(), 1.6);
+  sunLight.position.copy(SUN_DIR).multiplyScalar(100);
+  scene.add(sunLight, new HemisphereLight(new Color(0.32, 0.38, 0.46), new Color(0.02, 0.03, 0.03), 0.8));
+  {
+    const pmrem = new PMREMGenerator(renderer);
+    const envScene = new Scene();
+    envScene.add(new Mesh(new SphereGeometry(100, 48, 24), (sky().material as ShaderMaterial).clone()));
+    scene.environment = pmrem.fromScene(envScene, 0, 0.1, 400).texture;
+    pmrem.dispose();
+  }
+  const v = { group: new Group() };
   scene.add(v.group);
   const shade = new Mesh(
     new PlaneGeometry(3.4, 6.5),
@@ -738,13 +738,10 @@ async function main(): Promise<void> {
     craft.yaw += craft.yawRate * dt;
     craft.x += -Math.sin(craft.yaw) * craft.speed * dt;
     craft.z += -Math.cos(craft.yaw) * craft.speed * dt;
-    v.group.position.set(craft.x, 0.1 + Math.sin(time * 1.6) * 0.04, craft.z);
-    v.group.rotation.set(-Math.min(craft.speed, 200) * 0.0004, craft.yaw + Math.PI, craft.yawRate * 0.35);
-    v.plates.forEach((p, i) => {
-      const home = p.userData.home as Vector3;
-      p.position.set(home.x, home.y + Math.sin(time * 1.3 + i * 1.7) * 0.03, home.z);
-    });
-    v.core.position.y = 0.85 + Math.sin(time * 2.1) * 0.05;
+    v.group.position.set(craft.x, 0.1, craft.z);
+    v.group.rotation.set(0, craft.yaw, 0);
+    vy.object.position.set(craft.x, 1.45 + Math.sin(time * 1.6) * 0.04, craft.z);
+    vy.object.rotation.set(-Math.min(craft.speed, 200) * 0.0004, craft.yaw, craft.yawRate * 0.35, 'YXZ');
     (water.material.uniforms.uCraft!.value as Vector3).set(craft.x, craft.yaw, craft.z);
     const fw = new Vector3(-Math.sin(craft.yaw), 0, -Math.cos(craft.yaw));
     const sp = Math.min(craft.speed, 300) / 300;
