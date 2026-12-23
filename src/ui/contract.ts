@@ -1,3 +1,4 @@
+import type { Input } from '../input/contract';
 import type { RealmEntry, RealmId } from '../realms/types';
 import type { PhotoRig } from '../sim/photo';
 import type { Phase } from '../sim/game';
@@ -24,6 +25,8 @@ export interface UiState {
   /** A pulse sent now would reach something that is waiting for it. */
   canWake: boolean;
   photo: PhotoRig;
+  /** Which device spoke last, so prompts show its glyphs. */
+  device: Input['device'];
 }
 
 export interface Bearing {
