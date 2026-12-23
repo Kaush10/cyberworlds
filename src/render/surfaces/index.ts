@@ -26,6 +26,7 @@ export type Slot =
   | 'foil'
   | 'cloth'
   | 'crystal'
+  | 'crystal_heart'
   | 'glow';
 
 type Kind = 'STONE' | 'BASALT' | 'METAL' | 'VERDIGRIS' | 'CERAMIC' | 'LACQUER' | 'CLOTH' | 'FOIL' | 'CRYSTAL' | 'GLOW';
@@ -62,7 +63,9 @@ const LOOK: Record<Slot, Look> = {
     physical: { iridescence: 0.6, iridescenceIOR: 1.35, iridescenceThicknessMinimum: 180, iridescenceThicknessMaximum: 520, side: DoubleSide },
   },
   cloth: { kind: 'CLOTH', color: 0xa23a22, tint: 0xa23a22, physical: { sheen: 1, sheenColor: 0xf0a888, sheenRoughness: 0.55, side: DoubleSide } },
-  crystal: { kind: 'CRYSTAL', color: 0x9fe8f0, tint: 0x7fdce6, emissive: 0x8ff2ff, params: { GLOW: 2.4 } },
+  crystal: { kind: 'CRYSTAL', color: 0xd9ebe6, tint: 0xb4dcea, emissive: 0xd0eee8, params: { GLOW: 1.5 } },
+  /** A stone lit from its node's origin, its light fading along any rays that reach past HEART metres from there. */
+  crystal_heart: { kind: 'CRYSTAL', color: 0xd9ebe6, tint: 0xb4dcea, emissive: 0xd0eee8, params: { GLOW: 2.2, HEART: 9 } },
   glow: { kind: 'GLOW', color: 0xffc778, tint: 0xffc778, emissive: 0xffc05e, params: { GLOW: 3 } },
 };
 

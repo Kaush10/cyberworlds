@@ -125,10 +125,11 @@ def radial_lathe(profile, mat, theta, r, z=0.0, segments=16, inward=False):
 
 
 def gem(parts, theta, r, size, z=0.0, inward=False):
-    """A crystal cabochon in a bronze bezel, set on a ring edge and facing outward (or inward)."""
+    """A rose-cut crystal in a bronze bezel, set on a ring edge and facing outward (or inward)."""
     s = size
     parts.append(radial_lathe([(0, -0.6 * s), (1.05 * s, -0.6 * s), (1.1 * s, 0.15 * s), (0.86 * s, 0.5 * s), (0.0, 0.42 * s)], "bronze", theta, r, z, 14, inward))
-    parts.append(radial_lathe([(0, 0.2 * s), (0.72 * s, 0.25 * s), (0.5 * s, 0.85 * s), (0, 1.05 * s)], "crystal", theta, r, z, 7, inward))
+    rose = [(0, 0.2 * s), (0.74 * s, 0.24 * s), (0.66 * s, 0.55 * s), (0.4 * s, 0.85 * s), (0, 1.0 * s)]
+    parts.append(radial_lathe(rose, "crystal", theta, r, z, 8, inward))
 
 
 def graduated(acc, R, w, t, count, major=5, big=15, mats=("brass", "brass")):
@@ -336,30 +337,44 @@ def build_core(rng):
 # ---------------------------------------------------------------- heart
 
 
-def build_heart(rng):
-    """A faceted crystal sun with crystal rays, held in an open bronze cage, all within HEART_RADIUS."""
+def needle(d, inner, shoulder, width, tip, sides=6):
+    """A fine crystal ray along unit vector d: hidden root at `inner`, widest at `shoulder`, sharp at `tip` (metres)."""
+    side = d.cross(UP if abs(d.z) < 0.9 else Vector((1, 0, 0))).normalized()
+    up = d.cross(side)
+    verts = [d * inner]
+    for i in range(sides):
+        a = TAU * i / sides
+        verts.append(d * shoulder + (side * math.cos(a) + up * math.sin(a)) * width)
+    verts.append(d * tip)
+    faces = []
+    for i in range(sides):
+        j = i % sides + 1
+        k = (i + 1) % sides + 1
+        faces += [(0, k, j), (j, k, sides + 1)]
+    return cw.mesh(verts, faces, "crystal_heart", "ray")
+
+
+def build_heart():
+    """A cut crystal sun in an open bronze cage, all within HEART_RADIUS: an 80-facet stone, and fine rays from the
+    vertices of its icosahedron (long) and the centres of its faces (short)."""
     parts = []
     bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=2, radius=11.5)
-    for v in bm.verts:
-        v.co *= 1 + rng.uniform(-0.09, 0.09)
+    bmesh.ops.create_icosphere(bm, subdivisions=0, radius=1.0)
+    bm.faces.ensure_lookup_table()
+    long_rays = [v.co.normalized() for v in bm.verts]
+    short_rays = [f.calc_center_median().normalized() for f in bm.faces]
+    bm.free()
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=1, radius=9.0)
     data = bpy.data.meshes.new("sun")
     bm.to_mesh(data)
     bm.free()
     verts = [v.co.copy() for v in data.vertices]
     faces = [tuple(p.vertices) for p in data.polygons]
     bpy.data.meshes.remove(data)
-    parts.append(cw.mesh(verts, faces, "crystal", "sun"))
-    count = 22
-    for i in range(count):
-        zf = 1 - 2 * (i + 0.5) / count
-        rr = math.sqrt(1 - zf * zf)
-        az = i * 2.39996
-        d = Vector((rr * math.cos(az), rr * math.sin(az), zf))
-        length = rng.uniform(11.0, 17.0) if i % 3 else rng.uniform(15.0, 19.0)
-        ray = cw.crystal(rng.uniform(1.8, 2.8), length, sides=5, name="ray")
-        ray.data.transform(Matrix.Translation(d * 5.0) @ UP.rotation_difference(d).to_matrix().to_4x4())
-        parts.append(ray)
+    parts.append(cw.mesh(verts, faces, "crystal_heart", "sun"))
+    parts += [needle(d, 5.5, 9.3, 0.95, 26.0) for d in long_rays]
+    parts += [needle(d, 5.5, 8.9, 0.6, 19.5) for d in short_rays]
     R = 29.0
     meridian = full_loop([(1.0, 0.0), (1.0, 0.5), (0.6, 0.85), (-0.6, 0.85), (-1.0, 0.5), (-1.0, 0.0)])
     for k in range(3):
@@ -832,7 +847,7 @@ groups = {
     "spin_limb": lambda: build_limb(rng),
     "spin_rete": lambda: build_rete(rng),
     "spin_core": lambda: build_core(rng),
-    "heart": lambda: build_heart(rng),
+    "heart": build_heart,
 }
 nodes = {}
 for name, make in groups.items():
