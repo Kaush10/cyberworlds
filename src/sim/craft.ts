@@ -1,6 +1,6 @@
 import type { FlowSample } from './flow';
-import { clamp, damp, lerp, smoothstep, wrapAngle, type Vec3 } from './math';
-import type { Hit } from './solids';
+import { clamp, damp, lerp, smoothstep, spring, stepSpring, wrapAngle, type Vec3 } from './math';
+import { newHit, type Hit } from './solids';
 
 /** What the pilot asks for, whatever device it came from. */
 export interface Intent {
@@ -24,151 +24,203 @@ export interface Craft extends Vec3 {
   pitch: number;
   /** Positive banks left. */
   roll: number;
+  rollRate: number;
   /** 0 wings folded, 1 fully spread. */
   unfurl: number;
   unfurlRate: number;
-  /** 1 while the hull rides its supporting surface, 0 in the air. */
+  /** 1 while the hull rides its supporting surface, 0 in the air. Never steps. */
   skim: number;
   height: number;
+  /** Seconds since leaving the surface, 0 while riding it. */
   airTime: number;
-  /** Smoothed climb command, so a key press never steps the acceleration. */
+  /** Eased climb command, m/s. Keys are on or off; the hull never feels them that way. */
   climb: number;
-  /** Recent peak sink rate, spent as speed and spray on touchdown. */
+  /** Eased steer and throttle commands. */
+  steer: number;
+  drive: number;
+  /** Recent peak sink rate, which sizes the splash on touchdown. */
   plunge: number;
 }
 
 /** The world as the hull feels it at this instant. */
 export interface Surroundings {
+  /** Height of water or land. */
   support(x: number, z: number): number;
   flow: FlowSample;
-  /** Nearest stone, already measured at the craft's position. */
-  stone: Hit;
+  /** Signed distance to the nearest stone, skipping anything further than `reach`. */
+  stone(x: number, y: number, z: number, reach: number, out: Hit): Hit;
 }
 
 export type CraftEvent = { kind: 'launch'; amount: number } | { kind: 'splash'; amount: number };
 
 export const HULL_RADIUS = 2.6;
 export const RIDE_HEIGHT = 0.42;
+/** The hull's stone sphere sits above its keel, so it rests on a flat top at ride height. */
+const KEEL = HULL_RADIUS - RIDE_HEIGHT;
 
 const SKIM = { cruise: 36, tuck: 50, grip: 2.7, turnSlow: 1.35, turnFast: 0.95 };
-const SOAR = { glide: 27, cruise: 44, brake: 17, grip: 1.9, turn: 0.92, climb: 15, dive: 30, sink: 1.8 };
+const SOAR = { glide: 27, cruise: 44, brake: 17, grip: 1.9, turnSlow: 1.25, turnFast: 0.85, climb: 15, dive: 30, sink: 1.8 };
 const SUSPENSION = 62;
 const FLARE = 1.75;
 const HULL_REACH = 3;
+/** 1/seconds: how briskly the hull may close on stone. */
+const CUSHION = 6;
 /** The foil lifts off the water below it. Past this height only warm air climbs. */
 const FOIL_CEILING = { fade: 48, end: 92 };
+/** Response of the eased commands, 1/s. */
+const EASE = { steer: 20, drive: 6, climb: 5.5, yaw: 12, roll: 12 };
+
+const hit = newHit();
+const lean = spring(0);
+const dodge = { turn: 0, boxed: 0 };
+const ground = { rise: 0, riseAhead: 0, slope: 0, list: 0 };
 
 export function newCraft(x: number, y: number, z: number, yaw: number): Craft {
   return {
     x, y, z, yaw,
     vx: 0, vy: 0, vz: 0,
-    yawRate: 0, pitch: 0, roll: 0,
+    yawRate: 0, pitch: 0, roll: 0, rollRate: 0,
     unfurl: 0, unfurlRate: 0,
-    skim: 1, height: RIDE_HEIGHT, airTime: 0, climb: 0, plunge: 0,
+    skim: 1, height: RIDE_HEIGHT, airTime: 0, climb: 0, steer: 0, drive: 0, plunge: 0,
   };
 }
 
 export function stepCraft(c: Craft, intent: Intent, world: Surroundings, dt: number, emit: (e: CraftEvent) => void): void {
-  const { flow, stone } = world;
+  const { flow } = world;
+  avoidStone(c, world, Math.hypot(c.vx, c.vz));
+  c.steer = damp(c.steer, clamp(intent.steer, -1, 1), EASE.steer, dt);
+  // Hemmed in by stone, the hull eases off the throttle the way a pilot would.
+  c.drive = damp(c.drive, Math.min(clamp(intent.throttle, -1, 1), 1 - 2 * dodge.boxed), EASE.drive, dt);
+
   let fx = -Math.sin(c.yaw);
   let fz = -Math.cos(c.yaw);
-  const speed = Math.hypot(c.vx, c.vz);
-
-  // Surface under bow and stern gives height, slope and how fast it moves beneath a travelling hull.
-  const bow = world.support(c.x + fx * HULL_REACH, c.z + fz * HULL_REACH);
-  const stern = world.support(c.x - fx * HULL_REACH, c.z - fz * HULL_REACH);
-  const port = world.support(c.x + fz * 1.8, c.z - fx * 1.8);
-  const starboard = world.support(c.x - fz * 1.8, c.z + fx * 1.8);
-  const surface = (bow + stern) / 2;
-  const slope = (bow - stern) / (2 * HULL_REACH);
-  const surfaceRise = slope * (c.vx * fx + c.vz * fz);
-  c.height = c.y - surface;
+  feelGround(c, world, fx, fz);
   const gap = c.height - RIDE_HEIGHT;
-  const wasSkimming = c.skim > 0.5;
+  stepVertical(c, intent, flow, gap, dt);
 
-  stepVertical(c, intent, flow, gap, surfaceRise, dt);
-
-  const riding = gap < 0.9 && c.vy - surfaceRise < 3.5;
-  c.airTime = riding ? 0 : c.airTime + dt;
-  c.skim = damp(c.skim, riding ? 1 : 0, riding ? 14 : 8, dt);
+  const contact = 1 - smoothstep(0.25, 1.1, gap);
+  c.skim = damp(c.skim, contact, 12, dt);
   c.plunge = Math.max(c.plunge * Math.exp(-0.9 * dt), -c.vy);
-  if (!wasSkimming && c.skim > 0.5) {
-    const amount = clamp(c.plunge / SOAR.dive, 0.08, 1);
-    c.vx += fx * c.plunge * 0.32;
-    c.vz += fz * c.plunge * 0.32;
-    c.plunge = 0;
-    emit({ kind: 'splash', amount });
-  } else if (wasSkimming && c.skim <= 0.5) {
+  if (c.airTime === 0 && c.skim < 0.3) {
+    c.airTime = dt;
     emit({ kind: 'launch', amount: clamp(c.vy / 12, 0.2, 1) });
+  } else if (c.airTime > 0 && c.skim > 0.7) {
+    c.airTime = 0;
+    emit({ kind: 'splash', amount: clamp(c.plunge / SOAR.dive, 0.08, 1) });
+    c.plunge = 0;
+  } else if (c.airTime > 0) {
+    c.airTime += dt;
   }
 
-  stepHeading(c, intent, flow, stone, speed, dt);
+  const speed = Math.hypot(c.vx, c.vz);
+  const turn = stepHeading(c, world, speed, dt);
   fx = -Math.sin(c.yaw);
   fz = -Math.cos(c.yaw);
-  stepSpeed(c, intent, flow, fx, fz, dt);
+  const diving = clamp(-c.climb / SOAR.dive, 0, 1);
+  stepSpeed(c, flow, diving, fx, fz, dt);
 
-  if (flow.liftStrength > 0) c.vy += (flow.lift - c.vy) * Math.min(1, 2.2 * flow.liftStrength * dt) * (intent.dive > 0.2 ? 0 : 1);
+  const riding = 1 - diving;
+  if (flow.liftStrength > 0) c.vy += (flow.lift - c.vy) * Math.min(1, 2.2 * flow.liftStrength * dt) * riding;
   if (flow.edge > 0) {
     c.vx += flow.homeX * flow.edge * 34 * dt;
     c.vz += flow.homeZ * flow.edge * 34 * dt;
   }
 
-  slideAlongStone(c, stone);
+  cushionStone(c, world, dt);
   c.x += c.vx * dt;
   c.y += c.vy * dt;
   c.z += c.vz * dt;
+  slideAlongStone(c, world);
 
+  // The hull leans for the turn it is being asked for, so the lean leads the heading.
   const forward = Math.max(c.vx * fx + c.vz * fz, 14);
-  const bank = clamp((c.yawRate * forward) / 42, -1, 1) * lerp(0.98, 0.5, c.skim);
-  const swellRoll = Math.atan2(starboard - port, 3.6) * c.skim;
-  c.roll = damp(c.roll, bank + swellRoll, 5.5, dt);
-  c.pitch = damp(c.pitch, Math.atan2(c.vy, forward) * 0.82 * (1 - c.skim) + Math.atan(slope) * c.skim, 6, dt);
+  const bank = clamp((turn * forward) / 42, -1, 1) * lerp(0.98, 0.5, c.skim) + ground.list;
+  lean.value = c.roll;
+  lean.velocity = c.rollRate;
+  stepSpring(lean, bank, EASE.roll, dt);
+  c.roll = lean.value;
+  c.rollRate = lean.velocity;
+  c.pitch = damp(c.pitch, Math.atan2(c.vy, forward) * 0.82 * (1 - c.skim) + Math.atan(ground.slope) * c.skim, 6, dt);
 
-  const spread = c.airTime > 0.12 || (intent.ascend > 0.3 && !riding) ? 1 : 0;
-  const pull = 3.4;
-  c.unfurlRate += (pull * pull * (spread - c.unfurl) - 2 * pull * c.unfurlRate) * dt;
+  const spread = c.airTime > 0.12 || (intent.ascend > 0.3 && c.airTime > 0) ? 1 : 0;
+  const open = 3.4;
+  c.unfurlRate += (open * open * (spread - c.unfurl) - 2 * open * c.unfurlRate) * dt;
   c.unfurl += c.unfurlRate * dt;
 }
 
-function stepVertical(c: Craft, intent: Intent, flow: FlowSample, gap: number, surfaceRise: number, dt: number): void {
-  const authority = 1 - smoothstep(FOIL_CEILING.fade, FOIL_CEILING.end, c.y);
-  const lifted = flow.liftStrength > 0.05;
-  const rise = intent.ascend * SOAR.climb * authority;
-  const sink = -SOAR.sink * (lifted ? 0 : 1) * (1 - intent.ascend * 0.7);
-  const wanted = intent.dive > intent.ascend ? -SOAR.dive * intent.dive : intent.ascend > 0 ? rise + sink * (1 - authority) : sink;
-  c.climb = damp(c.climb, wanted, 5.5, dt);
+/**
+ * Height, slope and list of whatever the hull rides on: water and land under bow, keel, stern and beam,
+ * or a stone top under the keel. Sets `c.height` and fills `ground`.
+ */
+function feelGround(c: Craft, world: Surroundings, fx: number, fz: number): void {
+  // At speed the hull planes across the chop, feeling the swell over a longer reach.
+  const reach = HULL_REACH + 0.15 * Math.hypot(c.vx, c.vz);
+  const bow = world.support(c.x + fx * reach, c.z + fz * reach);
+  const keel = world.support(c.x, c.z);
+  const stern = world.support(c.x - fx * reach, c.z - fz * reach);
+  const port = world.support(c.x + fz * 1.8, c.z - fx * 1.8);
+  const starboard = world.support(c.x - fz * 1.8, c.z + fx * 1.8);
+  let surface = (bow + stern) / 2;
+  let slope = (bow - stern) / (2 * reach);
+  // Whichever is steeper, the whole hull or its forward half, so a surface rising to meet the hull is felt early.
+  let ahead = Math.max(slope, (bow - keel) / reach);
+  let list = Math.atan2(starboard - port, 3.6);
 
-  if (gap < 0 && !(intent.ascend > 0 && c.vy > surfaceRise)) {
-    // Critically damped against the moving surface: the hull settles without a bounce.
-    c.vy += (-SUSPENSION * gap - 2 * Math.sqrt(SUSPENSION) * (c.vy - surfaceRise)) * dt;
-    if (intent.ascend > 0) c.vy += intent.ascend * 30 * dt;
-    return;
+  world.stone(c.x, c.y + KEEL, c.z, HULL_RADIUS + 8, hit);
+  const top = c.y + KEEL - hit.distance;
+  const stone = smoothstep(0.7, 0.92, hit.ny) * (1 - smoothstep(HULL_RADIUS + 3, HULL_RADIUS + 8, hit.distance)) * smoothstep(surface - 1, surface + 1, top);
+  if (stone > 0) {
+    // Tops ride flat. Their rounded edges are not ramps, so the hull rolls over them without being flung.
+    surface = lerp(surface, Math.max(surface, top), stone);
+    slope *= 1 - stone;
+    ahead *= 1 - stone;
+    list *= 1 - stone;
   }
-  // Close to the surface the sink rate is bounded by the height left, which turns every dive into a swoop.
-  const flare = surfaceRise - gap * FLARE - 0.7;
-  const hugging = intent.ascend === 0 && gap < 3.5 && !lifted;
-  const wish = hugging ? Math.min(c.climb, surfaceRise - gap * 3) : c.climb;
-  // While flaring, follow the shrinking bound exactly, or the hull would arrive faster than it asks for.
-  const follow = flare > wish ? -FLARE * (c.vy - surfaceRise) : 0;
-  c.vy += clamp((Math.max(wish, flare) - c.vy) * 3.6 + follow, -15 - 22 * intent.dive, 60) * dt;
+  c.height = c.y - surface;
+  const forward = c.vx * fx + c.vz * fz;
+  ground.rise = slope * forward;
+  ground.riseAhead = ahead * forward;
+  ground.slope = slope;
+  ground.list = list * c.skim;
 }
 
-function stepHeading(c: Craft, intent: Intent, flow: FlowSample, stone: Hit, speed: number, dt: number): void {
-  const water = lerp(SKIM.turnSlow, SKIM.turnFast, smoothstep(8, 45, speed));
-  const authority = lerp(SOAR.turn, water, c.skim) * smoothstep(-4, 6, speed);
-  let rate = -intent.steer * authority;
+function stepVertical(c: Craft, intent: Intent, flow: FlowSample, gap: number, dt: number): void {
+  const { rise: surfaceRise, riseAhead } = ground;
+  const authority = 1 - smoothstep(FOIL_CEILING.fade, FOIL_CEILING.end, c.y);
+  const lifted = smoothstep(0, 0.2, flow.liftStrength);
+  const rise = intent.ascend * SOAR.climb * authority;
+  const sink = -SOAR.sink * (1 - lifted) * (1 - intent.ascend * 0.7);
+  const wanted = intent.dive > intent.ascend ? -SOAR.dive * intent.dive : intent.ascend > 0 ? rise + sink * (1 - authority) : sink;
+  c.climb = damp(c.climb, wanted, EASE.climb, dt);
+  const diving = clamp(-c.climb / SOAR.dive, 0, 1);
 
-  // Lean the nose along approaching stone about half a second before the hull arrives.
-  const near = 1 - smoothstep(HULL_RADIUS, HULL_RADIUS + 5 + speed * 0.5, stone.distance);
-  if (near > 0) {
-    const fx = -Math.sin(c.yaw);
-    const fz = -Math.cos(c.yaw);
-    const into = -(fx * stone.nx + fz * stone.nz);
-    if (into > 0) {
-      const side = Math.sign(fz * stone.nx - fx * stone.nz) || 1;
-      rate += side * into * near * 2.1;
-    }
-  }
+  // Near the surface and not climbing, the hull is drawn down onto it instead of floating.
+  const hug = (1 - smoothstep(2.5, 4, gap)) * (1 - smoothstep(0, 3, c.climb)) * (1 - lifted);
+  const wish = lerp(c.climb, Math.min(c.climb, surfaceRise - gap * 3), hug);
+  // Close to the surface the sink rate is bounded by the height left, which turns every dive into a swoop.
+  // The bound takes over softly, and its own decay is fed forward so the hull follows it exactly.
+  const flare = riseAhead - gap * FLARE - 0.7;
+  const flaring = smoothstep(-6, 6, flare - wish);
+  const target = lerp(wish, flare, flaring);
+  const air = clamp((target - c.vy) * 6 - FLARE * (c.vy - riseAhead) * flaring, -15 - 22 * diving, 40);
+
+  // Critically damped against the moving surface, so the hull settles without a bounce. A climb hands the hull
+  // from the water to the wing as it builds, so lifting off is one smooth breath.
+  // The catch is firm but never a slap: a hard arrival dips the hull deeper instead.
+  const water = clamp(-SUSPENSION * gap - 2 * Math.sqrt(SUSPENSION) * (c.vy - surfaceRise), -25, 25);
+  const buoyed = (1 - smoothstep(-0.05, 0.35, gap)) * (1 - smoothstep(0, 4, c.climb));
+  c.vy += lerp(air, water, buoyed) * dt;
+}
+
+/** Turns toward the pilot's wish, bent around stone ahead. Returns the turn rate asked for. */
+function stepHeading(c: Craft, world: Surroundings, speed: number, dt: number): number {
+  const water = lerp(SKIM.turnSlow, SKIM.turnFast, smoothstep(8, 45, speed));
+  const air = lerp(SOAR.turnSlow, SOAR.turnFast, smoothstep(26, 46, speed));
+  const authority = lerp(air, water, c.skim) * smoothstep(-4, 6, speed);
+  // The nudge around stone yields to the pilot's own steering, entirely so once the hull has slowed.
+  const yielded = 1 - Math.abs(c.steer) * lerp(1, 0.6, smoothstep(3, 12, speed));
+  let rate = -c.steer * authority + dodge.turn * yielded;
+  const { flow } = world;
   if (flow.edge > 0) {
     const home = Math.atan2(-flow.homeX, -flow.homeZ);
     rate += clamp(wrapAngle(home - c.yaw), -1, 1) * flow.edge * 1.1;
@@ -176,22 +228,54 @@ function stepHeading(c: Craft, intent: Intent, flow: FlowSample, stone: Hit, spe
   if (flow.current > 0) {
     const along = Math.atan2(-flow.dir.x, -flow.dir.z);
     const off = wrapAngle(along - c.yaw);
-    if (Math.abs(off) < 1.2) rate += off * flow.current * 0.75 * (1 - Math.abs(intent.steer) * 0.7);
+    if (Math.abs(off) < 1.2) rate += off * flow.current * 0.75 * (1 - Math.abs(c.steer) * 0.7) * smoothstep(1.2, 0.8, Math.abs(off));
   }
-  c.yawRate = damp(c.yawRate, rate, 5, dt);
+  c.yawRate = damp(c.yawRate, rate, EASE.yaw, dt);
   c.yaw = wrapAngle(c.yaw + c.yawRate * dt);
+  return rate;
 }
 
-function stepSpeed(c: Craft, intent: Intent, flow: FlowSample, fx: number, fz: number, dt: number): void {
+/**
+ * Feels along the arc the hull is carving, a second ahead. Where that path meets stone the nose swings toward
+ * the clearer side, early and gently, so the hull arrives alongside the stone instead of into it. `boxed` says
+ * there is stone on every side.
+ */
+function avoidStone(c: Craft, world: Surroundings, speed: number): void {
+  dodge.turn = 0;
+  dodge.boxed = 0;
+  const reach = clamp(speed * 1.1, 10, 60);
+  const y = c.y + KEEL;
+  const course = speed > 3 ? Math.atan2(-c.vx, -c.vz) : c.yaw;
+  const clearance = (along: number, angle: number) => {
+    const a = course + (c.yawRate * along) / Math.max(speed, 6) / 2 + angle;
+    world.stone(c.x - Math.sin(a) * along, y, c.z - Math.cos(a) * along, along + HULL_RADIUS, hit);
+    // A flat top below is somewhere to land, not something to dodge.
+    return hit.distance - HULL_RADIUS + smoothstep(0.4, 0.7, hit.ny) * 20;
+  };
+  let threat = 0;
+  for (let k = 1; k <= 4; k++) threat = Math.max(threat, (1 - smoothstep(1, 8, clearance((reach * k) / 4, 0))) * (1.1 - k * 0.05));
+  if (threat === 0) return;
+  const left = clearance(reach, 0.5);
+  const right = clearance(reach, -0.5);
+  dodge.turn = threat * clamp((left - right) / 2 + 1, -1, 1) * 2.4;
+  // Only a hull with way on needs reining in; from rest the throttle always answers, so no pocket can hold it.
+  dodge.boxed = threat * (1 - smoothstep(2, 10, Math.max(left, right))) * smoothstep(4, 12, speed);
+}
+
+function stepSpeed(c: Craft, flow: FlowSample, diving: number, fx: number, fz: number, dt: number): void {
   let ahead = c.vx * fx + c.vz * fz;
   let side = c.vx * -fz + c.vz * fx;
 
-  const drive = clamp(intent.throttle, 0, 1);
-  const brake = clamp(-intent.throttle, 0, 1);
-  const water = drive * lerp(SKIM.cruise, SKIM.tuck, intent.dive);
-  const air = lerp(lerp(SOAR.glide, SOAR.cruise, drive), SOAR.brake, brake);
-  const target = lerp(air, water, c.skim) + flow.push * (1 - brake);
-  const thrust = ahead < target ? clamp((target - ahead) * 1.1, 0, 21) : (target - ahead) * lerp(0.16, 0.34 + brake * 1.6, c.skim);
+  const drive = Math.max(c.drive, 0);
+  const brake = Math.max(-c.drive, 0);
+  const water = drive * lerp(SKIM.cruise, SKIM.tuck, diving);
+  // Climbing spends speed on height, so a long climb is a slow, deep breath.
+  // A held turn bleeds speed too, which keeps a spiral tight.
+  const climbing = Math.max(smoothstep(2, 16, c.vy), Math.abs(c.steer) * 0.5);
+  const air = lerp(lerp(lerp(SOAR.glide, SOAR.cruise, drive), SOAR.glide, climbing), SOAR.brake, brake);
+  // Only spread wings hold the hull to flying speed; a hop off a crest is still the water's business.
+  const target = lerp(water, air, (1 - c.skim) * clamp(c.unfurl, 0, 1)) + flow.push * (1 - brake);
+  const thrust = ahead < target ? Math.min((target - ahead) * 1.1, 21) : (target - ahead) * lerp(0.16, 0.34 + brake * 1.6, c.skim);
   ahead += thrust * dt;
   // Diving trades height for speed, climbing pays a little back.
   ahead += -c.vy * (c.vy < 0 ? 0.42 : 0.16) * (1 - c.skim) * dt;
@@ -207,25 +291,55 @@ function stepSpeed(c: Craft, intent: Intent, flow: FlowSample, fx: number, fz: n
     const pace = 26 * flow.current * dt * (1 - brake);
     c.vx += flow.dir.x * pace * 0.4;
     c.vz += flow.dir.z * pace * 0.4;
-    c.vy += (flow.dir.y * Math.max(ahead, 0) - c.vy) * Math.min(1, flow.current * 1.6 * dt) * (1 - c.skim) * (intent.dive > 0.2 ? 0 : 1);
+    c.vy += (flow.dir.y * Math.max(ahead, 0) - c.vy) * Math.min(1, flow.current * 1.6 * dt) * (1 - c.skim) * (1 - diving);
   }
 }
 
-function slideAlongStone(c: Craft, stone: Hit): void {
-  const depth = HULL_RADIUS - stone.distance;
-  if (depth <= 0) return;
-  c.x += stone.nx * depth;
-  c.y += stone.ny * depth;
-  c.z += stone.nz * depth;
-  const into = c.vx * stone.nx + c.vy * stone.ny + c.vz * stone.nz;
-  if (into >= 0) return;
-  const before = Math.hypot(c.vx, c.vy, c.vz);
-  c.vx -= stone.nx * into;
-  c.vy -= stone.ny * into;
-  c.vz -= stone.nz * into;
-  const after = Math.hypot(c.vx, c.vy, c.vz);
-  // Glancing contact keeps nearly all speed. A square hit keeps only its slide.
-  const keep = after > 1 ? Math.min(before * lerp(0.6, 0.995, after / before), after * 1.35) / after : 1;
+/** Resolves stone after the move, a few passes so inner corners hold. Glancing contact keeps its speed. */
+/**
+ * The hull may close on a stone face no faster than it could stop in 1/CUSHION seconds, so even a strike the
+ * pilot steers into becomes a firm shove that starts from nothing instead of a one-frame jolt.
+ */
+function cushionStone(c: Craft, world: Surroundings, dt: number): void {
+  world.stone(c.x, c.y + KEEL, c.z, HULL_RADIUS + 14, hit);
+  const flat = Math.hypot(hit.nx, hit.nz);
+  const closing = -(c.vx * hit.nx + c.vz * hit.nz) / Math.max(flat, 1e-6);
+  const excess = closing - CUSHION * Math.max(hit.distance - HULL_RADIUS, 0);
+  // Tops and overhangs are ridden or ducked under, not pushed off.
+  const face = 1 - smoothstep(0.2, 0.45, Math.abs(hit.ny));
+  if (excess <= 0 || face === 0) return;
+  const before = Math.hypot(c.vx, c.vz);
+  const shed = (excess * face * (1 - Math.exp(-30 * dt))) / flat;
+  c.vx += hit.nx * shed;
+  c.vz += hit.nz * shed;
+  keepPace(c, before);
+}
+
+/** Speed lost against stone comes back along it in proportion to how glancing the touch was. */
+function keepPace(c: Craft, before: number): void {
+  const after = Math.hypot(c.vx, c.vz);
+  if (after < 1) return;
+  const keep = 1 + ((before - after) / before) * 0.85;
   c.vx *= keep;
   c.vz *= keep;
+}
+
+function slideAlongStone(c: Craft, world: Surroundings): void {
+  const before = Math.hypot(c.vx, c.vz);
+  let touched = false;
+  for (let i = 0; i < 4; i++) {
+    world.stone(c.x, c.y + KEEL, c.z, HULL_RADIUS + 1, hit);
+    const depth = HULL_RADIUS - hit.distance;
+    if (depth <= 0) break;
+    c.x += hit.nx * depth;
+    c.y += hit.ny * depth;
+    c.z += hit.nz * depth;
+    const into = c.vx * hit.nx + c.vy * hit.ny + c.vz * hit.nz;
+    if (into >= 0) continue;
+    c.vx -= hit.nx * into;
+    c.vy -= hit.ny * into;
+    c.vz -= hit.nz * into;
+    touched = true;
+  }
+  if (touched) keepPace(c, before);
 }

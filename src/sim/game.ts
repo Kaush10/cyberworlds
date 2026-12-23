@@ -1,19 +1,17 @@
 import { relaySolids } from '../realms/relay';
 import type { RealmDefinition } from '../realms/types';
 import { blendView, ChaseCamera, copyView, newView, type Focus, type Look, type View } from './camera';
-import { newCraft, stepCraft, type Craft, type CraftEvent, type Intent, RIDE_HEIGHT } from './craft';
+import { newCraft, stepCraft, type Craft, type CraftEvent, type Intent, RIDE_HEIGHT, type Surroundings } from './craft';
 import { Flow, newFlow } from './flow';
 import { clamp, lerp, lerpAngle, smoothstep, vec, type Vec3 } from './math';
 import { Sea } from './sea';
-import { newHit, Solids } from './solids';
+import { Solids } from './solids';
 import { World, type Progress, type WorldEvent } from './world';
 
 export const STEP = 1 / 120;
 /** A stalled tab resumes gently instead of replaying the gap. */
 const MAX_FRAME = 0.1;
 const DEPART_SECONDS = 3.6;
-/** How far ahead the hull feels stone, in metres. */
-const STONE_SENSE = 45;
 
 export type Phase = 'title' | 'departing' | 'playing' | 'epilogue';
 export type GameEvent = CraftEvent | WorldEvent;
@@ -61,7 +59,7 @@ export class Game {
   private readonly view = newView();
   private readonly orbit = newView();
   private readonly frame: Frame;
-  private readonly stone = newHit();
+  private readonly surroundings: Surroundings;
   private debt = 0;
   private pendingPulse = false;
   /** Overrides the camera while set. */
@@ -77,6 +75,11 @@ export class Game {
       ...realm.relays.flatMap((r) => [r.at, ...r.conduits].map(relaySolids)),
     ]);
     this.flow = new Flow(realm.streams, realm.thermals, realm.bounds);
+    this.surroundings = {
+      support: (x, z) => this.sea.support(x, z, this.time),
+      flow: this.air,
+      stone: (x, y, z, reach, out) => this.solids.nearest(x, y, z, reach, out),
+    };
     this.world = new World(realm, resume?.progress);
     const at = resume?.craft ?? { ...realm.spawn, y: 0 };
     this.craft = newCraft(at.x, Math.max(at.y, this.sea.support(at.x, at.z, 0) + RIDE_HEIGHT), at.z, at.yaw);
@@ -147,10 +150,8 @@ export class Game {
     if (free && (pulse || this.pendingPulse)) this.world.sendPulse(c, this.emit);
     this.pendingPulse = false;
 
-    const time = this.time;
     this.flow.sample(c, c.height, this.world.isOpen, this.air);
-    this.solids.nearest(c.x, c.y, c.z, STONE_SENSE, this.stone);
-    stepCraft(c, intent, { support: (x, z) => this.sea.support(x, z, time), flow: this.air, stone: this.stone }, STEP, this.emit);
+    stepCraft(c, intent, this.surroundings, STEP, this.emit);
     this.world.step(this.previousCraft, c, STEP, this.emit);
 
     if (this.focus && (this.focus.left -= STEP) <= 0) this.focus = null;
@@ -182,7 +183,7 @@ export class Game {
     const reach = 15.5 + 1.5 * Math.sin(time * 0.041);
     out.position.x = c.x + Math.sin(yaw) * reach;
     out.position.z = c.z + Math.cos(yaw) * reach;
-    out.position.y = 2.15 + 0.5 * Math.sin(time * 0.07);
+    out.position.y = 2.6 + 0.5 * Math.sin(time * 0.07);
     out.look.x = c.x - Math.sin(yaw) * 30;
     out.look.z = c.z - Math.cos(yaw) * 30;
     out.look.y = 13.5;
