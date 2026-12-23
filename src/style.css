@@ -32,6 +32,8 @@
   --ink: 11 24 27;
   --display: 'Forum', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
   --text: 'Jost', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  /* A pool of shade with an eased rim, so no edge ever shows against the mist. */
+  --pool: radial-gradient(closest-side, #000, rgb(0 0 0 / 0.86) 18%, rgb(0 0 0 / 0.62) 36%, rgb(0 0 0 / 0.36) 54%, rgb(0 0 0 / 0.15) 72%, rgb(0 0 0 / 0.04) 88%, transparent);
   --halo: 0 0 2px rgb(var(--ink) / 0.6), 0 0 9px rgb(var(--ink) / 0.42), 0 1px 26px rgb(var(--ink) / 0.34);
   --line-halo: drop-shadow(0 0 1.5px rgb(var(--ink) / 0.55)) drop-shadow(0 0 10px rgb(var(--ink) / 0.3));
   --safe-t: max(env(safe-area-inset-top), 0px);
@@ -321,9 +323,10 @@ body {
 .epilogue::before {
   content: '';
   position: absolute;
-  inset: -55% -45% -45% -38%;
+  inset: -80% -70% -70% -60%;
   z-index: -1;
-  background: radial-gradient(closest-side, rgb(var(--ink) / 0.4), rgb(var(--ink) / 0.2) 58%, transparent);
+  background: rgb(var(--ink) / 0.46);
+  mask: var(--pool);
   pointer-events: none;
 }
 
@@ -401,9 +404,10 @@ body {
 .echo::before {
   content: '';
   position: absolute;
-  inset: -40% -12%;
+  inset: -90% -45%;
   z-index: -1;
-  background: radial-gradient(closest-side, rgb(var(--ink) / 0.34), rgb(var(--ink) / 0.14) 60%, transparent);
+  background: rgb(var(--ink) / 0.22);
+  mask: var(--pool);
 }
 
 .arrival.is-playing {
@@ -782,7 +786,8 @@ body {
 .scrim {
   position: absolute;
   inset: 0;
-  background: radial-gradient(130% 100% at 50% 42%, rgb(var(--ink) / 0.58), rgb(var(--ink) / 0.86));
+  background: radial-gradient(130% 100% at 50% 42%, rgb(var(--ink) / 0.5), rgb(var(--ink) / 0.84));
+  backdrop-filter: blur(22px) saturate(1.15);
   opacity: 0;
   transition: opacity 0.5s ease;
 }
@@ -1547,11 +1552,14 @@ body {
   align-items: center;
 }
 
-/* Small labels over bright fog get a soft pool of shade, not a box. */
+/* The view behind can be anything from fog to sunlit stone, so the hints carry their own smoked glass. */
 .hint-row,
 .photo-leave {
-  padding: 14px 28px;
-  background: radial-gradient(closest-side, rgb(var(--ink) / 0.34), rgb(var(--ink) / 0.12) 70%, transparent);
+  width: fit-content;
+  padding: 10px 24px;
+  border-radius: 999px;
+  background: rgb(var(--ink) / 0.34);
+  backdrop-filter: blur(10px);
 }
 
 .photo-leave {

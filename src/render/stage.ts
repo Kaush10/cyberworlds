@@ -182,6 +182,11 @@ export class Stage {
     for (const piece of this.pieces) piece.event?.(event);
   }
 
+  /** What the lens holds sharp. Null keeps the whole view crisp. */
+  focus(focus: Post['focus']): void {
+    this.post.focus = focus;
+  }
+
   render(frame: RenderFrame): void {
     const { renderer, scene, camera, shared } = this;
     const { view, craft } = frame;

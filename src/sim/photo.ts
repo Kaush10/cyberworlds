@@ -41,3 +41,13 @@ export function photoView(rig: PhotoRig, subject: Vec3, floor: (x: number, z: nu
   out.roll = 0;
   return out;
 }
+
+/** Half the height of a full-frame sensor, for turning a vertical field of view into a focal length. */
+const HALF_FRAME_MM = 12;
+
+export const focalLength = (fovDegrees: number): number => HALF_FRAME_MM / Math.tan((fovDegrees * Math.PI) / 360);
+
+/** Sharp at the craft. A long lens close in throws the distance out of focus, a wide or far one keeps it all. */
+export function photoFocus(rig: PhotoRig): { distance: number; strength: number } {
+  return { distance: rig.distance, strength: clamp((0.13 * focalLength(rig.lens)) / rig.distance, 0, 1) };
+}

@@ -9,7 +9,7 @@ import { Stage } from './render/stage';
 import { newView } from './sim/camera';
 import { Game, type GameEvent } from './sim/game';
 import { clamp, wrapAngle } from './sim/math';
-import { movePhoto, photoRigFrom, photoView, type PhotoRig } from './sim/photo';
+import { movePhoto, photoFocus, photoRigFrom, photoView, type PhotoRig } from './sim/photo';
 import { clearSave, DEFAULT_SETTINGS, readSave, writeSave, type Save, type SaveSlot, type Settings } from './sim/save';
 import { PULSE_RANGE } from './sim/world';
 import { createInterface } from './ui';
@@ -208,6 +208,7 @@ export class App {
       if (event.kind === 'splash') this.input.rumble(0.15 + event.amount * 0.45, 90 + event.amount * 160);
       if (event.kind === 'relay') this.input.rumble(0.8, 650);
     }
+    stage.focus(this.panel === 'photo' ? photoFocus(this.photo) : null);
     stage.render(frame);
     if (this.wantsShutter) this.capture();
     this.ui.update(state);

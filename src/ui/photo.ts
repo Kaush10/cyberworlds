@@ -1,12 +1,9 @@
+import { focalLength } from '../sim/photo';
 import type { UiActions, UiState } from './contract';
 import { button, el, Flag, replay } from './dom';
 import { keycap } from './keymap';
 
 const IDLE_MS = 2600;
-/** Half the height of a full-frame sensor, for turning a vertical field of view into a focal length. */
-const HALF_FRAME_MM = 12;
-
-const focalLength = (fovDegrees: number): number => Math.round(HALF_FRAME_MM / Math.tan((fovDegrees * Math.PI) / 360));
 
 /** A hairline viewfinder with thirds, the lens, a shutter and a hint row. All of it stands aside when the hands are still. */
 export function createPhoto(root: HTMLElement, actions: UiActions) {
@@ -76,7 +73,7 @@ export function createPhoto(root: HTMLElement, actions: UiActions) {
         rig[4] = photo.lift;
         wake();
       } else if (performance.now() - lastTouched > IDLE_MS) idle.set(true);
-      const focal = focalLength(photo.lens);
+      const focal = Math.round(focalLength(photo.lens));
       if (focal !== mm) {
         mm = focal;
         lens.textContent = `${focal} mm`;

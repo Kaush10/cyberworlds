@@ -78,6 +78,8 @@ export function createInput(surface: HTMLElement, command: (c: Command) => void)
         pointers.stick.end();
         deck.drawStick(pointers.stick);
       }
+      // Keys still held from flying must not start moving the photo camera.
+      if (next === 'photo' && scene !== 'photo') keys.release();
       scene = next;
       speed = situation.speed;
       const touch = devices.device === 'touch';
