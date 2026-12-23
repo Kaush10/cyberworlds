@@ -38,7 +38,7 @@ export const resumeFrom = (page, { awake = [false, false, false], craft, quality
       version: 1,
       realm: 'glass-meridian',
       progress: { relays: awake.map((a, i) => ({ awake: a, conduits: i === 1 ? [a, a, a] : [] })), crossed: false },
-      craft: { x: 0, y: 1, z: 800, yaw: 0, ...craft },
+      craft: { x: 0, y: 1, z: 930, yaw: 0, ...craft },
       settings: { quality, volume: 0 },
     },
   );

@@ -55,7 +55,7 @@ const STREAMS: readonly Stream[] = [
   {
     id: 'harbour',
     medium: 'water',
-    path: [vec(0, 0, 690), vec(-12, 0, 540), vec(-50, 0, 425), vec(-122, 0, 368), vec(-235, 0, 358), vec(-338, 0, 278), vec(-392, 0, 232)],
+    path: [vec(0, 0, 830), vec(-12, 0, 560), vec(-50, 0, 425), vec(-122, 0, 368), vec(-235, 0, 358), vec(-338, 0, 278), vec(-392, 0, 232)],
     radius: 24,
     push: 17,
     opens: 'always',
@@ -117,7 +117,7 @@ const spire = (id: string, x: number, z: number, scale: number, wakes: Gate): St
 
 export const glassMeridian: RealmDefinition = {
   id: 'glass-meridian',
-  spawn: { x: 0, z: 800, yaw: 0 },
+  spawn: { x: 0, z: 930, yaw: 0 },
   bounds: { soft: 1080, hard: 1420 },
   sea: {
     feltLength: 24,

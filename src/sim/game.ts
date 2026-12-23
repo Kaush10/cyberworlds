@@ -179,7 +179,7 @@ export class Game {
 
   private titleView(time: number, out: View): void {
     const c = this.craft;
-    const yaw = c.yaw + 0.42 + 0.5 * Math.sin(time * 0.055);
+    const yaw = c.yaw + 0.27 + 0.2 * Math.sin(time * 0.055);
     const reach = 15.5 + 1.5 * Math.sin(time * 0.041);
     out.position.x = c.x + Math.sin(yaw) * reach;
     out.position.z = c.z + Math.cos(yaw) * reach;
