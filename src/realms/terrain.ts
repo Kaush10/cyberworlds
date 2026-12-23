@@ -501,12 +501,13 @@ function floor(def: Shore, x: number, z: number, out: Bed): void {
     const ax = x - i.x;
     const az = z - i.z;
     const along = ax * def.wind.x + az * def.wind.z;
-    if (along < 0) continue;
+    if (along < -i.radius) continue;
     const across = ax * def.wind.z - az * def.wind.x;
     const length = i.radius * 3.4 + 60;
     const width = i.radius * (0.55 + 0.35 * along / length) + 12;
-    const spit = Math.exp(-((across / width) ** 2)) * (1 - smoothstep(0, length, along));
-    h = Math.max(h, lerp(base, -1.1 - 3.5 * (along / length), spit));
+    // It climbs from the windward shore: a sheer start would ring in the bed's bicubic lookup and rise as a dome.
+    const spit = Math.exp(-((across / width) ** 2)) * smoothstep(-i.radius, 0, along) * (1 - smoothstep(0, length, along));
+    h = Math.max(h, lerp(base, -1.1 - 3.5 * (Math.max(along, 0) / length), spit));
   }
   h += reef(x, z) * 2.6;
   // Sand banks up against foundations, so stone meets the bed in a drift rather than a seam.
