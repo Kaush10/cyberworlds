@@ -3,33 +3,35 @@
 // Every lit surface here sums the same short list of lamps, so a lamp really lights the wet floor, the wall beside it
 // and the shells of the ones near it.
 
-import { Color, ShaderMaterial, Vector3, Vector4, type IUniform } from 'three'
+import { Color, DoubleSide, FrontSide, Matrix4, ShaderMaterial, Vector3, Vector4, type IUniform } from 'three'
 import { AIR } from '../air/glsl'
 
 export type Shared = Record<string, IUniform>
 
-export const MAX_LAMPS = 24
+export const MAX_LAMPS = 28
+export const MAX_SHADES = 12
 
-/** The lamps every surface here is lit by. Positions in world space, w = how far the light carries. */
+/** The lamps every surface here is lit by, positions in world space, w = how far the light carries; and the bodies that
+ * stand between it and the sun, each as the matrix that takes the world to that body as a unit ball. */
 export function lampUniforms() {
   return {
     uLampP: { value: Array.from({ length: MAX_LAMPS }, () => new Vector4()) },
     uLampC: { value: Array.from({ length: MAX_LAMPS }, () => new Vector3()) },
     uLampN: { value: 0 },
+    uShade: { value: Array.from({ length: MAX_SHADES }, () => new Matrix4()) },
+    uShadeN: { value: 0 },
   }
 }
 export type Lamps = ReturnType<typeof lampUniforms>
 
 const VERT = /* glsl */ `
 uniform float uReflect;
-attribute vec4 age;
 attribute vec4 aLook;
 varying vec3 vP;
 varying vec3 vN;
 varying vec3 vMirror;
 varying vec3 vObj;
 varying vec3 vObjN;
-varying vec4 vAge;
 varying vec4 vLook;
 varying vec3 vInst;
 varying vec2 vUv;
@@ -46,7 +48,6 @@ void main() {
   if (uReflect > 0.5) { vP.y = -vP.y; vN.y = -vN.y; }
   vObj = position;
   vObjN = normal;
-  vAge = age;
   vLook = aLook;
   vUv = uv;
 #ifdef USE_INSTANCING_COLOR
@@ -62,6 +63,22 @@ const LAMPS = /* glsl */ `
 uniform vec4 uLampP[${MAX_LAMPS}];
 uniform vec3 uLampC[${MAX_LAMPS}];
 uniform int uLampN;
+uniform mat4 uShade[${MAX_SHADES}];
+uniform int uShadeN;
+/** How much of the sun the bodies let through to p: long soft-edged shadows, softer the further they fall. */
+float bodyShade(vec3 p, vec3 l) {
+  float vis = 1.0;
+  for (int i = 0; i < ${MAX_SHADES}; i++) {
+    if (i >= uShadeN) break;
+    vec3 o = (uShade[i] * vec4(p, 1.0)).xyz;
+    vec3 d = mat3(uShade[i]) * l;
+    float t = -dot(o, d) / dot(d, d);
+    if (t <= 0.0 || dot(o, o) < 1.4) continue;
+    float w = min(0.06 + t * 0.03, 0.7);
+    vis *= 1.0 - (1.0 - smoothstep(1.0 - w, 1.0 + w, length(o + d * t))) * (1.0 - 0.4 * w);
+  }
+  return vis;
+}
 /** Diffuse light from the lamps at p, and their highlight for a surface of the given gloss (Blinn exponent). */
 vec3 lampLight(vec3 p, vec3 n, vec3 v, float gloss, out vec3 spec) {
   vec3 d = vec3(0.0);
@@ -95,7 +112,6 @@ varying vec3 vN;
 varying vec3 vMirror;
 varying vec3 vObj;
 varying vec3 vObjN;
-varying vec4 vAge;
 varying vec4 vLook;
 varying vec3 vInst;
 varying vec2 vUv;
@@ -130,14 +146,14 @@ void main() {
   float h = 0.0;
 
 #if defined(SHELL)
-  // Banded like agate or wet driftwood, in browns and greys; each one its own. The belly paler, softer, ribbed.
+  // Banded across like agate or wet driftwood, in browns and greys; each one its own. The belly paler, softer, ribbed.
   vec3 o = vObj;
   float seed = vLook.x, old = vLook.y, tone = vLook.z, repair = vLook.w;
-  float th = atan(o.z, o.y - 1.12);
+  float th = atan(o.z, o.y);
   float belly = smoothstep(-0.15, -0.6, vObjN.y);
   vec2 q = vec2(o.x * 0.55, th * 0.9) + seed * 13.0;
   float warp = fbm2(q * 1.7);
-  float drift = th * 3.2 + sin(o.x * 1.3 + seed * 6.0) * 0.8 + warp * 2.4;
+  float drift = o.x * 2.4 + sin(th + seed * 6.0) * 0.5 + warp * 2.6;
   vec2 ac = vec2(fract(seed * 3.7) * 2.4 - 1.2, 0.9 * (fract(seed * 5.1) - 0.5));
   float agate = length(vec2((o.x - ac.x) * 0.8, (th - ac.y) * 1.1)) * 4.0 + warp * 1.4;
   float g = mix(drift, agate, step(0.5, fract(seed * 7.31)));
@@ -146,9 +162,9 @@ void main() {
   float layer = hash12(vec2(floor(g), seed * 91.0));
   vec3 brown = vec3(0.12, 0.08, 0.052), grey = vec3(0.17, 0.168, 0.16), pale = vec3(0.46, 0.38, 0.29);
   vec3 base = mix(brown, grey, tone);
-  col = mix(base * 0.45, mix(base, pale, 0.7), layer) * (0.55 + 0.45 * line);
+  col = 0.6 * mix(base * 0.45, mix(base, pale, 0.7), layer) * (0.55 + 0.45 * line);
   float rib = 0.5 + 0.5 * cos(o.x * 6.2832 * 4.5);
-  vec3 bellyCol = vec3(0.4, 0.35, 0.28) * (0.8 + 0.2 * rib);
+  vec3 bellyCol = vec3(0.24, 0.2, 0.155) * (0.8 + 0.2 * rib);
   col = mix(col, bellyCol, belly);
   h = belly * rib * 0.006 + (1.0 - belly) * (1.0 - line) * 0.002;
   // Old ones: pale scars, salt dried in crusts low on the flanks.
@@ -216,6 +232,7 @@ void main() {
   col *= 1.0 - 0.35 * wet;
   vec3 L = sunFrom(p);
   float vis = shadowVis(p + n * 2.0);
+  if (vis > 0.0) vis *= bodyShade(p, L);
   float ndl = max(dot(n, L), 0.0);
   vec3 sky = mix(uGround, uAmb, n.y * 0.5 + 0.5);
   vec3 spec;
@@ -239,6 +256,7 @@ export function litMaterial(shared: Shared, lamps: Lamps, kind: Kind, albedo: [n
   return new ShaderMaterial({
     uniforms: { ...shared, ...lamps, uAlbedo: { value: new Color(...albedo) }, uWet: { value: 0.3 } },
     defines: { [kind]: 1 },
+    side: kind === 'STONE' || kind === 'IRON' ? DoubleSide : FrontSide,
     vertexShader: VERT,
     fragmentShader: FRAG,
   })

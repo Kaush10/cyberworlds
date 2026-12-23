@@ -1,20 +1,24 @@
-// The descendants at the foot of the Glass Meridian: what each one does, where it stands, where its feet are, where
-// it looks, how tall it holds itself and how bright its lamp is. Pure: time, the Voyager and the story go in; the
-// picture reads the result and decides nothing.
+// The descendants at the foot of the Glass Meridian: what each one does, where it stands, where its feet are, how it
+// leans and how bright its lamp is. Pure: time, the Voyager and the story go in; the picture reads the result and
+// decides nothing.
 //
 // Axes as in the game: x east, y up, z south, metres. A heading h faces (cos h, sin h) in x and z, so east is 0.
 //
-// The body: six stilts with no knees, hips under the mantle, a wave gait (one foot in the air at a time, back to
-// front, left side then right). A stance foot never moves. A swinging foot leaves where it stood and lands where its
-// hip will want it. Bodies never pass through each other: each is a capsule, and one that would close on another
-// stops, and after a while steps round it.
+// The body: one hard seed, a lamp near the end it leads with, propped on three stilts that slide in and out of it.
+// Two stand either side of its middle; the third stands under whichever end is low. The lean is the mood: the lamp end
+// low from day to day, high when it attends to something, level only when it has sunk down. To bring its lamp end up it
+// tips over its two middle stilts, and the third lifts, passes between them and comes down under the other end.
+//
+// It walks as you walk a tall ladder: one stilt in the air at a time, the weight rocked onto the other two. A stilt on
+// the ground never moves. Bodies never pass through each other: one that would close on another stops, and after a
+// while steps round it.
 
 export interface V2 { x: number; z: number }
 export interface V3 { x: number; y: number; z: number }
 
 export type Act = 'walk' | 'turn' | 'stand' | 'lie' | 'lying' | 'rise'
 export type Gait = 'stand' | 'walk' | 'turn'
-/** free: its own day. noticed: has seen the Voyager, stands tall and attends to it. away: has turned its back to it
+/** free: its own day. noticed: has seen the Voyager, comes up tall and attends to it. away: has turned its back to it
  * and sunk low. watching: after the glass fell, it follows the Voyager until it leaves the foot. */
 export type Mood = 'free' | 'noticed' | 'away' | 'watching'
 
@@ -24,8 +28,8 @@ export type Task =
   | { kind: 'wait'; seconds: number; look?: V3 }
   | { kind: 'face'; heading: number }
   | { kind: 'lie'; seconds: number; look?: V3 } // must stand at its seat, facing along it
-  /** Go to `at` and face `heading`; once `with` has come to its own meeting place, hold there end to end with it for
-   * `seconds`, both lamps breathing as one. */
+  /** Come up tall short of `at`, step in to it facing `heading`; once `with` has come to its own place, lean together
+   * until the tips touch, for `seconds`, both lamps breathing as one. Places are ARCH either side of where they meet. */
   | { kind: 'meet'; at: V2; heading: number; seconds: number; with: number }
   /** Keep `gap` metres behind being `id` for `seconds`. */
   | { kind: 'follow'; id: number; gap: number; seconds: number }
@@ -38,7 +42,7 @@ export interface BeingPlan {
   seat?: V2
   /** the way its seat faces; it lies along it */
   seatHeading?: number
-  /** length over the standard 4 m */
+  /** length over the standard 4.2 m */
   size?: number
   /** how bright its lamp burns at full; 0 for a dark one */
   lamp?: number
@@ -64,7 +68,8 @@ export interface BeingState {
   taskSince: number
   /** 0 standing, 1 down in the seat */
   lie: number
-  /** where each foot stands (y = 0) or is in the air; lift 0 on the ground, 0..1 through a swing */
+  /** where each foot stands (y = 0) or is in the air; lift 0 on the ground, 0..1 through a swing. Foot 0 is the one
+   * under the low end, 1 and 2 stand left and right of the middle */
   feet: V2[]
   lift: number[]
   /** where the swinging foot left from */
@@ -75,8 +80,20 @@ export interface BeingState {
   /** the way its feet are set; and the gait distance at which it has finished setting them */
   gait: Gait
   prepEnd: number
-  /** how it holds itself: -1 sunk low, 0 level, 1 tall */
-  tall: number
+  /** the lean, radians: how far the lamp end is raised above level; how fast it changes; and the lean it is going to */
+  tilt: number
+  tiltV: number
+  want: number
+  /** the height of its lowest point above the ground, for a body of size 1; and the one it is going to */
+  base: number
+  wantBase: number
+  /** how far ahead of the middle foot 0 stands (behind: negative), for a body of size 1; where it is going, and how
+   * far through that one step it is, 0..1 */
+  prop: number
+  propTo: number
+  propT: number
+  /** when it saw the ring begin to rise, or -1 */
+  riseAt: number
   /** its lamp, 0..1 of its full brightness */
   glow: number
   /** when it came to rest at its meeting place, or -1 */
@@ -93,58 +110,92 @@ export interface PeopleInput {
   /** the falling glass, while it falls */
   glass: V3 | null
   act: StoryAct
+  /** the end of the world: how far the ring has risen, 0 to 1 */
+  rise?: number
+  /** may a body stand with its middle here? Anywhere, if not given */
+  ground?: (x: number, z: number) => boolean
 }
 
 export interface PeopleState { time: number; beings: BeingState[] }
 
 // ---------------------------------------------------------------- the body's numbers
 
+const deg = Math.PI / 180
+
 export const BODY = {
-  /** hips under the belly, in the body's frame: x along it, z to the right (south when facing east) */
-  hips: [
-    { x: 1.15, z: -0.34 }, { x: 1.15, z: 0.34 },
-    { x: 0.0, z: -0.38 }, { x: 0.0, z: 0.38 },
-    { x: -1.15, z: -0.34 }, { x: -1.15, z: 0.34 },
-  ],
-  /** how far out from the hip each foot stands, sideways */
-  splay: 0.1,
-  /** where a foot stands while the body goes down into its seat: wider, on the floor of the bowl */
-  rim: 0.5,
-  stride: 1.0,
-  swing: 1 / 6,
-  /** back to front, left then right: rear-left lifts first */
-  order: [2, 5, 1, 4, 0, 3].map((k) => k / 6),
+  /** half its length, half its width, half its depth, for a body of size 1 */
+  half: 2.1,
+  wide: 0.62,
+  deep: 0.36,
+  /** where along the body the stilt under the low end meets it, over its half length */
+  hip: 0.72,
+  /** how far to each side of the middle the other two feet stand */
+  stance: 0.92,
+  /** the least distance foot 0 keeps from the line of the other two, however steeply the body leans */
+  prop: 0.6,
+  /** the middle of the body hangs back from the raised end by this much, over the triangle of its feet */
+  hang: 0.17,
+  stride: 1.4,
+  swing: 0.28,
+  /** left, right, then the one under the low end */
+  order: [1 / 3, 0, 2 / 3],
   speed: 0.55,
   accel: 0.35,
   /** metres of gait a second while it sets its feet in place without moving the body */
-  shuffle: 0.5,
+  shuffle: 0.62,
+  /** upright it stands on so little ground that it steps about this much faster */
+  nimble: 1.5,
+  /** the body hangs back as a stilt lands and goes over the next two in the middle of a swing */
+  surge: 0.35,
   /** radians a second */
-  turnRate: 0.4,
+  turnRate: 0.42,
   turnRadius: 1.2,
   lieSeconds: 9,
   riseSeconds: 8,
-  /** the height of the body's middle, where it attends from */
-  eye: 1.15,
-  /** the body as a capsule: half the length of its spine and its radius, for a body of size 1 */
-  spine: 1.4,
-  radius: 0.62,
-  /** the clear space one keeps from another body that is not its partner */
+  /** seconds foot 0 takes to go from under one end to under the other */
+  over: 2.2,
+  /** the clear space one keeps from another body */
   space: 0.25,
 }
 
-const SLOT = BODY.stride / 6
+/** The leans, radians, and how high the lowest point is held in each. */
+export const LEAN = {
+  rest: { tilt: -40 * deg, base: 0.45 },
+  walk: { tilt: -34 * deg, base: 0.6 },
+  /** stepping about with the lamp end up */
+  tall: { tilt: 74 * deg, base: 0.65 },
+  greet: { tilt: 58 * deg, base: 0.65 },
+  attend: { tilt: 80 * deg, base: 0.6 },
+  /** turned away: level and low */
+  sunk: { tilt: 3 * deg, base: 0.3 },
+  seat: { tilt: 24 * deg, base: 0.3 },
+}
+type Lean = { tilt: number; base: number }
+/** above this a body takes up so little ground that it can turn and step beside another */
+const UPRIGHT = 50 * deg
+/** how fast a lean settles, 1/s: critically damped, nine tenths of the way in 3.9 s, for a body of size 1 */
+const SETTLE = 1.0
+/** how far the drawn middle of the body stands ahead of its place */
+export const hang = (tilt: number) => -BODY.hang * Math.sin(tilt)
+/** Two that greet stand this far either side of the point where their tips touch, times their size. */
+export const ARCH = BODY.half * Math.cos(LEAN.greet.tilt) + hang(LEAN.greet.tilt)
+
+const SLOT = BODY.stride / 3
 const LEAD = (1 - BODY.swing) * BODY.stride * 0.5
 /** they notice the Voyager when it comes this close to any one of them, all at once */
 export const NOTICE = 32
 export const LEAVE = 90
-/** how long they stand tall and attend to the Voyager before they turn away */
-export const NOTICE_HOLD = 4
+/** how long they attend to the Voyager, from the moment they notice it, before every lamp goes low and they turn away */
+export const NOTICE_HOLD = 9
 /** the whole foot is behind it once the Voyager is this far from a being that is watching */
 export const GONE = 250
-/** a held-up being waits this long before it steps round */
-const PATIENCE = 2.5
+/** a held-up being waits this long before it steps round; far longer if another close by is already finding its way, so
+ * that one goes and the other lets it */
+const patience = (b: BeingState) => (crowd.some((o) => o.id < b.id && (o.blockedSince >= 0 || o.detour) && dist2(o, b) < 7) ? 20 : 2.5)
 /** one breath of two lamps held together, seconds */
 export const MEET_BREATH = 7
+/** they come up one after another: the last this many seconds after the first */
+export const SPREAD = 2.2
 
 // ---------------------------------------------------------------- helpers
 
@@ -155,6 +206,8 @@ const smooth = (a: number, b: number, v: number) => {
   return t * t * (3 - 2 * t)
 }
 const frac = (v: number) => v - Math.floor(v)
+/** Each one's own time: a fixed fraction of the spread. */
+const own = (id: number) => frac(id * 0.618034 + 0.13)
 const dist2 = (a: V2, b: V2) => Math.hypot(a.x - b.x, a.z - b.z)
 
 /** A point in the body's frame (x forward, z right) to the world, for a body at (x, z) with heading h. */
@@ -163,12 +216,12 @@ export function toWorld(x: number, z: number, h: number, p: V2): V2 {
   return { x: x + p.x * c - p.z * s, z: z + p.x * s + p.z * c }
 }
 
-/** Where foot k stands under a body at rest at (x, z, h), with `wide` from 0 (standing) to 1 (going down). */
-export function home(k: number, x: number, z: number, h: number, wide = 0, size = 1): V2 {
-  const hp = BODY.hips[k]!
-  const out = BODY.splay + (BODY.rim - BODY.splay) * wide
-  return toWorld(x, z, h, { x: hp.x * size, z: (hp.z + Math.sign(hp.z) * out) * size })
+/** Where foot k stands under a body at rest at (x, z, h), with foot 0 `prop` ahead of the middle. */
+export function home(k: number, x: number, z: number, h: number, prop: number, size = 1): V2 {
+  return toWorld(x, z, h, k === 0 ? { x: prop * size, z: 0 } : { x: 0, z: (k === 1 ? -1 : 1) * BODY.stance * size })
 }
+/** Where foot 0 belongs for a lean: under the low end. */
+const propFor = (tilt: number) => (tilt < 0 ? 1 : -1) * Math.max(BODY.prop, BODY.hip * BODY.half * Math.cos(tilt))
 
 /** Attending along its length, a little down. */
 function ahead(b: BeingState, far = 6, down = 0.5): V3 {
@@ -189,32 +242,82 @@ function segments(a0: V2, a1: V2, b0: V2, b1: V2): number {
   return Math.hypot(a0.x + d1.x * s - b0.x - d2.x * t, a0.z + d1.z * s - b0.z - d2.z * t)
 }
 
-/** How far apart two bodies' surfaces are, as capsules; negative where they overlap. Bodies at given poses. */
-export function gap(a: { x: number; z: number; heading: number; size: number }, b: { x: number; z: number; heading: number; size: number }): number {
-  const sa = BODY.spine * a.size, sb = BODY.spine * b.size
-  const d = segments(
-    toWorld(a.x, a.z, a.heading, { x: -sa, z: 0 }), toWorld(a.x, a.z, a.heading, { x: sa, z: 0 }),
-    toWorld(b.x, b.z, b.heading, { x: -sb, z: 0 }), toWorld(b.x, b.z, b.heading, { x: sb, z: 0 }),
-  )
-  return d - BODY.radius * (a.size + b.size)
+interface Pose { x: number; z: number; heading: number; size: number; tilt: number }
+/** How far apart two bodies are on the ground, seen from above, as capsules as long as their leans make them; negative
+ * where they overlap. */
+export function gap(a: Pose, b: Pose): number {
+  const ends = (p: Pose): [V2, V2] => {
+    const s = Math.max(0, BODY.half * Math.cos(p.tilt) - BODY.wide) * p.size, m = hang(p.tilt) * p.size
+    return [toWorld(p.x, p.z, p.heading, { x: m - s, z: 0 }), toWorld(p.x, p.z, p.heading, { x: m + s + 1e-6, z: 0 })]
+  }
+  return segments(...ends(a), ...ends(b)) - BODY.wide * (a.size + b.size)
 }
 
 // Everyone as this step has them so far: those already stepped are where they now are. Set by stepPeople for the
 // length of one step and read only through `others` and `clear`.
 let crowd: BeingState[] = []
+let ground: NonNullable<PeopleInput['ground']> = () => true
 const other = (id: number) => crowd.find((o) => o.id === id)
 
-/** May b move to (x, z, h)? Not if it would close on another body to within the space kept (less when turning on
- * the spot, so that a crowd can always untangle), or on its partner to past touching. Moving away from one already too close is always allowed. */
-function clear(b: BeingState, x: number, z: number, h: number, partner: number, space = BODY.space): boolean {
-  const to = { x, z, heading: h, size: b.size }
+const upright = (b: BeingState) => b.tilt > UPRIGHT && b.want > UPRIGHT
+/** The ground a body may need: what it covers now if it is up and staying up, and its whole length otherwise, so that it
+ * can always swing through level. */
+const claim = (b: BeingState): Pose => ({ x: b.x, z: b.z, heading: b.heading, size: b.size, tilt: upright(b) ? Math.min(b.tilt, b.want) : 0 })
+
+/** May b move to (x, z, h)? Not if it would close on another body to within the space kept (less when turning on the
+ * spot, so that a crowd can always untangle). Moving away from one already too close is always allowed. */
+function clear(b: BeingState, x: number, z: number, h: number, space = BODY.space): boolean {
+  if (!ground(x, z) && ground(b.x, b.z)) return false
+  const now = claim(b), to = { ...now, x, z, heading: h }
   for (const o of crowd) {
     if (o.id === b.id) continue
-    const need = o.id === partner ? -0.06 : space
-    const d = gap(to, o)
-    if (d < need && d < gap(b, o) - 1e-9) return false
+    const c = claim(o), d = gap(to, c)
+    if (d < space && d < gap(now, c) - 1e-9) return false
   }
   return true
+}
+
+/** Is there one too close for b to come down from upright, where it needs its whole length? */
+const hemmed = (b: BeingState) => upright(b) && crowd.some((o) => o.id !== b.id && gap({ ...claim(b), tilt: 0 }, claim(o)) < 0.05)
+
+/** Sets the lean b is going to. From upright it comes down only where there is room. */
+function hold(b: BeingState, lean: Lean) {
+  if (lean.tilt < UPRIGHT && hemmed(b)) lean = LEAN.tall
+  b.want = lean.tilt
+  b.wantBase = lean.base
+}
+
+/** Is foot 0 under the end that will be low, so that the body may step about? */
+const poised = (b: BeingState) => b.propT >= 1 && Math.sign(propFor(b.want)) === Math.sign(b.prop)
+
+/** At rest: foot 0 steps to where the lean needs it. Always: the lean goes to what is wanted and settles, slowly. */
+function lean(b: BeingState, dt: number) {
+  if (b.gait === 'stand' && b.odo >= b.prepEnd && b.lie === 0) {
+    if (b.propT >= 1 && Math.abs(propFor(b.want) - b.prop) > 0.25) {
+      b.propTo = propFor(b.want)
+      b.propT = 0
+      b.from[0] = { ...b.feet[0]! }
+    }
+    if (b.propT < 1) {
+      const swap = Math.sign(b.propTo) !== Math.sign(b.prop)
+      b.propT = Math.min(1, b.propT + dt / (swap ? BODY.over : BODY.over * 0.65))
+      const to = home(0, b.x, b.z, b.heading, b.propTo, b.size), e = smooth(0, 1, b.propT)
+      b.feet[0] = { x: b.from[0]!.x + (to.x - b.from[0]!.x) * e, z: b.from[0]!.z + (to.z - b.from[0]!.z) * e }
+      b.lift[0] = b.propT
+      if (b.propT >= 1) {
+        b.prop = b.propTo
+        b.lift[0] = 0
+        b.feet[0] = to
+      }
+    }
+  }
+  // Until foot 0 has let go it cannot tip over to its other end.
+  let to = b.want
+  if (b.propT >= 1 && b.lie === 0) to = b.prop < 0 && b.want < 0 ? LEAN.tall.tilt : b.prop > 0 && b.want > 0 ? LEAN.rest.tilt : b.want
+  const w = SETTLE / Math.sqrt(b.size)
+  b.tiltV += (w * w * (to - b.tilt) - 2 * w * b.tiltV) * dt
+  b.tilt += b.tiltV * dt
+  b.base += (b.wantBase - b.base) * (1 - Math.exp(-dt / 1.2))
 }
 
 // ---------------------------------------------------------------- start
@@ -226,10 +329,12 @@ export function initPeople(plans: BeingPlan[]): PeopleState {
       const b: BeingState = {
         id: p.id, x: p.start.x, z: p.start.z, heading: p.heading, size: p.size ?? 1, lamp: p.lamp ?? 1, speed: 0, odo: 0,
         act: 'stand', since: 0, mood: 'free', moodSince: 0, task: 0, taskSince: 0, lie: 0,
-        feet: [], lift: [0, 0, 0, 0, 0, 0], from: [], look: { x: 0, y: 0, z: 0 }, turnSign: 1,
-        gait: 'stand', prepEnd: 0, tall: 0, glow: 1, metAt: -1, blockedSince: -1, detour: null,
+        feet: [], lift: [0, 0, 0], from: [], look: { x: 0, y: 0, z: 0 }, turnSign: 1,
+        gait: 'stand', prepEnd: 0, glow: 1,
+        tilt: LEAN.rest.tilt, tiltV: 0, want: LEAN.rest.tilt, base: LEAN.rest.base, wantBase: LEAN.rest.base,
+        prop: propFor(LEAN.rest.tilt), propTo: propFor(LEAN.rest.tilt), propT: 1, riseAt: -1, metAt: -1, blockedSince: -1, detour: null,
       }
-      b.feet = BODY.hips.map((_, k) => home(k, b.x, b.z, b.heading, 0, b.size))
+      b.feet = b.lift.map((_, k) => home(k, b.x, b.z, b.heading, b.prop, b.size))
       b.from = b.feet.map((f) => ({ ...f }))
       b.look = ahead(b)
       return b
@@ -242,26 +347,30 @@ export function initPeople(plans: BeingPlan[]): PeopleState {
 // The gait is locked to `odo`: foot k is in the air while frac(odo / stride + order[k]) < swing. Walking and
 // turning run odo on and move the body with it. Changing between standing, walking and turning first runs odo on
 // through one whole stride with the body still: every foot is lifted once and set down where the new way of moving
-// needs it. That is the settling before a walk, and the shuffle after a turn.
+// needs it. That is the settling before a walk, and the shuffle after a turn. Gait is measured in metres for a body of
+// size 1: a small one takes shorter strides, and more of them.
 
 /** Runs the gait on by `metres` while `move` moves the body. A foot whose swing ends here lands where predicted. */
 function advance(b: BeingState, metres: number, move: () => void) {
   const before = b.odo
   b.odo += metres
   move()
-  for (let k = 0; k < 6; k++) {
+  for (let k = 0; k < 3; k++) {
     const p0 = frac(before / BODY.stride + BODY.order[k]!)
     const p1 = frac(b.odo / BODY.stride + BODY.order[k]!)
     const wrapped = Math.floor(before / BODY.stride + BODY.order[k]!) !== Math.floor(b.odo / BODY.stride + BODY.order[k]!)
-    const want = predict(b, k, p1)
     if (p1 > 1e-6 && p1 < BODY.swing - 1e-6) {
-      if (b.lift[k] === 0 || wrapped) b.from[k] = { ...b.feet[k]! } // lifts off now
+      if (b.lift[k] === 0 || wrapped) {
+        b.from[k] = { ...b.feet[k]! } // lifts off now
+        if (k === 0 && b.gait === 'stand') b.prop = b.propTo = propFor(b.want) // and will land where its lean needs it
+      }
+      const want = predict(b, k, p1)
       const t = p1 / BODY.swing
       b.lift[k] = Math.max(1e-6, t)
       const e = t * t * (3 - 2 * t)
       b.feet[k] = { x: b.from[k]!.x + (want.x - b.from[k]!.x) * e, z: b.from[k]!.z + (want.z - b.from[k]!.z) * e }
     } else if (b.lift[k]! > 0 || (p0 > 1e-6 && p0 < BODY.swing - 1e-6 && !wrapped)) {
-      b.feet[k] = want // lands
+      b.feet[k] = predict(b, k, p1) // lands
       b.lift[k] = 0
     }
   }
@@ -273,24 +382,49 @@ function advance(b: BeingState, metres: number, move: () => void) {
  */
 function predict(b: BeingState, k: number, p: number): V2 {
   const left = p < BODY.swing - 1e-6 ? (BODY.swing - p) * BODY.stride : 0
-  if (b.gait === 'stand') return home(k, b.x, b.z, b.heading, 0, b.size)
+  if (b.gait === 'stand') return home(k, b.x, b.z, b.heading, b.prop, b.size)
   const land = b.odo + left
   const offset = LEAD - Math.max(0, b.prepEnd - land)
   const moved = Math.max(0, land - Math.max(b.odo, b.prepEnd))
   const d = moved + offset
-  if (b.gait === 'turn') return home(k, b.x, b.z, b.heading + (b.turnSign * d) / BODY.turnRadius, 0, b.size)
-  return home(k, b.x + Math.cos(b.heading) * d, b.z + Math.sin(b.heading) * d, b.heading, 0, b.size)
+  if (b.gait === 'turn') return home(k, b.x, b.z, b.heading + (b.turnSign * d) / BODY.turnRadius, b.prop, b.size)
+  return home(k, b.x + Math.cos(b.heading) * d * b.size, b.z + Math.sin(b.heading) * d * b.size, b.heading, b.prop, b.size)
 }
+
+/** Goes forward by `step`, turned to heading h. */
+function go(b: BeingState, step: number, h = b.heading) {
+  advance(b, step / b.size, () => {
+    b.heading = h
+    b.x += Math.cos(h) * step
+    b.z += Math.sin(h) * step
+  })
+}
+const surge = (b: BeingState) => 1 - BODY.surge * Math.cos((b.odo / SLOT - (BODY.swing / 2) * 3 + 0.5) * Math.PI * 2)
 
 /** Brings the feet into the way of moving `mode` needs. True once they are there and the body may move. */
 function shift(b: BeingState, mode: Gait, dt: number): boolean {
+  if (b.gait === 'walk' && mode !== 'walk' && b.speed > 0.03) {
+    // It cannot stop dead: it goes on over the stilts it stands on, slowing.
+    b.speed = Math.max(0, b.speed - 1.4 * BODY.accel * dt)
+    const step = b.speed * dt * surge(b)
+    if (clear(b, b.x + Math.cos(b.heading) * step, b.z + Math.sin(b.heading) * step, b.heading)) {
+      go(b, step)
+      return false
+    }
+  }
+  if (mode !== 'stand' && !poised(b)) {
+    if (b.gait !== 'stand' || b.odo < b.prepEnd - 1e-9) shift(b, 'stand', dt)
+    return false
+  }
   if (b.gait !== mode) {
     b.gait = mode
     b.prepEnd = Math.ceil(b.odo / SLOT - 1e-9) * SLOT + BODY.stride
     b.speed = 0
   }
   if (b.odo >= b.prepEnd - 1e-9) return true
-  const d = Math.min(b.prepEnd - b.odo, BODY.shuffle * dt)
+  // Foot 0 going from under one end to under the other takes its time.
+  const over = b.gait === 'stand' && b.lift[0]! > 0 && dist2(b.from[0]!, home(0, b.x, b.z, b.heading, b.prop, b.size)) > 1.3 * b.size
+  const d = Math.min(b.prepEnd - b.odo, BODY.shuffle * (over ? 0.4 : upright(b) ? BODY.nimble : 1) * dt)
   advance(b, d, () => {})
   if (Math.abs(b.odo - b.prepEnd) < 1e-9) b.odo = b.prepEnd
   return b.odo >= b.prepEnd
@@ -304,7 +438,7 @@ function rest(b: BeingState, dt: number, t: number): boolean {
 }
 
 /** Turn in place toward heading h. Returns true when facing it at rest. Waits while turning would strike another. */
-function turnTo(b: BeingState, h: number, dt: number, t: number, partner = -1): boolean {
+function turnTo(b: BeingState, h: number, dt: number, t: number): boolean {
   const err = wrap(h - b.heading)
   if (Math.abs(err) < 1e-3) {
     b.heading = wrap(h)
@@ -318,11 +452,11 @@ function turnTo(b: BeingState, h: number, dt: number, t: number, partner = -1): 
   // a target that moved across: turn back the short way (unless it chose the long way round another body)
   if (Math.sign(err) !== b.turnSign && b.blockedSince < 0 && Math.abs(err) < 2.5) b.turnSign = Math.sign(err)
   // The turn eases in over its first second and a half and out over its last twenty degrees.
-  const rate = BODY.turnRate * (0.25 + 0.75 * smooth(0, 0.35, Math.abs(err))) * (0.3 + 0.7 * smooth(0, 1.5, t - b.since))
+  const rate = BODY.turnRate * (upright(b) ? BODY.nimble : 1) * (0.25 + 0.75 * smooth(0, 0.35, Math.abs(err))) * (0.3 + 0.7 * smooth(0, 1.5, t - b.since))
   const da = Math.min(Math.abs(err), rate * dt)
-  if (!clear(b, b.x, b.z, b.heading + b.turnSign * da, partner, 0.01)) {
+  if (!clear(b, b.x, b.z, b.heading + b.turnSign * da, 0.01)) {
     // Hemmed in on that side: if the other way round is open and it has waited, it turns the long way.
-    if (b.blockedSince >= 0 && t - b.blockedSince > PATIENCE && clear(b, b.x, b.z, b.heading - b.turnSign * da, partner, 0.01)) {
+    if (b.blockedSince >= 0 && t - b.blockedSince > patience(b) && clear(b, b.x, b.z, b.heading - b.turnSign * da, 0.01)) {
       b.turnSign = -b.turnSign
       b.blockedSince = -1
     }
@@ -337,7 +471,7 @@ function turnTo(b: BeingState, h: number, dt: number, t: number, partner = -1): 
 
 /** Walk to a point: turn first if it is well off to one side, then go, easing to a stop on it. Slows and stops for
  * another body in the way, and after a while steps round it. */
-function walkTo(b: BeingState, to: V2, dt: number, t: number, partner = -1, pace = 1): boolean {
+function walkTo(b: BeingState, to: V2, dt: number, t: number, pace = 1): boolean {
   if (b.detour && (dist2(b, b.detour) < 0.4 || dist2(b, to) < 1.5)) b.detour = null
   const goal = b.detour ?? to
   const d = dist2(b, goal)
@@ -350,7 +484,7 @@ function walkTo(b: BeingState, to: V2, dt: number, t: number, partner = -1, pace
     return false
   }
   if ((b.gait !== 'walk' || (b.detour && b.speed < 0.02)) && Math.abs(err) > 0.05 && d > 0.3) {
-    turnTo(b, want, dt, t, partner)
+    turnTo(b, want, dt, t)
     held(b, b.act === 'stand' && b.gait === 'turn' && b.odo >= b.prepEnd - 1e-9, t)
     return false
   }
@@ -359,18 +493,18 @@ function walkTo(b: BeingState, to: V2, dt: number, t: number, partner = -1, pace
     return false
   }
   setAct(b, 'walk', t)
-  const top = BODY.speed * pace
+  const top = BODY.speed * pace * Math.sqrt(b.size)
   const stopAt = (b.speed * b.speed) / (2 * BODY.accel) + 0.02
   let target = d > stopAt ? top : Math.max(0.03, top * Math.sqrt(d / (stopAt + 0.1)))
   const c = Math.cos(b.heading), s = Math.sin(b.heading)
   const look = Math.min(d, stopAt + 0.4)
-  const blocked = !clear(b, b.x + c * look, b.z + s * look, b.heading, partner)
+  const blocked = !clear(b, b.x + c * look, b.z + s * look, b.heading)
   if (blocked) target = 0
   b.speed += clamp(target - b.speed, -BODY.accel * dt, BODY.accel * dt)
-  let step = Math.min(d, b.speed * dt)
+  let step = Math.min(d, b.speed * dt * surge(b))
   const steer = d > 0.3 ? clamp(err, -0.15 * dt, 0.15 * dt) : 0
   let nh = wrap(b.heading + steer)
-  const open = (h: number) => clear(b, b.x + Math.cos(h) * step, b.z + Math.sin(h) * step, h, partner)
+  const open = (h: number) => clear(b, b.x + Math.cos(h) * step, b.z + Math.sin(h) * step, h)
   if (step > 0 && !open(nh)) nh = b.heading
   let stuck = blocked && b.speed < 0.02
   if (step > 0 && !open(nh)) {
@@ -380,14 +514,11 @@ function walkTo(b: BeingState, to: V2, dt: number, t: number, partner = -1, pace
   }
   held(b, stuck, t)
   if (step > 0) {
-    advance(b, step, () => {
-      b.heading = nh
-      b.x += Math.cos(b.heading) * step
-      b.z += Math.sin(b.heading) * step
-    })
+    go(b, step, nh)
     if (d - step < 1e-3) {
       b.x = goal.x
       b.z = goal.z
+      b.speed = 0
     }
   }
   b.look = ahead(b)
@@ -401,12 +532,12 @@ function held(b: BeingState, stuck: boolean, t: number) {
     return
   }
   if (b.blockedSince < 0) b.blockedSince = t
-  if (t - b.blockedSince < PATIENCE) return
+  if (t - b.blockedSince < patience(b)) return
   const sides = b.detour ? [-1, 1] : [1, -1]
   for (const side of sides) {
-    const p = toWorld(b.x, b.z, b.heading, { x: 2.0, z: 3.2 * side })
+    const p = toWorld(b.x, b.z, b.heading, { x: 2.0, z: 3.0 * side })
     const h = Math.atan2(p.z - b.z, p.x - b.x)
-    if (crowd.every((o) => o.id === b.id || gap({ x: p.x, z: p.z, heading: h, size: b.size }, o) > BODY.space)) {
+    if (ground(p.x, p.z) && crowd.every((o) => o.id === b.id || gap({ ...claim(b), x: p.x, z: p.z, heading: h }, claim(o)) > BODY.space)) {
       b.detour = p
       break
     }
@@ -430,30 +561,26 @@ function setMood(b: BeingState, mood: Mood, t: number) {
 
 // ---------------------------------------------------------------- lying down and rising
 
-/** Lie down over lieSeconds: the feet step wider one by one, then the body sinks and the legs fold along it. */
+/** Lie down over lieSeconds: it leans as the seat does, sinks into it as the stilts draw in, and they fold away. */
 function lying(b: BeingState, dt: number, t: number, down: boolean) {
-  if (b.lie === 0 && down && !rest(b, dt, t)) return
+  if (b.lie === 0 && down) {
+    hold(b, LEAN.seat)
+    if (!rest(b, dt, t) || !poised(b) || Math.abs(b.tilt - b.want) > 0.06) return
+  }
   b.lie = clamp(b.lie + (down ? dt / BODY.lieSeconds : -dt / BODY.riseSeconds), 0, 1)
   setAct(b, down ? (b.lie >= 1 ? 'lying' : 'lie') : b.lie <= 0 ? 'stand' : 'rise', t)
-  for (let k = 0; k < 6; k++) {
-    const k0 = BODY.order[k]! * 0.42
-    const s = smooth(k0, k0 + 0.07, b.lie)
-    b.lift[k] = s > 0 && s < 1 ? Math.max(1e-6, Math.sin(Math.PI * s)) : 0
-    const a = home(k, b.x, b.z, b.heading, 0, b.size)
-    const c = home(k, b.x, b.z, b.heading, 1, b.size)
-    b.feet[k] = { x: a.x + (c.x - a.x) * s, z: a.z + (c.z - a.z) * s }
-  }
+  for (let k = 0; k < 3; k++) b.lift[k] = fold(b.lie)
 }
 
-/** How far the legs are folded up along the flanks, from lie: picture reads this. */
-export const fold = (lie: number) => smooth(0.55, 0.85, lie)
+/** How far the stilts are drawn up into the shell, from lie: the picture reads this. */
+export const fold = (lie: number) => smooth(0.7, 0.95, lie)
 /** How far the body has sunk into the seat, from lie. */
-export const sink = (lie: number) => smooth(0.4, 0.9, lie)
+export const sink = (lie: number) => smooth(0.05, 0.75, lie)
 
 /** Walks to its seat, turns along it and lies down. */
 function toSeat(b: BeingState, plan: BeingPlan, dt: number, t: number, look: V3) {
   const seat = plan.seat!
-  if (b.lie > 0 || dist2(b, seat) < 0.05) {
+  if (b.lie > 0 || dist2(b, seat) < 1e-3) {
     if (b.lie > 0 || turnTo(b, plan.seatHeading ?? 0, dt, t)) lying(b, dt, t, true)
     b.look = b.lie > 0.6 ? look : ahead(b, 5, 0.3)
   } else walkTo(b, seat, dt, t)
@@ -461,25 +588,32 @@ function toSeat(b: BeingState, plan: BeingPlan, dt: number, t: number, look: V3)
 
 // ---------------------------------------------------------------- one being, one step
 
-/** What a being's way of being asks of its posture and lamp this step; eased into the state afterwards. */
-interface Aim { tall: number; glow: number; tau: number }
+/** What a being's way of being asks of its lamp this step; eased into the state afterwards. */
+interface Aim { glow: number; tau: number }
 
 function runDay(b: BeingState, plan: BeingPlan, dt: number, t: number, aim: Aim) {
   const task = plan.day[b.task % plan.day.length]!
   let done = false
+  // Cleared a step after the greeting ends, not in it: the other one counts from it too, and must end in the same step.
+  if (task.kind !== 'meet') b.metAt = -1
   switch (task.kind) {
-    case 'walk':
+    case 'walk': {
+      // Leaving a greeting it turns while still tall, where a level body could not, and comes down as it goes.
+      const off = Math.abs(wrap(Math.atan2(task.to.z - b.z, task.to.x - b.x) - b.heading))
+      hold(b, upright(b) && off > 0.2 && dist2(b, task.to) > 0.3 ? LEAN.tall : LEAN.walk)
       done = walkTo(b, task.to, dt, t)
       break
+    }
     case 'face':
+      hold(b, LEAN.rest)
       done = turnTo(b, task.heading, dt, t)
       b.look = ahead(b, 8, 0.2)
       break
     case 'wait':
-      rest(b, dt, t)
       b.look = task.look ?? ahead(b, 8, 0.0)
-      // Attending to something high: it draws itself up toward it.
-      if (task.look && task.look.y > 20) aim.tall = 0.7
+      // Attending to something high, it leans as that does.
+      hold(b, task.look && task.look.y > 20 ? along(b, task.look) : LEAN.rest)
+      rest(b, dt, t)
       done = t - b.taskSince >= task.seconds
       break
     case 'lie': {
@@ -493,44 +627,48 @@ function runDay(b: BeingState, plan: BeingPlan, dt: number, t: number, aim: Aim)
     case 'meet': {
       const p = other(task.with)
       if (b.metAt < 0) {
-        // Comes in along the line of the meeting, from behind its place, so its end meets the other's end on.
-        const back = toWorld(task.at.x, task.at.z, task.heading, { x: -1.8, z: 0 })
+        // Comes in along the line of the meeting: stops short, brings its lamp end up, and steps in to its place.
+        const back = toWorld(task.at.x, task.at.z, task.heading, { x: -1.6 * b.size, z: 0 })
         const along = (b.x - task.at.x) * Math.cos(task.heading) + (b.z - task.at.z) * Math.sin(task.heading)
         const across = -(b.x - task.at.x) * Math.sin(task.heading) + (b.z - task.at.z) * Math.cos(task.heading)
         const onLine = Math.abs(across) < 0.02 && along < 0.01 && Math.abs(wrap(b.heading - task.heading)) < 0.02
+        hold(b, onLine && along > -1.7 * b.size ? LEAN.tall : LEAN.walk)
         if (dist2(b, task.at) <= 1e-3) {
-          if (turnTo(b, task.heading, dt, t, task.with)) b.metAt = t
-        } else if (onLine) walkTo(b, task.at, dt, t, task.with)
-        else if (dist2(b, back) > 1e-3) walkTo(b, back, dt, t, task.with)
-        else turnTo(b, task.heading, dt, t, task.with)
+          if (rest(b, dt, t)) b.metAt = t
+        } else if (onLine && along > -1.7 * b.size) {
+          if (upright(b) && b.tilt > LEAN.tall.tilt - 0.15) walkTo(b, task.at, dt, t, 0.7)
+          else rest(b, dt, t)
+        } else if (onLine) walkTo(b, back, dt, t)
+        else if (dist2(b, back) > 1e-3) walkTo(b, back, dt, t)
+        else turnTo(b, task.heading, dt, t)
         break
       }
       rest(b, dt, t)
-      aim.tall = -0.35
+      hold(b, LEAN.tall)
       if (p && p.metAt >= 0) {
-        // End to end: each attends to the other's near end, low, and the two lamps breathe as one.
+        // They lean together until the tips touch, and the two lamps breathe as one.
         const from = Math.max(b.metAt, p.metAt)
-        const end = toWorld(p.x, p.z, p.heading, { x: 2 * p.size, z: 0 })
-        b.look = { x: end.x, y: 0.6, z: end.z }
+        hold(b, LEAN.greet)
+        b.look = { x: p.x, y: 2, z: p.z }
         aim.glow = 0.3 + 0.7 * (0.5 + 0.5 * Math.cos(((t - from) / MEET_BREATH) * Math.PI * 2))
         aim.tau = 0.05
         done = t - from >= task.seconds
       } else if (p) b.look = { x: p.x, y: 1, z: p.z }
-      if (done) b.metAt = -1
       break
     }
     case 'follow': {
       const lead = other(task.id)
       if (lead) {
         const back = toWorld(lead.x, lead.z, lead.heading, { x: -task.gap, z: 0 })
-        const d = dist2(b, back)
-        if (d > 1.2 || (b.gait === 'walk' && d > 0.05)) walkTo(b, back, dt, t, -1, 1.1)
+        // Where the other turns at an edge, the place behind it is over nothing: it waits.
+        const d = ground(back.x, back.z) ? dist2(b, back) : 0
+        hold(b, b.gait === 'walk' || d > 1.2 ? LEAN.walk : LEAN.rest)
+        if (d > 1.2 || (b.gait === 'walk' && d > 0.05)) walkTo(b, back, dt, t, 1.25)
         else {
           rest(b, dt, t)
           b.look = { x: lead.x, y: 1.0, z: lead.z }
         }
       }
-      aim.tall = -0.2
       done = t - b.taskSince >= task.seconds
       break
     }
@@ -541,25 +679,36 @@ function runDay(b: BeingState, plan: BeingPlan, dt: number, t: number, aim: Aim)
   }
 }
 
+/** The lean that points its lamp end at p, as steep as it goes and never flatter than it can turn in. */
+function along(b: BeingState, p: V3): Lean {
+  return { tilt: clamp(Math.atan2(p.y - 2, dist2(b, p)), 55 * deg, LEAN.attend.tilt), base: LEAN.attend.base }
+}
+
 /** Bring a being to its feet and to rest before anything else: rising if it is down, settling if it is moving. */
 function toRest(b: BeingState, dt: number, t: number): boolean {
   if (b.lie > 0) {
     lying(b, dt, t, false)
     return false
   }
-  return b.gait === 'walk' ? rest(b, dt, t) : true
+  return rest(b, dt, t)
+}
+
+/** Once it is up and at rest: turn to heading h, if it is to turn at all. */
+function face(b: BeingState, h: number, turns: boolean, dt: number, t: number) {
+  if (b.lie > 0 || !turns || (b.gait !== 'turn' && b.tilt < UPRIGHT)) toRest(b, dt, t)
+  else turnTo(b, h, dt, t)
 }
 
 function stepBeing(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boolean, dt: number) {
-  const aim: Aim = { tall: 0, glow: 1, tau: 2.5 }
+  const aim: Aim = { glow: 1, tau: 2.5 }
   behave(b, plan, input, alarm, dt, aim)
-  if (b.mood === 'noticed' || b.mood === 'away') {
-    // Everyone's lamp goes low at once.
+  lean(b, dt)
+  if (b.mood === 'away' && !(input.rise! > 0)) {
+    // They all noticed in the same moment, so every lamp goes low in the same moment.
     aim.glow = 0.08
     aim.tau = 0.5
   }
   if (b.lie > 0.5) aim.glow = Math.min(aim.glow, 0.45)
-  b.tall += (aim.tall - b.tall) * (1 - Math.exp(-dt / 1.4))
   b.glow += (aim.glow - b.glow) * (1 - Math.exp(-dt / aim.tau))
 }
 
@@ -568,30 +717,41 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
   const v = input.voyager
   const near = v ? dist2(b, v) : Infinity
 
-  // The story first: glass falling, then watching, then the restart.
+  // The end of the world. Each in its own time, a few seconds apart, brings its lamp up off the stone until it leans as
+  // the ring does; then they come up with the ring, 40 degrees to 80, and stay.
+  const rise = input.rise ?? 0
+  if (rise <= 0) b.riseAt = -1
+  else {
+    if (b.riseAt < 0) b.riseAt = t
+    b.metAt = -1
+    if (toRest(b, dt, t) && t - b.riseAt >= own(b.id) * SPREAD) hold(b, { tilt: (40 + 40 * Math.min(1, rise)) * deg, base: LEAN.attend.base })
+    b.look = ahead(b, 4, 9)
+    return
+  }
+
+  // Then the story: glass falling, then watching, then the restart.
   if (input.glass) {
     if (b.mood !== 'watching') setMood(b, 'watching', t)
-    const body = b.lie > 0.6 // a being down in its seat watches from there
-    if (!body) {
+    if (b.lie <= 0.6) { // a being down in its seat watches from there
+      hold(b, along(b, input.glass))
       const want = Math.atan2(input.glass.z - b.z, input.glass.x - b.x)
       const err = wrap(want - b.heading)
       // The body can attend 60 degrees either way; past that it turns, slowly.
-      if (toRest(b, dt, t) && Math.abs(err) > 1.05) turnTo(b, want - Math.sign(err) * 0.9, dt, t)
+      face(b, want - Math.sign(err) * 0.9, Math.abs(err) > 1.05, dt, t)
     }
     b.look = { ...input.glass }
-    aim.tall = 1
     return
   }
   if (b.mood === 'watching') {
     if (!v || near > GONE) setMood(b, 'away', t)
     else {
       if (b.lie <= 0.6) {
+        hold(b, LEAN.attend)
         const want = Math.atan2(v.z - b.z, v.x - b.x)
         const err = wrap(want - b.heading)
-        if (toRest(b, dt, t) && Math.abs(err) > 1.05) turnTo(b, want - Math.sign(err) * 0.9, dt, t)
+        face(b, want - Math.sign(err) * 0.9, Math.abs(err) > 1.05, dt, t)
       }
       b.look = { ...v }
-      aim.tall = 0.5
       return
     }
   }
@@ -622,24 +782,40 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
       if (b.act === 'lie') lying(b, dt, t, true)
       return
     }
-    // It stops, draws itself up and attends to the Voyager, end raised toward it.
-    const rested = toRest(b, dt, t)
-    if (v) b.look = { ...v, y: v.y + 6 }
-    aim.tall = 1
-    if (rested && t - b.moodSince >= NOTICE_HOLD) setMood(b, 'away', t)
+    // It stops, and in its own time comes up tall and turns to the Voyager, lamp end high.
+    b.metAt = -1
+    if (t - b.moodSince < own(b.id) * SPREAD) toRest(b, dt, t)
+    else {
+      if (b.lie <= 0) hold(b, LEAN.attend)
+      face(b, v ? Math.atan2(v.z - b.z, v.x - b.x) : b.heading, true, dt, t)
+    }
+    if (v) b.look = { ...v }
+    if (t - b.moodSince >= NOTICE_HOLD) setMood(b, 'away', t)
     return
   }
   if (b.mood === 'away') {
-    aim.tall = -0.8
     if (b.lie > 0.6) {
       b.look = ahead(b, 10, 0.2)
       if (b.act === 'lie') lying(b, dt, t, true)
     } else if (plan.seat && (b.lie > 0 || dist2(b, plan.seat) < 12)) {
       // Near its seat, it goes down into it instead.
+      if (b.lie <= 0) hold(b, LEAN.walk)
       toSeat(b, plan, dt, t, ahead(b, 10, 0.2))
-    } else if (toRest(b, dt, t)) {
-      // Its back to the Voyager, sunk low, attending to the ground ahead.
-      if (v) turnTo(b, Math.atan2(b.z - v.z, b.x - v.x), dt, t)
+    } else {
+      // It turns its back to the Voyager, and then sinks level, low, and stays so.
+      const back = v ? Math.atan2(b.z - v.z, b.x - v.x) : b.heading
+      const err = Math.abs(wrap(back - b.heading))
+      // No room to come down: the one in front, once nearly round, steps on, away from the Voyager, until there is.
+      const front = err < 0.35 && hemmed(b) && crowd.every((o) => o.id === b.id || dist2(o, b) > 5 || (o.x - b.x) * Math.cos(b.heading) + (o.z - b.z) * Math.sin(b.heading) < 0)
+      if (front) walkTo(b, toWorld(b.x, b.z, b.heading, { x: 2, z: 0 }), dt, t, 1.2)
+      else if (err < 1e-3 || (b.want === LEAN.sunk.tilt && b.gait === 'stand' && err < 0.5)) {
+        hold(b, LEAN.sunk)
+        rest(b, dt, t)
+      } else {
+        // It begins to sink as it comes round.
+        hold(b, err < 0.9 && b.gait === 'turn' ? LEAN.sunk : LEAN.tall)
+        face(b, back, true, dt, t)
+      }
       b.look = ahead(b, 9, -0.5)
     }
     if ((!v || near > LEAVE) && t - b.moodSince > 20) {
@@ -654,6 +830,7 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
 /** One step for all of them. dt in seconds; the game steps at 120 Hz. */
 export function stepPeople(state: PeopleState, plans: BeingPlan[], input: PeopleInput, dt: number): PeopleState {
   crowd = state.beings.map((b) => ({ ...b, feet: b.feet.map((f) => ({ ...f })), from: b.from.map((f) => ({ ...f })), lift: [...b.lift], look: { ...b.look }, detour: b.detour && { ...b.detour } }))
+  ground = input.ground ?? (() => true)
   const v = input.voyager
   // When it comes close to any one of them, they all notice it in the same moment.
   const alarm = !!v && crowd.some((b) => dist2(b, v) < NOTICE)

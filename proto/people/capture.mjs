@@ -1,10 +1,10 @@
 // Films the descendants and times what they cost.
 //
-//   node proto/people/capture.mjs film --run film|slide|swing [--from 0] [--to 300] [--out dir]   frames at 30 a second
-//   node proto/people/capture.mjs shots --run film --at 0,10,20 [--out dir]                          single frames
-//   node proto/people/capture.mjs sil --at "t,x,z,dist,fov;..." [--out dir]                          black silhouettes
-//   node proto/people/capture.mjs perf                                                               GPU and script cost
-import { mkdir } from 'node:fs/promises';
+//   node proto/people/capture.mjs film --run film|walk|end [--from 0] [--to 300] [--out dir]   frames at 30 a second
+//   node proto/people/capture.mjs shots --run film|walk|end --at 0,10,20 [--out dir]           single frames
+//   node proto/people/capture.mjs acts [--out dir]                          each act 60 m off, black on white
+//   node proto/people/capture.mjs perf [--at 0,10]                          GPU and script cost, several times over
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createServer } from 'vite';
@@ -17,9 +17,8 @@ const { values, positionals } = parseArgs({
     from: { type: 'string', default: '0' },
     to: { type: 'string', default: '300' },
     at: { type: 'string', default: '0' },
-    hour: { type: 'string', default: 'overcast' },
-    out: { type: 'string', default: 'tmp/people2/film' },
-    size: { type: 'string', default: '1280x720' },
+    out: { type: 'string', default: 'tmp/people3' },
+    size: { type: 'string', default: '1600x900' },
   },
 });
 const mode = positionals[0] ?? 'film';
@@ -29,45 +28,42 @@ const browser = await launch();
 const problems = [];
 try {
   const perf = mode === 'perf';
-  const [width, height] = (perf ? '1440x900' : values.size).split('x').map(Number);
+  // The acts are drawn as a 1600-pixel-wide, 54-degree view would show them, and cropped.
+  const [width, height] = (perf ? '1440x900' : mode === 'acts' ? '520x260' : values.size).split('x').map(Number);
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: perf ? 2 : 1 });
   await watch(page, problems);
-  await page.goto(`http://localhost:${port}/cyberworlds/proto/people/?run=${values.run}&hour=${values.hour}&dpr=${perf ? 2 : 1}`);
-  await page.waitForFunction(() => window.__people?.ready, null, { timeout: 90000 });
-  const out = path.resolve(values.out, values.run);
+  const run = mode === 'acts' ? 'acts' : values.run;
+  await page.goto(`http://localhost:${port}/cyberworlds/proto/people/?run=${run}&dpr=${perf ? 2 : 1}`);
+  await page.waitForFunction(() => window.__people?.ready, null, { timeout: 60000 });
+  const out = path.resolve(values.out, run);
+  await mkdir(out, { recursive: true });
   if (mode === 'film') {
-    await mkdir(out, { recursive: true });
-    for (let i = Number(values.from); i < Number(values.to); i++) {
-      await page.evaluate((t) => window.__people.frame(t), i / 30);
-      await page.screenshot({ path: path.join(out, `f${String(i).padStart(4, '0')}.png`) });
+    for (let i = Number(values.from); i < Number(values.to); i += 10) {
+      const n = Math.min(10, Number(values.to) - i);
+      const shots = await page.evaluate(([t, k]) => window.__people.frames(t, k), [i / 30, n]);
+      await Promise.all(shots.map((s, k) => writeFile(path.join(out, `f${String(i + k).padStart(4, '0')}.jpg`), Buffer.from(s, 'base64'))));
     }
-    console.log('frames', values.from, 'to', values.to, JSON.stringify(await page.evaluate(() => window.__people.state())));
+    console.log('frames', values.from, 'to', values.to);
   } else if (mode === 'shots') {
-    await mkdir(out, { recursive: true });
     for (const t of values.at.split(',').map(Number)) {
-      await page.evaluate((x) => window.__people.frame(x), t);
-      await page.screenshot({ path: path.join(out, `t${String(t).padStart(5, '0')}.png`) });
-      console.log(t, JSON.stringify(await page.evaluate(() => window.__people.state())));
+      await page.evaluate((x) => { for (let s = Math.max(0, x - 1); s <= x; s += 1 / 30) window.__people.frame(s); }, t);
+      await page.screenshot({ path: path.join(out, `t${String(t).padStart(4, '0')}.png`) });
+      console.log(t, JSON.stringify(await page.evaluate(() => [window.__people.near(100), window.__people.state()])));
     }
-  } else if (mode === 'sil') {
-    await mkdir(values.out, { recursive: true });
-    for (const [i, spec] of values.at.split(';').entries()) {
-      const [t, x, z, dist, fov, side] = spec.split(',').map(Number);
-      await page.evaluate((a) => window.__people.sil(...a), [t, x, z, dist, fov, side ?? 0]);
-      await page.screenshot({ path: path.join(values.out, `sil${i}.png`) });
+  } else if (mode === 'acts') {
+    const fov = (2 * Math.atan((height / 1600) * Math.tan((27 * Math.PI) / 180)) * 180) / Math.PI;
+    const n = await page.evaluate(() => window.__people.acts);
+    for (let i = 0; i < n; i++) {
+      console.log(i, await page.evaluate(([k, f]) => window.__people.silhouette(k, 60, f), [i, fov]));
+      await page.screenshot({ path: path.join(out, `act${i}.png`) });
     }
   } else {
-    const res = {};
-    for (const t of [12, 30]) {
+    for (const t of values.at.split(',').map(Number)) {
       await page.evaluate((x) => window.__people.frame(x), t);
-      const with_ = await page.evaluate(() => window.__people.timeGPU(40, false));
-      const without = await page.evaluate(() => window.__people.timeGPU(40, true));
-      const info = await page.evaluate(() => window.__people.info());
-      const st = await page.evaluate(() => window.__people.state());
-      res[`t${t}`] = { inView: st.inView, gpuWith: with_, gpuWithout: without, beingsGPU: with_ - without, ...info };
+      console.log(`t ${t}`, JSON.stringify(await page.evaluate(() => ({ within100: window.__people.near(100), ...window.__people.info() }))));
+      for (let k = 0; k < 5; k++) console.log('  gpu', JSON.stringify(await page.evaluate(() => window.__people.timeGPU(60))));
     }
-    res.script = await page.evaluate(() => window.__people.timeScript(600));
-    console.log(JSON.stringify(res, null, 1));
+    console.log('script', JSON.stringify(await page.evaluate(() => window.__people.timeScript(600))));
   }
   await page.close();
 } finally {
