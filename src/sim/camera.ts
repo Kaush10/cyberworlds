@@ -281,8 +281,8 @@ const ENDING_REACH = { start: 20, wheel: 60, home: 130 };
 const ENDING_SWING = 3;
 /** The ending's lens, degrees: wide through the crossing, never narrower than the realm needs. */
 const ENDING_LENS = { crossing: 84, least: 44, most: 62 };
-/** How near stone, metres, the ending's eye begins to lean away from it. */
-const ENDING_CLEAR = 60;
+/** How near stone, metres, the ending's eye begins to lean away from it: passing through the gate, and in the open. */
+const ENDING_BERTH = { gate: 5, open: 60 };
 /** The ending's eye keeps at least about this high above the sea, metres. */
 const ENDING_FLOOR = 20;
 /** An assumed landscape frame, for fitting the realm across it. */
@@ -357,17 +357,21 @@ class Ending {
     const slow = steady ? 0.7 : 1;
     stepAngleSpring(this.bearing, bearing, 2.4 * slow, dt);
     stepSpring(this.reach, lerp(lerp(ENDING_REACH.start, ENDING_REACH.wheel, smootherstep((since - 1) / 6)), ENDING_REACH.home, smootherstep((since - 6) / 12)), slow, dt);
-    // Low over the water, but never down in the spray: the height wanted is floored softly, so the eye lifts as the skiff lands.
+    // Low over the water, but never down in the spray: the height wanted is floored softly, so the eye lifts as the skiff
+    // lands. A skiff leaving the sea climbs past an eye still close to the water.
+    const floor = ENDING_FLOOR * smootherstep(since / 8);
     const low = craft.y + lerp(lerp(3, 9, smootherstep(since / 3)), -32, smootherstep((since - 5) / 10));
-    stepSpring(this.rise, ENDING_FLOOR + 8 * Math.log1p(Math.exp((low - ENDING_FLOOR) / 8)) - craft.y, slow, dt);
+    stepSpring(this.rise, floor + 8 * Math.log1p(Math.exp((low - floor) / 8)) - craft.y, slow, dt);
     const eye = this.eye;
     eye.x = craft.x + Math.sin(this.bearing.value) * this.reach.value;
     eye.y = craft.y + this.rise.value;
     eye.z = craft.z + Math.cos(this.bearing.value) * this.reach.value;
-    // Stone near the path of the eye leans it aside, early and gently, long before it could touch.
+    // Stone near the path of the eye leans it aside, early and gently, long before it could touch. The berth opens out only
+    // once the gate is behind: in its mouth there is stone all round, and its sill would throw a low eye into the sky.
     const aside = this.aside;
-    solids.nearest(eye.x + aside.x.value, eye.y + aside.y.value, eye.z + aside.z.value, ENDING_CLEAR, this.hit);
-    const lean = ENDING_CLEAR - Math.min(this.hit.distance, ENDING_CLEAR);
+    const berth = lerp(ENDING_BERTH.gate, ENDING_BERTH.open, smootherstep((since - 1) / 5));
+    solids.nearest(eye.x + aside.x.value, eye.y + aside.y.value, eye.z + aside.z.value, berth, this.hit);
+    const lean = berth - Math.min(this.hit.distance, berth);
     const hold = lean > 0 ? 1.6 : 0.5;
     stepSpring(aside.x, aside.x.value + this.hit.nx * lean, hold, dt);
     stepSpring(aside.y, aside.y.value + Math.max(this.hit.ny, 0) * lean, hold, dt);

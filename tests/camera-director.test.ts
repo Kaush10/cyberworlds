@@ -262,6 +262,19 @@ describe('the epilogue', () => {
     expect(lost).toBe(0);
   }, 20_000);
 
+  it('follows a skiff that crosses on the water without losing the horizon', () => {
+    const game = meridian({ x: 0, z: -560, yaw: 0, speed: 38 }, awake(true, true, true));
+    const pilot = new Pilot(game);
+    for (let t = 0; game.phase !== 'epilogue' && t < 15; t += STEP) pilot.fly(STEP, { throttle: 1 });
+    expect(game.phase).toBe('epilogue');
+    let steepest = 0;
+    pilot.fly(10, {}, (g) => {
+      const { position: p, look } = g.sample().view;
+      steepest = Math.max(steepest, Math.atan2(p.y - look.y, Math.hypot(look.x - p.x, look.z - p.z)));
+    });
+    expect(steepest).toBeLessThan(0.45);
+  });
+
   it('flies the skiff home clear of every stone and brings it to rest on the water facing the arch', () => {
     let closest = Infinity;
     const { pilot, fly } = crossing((g) => {
