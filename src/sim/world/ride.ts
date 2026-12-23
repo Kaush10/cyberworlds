@@ -79,4 +79,3 @@ export function followRide(r: Ride, line: RunLine, pose: Pose, at: Vec3, dt: num
   r.fwd = norm(add(scale(r.fwd, 1 - k), scale(norm(add(way, scale(side, slide))), k)));
   r.up = norm(add(scale(r.up, 1 - k), scale(norm(add(hold.up, scale(side, slide * 0.9))), k)));
 }
-

@@ -1,6 +1,5 @@
 import { Follow, type Framing, type Glance } from '../follow';
 import { clamp, spring, stepSpring } from '../math';
-import { smootherstep } from '../view';
 import type { World as BodyWorld } from '../voyager';
 import { newHit } from '../solids';
 import { along, lineLength, rideAt } from './lines';
@@ -34,6 +33,8 @@ const HANG = { aside: 19, back: 5, below: 2.5, down: 0.26, onward: 0.3, fov: 68 
 const FREE = { aside: 21, back: 7, over: 8, down: 0.62, bank: 0.25, fov: 72 };
 /** Most the gaze may leave the Voyager, as a share of half the lens: it is never out of the frame, nor at its edge. */
 const KEEPS = 0.6;
+/** Radians either side of that limit over which it takes hold, so the gaze meets it without a kick. */
+const KNEE = 0.14;
 /** Metres ahead on the line that the frame reads what is coming. */
 const FORESEES = 26;
 /**
@@ -41,10 +42,12 @@ const FORESEES = 26;
  * how one hold of a ride gives way to the next.
  */
 const TAKES = 3.2;
-const GIVES = 1.9;
+const GIVES = 1.7;
 const ROLLS = 3.6;
 const MOVES = 7;
-const CHANGES = 2.3;
+const CHANGES = 2;
+/** Metres before a ride ends that the chase begins to take the eye back, so it is behind the Voyager as the hands are. */
+const HANDS_BACK = 90;
 /** Seconds the hand's own look is kept on a ride, and its reach, radians. */
 const HAND_HOLDS = 1.5;
 const CLEAR = 1.4;
@@ -58,6 +61,8 @@ export class WorldEye {
   private readonly hanging = spring(0);
   private readonly thrown = spring(0);
   private readonly quick = spring(0);
+  /** Which holds the ride last called for. */
+  private hold = { hang: 0, free: 0 };
   /** What the last ride was to be seen against. */
   private sight?: Vec3;
   private up = v3(0, 1, 0);
@@ -66,11 +71,14 @@ export class WorldEye {
   private eye = v3();
   private hand = { yaw: 0, pitch: 0, idle: 9 };
   private readonly hit = newHit();
+  private readonly over = new Mix();
+  private readonly off = new Mix();
+  private readonly back = new Mix();
 
   constructor(state: WorldState, framing: Framing, cruise: number, run: number) {
     this.follow = new Follow(state.voyager.body, framing, cruise, run);
     this.eye = { ...state.voyager.at };
-    this.place();
+    this.place(this.eye);
   }
 
   step(state: WorldState, lines: ReadonlyMap<string, RunLine>, world: BodyWorld, glance: Glance, dt: number): void {
@@ -78,21 +86,23 @@ export class WorldEye {
     this.follow.step(v.body, world, v.ride ? { yaw: 0, pitch: 0 } : glance, dt);
     const ride = v.ride;
     const line = ride && lines.get(ride.line);
-    stepSpring(this.riding, ride ? 1 : 0, ride ? TAKES : GIVES, dt);
+    const leaves = ride && line && (ride.sense > 0 ? lineLength(line) - ride.s : ride.s) < HANDS_BACK && ride.s > HANDS_BACK;
+    const takes = ride && !leaves;
+    stepSpring(this.riding, takes ? 1 : 0, takes ? TAKES : GIVES, dt);
     if (this.riding.value < 0.002 && !ride) {
       this.up = v3(0, 1, 0);
       this.fwd = { ...v.lie.fwd };
       this.gaze = { ...v.lie.fwd };
       this.eye = { ...this.follow.view.position };
-      this.place();
+      this.place(v.at);
       return;
     }
 
     // The way ahead, read off the line itself, so the frame turns into the curl before the Voyager does.
     let way = v.lie.fwd;
     let out = v.lie.up;
-    let hang = 0;
-    let free = 0;
+    // Let go of, it keeps the hold it had while the chase takes it back: one turn at a time, and the body rights itself on its own.
+    let { hang, free } = this.hold;
     let sight = this.sight;
     if (ride && line) {
       const pose = state.poses.get(line.part) ?? POSE0;
@@ -102,15 +112,19 @@ export class WorldEye {
       if (len(to) > 6) way = norm(add(scale(norm(to), 0.75), scale(ride.fwd, 0.25)));
       out = ride.up;
       const next = rideAt(line, pose, there);
-      if (next.hub > 0.02) hang = 1;
-      else if (next.sway < 0.5 && ride.s > 80) free = 1;
+      free = next.sway < 0.5 && ride.s > 80 ? 1 : 0;
+      // Thrown clear, it is still held from the side: it never goes back round behind on the way.
+      hang = next.hub > 0.02 || free ? 1 : 0;
+      this.hold = { hang, free };
       if (line.sight) this.sight = sight = apply(pose, line.sight);
     }
     stepSpring(this.hanging, hang, CHANGES, dt);
     stepSpring(this.thrown, free, CHANGES, dt);
-    this.fwd = turn(this.fwd, ride ? ride.fwd : v.lie.fwd, 6, dt);
-    this.gaze = turn(this.gaze, way, 5, dt);
-    this.up = turn(this.up, out, ROLLS, dt);
+    if (ride) {
+      this.fwd = turn(this.fwd, ride.fwd, 6, dt);
+      this.gaze = turn(this.gaze, way, 5, dt);
+      this.up = turn(this.up, out, ROLLS, dt);
+    }
 
     // Out from the stone, square to the way it goes.
     const at = v.at;
@@ -135,9 +149,7 @@ export class WorldEye {
       up: norm(add(v3(0, 1, 0), scale(u, FREE.bank))),
       fov: FREE.fov,
     };
-    const h = smootherstep(clamp(this.hanging.value, 0, 1));
-    const f = smootherstep(clamp(this.thrown.value, 0, 1));
-    const held = blend(blend(face, aside, h), clear, f);
+    const held = this.off.of(this.over.of(face, aside, this.hanging.value), clear, this.thrown.value);
 
     // It keeps the Voyager's own speed, and only its place about the Voyager is eased.
     const carried = add(this.eye, scale(v.vel, dt));
@@ -158,35 +170,57 @@ export class WorldEye {
     const to = sub(at, this.eye);
     const most = (KEEPS * held.fov * Math.PI) / 360;
     const strays = Math.acos(clamp(dot(norm(to), held.gaze), -1, 1));
-    if (strays > most) held.gaze = norm(qRot(qAxis(cross(held.gaze, to), strays - most), held.gaze));
-    this.place(held.gaze, held.up, held.fov + 7 * this.quick.value);
+    const past = strays - most;
+    const pull = past > KNEE ? past : past > -KNEE ? (past + KNEE) ** 2 / (4 * KNEE) : 0;
+    if (pull > 0) held.gaze = norm(qRot(qAxis(norm(cross(held.gaze, to)), pull), held.gaze));
+    this.place(at, held.gaze, held.up, held.fov + 7 * this.quick.value);
   }
 
-  private place(gaze?: Vec3, up = this.up, fov = 0): void {
+  private place(at: Vec3, gaze?: Vec3, up = this.up, fov = 0): void {
     const f = this.follow.view;
-    const w = gaze ? smootherstep(clamp(this.riding.value, 0, 1)) : 0;
+    const w = gaze ? clamp(this.riding.value, 0, 1) : 0;
     if (!gaze || w === 0) {
       Object.assign(this.view, { position: { ...f.position }, look: { ...f.look }, up: v3(0, 1, 0), fov: f.fov });
       return;
     }
     const right = norm(cross(gaze, up));
     const seen = qRot(qAxis(up, this.hand.yaw), qRot(qAxis(right, this.hand.pitch), gaze));
-    const chase: Hold = { from: f.position, gaze: norm(sub(f.look, f.position)), up: v3(0, 1, 0), fov: f.fov };
-    const v = blend(chase, { from: this.eye, gaze: norm(seen), up, fov }, w);
-    this.view.position = v.from;
-    this.view.look = add(v.from, scale(v.gaze, 60));
+    const chase: Hold = { from: sub(f.position, at), gaze: norm(sub(f.look, f.position)), up: v3(0, 1, 0), fov: f.fov };
+    const v = this.back.of(chase, { from: sub(this.eye, at), gaze: norm(seen), up, fov }, w);
+    this.view.position = add(at, v.from);
+    this.view.look = add(this.view.position, scale(v.gaze, 60));
     this.view.up = v.up;
     this.view.fov = v.fov;
   }
 }
 
-/** Mixes two holds. Gaze and up turn together as one frame, so the picture rolls round and never folds through itself. */
-function blend(a: Hold, b: Hold, w: number): Hold {
-  if (w <= 0) return a;
-  if (w >= 1) return b;
-  const q = slerp(frameOf(a.gaze, a.up), frameOf(b.gaze, b.up), w);
-  return { from: add(scale(a.from, 1 - w), scale(b.from, w)), gaze: qRot(q, v3(0, 0, -1)), up: qRot(q, v3(0, 1, 0)), fov: a.fov + (b.fov - a.fov) * w };
+/**
+ * Mixes two holds into one. The eye goes round the Voyager with the turn of the frame, so changing sides neither cuts
+ * through the middle nor loses it. While a change lasts it keeps to the way round it set out on, however far the two
+ * holds turn against each other: the short way flips over at half a turn, and the picture would snap with it.
+ */
+class Mix {
+  private a?: Quat | undefined;
+  private b?: Quat | undefined;
+
+  of(a: Hold, b: Hold, w: number): Hold {
+    if (w <= 0.002 || w >= 0.998) this.a = this.b = undefined;
+    if (w <= 0.002) return a;
+    if (w >= 0.998) return b;
+    const qa = near(frameOf(a.gaze, a.up), this.a);
+    const qb = near(frameOf(b.gaze, b.up), this.b ?? qa);
+    this.a = qa;
+    this.b = qb;
+    const q = slerp(qa, qb, w);
+    const from = add(scale(qRot(conj(qa), a.from), 1 - w), scale(qRot(conj(qb), b.from), w));
+    return { from: qRot(q, from), gaze: qRot(q, v3(0, 0, -1)), up: qRot(q, v3(0, 1, 0)), fov: a.fov + (b.fov - a.fov) * w };
+  }
 }
+
+const conj = (q: Quat): Quat => ({ w: q.w, x: -q.x, y: -q.y, z: -q.z });
+/** The same turn, written the way that lies nearer another. */
+const near = (q: Quat, to?: Quat): Quat =>
+  to && q.x * to.x + q.y * to.y + q.z * to.z + q.w * to.w < 0 ? { w: -q.w, x: -q.x, y: -q.y, z: -q.z } : q;
 
 /** The turn that takes looking north with the sky up to looking along `gaze` with `up` up. */
 function frameOf(gaze: Vec3, up: Vec3): Quat {
@@ -211,13 +245,10 @@ function frameOf(gaze: Vec3, up: Vec3): Quat {
 }
 
 function slerp(a: Quat, b: Quat, t: number): Quat {
-  let c = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
-  const sign = c < 0 ? -1 : 1;
-  c *= sign;
-  const angle = Math.acos(Math.min(1, c));
+  const angle = Math.acos(clamp(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w, -1, 1));
   const k = Math.sin(angle);
   const p = k < 1e-4 ? 1 - t : Math.sin((1 - t) * angle) / k;
-  const q = (k < 1e-4 ? t : Math.sin(t * angle) / k) * sign;
+  const q = k < 1e-4 ? t : Math.sin(t * angle) / k;
   const m = { x: a.x * p + b.x * q, y: a.y * p + b.y * q, z: a.z * p + b.z * q, w: a.w * p + b.w * q };
   const n = Math.hypot(m.x, m.y, m.z, m.w);
   return { x: m.x / n, y: m.y / n, z: m.z / n, w: m.w / n };
