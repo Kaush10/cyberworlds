@@ -95,9 +95,9 @@ function columns(kit: AirKit, thermals: readonly Thermal[], uniforms: Uniforms):
           vec2 d = p.xz - c.xy;
           float h = p.y / top;
           float ang = atan(d.y, d.x);
-          // Broad slow billows winding upward, and a quick heat shimmer rising through them.
+          // Broad slow billows winding upward, and a quick heat shimmer climbing the same spiral.
           float billow = 0.7 + 0.3 * sin(ang * 2.0 - p.y * 0.03 - uClock * 0.3 + sin(p.y * 0.011 + uClock * 0.09) * 2.0);
-          float shimmer = 0.88 + 0.12 * sin(p.y * 0.45 - uClock * 3.1 + sin(ang * 5.0 + uClock * 0.7) * 1.5);
+          float shimmer = 0.92 + 0.08 * sin(p.y * 0.3 - ang * 2.0 - uClock * 3.1 + sin(p.y * 0.07 + ang * 3.0 + uClock * 0.7) * 2.2);
           float grown = 1.0 - smoothstep(open * 1.1 - 0.15, open * 1.1, h);
           float profile = smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.7, 1.0, h)) * grown;
           float w = mass * profile * billow * shimmer * smoothstep(8.0, 70.0, a + piece * 0.5);
