@@ -100,6 +100,9 @@ struct StreamSample { float strength; vec2 dir; float along; float across; float
 
 StreamSample streamAt(vec2 p) {
   StreamSample o = StreamSample(0.0, vec2(0.0, 1.0), 0.0, 0.0, 0.0);
+  // The nearest segment owns the point. At a bend the hand-over falls on the bisector, where distance across and
+  // along agree on both sides, so the ribbons run on round it without a seam.
+  float nearest = 1e9;
   for (int i = 0; i < STREAM_SEGMENTS; i++) {
     vec4 info = uStreamInfo[i];
     if (info.w <= 0.0) continue;
@@ -109,9 +112,10 @@ StreamSample streamAt(vec2 p) {
     float len = length(e);
     float t = clamp(dot(w, e) / (len * len), 0.0, 1.0);
     float away = length(w - e * t);
-    float strength = (1.0 - smoothstep(info.y * 0.45, info.y * 1.15, away)) * info.w;
-    if (strength <= o.strength) continue;
+    if (away >= nearest) continue;
+    nearest = away;
     vec2 dir = e / len;
+    float strength = (1.0 - smoothstep(info.y * 0.45, info.y * 1.15, away)) * info.w;
     o = StreamSample(strength, dir, info.x + t * len, dir.x * w.y - dir.y * w.x, info.z);
   }
   return o;

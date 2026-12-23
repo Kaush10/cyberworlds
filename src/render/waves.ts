@@ -29,14 +29,23 @@ export function setWavePhases(sea: Sea, time: number, phases: Float32Array): voi
   for (let i = 0; i < phases.length; i++) phases[i] = (sea.terms[i]!.omega * time) % TURN;
 }
 
-/** A square map of the realm. Texel centres sit at origin + (i + 0.5) * span / size. */
+/**
+ * A square map of the realm. Texel centres sit at origin + (i + 0.5) * span / size. Plain data, so a worker can bake it
+ * and hand it over; `seaMapTexture` uploads it.
+ */
 export interface SeaMap {
-  texture: DataTexture;
   /** x, z of the lower corner, and the side in metres. */
   bounds: Vector4;
-  /** swell, ground, openness, distance offshore: kept on the CPU for the agreement test. */
+  /** swell, ground, openness, distance offshore, for the CPU: the agreement test and the mirror's choice of what to draw. */
   data: Float32Array;
+  /** The same as half floats, for the GPU. */
+  half: Uint16Array;
   size: number;
+}
+
+export interface SeaMaps {
+  far: SeaMap;
+  near: SeaMap;
 }
 
 /**
@@ -44,7 +53,7 @@ export interface SeaMap {
  * near covers everywhere the craft can go. The realm's ground is slow to evaluate, so each level starts from the
  * coarser one and only evaluates it again where the water can be shallow enough to matter.
  */
-export function bakeSeaMaps(definition: SeaDefinition, ground: (x: number, z: number) => number): { far: SeaMap; near: SeaMap } {
+export function bakeSeaMaps(definition: SeaDefinition, ground: (x: number, z: number) => number): SeaMaps {
   const coarse = sampleGrid(-2048, 4096, 128, ground, null, -Infinity, Infinity);
   const far = sampleGrid(-2048, 4096, 512, ground, coarse, -22, 6);
   const near = sampleGrid(-1536, 3072, 1024, ground, far, -11, 3);
@@ -132,11 +141,15 @@ function toMap(definition: SeaDefinition, grid: Grid): SeaMap {
     }
   }
   for (let i = 0; i < data.length; i++) half[i] = DataUtils.toHalfFloat(data[i]!);
+  return { bounds: new Vector4(grid.origin, grid.origin, grid.span, 0), data, half, size };
+}
+
+export function seaMapTexture({ half, size }: SeaMap): DataTexture {
   const texture = new DataTexture(half, size, size, RGBAFormat, HalfFloatType);
   texture.minFilter = texture.magFilter = LinearFilter;
   texture.wrapS = texture.wrapT = ClampToEdgeWrapping;
   texture.needsUpdate = true;
-  return { texture, bounds: new Vector4(grid.origin, grid.origin, grid.span, 0), data, size };
+  return texture;
 }
 
 const SHORE_REACH = 64;
@@ -177,7 +190,7 @@ function shoreDistance({ size, span, values }: Grid): Float32Array {
 }
 
 /** CPU twin of `seaMaps()` in GLSL, for one channel: near map inside its bounds, far map outside. */
-export function sampleSeaMaps(maps: { far: SeaMap; near: SeaMap }, channel: number, x: number, z: number): number {
+export function sampleSeaMaps(maps: SeaMaps, channel: number, x: number, z: number): number {
   const n = maps.near.bounds;
   const inside = x > n.x + 4 && x < n.x + n.z - 4 && z > n.y + 4 && z < n.y + n.z - 4;
   const m = inside ? maps.near : maps.far;

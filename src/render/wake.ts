@@ -14,9 +14,11 @@ import {
   Vector4,
   WebGLRenderTarget,
 } from 'three';
+import { smoothstep } from '../sim/math';
 import { PULSE_RANGE } from '../sim/world';
 import type { Piece, RenderContext, RenderFrame } from './contract';
 import type { GameEvent } from '../sim/game';
+import { NOISE_GLSL } from './water-glsl';
 
 /** Texels per side, and metres they cover. */
 const SIZE = 512;
@@ -25,17 +27,23 @@ const TEXEL = SPAN / SIZE;
 const STEP = 1 / 240;
 const MAX_STEPS = 10;
 /** Ripple speed in m/s. With a skiff at cruise this opens the wake to about twenty degrees. */
-const WAVE_SPEED = 16;
+export const WAKE_SPEED = 16;
 /** At speed the patch slides back along the track, so the wake behind gets most of it. */
 const TRAIL = 0.3 * SPAN;
-const COURANT = ((WAVE_SPEED * STEP) / TEXEL) ** 2;
+const COURANT = ((WAKE_SPEED * STEP) / TEXEL) ** 2;
 /** Height lost per step: ripples fade over about five seconds. */
 const DAMPING = Math.exp(Math.log(0.12) / (5 / STEP));
-const FOAM_LIFE = 4.2;
+/** Aerated water fades slowly into a long pale track; the bright fresh froth on top of it is gone in about a second. */
+const FOAM_LIFE = 6;
+const FROTH_LIFE = 0.9;
+/** Half the beam, in metres: the churned track starts as wide as the hull. */
+const BEAM = 1.15;
 
 export interface Wake extends Piece {
-  /** Slope x, slope z, height in metres, foam 0..1. Sample at (xz - origin.xy) / origin.z + 0.5. */
+  /** Slope x, slope z, aerated foam 0..1, fresh froth 0..1. Sample at (xz - origin.xy) / origin.z + 0.5. */
   readonly texture: Texture;
+  /** Raw tank state, unfiltered: red is the height in metres. Read it with WAKE_HEIGHT_GLSL. */
+  readonly state: { value: Texture };
   /** World x and z of the texture's centre, and the metres it covers. */
   readonly origin: Vector3;
 }
@@ -45,14 +53,17 @@ uniform sampler2D uState;
 uniform ivec2 uShift;
 /** Hull segment this step, in texels: from, to. */
 uniform vec4 uHull;
-/** Hull radius in texels, push down, foam deposit, unused. */
+/** Hull radius in texels, push down, foam deposit, froth deposit. */
 uniform vec4 uHullShape;
+/** Metres travelled, so the streaks of churned water wander slowly along the track. */
+uniform float uTravel;
 /** Splash at the hull: strength. Pulse ring: centre in texels, radius in texels, strength. */
 uniform float uSplash;
 uniform vec4 uRing;
 uniform float uCourant;
 uniform float uDamping;
-uniform float uFoamDecay;
+uniform vec2 uFoamDecay;
+${NOISE_GLSL}
 
 vec4 state(ivec2 p) {
   p += uShift;
@@ -87,11 +98,20 @@ void main() {
   float ring = uRing.w > 0.0 ? exp(-pow((length(here - uRing.xy) - uRing.z) / 2.5, 2.0)) * uRing.w : 0.0;
   h += ring;
 
-  float spread = (n.b + so.b + e.b + w.b) * 0.25;
+  // The hull churns a track as wide as its beam, combed into streaks that run along it and slowly wander.
+  vec2 dir = uHull.zw - uHull.xy;
+  dir = dot(dir, dir) > 1e-6 ? normalize(dir) : vec2(0.0, 1.0);
+  float across = (dir.x * (here.y - uHull.y) - dir.y * (here.x - uHull.x)) * ${TEXEL.toFixed(5)};
+  float streaks = 0.35 + 0.65 * smoothstep(0.25, 0.8, vnoise(vec2(across / 0.5, uTravel / 16.0)) * 0.65 + vnoise(vec2(across / 0.21, uTravel / 6.0)) * 0.35);
+  float track = exp(-pow(hull / (${(BEAM / TEXEL).toFixed(3)}), 2.0));
+  // Only crests steep enough to break whiten, and only beside the hull where the bow wave peels off: never the whole wake.
   float steep = length(vec2(e.r - w.r, n.r - so.r)) / ${(2 * TEXEL).toFixed(5)};
-  float churn = smoothstep(0.08, 0.35, steep) * 0.02;
-  float foam = mix(s.b, spread, 0.04) * uFoamDecay + under * uHullShape.z + churn + uSplash * 2.0 * exp(-pow(hull / (uHullShape.x * 3.0), 2.0));
-  gl_FragColor = vec4(h, s.r, min(foam, 1.5), 0.0);
+  float churn = smoothstep(0.3, 0.8, steep) * exp(-pow(hull / ${(5 / TEXEL).toFixed(3)}, 2.0));
+  float splash = uSplash * exp(-pow(hull / (uHullShape.x * 3.0), 2.0));
+  float spread = (n.b + so.b + e.b + w.b) * 0.25;
+  float foam = mix(s.b, spread, 0.05) * uFoamDecay.x + track * streaks * uHullShape.z + churn * 0.004 + splash * 2.0;
+  float froth = s.a * uFoamDecay.y + track * streaks * uHullShape.w + churn * 0.02 + splash * 4.0;
+  gl_FragColor = vec4(h, s.r, min(foam, 1.2), min(froth, 1.0));
 }
 `;
 
@@ -107,7 +127,23 @@ void main() {
   vec4 c = texelFetch(uState, p, 0);
   vec2 edge = min(vec2(p), vec2(hi - p));
   float fade = smoothstep(0.0, 40.0, min(edge.x, edge.y));
-  gl_FragColor = vec4(vec2(e - w, n - s) / ${(2 * TEXEL).toFixed(5)}, c.r, min(c.b, 1.0)) * fade;
+  gl_FragColor = vec4(vec2(e - w, n - s) / ${(2 * TEXEL).toFixed(5)}, min(c.b, 1.0), c.a) * fade;
+}
+`;
+
+/** Bilinear read of the tank's height from its raw state, for the sea's vertex shader. */
+export const WAKE_HEIGHT_GLSL = /* glsl */ `
+uniform sampler2D uWakeState;
+float wakeHeight(vec2 uv) {
+  vec2 t = uv * ${SIZE}.0 - 0.5;
+  ivec2 i = ivec2(floor(t));
+  vec2 f = t - vec2(i);
+  ivec2 hi = ivec2(${SIZE - 1});
+  float a = texelFetch(uWakeState, clamp(i, ivec2(0), hi), 0).r;
+  float b = texelFetch(uWakeState, clamp(i + ivec2(1, 0), ivec2(0), hi), 0).r;
+  float c = texelFetch(uWakeState, clamp(i + ivec2(0, 1), ivec2(0), hi), 0).r;
+  float d = texelFetch(uWakeState, clamp(i + ivec2(1, 1), ivec2(0), hi), 0).r;
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 `;
 
@@ -123,6 +159,7 @@ export function createWake(ctx: RenderContext): Wake {
     new WebGLRenderTarget(SIZE, SIZE, { type: HalfFloatType, minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: false });
   let read = target();
   let write = target();
+  const state = { value: read.texture };
   const output = new WebGLRenderTarget(SIZE, SIZE, {
     type: HalfFloatType,
     minFilter: LinearMipmapLinearFilter,
@@ -141,7 +178,8 @@ export function createWake(ctx: RenderContext): Wake {
       uRing: { value: new Vector4() },
       uCourant: { value: COURANT },
       uDamping: { value: DAMPING },
-      uFoamDecay: { value: Math.exp(-STEP / FOAM_LIFE) },
+      uFoamDecay: { value: new Vector2(Math.exp(-STEP / FOAM_LIFE), Math.exp(-STEP / FROTH_LIFE)) },
+      uTravel: { value: 0 },
     },
     vertexShader: VERTEX,
     fragmentShader: STEP_FRAGMENT,
@@ -197,7 +235,11 @@ export function createWake(ctx: RenderContext): Wake {
       toTexel(ax, az, u.uHull!.value, 0);
       toTexel(bx, bz, u.uHull!.value, 2);
       const drive = skim * Math.min(speed / 30, 1.4);
-      u.uHullShape!.value.set(2 / TEXEL, 0.006 * drive, 0.018 * Math.min(speed / 20, 1) * skim, 0);
+      // Spread over the steps the hull spends above each texel, so the track is equally white at any speed.
+      const moved = Math.hypot(bx - ax, bz - az);
+      const churn = (skim * smoothstep(2, 12, speed) * Math.max(moved, 0.01)) / (BEAM * Math.sqrt(Math.PI));
+      u.uHullShape!.value.set(2 / TEXEL, 0.006 * drive, 0.85 * churn, 1.4 * churn);
+      u.uTravel!.value = (u.uTravel!.value + moved) % 4096;
       u.uSplash!.value = i === 0 ? splash : 0;
       if (pulse.w >= 0) {
         if (ring.from < 0) {
@@ -215,12 +257,14 @@ export function createWake(ctx: RenderContext): Wake {
       read = done;
     }
     if (steps > 0) splash = 0;
+    state.value = read.texture;
     ring.from = pulse.w >= 0 ? pulse.w : -1;
     last.set(craft.x, craft.z);
   };
 
   return {
     texture: output.texture,
+    state,
     origin,
     update(frame) {
       const previous = renderer.getRenderTarget();
