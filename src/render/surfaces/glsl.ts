@@ -13,6 +13,10 @@ varying vec3 vObjN;
 export const VERTEX_MAIN = /* glsl */ `
 vec4 cwP = vec4(transformed, 1.0);
 vec3 cwN = objectNormal;
+#ifdef USE_BATCHING
+  cwP = batchingMatrix * cwP;
+  cwN = mat3(batchingMatrix) * cwN;
+#endif
 #ifdef USE_INSTANCING
   cwP = instanceMatrix * cwP;
   cwN = mat3(instanceMatrix) * cwN;

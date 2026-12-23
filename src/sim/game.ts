@@ -1,4 +1,5 @@
 import { relaySolids } from '../realms/relay';
+import { placeWaymarks, waymarkSolids, type Waymark } from '../realms/waymarks';
 import type { RealmDefinition } from '../realms/types';
 import { blendView, ChaseCamera, copyView, newView, type Focus, type Look, type View } from './camera';
 import { newCraft, stepCraft, type Craft, type CraftEvent, type Intent, RIDE_HEIGHT, type Surroundings } from './craft';
@@ -43,6 +44,7 @@ const blendCraft = (a: Craft, b: Craft, t: number, out: Craft): Craft => {
 export class Game {
   readonly sea: Sea;
   readonly solids: Solids;
+  readonly waymarks: readonly Waymark[];
   readonly flow: Flow;
   readonly world: World;
   readonly craft: Craft;
@@ -70,10 +72,9 @@ export class Game {
     resume?: { progress: Progress; craft: { x: number; y: number; z: number; yaw: number } },
   ) {
     this.sea = new Sea(realm.sea, realm.ground);
-    this.solids = new Solids([
-      ...realm.structures.map((s) => s.solids),
-      ...realm.relays.flatMap((r) => [r.at, ...r.conduits].map(relaySolids)),
-    ]);
+    const monuments = [...realm.structures.map((s) => s.solids), ...realm.relays.flatMap((r) => [r.at, ...r.conduits].map(relaySolids))];
+    this.waymarks = placeWaymarks(realm, new Solids(monuments));
+    this.solids = new Solids([...monuments, ...waymarkSolids(this.waymarks)]);
     this.flow = new Flow(realm.streams, realm.thermals, realm.bounds);
     this.surroundings = {
       support: (x, z) => this.sea.support(x, z, this.time),
