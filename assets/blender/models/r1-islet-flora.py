@@ -1,8 +1,9 @@
 """Realm 1, The Glass Meridian: islet dressing the engine instances.
 
 Every node is one mesh with its pivot on the ground at the origin: two wind-swept coastal
-trees, a shrub, three wave-worn sea rocks, two alabaster ruin fragments, a drowned column and
-its fallen drums, and the strand: driftwood, a drift of pebbles and shells, a tuft of marram.
+trees, a shrub, three wave-worn sea rocks, two alabaster ruin fragments, the columns of a drowned
+colonnade (crowned, snapped, leaning, worn to a stump and fallen), and the strand: driftwood,
+a drift of pebbles and shells, a tuft of marram.
 """
 
 import math
@@ -15,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cwlib as cw  # noqa: E402
 
 import bmesh  # noqa: E402
+import bpy  # noqa: E402
 from mathutils import Euler, Matrix, Vector  # noqa: E402
 
 TAU = math.tau
@@ -331,26 +333,291 @@ def ruin_b():
     return parts
 
 
+# ---------------------------------------------------------------- the drowned colonnade
+#
+# Each column stands where the realm sets it, sunk so the still sea meets it at its own waterline W (in the node's
+# units, above the foot of its plinth). Up to W + TIDE the sea has stained it, darkest at the water and furred with
+# weed below it; above, the flutes sharpen as they climb out of its reach, and rain has run down them from the top.
+# Each W puts that tide line inside a drum, clear of its joints.
+
+FLUTES = 12
+SEG = 2 * FLUTES  # an arris and a flute bottom for every flute, as on the thermal spire
+TIDE = 0.85
+CHAMFER = 0.08
+INSET = 0.05
+PLINTH = 0.45
+
+
+def stone(name, base, rough):
+    """A slot of the colonnade's own. The engine tints each part by its material's colour, so this is the stone."""
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Base Color"].default_value = (*base, 1)
+    bsdf.inputs["Roughness"].default_value = rough
+    return name
+
+
+# Alabaster gone to old ivory in the weather, a shade down from the dressed stone of the islets so it holds in the mist.
+WORN = stone("alabaster_worn", (0.66, 0.615, 0.54), 0.72)
+WEED = stone("tide_stain", (0.33, 0.34, 0.26), 0.5)
+
+
+def tagged(obj, arris=None, grime=0.0):
+    """Carries two numbers per vertex through the join and the bake: `arris` is 1 on an arris, -1 in a flute bottom
+    and 0 off the shaft; `grime` is how much darker than its occlusion the stone has weathered there. Either may be
+    one number for the whole part."""
+    count = len(obj.data.vertices)
+    for name, values in (("arris", arris or 0.0), ("grime", grime)):
+        obj.data.attributes.new(name, "FLOAT", "POINT").data.foreach_set("value", values if isinstance(values, list) else [values] * count)
+    return obj
+
+
+def flute_depth(z, W):
+    """Crisp high up, worn nearly smooth where the sea works the stone."""
+    t = min(max((z - W + 0.5) / 3.5, 0.0), 1.0)
+    return 0.15 * (0.2 + 0.8 * t * t * (3 - 2 * t))
+
+
+def rain(seed, phase):
+    """Where rain has run down a column: a few flutes stained dark from the top, each run its own strength and
+    length, the arrises between them clean. Returns the stain at an angle and a depth below the top."""
+    r = random.Random(seed)
+    runs = [(phase + TAU * (2 * k + 1) / SEG, r.uniform(0.6, 1.0), r.uniform(2.5, 6.5)) for k in r.sample(range(FLUTES), 7)]
+    width = TAU / SEG * 1.6
+
+    def stain(a, below):
+        out = 0.0
+        for at, strength, length in runs:
+            off = abs((a - at + math.pi) % TAU - math.pi)
+            out += strength * max(0.0, 1 - off / width) * max(0.0, 1 - below / length)
+        return out
+    return stain
+
+
+class Shaft:
+    """Stacked drums on a plinth. Each drum is a tube of courses, its foot chamfered in so every joint shows, and
+    tucked down inside the open top of the drum below so no light shows through the joint."""
+
+    def __init__(self, W, seed, top, radius=1.05, lean=0.0, plinth=True):
+        """`top`: the height the rain runs down from, the break or the capital."""
+        self.W, self.radius, self.lean, self.top = W, radius, math.radians(lean), top
+        self.r = random.Random(seed)
+        self.phase = self.r.uniform(0, TAU)
+        self.runs = rain(seed + 1, self.phase)
+        self.parts = [tagged(cw.box((2.7, 2.7, 0.9), WEED), grime=0.3)] if plinth else []
+        self.wave = [self.r.uniform(0, TAU) for _ in range(3)]
+        self.z = PLINTH
+
+    def level(self, z, x):
+        """Height in the node of a point at x that sits at height z once the column has leaned."""
+        return (z + x * math.sin(self.lean)) / math.cos(self.lean)
+
+    def grime(self, a, z):
+        """Rain runs down the flutes from the top; the sea stains the stone darkest at the waterline."""
+        sea = min(max((self.W + TIDE - z) / TIDE, 0.0), 1.0)
+        if sea > 0:
+            return 0.05 + 0.6 * sea ** 0.8 + 0.1 * self.r.random()
+        return min(0.9, self.runs(a, max(self.top - z, 0.0)) + 0.04)
+
+    def tideline(self, a):
+        """The top of the stain: a level line, softly waved where the swell has reached higher."""
+        p = self.wave
+        return self.W + TIDE + 0.12 * math.sin(2 * a + p[0]) + 0.07 * math.sin(5 * a + p[1]) + 0.035 * math.sin(11 * a + p[2])
+
+    def ring(self, z, kind, centre, turn, rough=0.0):
+        """One course. `z` is a height or a function of the angle; `kind` is inset, course, level or top. A level
+        course stays level in the world when the column leans."""
+        cx, cy = centre
+        verts, arris, grime = [], [], []
+        for i in range(SEG):
+            a = self.phase + turn + TAU * i / SEG
+            zi = z(a) if callable(z) else z
+            if kind == "level":
+                zi = self.level(zi, cx + self.radius * math.cos(a))
+            rad = self.radius * (1 - INSET if kind == "inset" else 1.0) * (1 + rough * self.r.uniform(-1, 1))
+            if i % 2:
+                rad *= 1 - flute_depth(zi, self.W)
+            verts.append((cx + rad * math.cos(a), cy + rad * math.sin(a), zi))
+            arris.append(0.0 if kind == "inset" else (1.0 if i % 2 == 0 else -1.0))
+            grime.append(min(0.8, self.grime(a, zi) + (0.35 if kind == "inset" else 0.0)))
+        return verts, arris, grime
+
+    def drum(self, height, slip=(0.0, 0.0), turn=0.0, top=None, ledge=False):
+        """Lays the next drum. `top` shapes its upper course as a function of angle; `ledge` closes the top of the
+        drum below where this one has slipped off it."""
+        z0, z1 = self.z, self.z + height
+        wt = self.W + TIDE
+        worn = 0.012 if z0 < wt else 0.004
+        rings = [self.ring(z0 - CHAMFER, "inset", slip, turn, worn), self.ring(z0 + CHAMFER, "course", slip, turn, worn)]
+        # A course along the tide line, where the stain ends.
+        split = None
+        if z0 + CHAMFER + 0.2 < wt < z1 - 0.25:
+            split = len(rings)
+            rings.append(self.ring(self.tideline, "level", slip, turn, worn))
+        rings.append(self.ring(top or z1, "top", slip, turn, worn * 0.5))
+        if split is None:
+            split = len(rings) - 1 if z1 <= wt else 0
+        if split > 0:
+            self.parts.append(self.skin(rings[: split + 1], WEED))
+        if split < len(rings) - 1:
+            self.parts.append(self.skin(rings[split:], WORN))
+        if ledge:
+            self.parts.append(tagged(cw.mesh(self.last, [tuple(range(SEG))], WORN, "ledge", recalc=False), grime=0.15))
+            self.parts.append(tagged(cw.mesh(rings[0][0], [tuple(reversed(range(SEG)))], WORN, "foot", recalc=False), grime=0.5))
+        self.last, self.z = rings[-1][0], z1
+        return rings[-1]
+
+    def skin(self, rings, mat):
+        verts = [v for ring in rings for v in ring[0]]
+        mesh = cw.mesh(verts, cw.grid_faces(len(rings), SEG, wrap_cols=True), mat, "drum", recalc=False)
+        return tagged(mesh, [f for ring in rings for f in ring[1]], [g for ring in rings for g in ring[2]])
+
+    def snap(self, height, slope, facing, spall, spall_at, slip=(0.0, 0.0), turn=0.0, ledge=False):
+        """The last drum, snapped off: a jagged rim on a slant, a flake gone from one side, and a shell-like
+        conchoidal break across the top that dips where the flake came away."""
+        zt = self.z + height
+        jag = [self.r.uniform(-0.035, 0.035) for _ in range(SEG)]
+        p = [self.r.uniform(0, TAU) for _ in range(2)]
+        notch = lambda a: spall * max(0.0, math.cos(a - spall_at)) ** 5
+        rough = lambda a: 0.09 * math.sin(3 * a + p[0]) + 0.05 * math.sin(7 * a + p[1])
+        rim = lambda a: zt + slope * math.cos(a - facing) - notch(a) + rough(a) + jag[round((a - self.phase - turn) / TAU * SEG) % SEG]
+        verts = self.drum(height, slip, turn, top=rim, ledge=ledge)[0]
+        cx, cy = slip
+        mid = []
+        for j in range(FLUTES):
+            a = self.phase + turn + TAU * j / FLUTES
+            k = 0.55 * self.radius * self.r.uniform(0.85, 1.1)
+            z = zt + 0.5 * slope * math.cos(a - facing) - 0.55 * notch(a) - 0.12 * math.cos(2 * (a - facing)) + 0.5 * rough(a)
+            mid.append((cx + k * math.cos(a), cy + k * math.sin(a), z))
+        centre = (cx + 0.08, cy - 0.05, zt - 0.14)
+        faces = []
+        for j in range(FLUTES):
+            o, m, n = 2 * j, SEG + j, SEG + (j + 1) % FLUTES
+            faces += [(o, o + 1, m), (o + 1, (o + 2) % SEG, n), (o + 1, n, m), (m, n, SEG + FLUTES)]
+        cap = cw.mesh(list(verts) + mid + [centre], faces, WORN, "break", recalc=False)
+        self.parts.append(tagged(cap, grime=0.06))
+        return self
+
+    def done(self):
+        if self.lean:
+            for p in self.parts:
+                cw.place(p, rot=(0, math.degrees(self.lean), 0))
+        return self.parts
+
+
+def capital(z0, radius, phase, band=True):
+    """The order's capital, from the thermal spire: a bronze band at the neck, a cup of twelve petals flaring out of
+    the shaft with its flutes running on as the creases between them, and a round disc laid across the cup."""
+    parts = []
+    if band:
+        neck = cw.lathe([(radius * 0.97, z0 - 0.4), (radius * 1.05, z0 - 0.35), (radius * 1.05, z0), (radius * 0.97, z0 + 0.05)],
+                        "bronze", segments=16, name="band")
+        parts.append(tagged(neck, grime=0.5))
+    height, rings = 0.95 * radius, []
+    for t in (0.0, 0.4, 0.75, 1.0):
+        ring = []
+        for i in range(SEG):
+            a = phase + TAU * i / SEG
+            lobe = 1.0 if i % 2 == 0 else -1.0
+            r = radius * (0.97 + 0.55 * t ** 2.2) * (1 + 0.05 * lobe * t * t)
+            ring.append((r * math.cos(a), r * math.sin(a), z0 + height * t - (0.05 * height * t ** 4 if lobe < 0 else 0.0)))
+        rings.append(ring)
+    cup = cw.mesh([v for ring in rings for v in ring], cw.grid_faces(len(rings), SEG, wrap_cols=True), WORN, "cup", recalc=False)
+    zl, rd = z0 + height - 0.02, radius * 1.56
+    disc = cw.lathe([(0, zl), (rd, zl), (rd, zl + 0.3 * radius), (0, zl + 0.3 * radius)], "bronze", segments=SEG, name="disc")
+    # Bronze left out in the weather goes to verdigris, all but where it is worn bright.
+    return parts + [tagged(cup), tagged(disc, grime=0.35)]
+
+
+def column_capital():
+    """A whole column still carrying its capital: three drums true on one another, the flutes running unbroken."""
+    s = Shaft(W=1.5, seed=21, top=PLINTH + 6.9 + 1.0)
+    for h in (2.4, 2.3, 2.2):
+        s.drum(h)
+    return s.done() + capital(s.z, s.radius, s.phase)
+
+
 def column():
-    """A drowned column: a fluted shaft on a square base, snapped off on a slant."""
-    parts = [cw.box((2.9, 2.9, 0.9), "alabaster", at=(0, 0, 0.0), bevel_width=0.1, segments=1)]
-    shaft = cw.fluted_column(1.05, 7.5, "alabaster", flutes=12, depth=0.09, entasis=0.07, rows=3, per_flute=3, name="shaft")
-    cw.place(shaft, at=(0, 0, 0.45))
-    broken_top(shaft, 6.2, 0.45, 9)
-    parts.append(shaft)
-    return parts
+    """A column snapped low, its top drum shaken off true: slid aside and turned, so its flutes no longer meet."""
+    s = Shaft(W=2.6, seed=9, top=PLINTH + 6.6)
+    s.drum(2.4)
+    s.drum(2.3, turn=0.06)
+    return s.snap(1.9, 0.4, 0.8, 0.7, 2.6, slip=(0.16, -0.1), turn=0.21, ledge=True).done()
+
+
+def column_tall():
+    """The tallest wreck: four drums, the last broken high with a great flake gone from its seaward side."""
+    s = Shaft(W=1.5, seed=33, top=PLINTH + 8.6)
+    for h in (2.4, 2.3, 2.2):
+        s.drum(h)
+    return s.snap(1.7, 0.25, 4.0, 1.1, 0.9).done()
+
+
+def column_leaning():
+    """A column whose footing gave: the whole shaft leans off plumb, snapped steeply across its third drum."""
+    s = Shaft(W=2.5, seed=47, top=PLINTH + 6.1, lean=11.0)
+    s.drum(2.4)
+    s.drum(2.2, turn=-0.04)
+    return s.snap(1.5, 0.55, 3.4, 0.5, 5.6).done()
+
+
+def column_stump():
+    """All the sea has left of a column: drums furred with weed and a worn, broken crown awash at high water."""
+    s = Shaft(W=3.9, seed=58, top=PLINTH + 5.7)
+    s.drum(2.4)
+    s.drum(2.3)
+    return s.snap(1.0, 0.3, 1.9, 0.45, 4.4).done()
 
 
 def column_fallen():
-    """Two drums of a fallen column and its capital, lying as they came down."""
+    """A column that came down whole: its drums lying in a line where they rolled apart, the capital beyond them."""
+    r = random.Random(71)
     parts = []
-    for k, (x, y, rz) in enumerate(((0.0, 0.0, 12), (2.7, 0.5, 31))):
-        d = cw.fluted_column(1.0, 2.3, "alabaster", flutes=12, depth=0.09, entasis=0.0, rows=1, per_flute=3, name="drum")
-        cw.place(d, at=(0, 0, -1.15))
-        parts.append(cw.place(d, at=(x, y, 0.55), rot=(90, 0, rz)))
-    cap = cw.lathe([(0, 0), (0.95, 0), (1.05, 0.25), (1.5, 0.65), (1.6, 0.85), (0, 0.85)], "alabaster", segments=14)
-    parts.append(cw.place(cap, at=(-2.4, 1.3, 0.2), rot=(68, 0, 40)))
+    for k, (length, x, y, yaw, roll) in enumerate(((2.3, 0.0, 0.0, 6, 0), (2.1, 2.55, 0.35, 14, 40), (1.8, 4.9, 0.4, -9, 75))):
+        # Only the drum's courses are wanted, cut as they were before the sea came: crisp to the foot.
+        s = Shaft(W=-9.0, seed=80 + k, top=0.0, radius=1.0, plinth=False)
+        rings = [s.ring(z - length / 2, "course", (0.0, 0.0), 0.0, 0.01) for z in (0.0, length)]
+        faces = cw.grid_faces(2, SEG, wrap_cols=True) + [tuple(reversed(range(SEG))), tuple(range(SEG, 2 * SEG))]
+        piece = cw.mesh(rings[0][0] + rings[1][0], faces, WORN, "drum", recalc=False)
+        cw.place(piece, rot=(0, 0, roll))
+        cw.place(piece, at=(x, y, 0.62), rot=(0, 90, yaw))
+        # The underside lay in the silt and grew weed; the top was bleached by the sun through the water.
+        grime = [0.15 + 0.4 * min(max(0.7 - v.co.z, 0.0), 1.0) + 0.1 * r.random() for v in piece.data.vertices]
+        parts.append(tagged(piece, rings[0][1] + rings[1][1], grime))
+    # Its bronze band burst when it struck and lies lost in the silt.
+    for p in capital(0.0, 1.0, 0.0, band=False):
+        parts.append(cw.place(p, at=(7.4, 1.0, 1.2), rot=(0, 160, 18)))
     return parts
+
+
+def weather(obj, crisp=1.2):
+    """Darkens the baked occlusion by the grime laid down with the stone, and turns the shaft's normals so each
+    flute shades as a hollow between sharp arrises: smooth across a flute bottom, broken and turned hard at an arris."""
+    me = obj.data
+    arris = [d.value for d in me.attributes["arris"].data]
+    grime = [d.value for d in me.attributes["grime"].data]
+    shade = me.color_attributes["shade"]
+    for i, d in enumerate(shade.data):
+        r, g, b, a = d.color
+        d.color = (r * (1.0 - grime[i]), g, b, a)
+    corner = [c.vector.copy() for c in me.corner_normals]
+    shaft = [p for p in me.polygons if all(arris[v] for v in p.vertices)]
+    around = {}
+    for p in shaft:
+        for v in p.vertices:
+            around[v] = around.get(v, Vector()) + p.normal
+    for e in me.edges:
+        if arris[e.vertices[0]] > 0 and arris[e.vertices[1]] > 0:
+            e.use_edge_sharp = True
+    for p in shaft:
+        for li in p.loop_indices:
+            v = me.loops[li].vertex_index
+            mean = around[v].normalized()
+            corner[li] = mean if arris[v] < 0 else (p.normal + crisp * (p.normal - mean)).normalized()
+    me.normals_split_custom_set(corner)
+    for name in ("arris", "grime"):
+        me.attributes.remove(me.attributes[name])
 
 
 def driftwood():
@@ -582,7 +849,8 @@ def mark(obj, slot):
 
 BUILDERS = [("tree_a", tree_a), ("tree_b", tree_b), ("shrub", shrub), ("rock_a", lambda: boulders(1, 4, 3.4, 4.2, 9.0)),
             ("rock_b", lambda: columns(4) + rock((3.6, 2.4), 3.0, 8)), ("rock_c", lambda: rock((2.2, 1.8), 3.2, 3, sides=5)),
-            ("ruin_a", ruin_a), ("ruin_b", ruin_b), ("column", column), ("column_fallen", column_fallen),
+            ("ruin_a", ruin_a), ("ruin_b", ruin_b), ("column", column), ("column_capital", column_capital), ("column_tall", column_tall),
+            ("column_leaning", column_leaning), ("column_stump", column_stump), ("column_fallen", column_fallen),
             ("driftwood", driftwood), ("strand", strand), ("find_gear", find_gear), ("find_lens", find_lens), ("find_bell", find_bell),
             ("find_shrine", find_shrine), ("thrift", thrift), ("marram", marram)]
 
@@ -604,6 +872,8 @@ cw.finish([n for n in nodes if n.name not in growing | stones], max_edge=3.0, ao
 for node in nodes:
     if node.name == "strand":
         round_off(node)
+    elif node.name.startswith("column"):
+        weather(node)
 for plant in plants:
     if plant.name in ("thrift", "marram"):
         mark(plant, "cloth")
