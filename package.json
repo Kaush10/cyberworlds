@@ -1,0 +1,26 @@
+{
+  "name": "cyberworlds",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A 3D browser journey through seven ancient, far-away technological worlds.",
+  "homepage": "https://kaushrajesh.com/cyberworlds/",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "vite build",
+    "build:models": "node scripts/build-models.mjs",
+    "verify": "node scripts/verify.mjs"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "playwright": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^4.1.12"
+  }
+}

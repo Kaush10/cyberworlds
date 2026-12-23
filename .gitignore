@@ -8,3 +8,4 @@ Thumbs.db
 .env.*
 scratch/
 tmp/
+__pycache__/
