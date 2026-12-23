@@ -52,7 +52,7 @@ export interface VoyagerPose {
 
 export const SLIT_DEFAULT: Slit = { yaw: 0, pitch: -0.22, roll: 0, width: 0.072, length: 0.232, light: 1 };
 
-export function pose(form: Partial<FormBlend>, rest: Partial<Omit<VoyagerPose, 'form'>> = {}): VoyagerPose {
+export function pose(form: Partial<FormBlend>, rest: Partial<Omit<VoyagerPose, 'form' | 'slit'>> & { slit?: Partial<Slit> } = {}): VoyagerPose {
   return {
     form: { water: form.water ?? 0, flight: form.flight ?? 0, rest: form.rest ?? 0 },
     offsets: rest.offsets ?? {},

@@ -1,14 +1,15 @@
 import {
-  ACESFilmicToneMapping, AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, BufferGeometry, CapsuleGeometry, CatmullRomCurve3, Color, CylinderGeometry,
-  DirectionalLight, DoubleSide, ExtrudeGeometry, FogExp2, Group, HemisphereLight, InstancedBufferAttribute, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D,
-  Path, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, Scene, Shape, SphereGeometry, SpotLight, SRGBColorSpace, TorusGeometry,
+  ACESFilmicToneMapping, AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry,
+  DirectionalLight, DoubleSide, ExtrudeGeometry, FogExp2, HemisphereLight, InstancedBufferAttribute, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D,
+  Path, PCFSoftShadowMap, PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, Scene, Shape, SphereGeometry, SRGBColorSpace, TorusGeometry,
   TubeGeometry, Vector3, WebGLRenderer, type Material,
 } from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { FloatingStick, slew } from '../../src/input/shape';
 import type { Glance } from '../../src/sim/follow';
-import { PARTS, placed, type ShellPose } from '../../src/sim/shell';
+import type { ShellPose } from '../../src/sim/shell';
 import { handsAtRest, type Hands, type VoyagerEvent } from '../../src/sim/voyager';
+import { Voyager } from '../../src/voyager/model';
 import { Autopilot, FILM_START } from './autopilot';
 import { CHANNEL, HATCH, SHAFT, WALL, type Box, type Course } from './course';
 import { KEY_STEER } from './flyers';
@@ -213,7 +214,7 @@ function signals(b: Body, events: readonly VoyagerEvent[]): void {
   for (const e of events) {
     if (e.kind === 'pulse') {
       waves.push({ x: b.x, y: b.y, z: b.z, at: run.time, through: e.through });
-      voyager.flash();
+      flash = 1;
     }
   }
   const now = run.time;
@@ -246,93 +247,18 @@ function signals(b: Body, events: readonly VoyagerEvent[]): void {
 
 // ---------- the Voyager ----------
 
-/** Simple stand-ins for the five parts, placed and sized by the form blend and moved by their offsets. */
-function buildVoyager(): { group: Group; apply(b: Body, s: ShellPose): void; flash(): void } {
-  const group = new Group();
-  const body = new Group();
-  group.add(body);
-  const shellMat = new MeshStandardMaterial({ color: 0xd9dde2, roughness: 0.32, metalness: 0.1, side: DoubleSide });
-  const keelMat = new MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.28, metalness: 0.2 });
-  const coreMat = new MeshStandardMaterial({ color: 0xe8ebef, roughness: 0.25, metalness: 0.05, emissive: 0x1a1c1f });
-  const core = new Mesh(new SphereGeometry(0.6, 40, 28), coreMat);
-  core.castShadow = true;
-  // The slit: a short upright stroke of light on the core, and the beam it throws where it looks.
-  const slitMat = new MeshBasicMaterial({ color: 0xffe2b0 });
-  const slit = new Mesh(new CapsuleGeometry(0.035, 0.14, 6, 12), slitMat);
-  core.add(slit);
-  const beam = new SpotLight(0xffe6c0, 0, 160, 0.32, 0.6, 1.4);
-  const aim = new Object3D();
-  core.add(beam, aim);
-  beam.target = aim;
-  // A petal: a thin crescent blade, a third of an ellipsoid shell pointed at both ends,
-  // hollow toward local +x, fitted to a unit box so the form's sizes scale it exactly.
-  const petalGeo = new SphereGeometry(0.5, 48, 24, -Math.PI / 3, (2 * Math.PI) / 3);
-  petalGeo.rotateX(Math.PI / 2);
-  petalGeo.computeBoundingBox();
-  const pb = petalGeo.boundingBox!;
-  petalGeo.translate(-(pb.min.x + pb.max.x) / 2, -(pb.min.y + pb.max.y) / 2, -(pb.min.z + pb.max.z) / 2);
-  petalGeo.scale(1 / (pb.max.x - pb.min.x), 1 / (pb.max.y - pb.min.y), 1 / (pb.max.z - pb.min.z));
-  const keelGeo = new SphereGeometry(0.5, 32, 12);
-  const parts = {
-    core,
-    portPetal: new Mesh(petalGeo, shellMat),
-    starboardPetal: new Mesh(petalGeo, shellMat),
-    upperKeel: new Mesh(keelGeo, keelMat),
-    lowerKeel: new Mesh(keelGeo, keelMat),
-  };
-  for (const m of Object.values(parts)) {
-    m.rotation.order = 'YXZ';
-    m.castShadow = true;
-    body.add(m);
-  }
-  let flash = 0;
-  return {
-    group,
-    flash: () => (flash = 1),
-    apply(b, s) {
-      group.position.set(b.x, b.y, b.z);
-      group.rotation.set(0, b.yaw, 0);
-      body.rotation.set(b.pitch, 0, b.roll, 'YXZ');
-      const fl = s.form.flight;
-      for (const part of PARTS) {
-        const m = parts[part];
-        const { at, size } = placed(s, part);
-        const o = s.offsets[part];
-        m.position.set(at[0], at[1], at[2]);
-        if (part === 'core') continue;
-        if (part === 'portPetal' || part === 'starboardPetal') {
-          // Open toward the core on the water and at rest, open to the sky as a wing.
-          const base = part === 'portPetal' ? fl * (Math.PI / 2) : Math.PI - fl * (Math.PI / 2);
-          m.rotation.set(o.pitch, o.yaw, base + o.roll, 'YXZ');
-          m.scale.set(size[0] + (size[1] - size[0]) * fl, size[1] + (size[0] - size[1]) * fl, size[2]);
-        } else {
-          m.rotation.set(o.pitch, o.yaw, o.roll, 'YXZ');
-          m.scale.set(size[0], size[1], size[2]);
-        }
-      }
-      // The core's own rotation turns the slit to where it looks.
-      const r = 0.6;
-      const cy = Math.cos(s.slit.pitch);
-      const dx = -Math.sin(s.slit.yaw) * cy;
-      const dz = -Math.cos(s.slit.yaw) * cy;
-      const dy = Math.sin(s.slit.pitch);
-      slit.position.set(dx * r, dy * r, dz * r);
-      slit.lookAt(core.localToWorld(new Vector3(dx * 2, dy * 2, dz * 2)));
-      slit.rotateX(Math.PI / 2);
-      slit.scale.set(0.6 + s.slit.width * 0.8, 0.5 + s.slit.width, 0.6 + s.slit.width * 0.8);
-      aim.position.set(dx * 10, dy * 10, dz * 10);
-      beam.position.set(dx * 0.55, dy * 0.55, dz * 0.55);
-      flash = Math.max(0, flash - 0.05);
-      const g = Math.min(1, s.slit.glow + flash + (b.carrier ? 0.3 : 0));
-      slitMat.color.setRGB(0.25 + g, 0.2 + g * 0.7, 0.12 + g * 0.45);
-      beam.intensity = g * 700 * (0.4 + s.slit.width * 0.6);
-      coreMat.emissive.setScalar(0.04 + 0.08 * g);
-    },
-  };
+const voyager = await Voyager.load();
+voyager.object.rotation.order = 'YXZ';
+/** A pulse brightens the slit for a moment. */
+let flash = 0;
+function draw(b: Body, s: ShellPose): void {
+  flash = Math.max(0, flash - 0.05);
+  voyager.object.position.set(b.x, b.y, b.z);
+  voyager.object.rotation.set(b.pitch, b.yaw, b.roll);
+  const glow = s.slit.glow + flash + (b.carrier ? 0.3 : 0);
+  voyager.applyShell({ ...s, slit: { ...s.slit, glow } });
 }
-
-const voyager = buildVoyager();
-scene.add(voyager.group);
+scene.add(voyager.object);
 
 // ---------- water thrown, and motes in the air to feel speed by ----------
 
@@ -435,7 +361,7 @@ const hud = document.getElementById('hud')!;
 const lookDir = new Vector3();
 function render(dt: number, events: readonly VoyagerEvent[]): void {
   const { body, shell, view } = run.sample();
-  voyager.apply(body, shell);
+  draw(body, shell);
   signals(body, events);
   splash(body, events, dt);
   camera.fov = view.fov;
