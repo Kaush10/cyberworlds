@@ -388,7 +388,7 @@ Ground paintGround(vec3 p, vec3 n, vec3 paint) {
     ground *= 1.0 + (hum - 0.5) * 0.08 * above;
     // The wrack: a thin broken line of dried weed at the top of the tide, faded out before it could alias into a scratch.
     float wrackAt = lap + 0.85 + 0.25 * n1;
-    float wrack = smoothstep(0.045, 0.01, abs(h - wrackAt + 0.04 * vnoise(xz * 2.0))) * smoothstep(0.5, 0.72, vnoise(xz / 1.8 + 4.0) * 0.45 + vnoise(xz * 3.1) * 0.3 + vnoise(xz * 9.0) * 0.25) * (1.0 - smoothstep(0.03, 0.1, fwidth(h)));
+    float wrack = smoothstep(0.045, 0.01, abs(h - wrackAt + 0.04 * vnoise(xz * 2.0))) * smoothstep(0.5, 0.72, vnoise(xz / 1.8 + 4.0) * 0.45 + vnoise(xz * 3.1) * 0.3 + vnoise(xz * 9.0) * 0.25) * (1.0 - smoothstep(0.03, 0.1, span.y));
     ground = mix(ground, mix(vec3(0.2, 0.19, 0.17), vec3(0.24, 0.19, 0.12), wake) * (0.75 + 0.5 * n2), wrack * 0.6 * (1.0 - under));
     // Birds have walked the damp sand below it.
     ground *= 1.0 - 0.35 * prints(xz) * smoothstep(lap + 0.05, lap + 0.3, h) * (1.0 - smoothstep(lap + 0.9, lap + 1.3, h));
