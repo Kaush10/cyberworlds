@@ -1,4 +1,4 @@
-import { clamp, spring, stepSpring, wrapAngle, type Spring, type Vec3 } from './math';
+import { clamp, spring, stepAngleSpring, stepSpring, wrapAngle, type Spring, type Vec3 } from './math';
 import { GRAVITY, speedOf, type Voyager } from './voyager';
 
 /**
@@ -63,7 +63,10 @@ export interface ShellPose {
   /** Weights of the three forms, summing to 1. */
   form: Record<Form, number>;
   offsets: Record<Part, Offset>;
-  /** Where the slit of light looks, relative to the heading; how open it is and how bright, each 0..1. */
+  /**
+   * Where the slit of light looks, relative to the heading: half a turn is straight back, at whoever follows it, and
+   * that is where it returns. How open it is and how bright, each 0..1.
+   */
   slit: { yaw: number; pitch: number; width: number; glow: number };
   mood: Mood;
 }
@@ -92,11 +95,11 @@ const perPart = <T>(make: (p: Part) => T): Record<Part, T> => Object.fromEntries
 
 export function newShell(): Shell {
   return {
-    pose: { form: { water: 1, flight: 0, rest: 0 }, offsets: perPart(zero), slit: { yaw: 0, pitch: 0, width: 0.6, glow: 0.7 }, mood: 'calm' },
+    pose: { form: { water: 1, flight: 0, rest: 0 }, offsets: perPart(zero), slit: { yaw: Math.PI, pitch: 0, width: 0.6, glow: 0.7 }, mood: 'calm' },
     form: forms(1, 0, 0),
     partForm: perPart(() => forms(1, 0, 0)),
     springs: perPart(() => KEYS.map(() => spring(0))),
-    slit: { yaw: spring(0), pitch: spring(0), width: spring(0.6), glow: spring(0.7) },
+    slit: { yaw: spring(Math.PI), pitch: spring(0), width: spring(0.6), glow: spring(0.7) },
     woke: 9,
     stillFor: 0,
     sight: null,
@@ -119,6 +122,14 @@ export function moodOf(v: Voyager, woke: number, sight: Sight | null, towering: 
 /** Small, never-repeating motion: two sines at unrelated rates. */
 const wobble = (t: number, i: number, rate: number): number => Math.sin(t * rate * (1 + i * 0.137) + i * 2.1) * 0.6 + Math.sin(t * rate * 1.618 * (1 - i * 0.071) + i * 4.7) * 0.4;
 
+/** The slit slides round the core toward what it attends to, and stops at this bearing, where the player still sees it. */
+const FURTHEST = 2;
+function kept(bearing: number, now: number): number {
+  if (Math.abs(bearing) >= FURTHEST) return bearing;
+  // Dead ahead is as near by either side: it stays on the one it is on.
+  return FURTHEST * Math.sign(Math.abs(bearing) < 0.3 ? wrapAngle(now) : bearing);
+}
+
 /** A posture: what each mood asks of the parts and of the slit. Petal x and roll are inward, toward the core. */
 interface Posture {
   core?: Partial<Offset>;
@@ -137,7 +148,7 @@ const POSTURES: Record<Mood, Posture> = {
   afraid: { core: { y: -0.15 }, petals: { x: 0.3, y: 0.15 }, keels: { y: 0.2 }, width: 0.35, glow: 1 },
   swift: { petals: { x: 0.2, z: 0.4 }, keels: { z: 0.3 }, width: 0.5, glow: 0.9 },
   // Awe lifts the core free of its petals; the light rises.
-  awe: { core: { y: 0.8 }, petals: { x: -0.2, y: -0.15 }, keels: { y: -0.1 }, width: 1, glow: 1, pitch: 0.7 },
+  awe: { core: { y: 0.45 }, petals: { x: -0.2, y: -0.15 }, keels: { y: -0.1 }, width: 1, glow: 1, pitch: 0.7 },
   // Grief lets the light sink and closes the petals over the core.
   grieving: { core: { y: -0.3 }, petals: { x: 0.35, y: 0.45, roll: 0.5 }, keels: { y: 0.1 }, rest: 0.6, width: 0.25, glow: 0.3, pitch: -0.6 },
   resting: { core: { y: -0.1 }, width: 0.4, glow: 0.4, pitch: -0.3 },
@@ -219,19 +230,19 @@ export function stepShell(s: Shell, v: Voyager, steer: number, sights: readonly 
   });
 
   // The slit: into a turn before the turn, toward what is interesting, at the danger when afraid, up in awe.
-  let yaw = clamp(-steer * 0.6 + v.yawRate * 0.3, -1, 1);
+  let yaw = Math.PI - clamp(-steer * 0.6 + v.yawRate * 0.3, -1, 1);
   let pitch = clamp(Math.atan2(v.vy, Math.max(speed, 6)) * 0.6, -0.5, 0.5) + (posture.pitch ?? 0);
   if ((mood === 'curious' || mood === 'grieving') && s.sight) {
-    yaw = clamp(wrapAngle(Math.atan2(-(s.sight.x - v.x), -(s.sight.z - v.z)) - v.yaw), -2.6, 2.6);
+    yaw = kept(wrapAngle(Math.atan2(-(s.sight.x - v.x), -(s.sight.z - v.z)) - v.yaw), s.slit.yaw.value);
     pitch = clamp(Math.atan2(s.sight.y - v.y, Math.hypot(s.sight.x - v.x, s.sight.z - v.z)), -0.6, 1.2) + (posture.pitch ?? 0) * 0.5;
-  } else if (mood === 'afraid') yaw = clamp(wrapAngle(Math.atan2(v.wall.nx, v.wall.nz) - v.yaw), -2.6, 2.6);
+  } else if (mood === 'afraid') yaw = kept(wrapAngle(Math.atan2(v.wall.nx, v.wall.nz) - v.yaw), s.slit.yaw.value);
   const glow = mood === 'resting' ? posture.glow + 0.08 * Math.sin(v.time * 0.55) : posture.glow;
   const look = mood === 'curious' || mood === 'grieving' ? 2.2 : mood === 'resting' ? 1.2 : 6;
-  stepSpring(s.slit.yaw, yaw, look, dt);
+  stepAngleSpring(s.slit.yaw, yaw, look, dt);
   stepSpring(s.slit.pitch, pitch, look, dt);
   stepSpring(s.slit.width, posture.width, 4, dt);
   stepSpring(s.slit.glow, glow, 3, dt);
-  s.pose.slit.yaw = s.slit.yaw.value;
+  s.pose.slit.yaw = wrapAngle(s.slit.yaw.value);
   s.pose.slit.pitch = s.slit.pitch.value;
   s.pose.slit.width = clamp(s.slit.width.value, 0, 1);
   s.pose.slit.glow = clamp(s.slit.glow.value, 0, 1);
