@@ -3,6 +3,7 @@ import type { Bounds, Gate, Stream, Thermal } from '../sim/flow';
 import type { Vec3 } from '../sim/math';
 import type { Ground, SeaDefinition } from '../sim/sea';
 import type { Placement, Solid } from '../sim/solids';
+import type { Terrain } from './terrain';
 
 export type RealmId =
   | 'glass-meridian'
@@ -93,6 +94,8 @@ export interface RealmDefinition {
   bounds: Bounds;
   sea: SeaDefinition;
   ground: Ground;
+  /** Material hints for the landscape renderer, matching `ground`. */
+  paint: Terrain['paint'];
   /** Islet centres, for scattering plants and stones. */
   islets: readonly { x: number; z: number; radius: number }[];
   flora: { model: string; scatter: readonly Scatter[] };

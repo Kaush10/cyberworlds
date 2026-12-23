@@ -1,4 +1,4 @@
-import type { Gate } from '../sim/flow';
+import type { Gate, Stream } from '../sim/flow';
 import { vec } from '../sim/math';
 import { placeSolid, type Placement, type Solid } from '../sim/solids';
 import archSolids from './colliders/r1-observatory-arch.json';
@@ -6,7 +6,7 @@ import astrolabeSolids from './colliders/r1-sunken-astrolabe.json';
 import bridgeSolids from './colliders/r1-wayfinder-bridge.json';
 import gateSolids from './colliders/meridian-gate.json';
 import spireSolids from './colliders/r1-thermal-spire.json';
-import { islands, type Islet } from './terrain';
+import { shore, type Islet, type Stack } from './terrain';
 import type { RealmDefinition, Structure } from './types';
 
 const at = (x: number, z: number, y = 0, yaw = 0, scale = 1): Placement => ({ x, y, z, yaw, scale });
@@ -19,32 +19,80 @@ const CHORD = at(470, -120, 1.2, 0.35);
 const GATE = at(0, -760);
 
 const ISLETS: readonly Islet[] = [
-  { x: TIDE.x, z: TIDE.z, radius: 34, peak: 1.2 },
-  { x: CHORD.x, z: CHORD.z, radius: 30, peak: 1.2 },
-  { x: -640, z: 520, radius: 150, peak: 30 },
+  { x: TIDE.x, z: TIDE.z, radius: 34, peak: 1.2, beach: 14 },
+  { x: CHORD.x, z: CHORD.z, radius: 30, peak: 1.2, beach: 12 },
+  { x: -640, z: 520, radius: 150, peak: 30, headland: 2.46, quay: -0.75 },
   { x: -300, z: 470, radius: 46, peak: 5 },
-  { x: 590, z: 470, radius: 135, peak: 26 },
-  { x: 330, z: 610, radius: 52, peak: 7 },
-  { x: -590, z: -270, radius: 170, peak: 38 },
-  { x: -250, z: -470, radius: 74, peak: 11 },
-  { x: 250, z: -500, radius: 88, peak: 15 },
-  { x: 700, z: -430, radius: 160, peak: 34 },
+  { x: 590, z: 470, radius: 135, peak: 26, headland: 0.67 },
+  { x: 330, z: 610, radius: 52, peak: 7, quay: -2.99 },
+  { x: -590, z: -270, radius: 170, peak: 38, headland: -2.71 },
+  { x: -250, z: -470, radius: 74, peak: 11, quay: -0.35 },
+  { x: 250, z: -500, radius: 88, peak: 15, quay: 3.1 },
+  { x: 700, z: -430, radius: 160, peak: 34, headland: -0.55 },
   { x: 205, z: 210, radius: 38, peak: 3.5 },
   { x: -185, z: 150, radius: 30, peak: 2.4 },
-  { x: 800, z: 110, radius: 96, peak: 18 },
-  { x: -840, z: 110, radius: 110, peak: 20 },
+  { x: 800, z: 110, radius: 96, peak: 18, headland: 0.14 },
+  { x: -840, z: 110, radius: 110, peak: 20, headland: 3.0 },
   { x: -150, z: 830, radius: 44, peak: 5 },
-  { x: 190, z: 905, radius: 58, peak: 8 },
-  { x: -330, z: -870, radius: 120, peak: 24 },
-  { x: 370, z: -920, radius: 105, peak: 20 },
-  // The mainland, beyond the homeward wind.
-  { x: 1720, z: 420, radius: 620, peak: 190 },
-  { x: 1500, z: -900, radius: 460, peak: 140 },
-  { x: -1760, z: -160, radius: 640, peak: 210 },
-  { x: -1380, z: 1080, radius: 430, peak: 120 },
-  { x: -1120, z: -1420, radius: 380, peak: 130 },
-  { x: 1050, z: 1480, radius: 420, peak: 110 },
+  { x: 190, z: 905, radius: 58, peak: 8, quay: -2.6 },
+  { x: -330, z: -870, radius: 120, peak: 24, headland: -1.93 },
+  { x: 370, z: -920, radius: 105, peak: 20, headland: -1.19 },
 ];
+
+/** Sea stacks stand off the headlands, away from every lane. */
+const STACKS: readonly Stack[] = [
+  { x: -840, z: -372, radius: 9, height: 24 },
+  { x: -812, z: -420, radius: 6, height: 15 },
+  { x: 752, z: 598, radius: 8, height: 19 },
+  { x: 910, z: -560, radius: 10, height: 27 },
+  { x: 880, z: -608, radius: 5.5, height: 12 },
+  { x: -396, z: -1046, radius: 8, height: 20 },
+  { x: 1000, z: 140, radius: 7, height: 16 },
+];
+
+const STREAMS: readonly Stream[] = [
+  {
+    id: 'harbour',
+    medium: 'water',
+    path: [vec(0, 0, 690), vec(-20, 0, 540), vec(-100, 0, 370), vec(-235, 0, 368), vec(-350, 0, 262), vec(-396, 0, 224)],
+    radius: 24,
+    push: 17,
+    opens: 'always',
+  },
+  {
+    id: 'crossing',
+    medium: 'water',
+    path: [vec(-380, 0, 150), vec(-250, 0, 20), vec(-170, 0, -130), vec(0, 0, -190), vec(190, 0, -150), vec(330, 0, -100), vec(420, 0, -112)],
+    radius: 26,
+    push: 20,
+    opens: 0,
+  },
+  {
+    id: 'return',
+    medium: 'water',
+    path: [vec(430, 0, -60), vec(400, 0, 120), vec(300, 0, 300), vec(200, 0, 372)],
+    radius: 26,
+    push: 20,
+    opens: 1,
+  },
+  {
+    id: 'skyway',
+    medium: 'sky',
+    path: [vec(0, 232, 520), vec(0, 214, 330), vec(-30, 168, 140), vec(0, 92, 0), vec(20, 96, -200), vec(10, 78, -480), vec(0, 58, -740), vec(0, 60, -900)],
+    radius: 34,
+    push: 26,
+    opens: 2,
+  },
+];
+
+const TERRAIN = shore({
+  islets: ISLETS,
+  stacks: STACKS,
+  lanes: STREAMS.filter((s) => s.medium === 'water').map((s) => ({ path: s.path, radius: s.radius })),
+  floor: { inner: -16, outer: -52, from: 760, to: 1250 },
+  wind: { x: 0.8, z: 0.6 },
+  mainland: { from: 1580, open: { x: -0.703, z: -0.711 } },
+});
 
 const CONDUITS: readonly Placement[] = [at(330, -40, -0.6, 0.4, 0.34), at(560, 20, -0.6, 1.9, 0.34), at(585, -235, -0.6, 3.1, 0.34)];
 
@@ -85,7 +133,8 @@ export const glassMeridian: RealmDefinition = {
       { heading: -1.1, length: 3.9, amplitude: 0.035, steepness: 0.4 },
     ],
   },
-  ground: islands(ISLETS, { inner: -16, outer: -52, from: 760, to: 1250 }),
+  ground: TERRAIN.ground,
+  paint: TERRAIN.paint,
   islets: ISLETS.slice(2),
   flora: {
     model: 'r1-islet-flora',
@@ -166,40 +215,7 @@ export const glassMeridian: RealmDefinition = {
     },
   ],
   gate: { at: GATE, centre: 56, radius: 60 },
-  streams: [
-    {
-      id: 'harbour',
-      medium: 'water',
-      path: [vec(0, 0, 690), vec(-20, 0, 540), vec(-100, 0, 370), vec(-235, 0, 368), vec(-350, 0, 262), vec(-396, 0, 224)],
-      radius: 24,
-      push: 17,
-      opens: 'always',
-    },
-    {
-      id: 'crossing',
-      medium: 'water',
-      path: [vec(-380, 0, 150), vec(-250, 0, 20), vec(-170, 0, -130), vec(0, 0, -190), vec(190, 0, -150), vec(330, 0, -100), vec(420, 0, -112)],
-      radius: 26,
-      push: 20,
-      opens: 0,
-    },
-    {
-      id: 'return',
-      medium: 'water',
-      path: [vec(430, 0, -60), vec(400, 0, 120), vec(300, 0, 300), vec(200, 0, 372)],
-      radius: 26,
-      push: 20,
-      opens: 1,
-    },
-    {
-      id: 'skyway',
-      medium: 'sky',
-      path: [vec(0, 232, 520), vec(0, 214, 330), vec(-30, 168, 140), vec(0, 92, 0), vec(20, 96, -200), vec(10, 78, -480), vec(0, 58, -740), vec(0, 60, -900)],
-      radius: 34,
-      push: 26,
-      opens: 2,
-    },
-  ],
+  streams: STREAMS,
   thermals: [
     { id: 'south', x: 168, z: 398, radius: 46, top: 268, lift: 27, opens: 'always' },
     { id: 'west', x: -255, z: 640, radius: 42, top: 250, lift: 24, opens: 'always' },
