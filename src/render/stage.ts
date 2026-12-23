@@ -136,7 +136,7 @@ export class Stage {
 
   private async build(onProgress: (ratio: number) => void): Promise<void> {
     const { realm } = this.game;
-    const land = buildLand(realm.id);
+    const land = buildLand(realm.id, this.profile.density);
     const models = await loadModels(['skiff', RELAY_MODEL, WAYMARK_MODEL, realm.flora.model, ...realm.structures.map((s) => s.model)], (r) => onProgress(r * 0.6));
     const ctx: RenderContext = {
       renderer: this.renderer,

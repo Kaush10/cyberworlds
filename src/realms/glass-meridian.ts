@@ -7,8 +7,8 @@ import bridgeSolids from './colliders/r1-wayfinder-bridge.json';
 import gateSolids from './colliders/meridian-gate.json';
 import spireSolids from './colliders/r1-thermal-spire.json';
 import { RELAY_CORE } from './relay';
-import { shore, type Islet, type Stack } from './terrain';
-import type { RealmDefinition, Structure } from './types';
+import { shore, type Islet, type Landform, type Stack } from './terrain';
+import type { Planting, RealmDefinition, Structure } from './types';
 
 const at = (x: number, z: number, y = 0, yaw = 0, scale = 1): Placement => ({ x, y, z, yaw, scale });
 const solids = (list: unknown, where: Placement): Solid[] => (list as Solid[]).map((s) => placeSolid(s, where));
@@ -20,8 +20,8 @@ const CHORD = at(470, -120, 1.2, 0.35);
 const GATE = at(0, -760);
 
 const ISLETS: readonly Islet[] = [
-  { x: TIDE.x, z: TIDE.z, radius: 34, peak: 1.2, beach: 14 },
-  { x: CHORD.x, z: CHORD.z, radius: 30, peak: 1.2, beach: 12 },
+  { x: TIDE.x, z: TIDE.z, radius: 34, peak: 0.15, beach: 14, plaza: { radius: 12.5, level: 1.55, stairs: 0.25 } },
+  { x: CHORD.x, z: CHORD.z, radius: 30, peak: 0.15, beach: 12, plaza: { radius: 12, level: 1.55, stairs: 3.07 } },
   { x: -640, z: 520, radius: 150, peak: 30, headland: 2.46, quay: -0.75 },
   { x: -300, z: 470, radius: 46, peak: 5 },
   { x: 590, z: 470, radius: 135, peak: 26, headland: 0.67 },
@@ -38,6 +38,13 @@ const ISLETS: readonly Islet[] = [
   { x: 190, z: 905, radius: 58, peak: 8, quay: -2.6 },
   { x: -330, z: -870, radius: 120, peak: 24, headland: -1.93 },
   { x: 370, z: -920, radius: 105, peak: 20, headland: -1.19 },
+  // Behind the start: a sandbar combed long by the wind, a drowned terrace, and a line of isles that points back at the arch.
+  { x: -150, z: 1110, radius: 13, peak: 0.25, beach: 9, stretch: 4, heading: 0.64 },
+  { x: 40, z: 1060, radius: 30, peak: 0.3, beach: 10, drowned: 3.4, plaza: { radius: 16, level: 1.3, stairs: -1.9 } },
+  { x: 250, z: 1045, radius: 21, peak: 5 },
+  { x: 318, z: 1150, radius: 15, peak: 3.2 },
+  { x: 372, z: 1245, radius: 10, peak: 2 },
+  { x: 410, z: 1330, radius: 7, peak: 1.2 },
 ];
 
 /** Sea stacks stand off the headlands, away from every lane. */
@@ -49,6 +56,36 @@ const STACKS: readonly Stack[] = [
   { x: 880, z: -608, radius: 5.5, height: 12 },
   { x: -396, z: -1046, radius: 8, height: 20 },
   { x: 1000, z: 140, radius: 7, height: 16 },
+];
+
+/**
+ * Open sea runs to the horizon round most of the circle, and toward the sun. To the north east stand a table
+ * mountain and a broken needle, behind them a range of hills and, palest, a far range; the long low cape
+ * closes the east. Far beyond the gate stands the ghost of another colossal ruin.
+ */
+const HORIZON: readonly Landform[] = [
+  { kind: 'range', path: [{ x: 2620, z: -260 }, { x: 2520, z: 660 }, { x: 2560, z: 1640 }, { x: 2400, z: 2520 }, { x: 1700, z: 2860 }], width: 250, height: 74, cliff: 42 },
+  { kind: 'mesa', x: 1900, z: -2820, radius: 380, height: 230 },
+  { kind: 'needle', x: 1040, z: -4170, radius: 78, height: 360, broken: 0.4 },
+  { kind: 'needle', x: 1250, z: -3960, radius: 42, height: 170, broken: 2.6 },
+  { kind: 'range', path: [{ x: 4140, z: -1500 }, { x: 4580, z: 400 }, { x: 4330, z: 2300 }], width: 600, height: 260, cliff: 50 },
+  { kind: 'range', path: [{ x: 4630, z: -5520 }, { x: 6530, z: -3470 }, { x: 7560, z: -800 }], width: 900, height: 430, cliff: 0 },
+  { kind: 'ruin', x: -2390, z: -6580, size: 250, height: 520, yaw: 0.4 },
+];
+
+/** Behind the start: a drowned colonnade walks toward the arch across its sunken terrace, and a lone pine holds the sandbar. */
+const LAGOON: readonly Planting[] = [
+  { node: 'column', x: 50.1, z: 1072.4, yaw: -1.9, scale: 1.7, sink: 0.0 },
+  { node: 'column', x: 39.6, z: 1076.0, yaw: -1.9, scale: 1.7, sink: 1.2 },
+  { node: 'column', x: 47.6, z: 1065.3, yaw: -1.9, scale: 1.6, sink: 3.0 },
+  { node: 'column_fallen', x: 37.2, z: 1068.9, yaw: -0.1, scale: 1.7, sink: 0.2 },
+  { node: 'column', x: 45.2, z: 1058.2, yaw: -1.9, scale: 1.7, sink: 0.4 },
+  { node: 'column', x: 34.8, z: 1061.8, yaw: -1.9, scale: 1.7, sink: 5.5 },
+  { node: 'column_fallen', x: 42.8, z: 1051.1, yaw: 1.7, scale: 1.7, sink: 0.3 },
+  { node: 'column', x: 32.4, z: 1054.7, yaw: -1.9, scale: 1.7, sink: 2.0 },
+  { node: 'column', x: 40.4, z: 1044.0, yaw: -1.9, scale: 1.7, sink: 4.8 },
+  { node: 'column', x: 29.9, z: 1047.6, yaw: -1.9, scale: 1.6, sink: 0.8 },
+  { node: 'tree_a', x: -142, z: 1114, yaw: 2.2, scale: 1.7 },
 ];
 
 /** Currents stop short of the relays, so a skiff that has just woken one rests in calm water and can watch. */
@@ -91,9 +128,18 @@ const TERRAIN = shore({
   islets: ISLETS,
   stacks: STACKS,
   lanes: STREAMS.filter((s) => s.medium === 'water').map((s) => ({ path: s.path, radius: s.radius })),
-  floor: { inner: -16, outer: -52, from: 760, to: 1250 },
+  floor: {
+    inner: -16,
+    outer: -52,
+    from: 760,
+    to: 1250,
+    silt: [
+      ...[[-92, 418, 5.8], [-196, 452, 4.9], [-232, 282, 7.4], [-338, 338, 5.8], [-372, 168, 4.9], [-500, 268, 7.4], [-478, 122, 5.8]],
+      ...[[-150, -640, 7.4], [150, -640, 7.4], [-120, -540, 5.8], [120, -540, 5.8], [168, 398, 9], [-255, 640, 7], [-330, -250, 10], [250, -300, 8]],
+    ].map(([x, z, radius]) => ({ x: x!, z: z!, radius: radius! })),
+  },
   wind: { x: 0.8, z: 0.6 },
-  mainland: { from: 1580, open: { x: -0.703, z: -0.711 } },
+  horizon: HORIZON,
 });
 
 const CONDUITS: readonly Placement[] = [at(330, -40, -0.6, 0.4, 0.34), at(560, 20, -0.6, 1.9, 0.34), at(585, -235, -0.6, 3.1, 0.34)];
@@ -140,6 +186,7 @@ export const glassMeridian: RealmDefinition = {
   islets: ISLETS.slice(2),
   flora: {
     model: 'r1-islet-flora',
+    placed: LAGOON,
     scatter: [
       { node: 'tree_a', perIslet: 7, low: 3, high: 60, scale: [0.75, 1.35] },
       { node: 'tree_b', perIslet: 6, low: 2.4, high: 80, scale: [0.7, 1.3] },

@@ -91,6 +91,16 @@ export interface Scatter {
   scale: readonly [number, number];
 }
 
+/** One piece of the flora model set by hand: standing on the ground at (x, z), sunk `sink` metres into it. */
+export interface Planting {
+  node: string;
+  x: number;
+  z: number;
+  yaw: number;
+  scale: number;
+  sink?: number;
+}
+
 export interface RealmDefinition {
   id: RealmId;
   spawn: { x: number; z: number; yaw: number };
@@ -101,7 +111,7 @@ export interface RealmDefinition {
   paint: Terrain['paint'];
   /** Islet centres, for scattering plants and stones. */
   islets: readonly { x: number; z: number; radius: number }[];
-  flora: { model: string; scatter: readonly Scatter[] };
+  flora: { model: string; scatter: readonly Scatter[]; placed?: readonly Planting[] };
   /** Unit vector toward the sun. */
   sun: Vec3;
   structures: readonly Structure[];

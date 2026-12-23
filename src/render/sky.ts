@@ -197,6 +197,10 @@ const DOME_FRAGMENT = /* glsl */ `
     vec4 tower;
     float sheet;
     cloudFetch(dir, tower, sheet);
+    // Below the horizon the cloud map has no rows left: its lowest row would smear down past the sea's edge in streaks.
+    float aboveSea = smoothstep(-0.004, 0.0, dir.y);
+    tower *= aboveSea;
+    sheet *= aboveSea;
     float cs = dot(dir, uSunDir);
     float angle = sqrt(max(2.0 - 2.0 * cs, 0.0));
     float x = angle / SUN_RADIUS;

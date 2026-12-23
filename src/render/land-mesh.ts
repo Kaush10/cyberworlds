@@ -1,9 +1,11 @@
 import type { Paint, Terrain } from '../realms/terrain';
 import { clamp } from '../sim/math';
 
-const ROOT = 8192;
-const DEPTH = 13;
+const ROOT = 16384;
+const DEPTH = 14;
 const PLAYABLE = 1450;
+/** Beyond this the sea is open and empty, and the camera's far plane is near. */
+const HORIZON = 8600;
 /** Quadtree level of a tile: 128 m squares, each culled on its own. Cells coarser than this are tiles by themselves. */
 const TILE_LEVEL = 6;
 
@@ -30,10 +32,12 @@ const key = (level: number, i: number, j: number) => level * 2 ** 28 + i * 2 ** 
  * lagoon floor and the far mainland stay coarse. Neighbours differ by at most one level, and a cell beside
  * a finer one fans from its centre to the shared edge midpoints, so no cracks open.
  */
-export function buildLandTiles(terrain: Terrain): LandTiles {
+export function buildLandTiles(terrain: Terrain, detail = 1): LandTiles {
+  // A lighter quality profile asks for less detail: every tolerance and every forced split grows coarser.
+  const coarse = clamp(detail ** -1.5, 1, 3);
   const heights = new Map<number, number>();
   const height = (x: number, z: number) => {
-    const k = Math.round((x + ROOT / 2) * 2) * 32768 + Math.round((z + ROOT / 2) * 2);
+    const k = Math.round((x + ROOT / 2) * 2) * 65536 + Math.round((z + ROOT / 2) * 2);
     let h = heights.get(k);
     if (h === undefined) heights.set(k, (h = terrain.ground(x, z)));
     return h;
@@ -42,7 +46,7 @@ export function buildLandTiles(terrain: Terrain): LandTiles {
   const internal = new Set<number>();
   const leaves = new Set<number>();
   const refine = (level: number, i: number, j: number) => {
-    if (level < DEPTH && wantsSplit(level, i, j, height)) {
+    if (level < DEPTH && wantsSplit(level, i, j, height, coarse)) {
       internal.add(key(level, i, j));
       for (let c = 0; c < 4; c++) refine(level + 1, i * 2 + (c & 1), j * 2 + (c >> 1));
     } else leaves.add(key(level, i, j));
@@ -54,15 +58,18 @@ export function buildLandTiles(terrain: Terrain): LandTiles {
 
 const cellSize = (level: number) => ROOT / 2 ** level;
 
-function wantsSplit(level: number, i: number, j: number, height: (x: number, z: number) => number): boolean {
+function wantsSplit(level: number, i: number, j: number, height: (x: number, z: number) => number, coarse: number): boolean {
   const size = cellSize(level);
   const x0 = i * size - ROOT / 2;
   const z0 = j * size - ROOT / 2;
   const cx = x0 + size / 2;
   const cz = z0 + size / 2;
-  const far = Math.max(0, Math.hypot(cx, cz) - PLAYABLE - size * 0.71);
+  const centre = Math.hypot(cx, cz);
+  if (centre - size * 0.71 > HORIZON) return false;
+  // Nearest any camera in the playable water can be to this cell.
+  const far = Math.max(0, centre - PLAYABLE - size * 0.71);
   if (size > (far > 0 ? 96 + far * 0.12 : 48)) return true;
-  if (size <= 1 + far * 0.02) return false;
+  if (size <= (1 + far * 0.005) * coarse) return false;
   const corners = [height(x0, z0), height(x0 + size, z0), height(x0, z0 + size), height(x0 + size, z0 + size)];
   const n = size >= 32 ? 4 : 2;
   let lo = Infinity;
@@ -80,11 +87,16 @@ function wantsSplit(level: number, i: number, j: number, height: (x: number, z: 
     }
   }
   // The waterline is where the eye rests: keep it fine enough for the wet line and the foam to follow it.
-  if (lo < 0.1 && hi > -0.1 && size > (far > 0 ? 8 + far * 0.02 : 2)) return true;
+  if (lo < 0.1 && hi > -0.1 && size > (far > 0 ? 8 + far * 0.02 : 2) * coarse) return true;
+  // Through clear shallows the water's colour reads the bed's depth, so a long flat triangle shows as a straight-edged slab.
+  if (far === 0 && hi > -18 && lo < -0.5 && size > 8 * coarse) return true;
+  // Steep ground above the water is seen close: long triangles across a slope shade like folded card.
+  if (far === 0 && hi > -1 && hi - lo > size * 1.1 && size > 2 * coarse) return true;
   const shallow = clamp(1 - Math.min(Math.abs(lo), Math.abs(hi)) / 3, 0, 1);
-  // Normals come from the true surface, so geometry only has to hold silhouettes and the waterline.
-  const tolerance = far > 0 ? 0.8 + far * 0.012 : hi < -1 ? 0.7 + 0.05 * -hi : 0.27 - 0.13 * shallow;
-  return error > tolerance;
+  // Normals come from the true surface, so geometry only has to hold silhouettes and the waterline. Far away
+  // that is a fraction of a pixel seen from the nearest the camera can come.
+  const tolerance = far > 0 ? 0.6 + far * 0.0022 : hi < -1 ? 0.12 + 0.03 * Math.min(-hi, 18) + 0.08 * Math.max(-hi - 18, 0) : 0.27 - 0.13 * shallow;
+  return error > tolerance * coarse;
 }
 
 /** Splits leaves until no leaf borders a cell more than one level finer. */
@@ -155,19 +167,19 @@ function emit(terrain: Terrain, internal: Set<number>, leaves: Set<number>, heig
     const start = triangles.length;
     const index = new Map<number, number>();
     const vertex = (x: number, z: number) => {
-      const k = Math.round((x + ROOT / 2) * 2) * 32768 + Math.round((z + ROOT / 2) * 2);
+      const k = Math.round((x + ROOT / 2) * 2) * 65536 + Math.round((z + ROOT / 2) * 2);
       let v = index.get(k);
       if (v !== undefined) return v;
       v = positions.length / 3 - first;
       index.set(k, v);
       const h = height(x, z);
       positions.push(x, h, z);
-      // Forward differences over a short span: the surface's own slope, independent of the triangle size.
-      const e = 0.3 + Math.max(0, Math.hypot(x, z) - PLAYABLE) * 0.012;
-      const dx = terrain.ground(x + e, z) - h;
-      const dz = terrain.ground(x, z + e) - h;
-      const length = Math.hypot(dx, e, dz);
-      normals.push(-dx / length, e / length, -dz / length);
+      // Central differences over a short span: the surface's own slope, independent of the triangle size.
+      const e = 0.4 + Math.max(0, Math.hypot(x, z) - PLAYABLE) * 0.004;
+      const dx = terrain.ground(x + e, z) - terrain.ground(x - e, z);
+      const dz = terrain.ground(x, z + e) - terrain.ground(x, z - e);
+      const length = Math.hypot(dx, 2 * e, dz);
+      normals.push(-dx / length, (2 * e) / length, -dz / length);
       terrain.paint(x, z, paint);
       paints.push(Math.round(paint.stone * 255), Math.round(paint.rock * 255), Math.round(paint.dune * 255));
       return v;

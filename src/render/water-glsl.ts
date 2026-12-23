@@ -100,9 +100,11 @@ struct StreamSample { float strength; vec2 dir; float along; float across; float
 
 StreamSample streamAt(vec2 p) {
   StreamSample o = StreamSample(0.0, vec2(0.0, 1.0), 0.0, 0.0, 0.0);
-  // The nearest segment owns the point. At a bend the hand-over falls on the bisector, where distance across and
-  // along agree on both sides, so the ribbons run on round it without a seam.
+  // The nearest segment decides the strength. Distances across and along are shared between neighbours in proportion to
+  // their nearness, so threads drawn in them round a bend instead of folding at the corner.
   float nearest = 1e9;
+  float total = 0.0;
+  vec4 course = vec4(0.0);
   for (int i = 0; i < STREAM_SEGMENTS; i++) {
     vec4 info = uStreamInfo[i];
     if (info.w <= 0.0) continue;
@@ -112,11 +114,20 @@ StreamSample streamAt(vec2 p) {
     float len = length(e);
     float t = clamp(dot(w, e) / (len * len), 0.0, 1.0);
     float away = length(w - e * t);
+    vec2 dir = e / len;
+    float share = exp(-0.18 * away);
+    total += share;
+    course += share * vec4(dir, info.x + t * len, dir.x * w.y - dir.y * w.x);
     if (away >= nearest) continue;
     nearest = away;
-    vec2 dir = e / len;
-    float strength = (1.0 - smoothstep(info.y * 0.45, info.y * 1.15, away)) * info.w;
-    o = StreamSample(strength, dir, info.x + t * len, dir.x * w.y - dir.y * w.x, info.z);
+    o.strength = (1.0 - smoothstep(info.y * 0.45, info.y * 1.15, away)) * info.w;
+    o.push = info.z;
+  }
+  if (o.strength > 0.0) {
+    course /= total;
+    o.dir = normalize(course.xy);
+    o.along = course.z;
+    o.across = course.w;
   }
   return o;
 }
