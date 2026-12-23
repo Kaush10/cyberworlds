@@ -47,16 +47,18 @@ async function capture(dir) {
     for (const name of values.views.split(',')) {
       const { craft, view } = VIEWS[name];
       const pose = { craft, view, awake, title: name === 'title' };
-      const settle = ({ craft, view, awake, title }) => {
+      const settle = ({ craft, view, awake, title, freeze }) => {
         const probe = window.__cyberworlds;
+        probe.open('none');
         probe.place(craft);
         if (title) probe.app.game.phase = 'title';
         probe.wake([awake, awake, awake]);
         probe.aim(view);
         probe.app.game.time = 300;
         probe.run(0.05);
+        // Frozen in the same task, so no real-time frame can move the craft or the chase camera in between.
+        if (freeze) probe.open('menu');
       };
-      await page.evaluate(() => window.__cyberworlds.open('none'));
       await page.evaluate(settle, pose);
       // Clips and blooms ease in over up to fourteen seconds, and grass grows in over the first few.
       await page.waitForTimeout(first ? 15000 : 2500);
@@ -65,8 +67,7 @@ async function capture(dir) {
         await page.waitForTimeout(1200);
         await page.screenshot({ path: path.join(dir, `${values.quality}-${values.state}-${name}-${label}.png`) });
       };
-      await page.evaluate(settle, pose);
-      await page.evaluate(() => window.__cyberworlds.open('menu'));
+      await page.evaluate(settle, { ...pose, freeze: true });
       await shoot('still');
       for (const step of [1, 2]) {
         await page.evaluate(() => {

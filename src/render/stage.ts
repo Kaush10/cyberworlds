@@ -25,7 +25,7 @@ import { PULSE_RANGE } from '../sim/world';
 import { createAir } from './air';
 import { loadModels } from './assets';
 import { LAYER, PROFILES, type Piece, type Profile, type RenderContext, type RenderFrame, type Shared } from './contract';
-import { createLand } from './land';
+import { buildLand, createLand } from './land';
 import { createMonuments } from './monuments';
 import { createPost, type Post } from './post';
 import { createResonance } from './resonance';
@@ -134,6 +134,7 @@ export class Stage {
 
   private async build(onProgress: (ratio: number) => void): Promise<void> {
     const { realm } = this.game;
+    const land = buildLand(realm.id);
     const models = await loadModels(['skiff', RELAY_MODEL, realm.flora.model, ...realm.structures.map((s) => s.model)], (r) => onProgress(r * 0.6));
     const ctx: RenderContext = {
       renderer: this.renderer,
@@ -145,6 +146,7 @@ export class Stage {
       realm,
       game: this.game,
     };
+    const tiles = await land;
     this.applyMood();
     this.surfaces = createSurfaces(ctx);
     const sky = this.claim('sky', () => createSky(ctx));
@@ -152,7 +154,7 @@ export class Stage {
     this.post = createPost(ctx);
     this.pieces = [
       sky,
-      this.claim('land', () => createLand(ctx, this.surfaces, models.get(realm.flora.model)!)),
+      this.claim('land', () => createLand(ctx, this.surfaces, models.get(realm.flora.model)!, tiles)),
       this.claim('monuments', () => createMonuments(ctx, this.surfaces, models)),
       this.claim('skiff', () => createSkiff(ctx, this.surfaces, models.get('skiff')!)),
       this.water,
