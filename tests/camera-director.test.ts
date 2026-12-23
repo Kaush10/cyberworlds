@@ -7,6 +7,7 @@ import { HULL_RADIUS, RIDE_HEIGHT } from '../src/sim/craft';
 import { newHit } from '../src/sim/solids';
 import type { Progress } from '../src/sim/world';
 import { controls, openSea, Pilot } from './pilot';
+import type { Controls } from '../src/sim/game';
 
 /** Where a point lands on a 16:10 screen, -1..1 on each axis; depth is negative behind the eye. */
 function onScreen(view: View, p: Vec3, aspect = 1.6): { x: number; y: number; depth: number } {
@@ -450,5 +451,104 @@ describe('a reveal', () => {
     }
     expect(frames).toBeGreaterThan(5000);
     expect(hidden / frames).toBeLessThan(0.02);
+  });
+});
+
+describe('resting on the water', () => {
+  const hull = newHit();
+  /** Seconds of hands off the helm on still water before the shot has fully settled. */
+  const SETTLED = 22;
+
+  /** Where people stop to look, with the crown and the two ends of what they look at, awake and asleep. */
+  const places = [
+    { name: 'the arch', at: { x: 55, z: 700, yaw: 0 }, crown: { x: 0, y: 242, z: 560 }, ends: [{ x: -176, y: 0, z: 560 }, { x: 176, y: 0, z: 560 }] },
+    { name: 'the risen astrolabe', at: { x: -107, z: 318, yaw: -0.33 }, crown: { x: 0, y: 130, z: 0 }, ends: [] },
+    { name: 'the astrolabe, turned from it', at: { x: 60, z: 330, yaw: 0.9 }, crown: { x: 0, y: 130, z: 0 }, ends: [] },
+    { name: 'the gate', at: { x: -90, z: -330, yaw: 0.3 }, crown: { x: 0, y: 185, z: -760 }, ends: [] },
+  ];
+
+  for (const place of places) {
+    it(`frames ${place.name} whole above a small skiff, the eye clear of stone and the skiff`, () => {
+      const pilot = new Pilot(meridian(place.at, awake(true, true, true)));
+      let nearest = Infinity;
+      let closest = Infinity;
+      pilot.fly(SETTLED + 8, {}, (g) => {
+        const { view, craft } = g.sample();
+        const eye = view.position;
+        nearest = Math.min(nearest, g.solids.nearest(eye.x, eye.y, eye.z, 10, hull).distance);
+        closest = Math.min(closest, Math.hypot(eye.x - craft.x, eye.y - craft.y - 1, eye.z - craft.z));
+        if (g.time < SETTLED) return;
+        const crown = onScreen(view, place.crown);
+        expect(crown.depth).toBeGreaterThan(0);
+        expect(crown.y).toBeGreaterThan(0.3);
+        expect(crown.y).toBeLessThan(0.95);
+        expect(Math.abs(crown.x)).toBeLessThan(0.6);
+        for (const end of place.ends) expect(inFrame(view, end)).toBe(true);
+        const skiff = onScreen(view, craft);
+        expect(inFrame(view, craft)).toBe(true);
+        expect(skiff.y).toBeLessThan(-0.3);
+      });
+      expect(nearest).toBeGreaterThan(1);
+      expect(closest).toBeGreaterThan(4);
+    });
+  }
+
+  /** A hand so light on the helm the skiff cannot feel it, but enough to keep the camera in the player's hands. */
+  const feather = { steer: 1e-9 };
+
+  /** The largest gap between the eye and gaze of a game left alone and one held by the lightest touch of the helm. */
+  const drift = (make: () => Game, seconds: number, first: Partial<Controls> = {}): number => {
+    const alone = new Pilot(make());
+    const held = new Pilot(make());
+    alone.fly(STEP, first);
+    held.fly(STEP, { ...first, ...feather });
+    let worst = 0;
+    for (let t = 0; t < seconds; t += STEP) {
+      alone.fly(STEP, {});
+      held.fly(STEP, feather);
+      const [a, b] = [alone.game.sample().view, held.game.sample().view];
+      worst = Math.max(worst, Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y, a.position.z - b.position.z), angleBetween(gaze(a), gaze(b)) * 20);
+    }
+    return worst;
+  };
+
+  it('is given only to a skiff at rest on the water while no story plays', () => {
+    // At rest: it takes over.
+    expect(drift(() => meridian({ x: -90, z: -330, yaw: 0.3 }), SETTLED)).toBeGreaterThan(5);
+    // Carried along the harbour current, gliding in the air, and watching a relay wake: it never does.
+    expect(drift(() => meridian({ x: -12, z: 560, yaw: 0 }), 20)).toBeLessThan(1e-3);
+    expect(drift(() => meridian({ x: 0, z: 300, y: 120, yaw: 0, speed: 30 }), 8)).toBeLessThan(1e-3);
+    expect(drift(() => meridian({ x: -362, z: 150, yaw: 2.28 }), 16, { pulse: true })).toBeLessThan(1e-3);
+  });
+
+  it('hands the camera straight back at a touch of the helm, without a cut, whip or pop', () => {
+    for (const place of places) {
+      const pilot = new Pilot(meridian(place.at, awake(true, true, true)));
+      pilot.fly(SETTLED, {});
+      const seams = new Seams();
+      const rested = structuredClone(pilot.game.sample().view);
+      seams.watch(pilot.game);
+      pilot.fly(0.1, { steer: 0.6 }, (g) => seams.watch(g));
+      // The frame is already on its way home a tenth of a second in.
+      expect(angleBetween(gaze(rested), gaze(pilot.game.sample().view))).toBeGreaterThan(0.003);
+      pilot.fly(2.4, { steer: 0.6 }, (g) => seams.watch(g));
+      expect(Math.abs(wrapAngle(eyeBearing(pilot.game) - pilot.game.craft.yaw))).toBeLessThan(0.35);
+      expect(seams.worstMove).toBeLessThan(50);
+      expect(seams.worstTurn).toBeLessThan(2.6);
+      expect(seams.worstZoom).toBeLessThan(26);
+    }
+  });
+
+  it('holds still, well framed, for a player who asked for reduced motion', () => {
+    const game = meridian({ x: -90, z: -330, yaw: 0.3 });
+    game.steady = true;
+    const pilot = new Pilot(game);
+    pilot.fly(SETTLED + 4, {});
+    const settled = structuredClone(game.sample().view);
+    pilot.fly(20, {});
+    const later = game.sample().view;
+    expect(Math.hypot(later.position.x - settled.position.x, later.position.z - settled.position.z)).toBeLessThan(0.5);
+    expect(angleBetween(gaze(settled), gaze(later))).toBeLessThan(0.01);
+    expect(onScreen(later, { x: 0, y: 185, z: -760 }).y).toBeLessThan(0.95);
   });
 });
