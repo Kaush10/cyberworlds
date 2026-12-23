@@ -1,3 +1,4 @@
+import type { AudioCue } from './audio/contract';
 import { createAudioDirector } from './audio/director';
 import { createInput } from './input';
 import type { Command } from './input/contract';
@@ -8,7 +9,7 @@ import { FrameGovernor } from './render/governor';
 import { Stage } from './render/stage';
 import { newView } from './sim/camera';
 import { Game, type GameEvent } from './sim/game';
-import { clamp, wrapAngle } from './sim/math';
+import { clamp, wrapAngle, type Vec3 } from './sim/math';
 import { movePhoto, photoFocus, photoRigFrom, photoView, type PhotoRig } from './sim/photo';
 import { clearSave, DEFAULT_SETTINGS, readSave, writeSave, type Save, type SaveSlot, type Settings } from './sim/save';
 import { PULSE_RANGE } from './sim/world';
@@ -128,6 +129,7 @@ export class App {
           const quality: Profile['name'] = this.settings.quality === 'auto' ? this.governor.profile : this.settings.quality;
           this.stage = await Stage.create(this.canvas, this.game, quality, (r) => this.ui.loading(r));
         } while (this.stale);
+        this.audio.setLean(this.stage.profile.name === 'low');
         this.governor.rest();
         this.resize();
       } catch (error) {
@@ -258,7 +260,7 @@ export class App {
     stage.render(frame);
     if (this.wantsShutter) this.capture();
     this.ui.update(state);
-    this.listen(dt);
+    this.listen(dt, frame.view);
 
     this.sinceSave += dt;
     if (events.some((e) => e.kind === 'relay' || e.kind === 'conduit' || e.kind === 'gate-cross')) this.save();
@@ -318,18 +320,35 @@ export class App {
   }
 
   private sound(event: GameEvent): void {
-    if (event.kind === 'ray') return;
-    this.audio.cue(event.kind === 'conduit' ? { kind: 'conduit', index: event.lit - 1 } : event);
+    this.audio.cue(this.cueFor(event));
     if (event.kind === 'relay') this.audio.setStems(this.stems());
+  }
+
+  /** What the speakers need of an event: where the realm answers a relay or the gate, and the order of a stone. */
+  private cueFor(event: GameEvent): AudioCue {
+    switch (event.kind) {
+      case 'conduit':
+        return { kind: 'conduit', index: event.lit - 1 };
+      case 'relay':
+        return { ...event, at: this.world.relays[event.index]!.reveal };
+      case 'gate-open': {
+        const { at, centre } = this.world.gate;
+        return { kind: 'gate-open', at: { x: at.x, y: at.y + centre * at.scale, z: at.z } };
+      }
+      default:
+        return event;
+    }
   }
 
   private stems(): number[] {
     return this.game.world.relays.map((r) => (r.phase === 'dormant' ? 0 : 1));
   }
 
-  private listen(dt: number): void {
+  private listen(dt: number, view: { position: Vec3; look: Vec3 }): void {
     const { game } = this;
     const c = game.craft;
+    const ray = game.ray && game.ray.mode !== 'dormant' ? { x: game.ray.x, y: game.ray.y, z: game.ray.z } : null;
+    const { position: p, look } = view;
     const scene = this.panel === 'photo' ? 'photo' : this.panel !== 'none' ? 'paused' : game.phase === 'title' ? 'title' : game.phase === 'epilogue' ? 'finale' : 'play';
     this.audio.setStems(this.stems());
     this.audio.update({
@@ -344,6 +363,9 @@ export class App {
       current: game.air.current,
       awaken: game.world.awaken,
       relayNear: game.relayNearness(),
+      listener: { x: p.x, y: p.y, z: p.z, yaw: Math.atan2(look.x - p.x, -(look.z - p.z)) },
+      pace: this.panel === 'none' ? game.pace() : 1,
+      ray,
     });
   }
 

@@ -19,6 +19,7 @@ export function createAudioDirector(): AudioDirector {
   let stems: readonly number[] = [0, 0, 0];
   let frame: AudioFrame | null = null;
   let volume = 1;
+  let lean = false;
 
   const audible = () => volume > 0 && !document.hidden;
 
@@ -52,6 +53,7 @@ export function createAudioDirector(): AudioDirector {
         ctx = new AudioContext({ latencyHint: 'playback' });
         engine = createAudioEngine(ctx);
         engine.setVolume(volume);
+        engine.setLean(lean);
         if (score) engine.setScore(score);
         engine.setStems(stems);
         if (frame) engine.update(frame);
@@ -74,6 +76,10 @@ export function createAudioDirector(): AudioDirector {
     },
     cue(cue: AudioCue) {
       if (ctx?.state === 'running' && audible()) engine!.cue(cue);
+    },
+    setLean(next) {
+      lean = next;
+      engine?.setLean(lean);
     },
     setVolume(master) {
       volume = Math.max(0, Math.min(1, master));

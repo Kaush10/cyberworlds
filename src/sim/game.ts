@@ -278,7 +278,7 @@ export class Game {
   }
 
   /** How fast the world runs against the clock: a breath of slow motion either side of the instant of crossing. */
-  private pace(): number {
+  pace(): number {
     const since = this.phase === 'epilogue' ? this.phaseTime : -this.untilCrossing();
     return 1 - (1 - CROSSING_PACE) * smoothstep(-0.35, -0.05, since) * (1 - smoothstep(0.15, 0.65, since));
   }

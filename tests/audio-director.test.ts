@@ -18,7 +18,22 @@ class FakeRealtime extends FakeContext {
 }
 
 const page = { hidden: false, listeners: [] as (() => void)[] };
-const frame = { dt: 0.016, scene: 'title', speed: 0, altitude: 0, skim: 1, unfurl: 0, turn: 0, lift: 0, current: 0, awaken: 0, relayNear: 0 } as const;
+const frame = {
+  dt: 0.016,
+  scene: 'title',
+  speed: 0,
+  altitude: 0,
+  skim: 1,
+  unfurl: 0,
+  turn: 0,
+  lift: 0,
+  current: 0,
+  awaken: 0,
+  relayNear: 0,
+  listener: { x: 0, y: 2, z: 0, yaw: 0 },
+  pace: 1,
+  ray: null,
+} as const;
 const score = { tonic: 73.42, mode: [0, 2, 4, 6, 7, 9, 11], chords: [[0, 2, 4]], chordSeconds: 12, tempo: 63 };
 
 let restore: () => void;
@@ -79,7 +94,8 @@ describe('the audio director', () => {
     await flush();
     expect(ctx.state).toBe('suspended');
     const before = ctx.created;
-    director.cue({ kind: 'relay', index: 0 });
+    director.cue({ kind: 'relay', index: 0, at: { x: 0, y: 135, z: -400 } });
+    director.cue({ kind: 'ray', moment: 'splash', at: { x: 40, y: 0, z: -60 }, amount: 1 });
     expect(ctx.created).toBe(before);
     director.setVolume(0.4);
     await flush();

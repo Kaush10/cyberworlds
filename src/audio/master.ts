@@ -15,11 +15,18 @@ export interface Master {
   music: Group;
   foley: Group;
   cues: Group;
+  /** Makes room in the score, dry and hall together, for a voice from the world. 1 is no ducking. */
+  duck: AudioParam[];
+  /** A low-pass on the world alone, for time slowing at the crossing. */
+  foleyTone: BiquadFilterNode;
   reverbReturn: GainNode;
   highpass: BiquadFilterNode;
   lowpass: BiquadFilterNode;
   volume: GainNode;
 }
+
+/** A low-pass here passes everything that matters. */
+export const OPEN = 22000;
 
 export function createMaster(ctx: BaseAudioContext, destination: AudioNode, seed: number): Master {
   // Sets the whole score near -18 LUFS integrated, measured by scripts/listen.mjs.
@@ -27,14 +34,20 @@ export function createMaster(ctx: BaseAudioContext, destination: AudioNode, seed
   const reverb = createReverb(ctx, seed);
   const reverbReturn = ctx.createGain();
   reverb.output.connect(reverbReturn).connect(sum);
-  const group = (): Group => {
+  const group = (dryTo: AudioNode = sum, sendTo: AudioNode = reverb.input): Group => {
     const dry = ctx.createGain();
     const send = ctx.createGain();
-    dry.connect(sum);
-    send.connect(reverb.input);
+    dry.connect(dryTo);
+    send.connect(sendTo);
     return { dry, send };
   };
-  const [music, foley, cues] = [group(), group(), group()] as const;
+  const duckDry = ctx.createGain();
+  const duckSend = ctx.createGain();
+  duckDry.connect(sum);
+  duckSend.connect(reverb.input);
+  const foleyTone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: OPEN, Q: Math.SQRT1_2 });
+  foleyTone.connect(sum);
+  const [music, foley, cues] = [group(duckDry, duckSend), group(foleyTone), group()] as const;
 
   const highpass = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 20, Q: 0.5 });
   const lowpass = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 20000, Q: 0.5 });
@@ -44,7 +57,7 @@ export function createMaster(ctx: BaseAudioContext, destination: AudioNode, seed
   sum.connect(highpass).connect(lowpass).connect(limiter).connect(ceiling).connect(volume);
   volume.connect(destination);
 
-  return { music, foley, cues, reverbReturn, highpass, lowpass, volume };
+  return { music, foley, cues, duck: [duckDry.gain, duckSend.gain], foleyTone, reverbReturn, highpass, lowpass, volume };
 }
 
 function ceilingCurve(): Float32Array<ArrayBuffer> {

@@ -1,14 +1,16 @@
-import type { AudioCue, AudioFrame, AudioScene, RealmScore } from './contract';
+import type { AudioCue, AudioFrame, AudioScene, Listener, RayMoment, RealmScore } from './contract';
 import { createAmbience } from './ambience';
 import { arrangeBar, arrangeCodaBar, type Ensemble } from './arrange';
 import { createBand } from './stems';
 import { createBed } from './bed';
+import { createCreature, type Window } from './creature';
 import { createCues, CROSSING_ARRIVAL, RELAY_ARRIVAL } from './cues';
-import { createMaster, type Group } from './master';
+import { createMaster, OPEN, type Group } from './master';
 import { createScheduler } from './scheduler';
 import { CODA_CHORDS } from './theme';
 import { chordAtBar, gridFor, scoreSeed, type Music } from './theory';
 import { createRig, follow, smooth, withSend } from './voices';
+import { createWonders } from './wonders';
 
 /** The whole score running on any BaseAudioContext, realtime or offline. The caller drives `pump`. */
 export interface AudioEngine {
@@ -17,6 +19,7 @@ export interface AudioEngine {
   update(frame: AudioFrame): void;
   cue(cue: AudioCue): void;
   setVolume(master: number): void;
+  setLean(lean: boolean): void;
   /** Schedules everything due inside the look-ahead window. Call every ~50 ms. */
   pump(): void;
 }
@@ -48,6 +51,15 @@ const SCENES: Record<AudioScene, SceneMix> = {
 
 /** Harmony for one-shot cues before any realm has been set. */
 const FALLBACK: RealmScore = { tonic: 73.42, mode: [0, 2, 4, 7, 9], chords: [[0, 2, 4]], chordSeconds: 12, tempo: 63 };
+
+/** How far the score steps back while the world speaks: a little for a call, more for a body hitting the sea. */
+const ROOM: Record<RayMoment, number> = { stir: 0.85, breach: 0.65, splash: 0.6, call: 0.55 };
+const ROOM_ASTROLABE = 0.6;
+/** Seconds the score takes to step back, and to come forward again: never a pump. */
+const ROOM_IN = 0.3;
+const ROOM_OUT = 1.1;
+/** The world's pace at which the crossing's slow motion is deepest. */
+const SLOWEST = 0.4;
 
 const LOOKAHEAD = 0.3;
 const FLUTE_LEAD = 0.5;
@@ -82,7 +94,10 @@ export function createAudioEngine(ctx: BaseAudioContext, destination: AudioNode 
   const bed = createBed(rig, flight);
   const band = createBand(rig, flight);
   const ambience = createAmbience(withSend(rig, master.foley.send), master.foley.dry, seed);
-  const cues = createCues(withSend(rig, master.cues.send), master.cues.dry);
+  const placing = withSend(rig, master.cues.send);
+  const cues = createCues(placing, master.cues.dry);
+  const creature = createCreature(placing, master.cues.dry);
+  const wonders = createWonders(placing, master.cues.dry);
   const scheduler = createScheduler(LOOKAHEAD);
 
   let music: Music | null = null;
@@ -94,6 +109,24 @@ export function createAudioEngine(ctx: BaseAudioContext, destination: AudioNode 
   let lastFrameAt = -Infinity;
   let lastAltitude = 0;
   let climb = 0;
+  let listener: Listener = { x: 0, y: 0, z: 0, yaw: 0 };
+  const ducks: (Window & { depth: number })[] = [];
+  let room = 1;
+
+  const makeRoom = (window: Window, depth: number) => ducks.push({ ...window, depth });
+  /** The score sits at the deepest duck sounding now, eased in ahead of the sound reaching the ear. */
+  const applyRoom = (now: number) => {
+    let target = 1;
+    for (let i = ducks.length - 1; i >= 0; i--) {
+      const d = ducks[i]!;
+      if (d.ends < now) ducks.splice(i, 1);
+      else if (now >= d.arrives - ROOM_IN * 2) target = Math.min(target, d.depth);
+    }
+    if (target === room) return;
+    const tau = target < room ? ROOM_IN : ROOM_OUT;
+    room = target;
+    for (const param of master.duck) smooth(param, target, now, tau);
+  };
 
   const ensemble = (): Ensemble => {
     const finale = crossed || scene === 'finale';
@@ -185,14 +218,27 @@ export function createAudioEngine(ctx: BaseAudioContext, destination: AudioNode 
       follow(flightTone.frequency, 900 * 20 ** (1 - dive), now, 0.4);
       ambience.update(frame, now);
       bed.setAwaken(frame.awaken, now);
+      listener = frame.listener;
+      creature.follow(frame.ray, listener, now, { score: music?.score ?? FALLBACK, chord });
+      applyRoom(now);
+      wonders.pace(frame.pace, now);
+      follow(master.foleyTone.frequency, OPEN * 0.035 ** clamp01((1 - frame.pace) / (1 - SLOWEST)), now, 0.12);
     },
     cue(cue) {
       const now = ctx.currentTime;
       const score = music?.score ?? FALLBACK;
+      if (cue.kind === 'ray') {
+        makeRoom(creature.play(cue.moment, cue.at, cue.amount, now + 0.01, listener, { score, chord }), ROOM[cue.moment]);
+        return;
+      }
       let arrival = now;
       if (cue.kind === 'relay') {
         arrival = now + RELAY_ARRIVAL;
         realign(now, arrival, false);
+        const window = wonders.relay(cue.index, cue.at, now + 0.01, listener, score);
+        if (window) makeRoom(window, ROOM_ASTROLABE);
+      } else if (cue.kind === 'gate-open') {
+        wonders.gate(cue.at, now + 0.01, listener, score);
       } else if (cue.kind === 'gate-cross') {
         crossed = true;
         arrival = now + CROSSING_ARRIVAL;
@@ -202,6 +248,10 @@ export function createAudioEngine(ctx: BaseAudioContext, destination: AudioNode 
     },
     setVolume(volume) {
       smooth(master.volume.gain, clamp01(volume), ctx.currentTime, 0.05);
+    },
+    setLean(lean) {
+      creature.lean = lean;
+      wonders.lean = lean;
     },
     pump() {
       scheduler.pump(ctx.currentTime);

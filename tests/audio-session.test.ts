@@ -26,11 +26,19 @@ function session(minutes: number, onSample: (t: number, live: number) => void) {
   const engine = createAudioEngine(ctx as unknown as BaseAudioContext, ctx.destination as unknown as AudioNode);
   engine.setScore(SCORE);
   const step = 0.05;
+  const ray = (moment: 'stir' | 'breach' | 'splash' | 'call', x: number, z: number, amount = 1): AudioCue => ({ kind: 'ray', moment, at: { x, y: 0, z }, amount });
   const cues: [number, AudioCue][] = [
-    [120, { kind: 'relay', index: 0 }],
-    [240, { kind: 'relay', index: 1 }],
-    [360, { kind: 'relay', index: 2 }],
-    [366, { kind: 'gate-open' }],
+    [120, { kind: 'relay', index: 0, at: { x: 0, y: 135, z: -470 } }],
+    [120, ray('stir', 60, -250, 0.6)],
+    [125.8, ray('breach', -40, -110)],
+    [130.1, ray('splash', -50, -170)],
+    [160, ray('call', 30, -30)],
+    [175, ray('breach', 25, -40, 0.7)],
+    [177.3, ray('splash', 30, -70, 0.75)],
+    [240, { kind: 'relay', index: 1, at: { x: 250, y: 120, z: -300 } }],
+    [360, { kind: 'relay', index: 2, at: { x: -120, y: 130, z: -60 } }],
+    [366, { kind: 'gate-open', at: { x: 0, y: 56, z: -760 } }],
+    [366, ray('call', 90, -900)],
     [470, { kind: 'gate-cross' }],
   ];
   let awake = 0;
@@ -50,6 +58,9 @@ function session(minutes: number, onSample: (t: number, live: number) => void) {
       current: lap < 6 ? 0.7 : 0,
       awaken: awake / 3,
       relayNear: lap < 10 ? 0.6 : 0,
+      listener: { x: 0, y: 2, z: 0, yaw: t / 9 },
+      pace: Math.abs(t - 470) < 0.6 ? 0.4 : 1,
+      ray: t > 125 ? { x: 30 * Math.sin(t / 5), y: -0.6, z: -40 } : null,
     };
     for (const [at, cue] of cues) if (Math.abs(at - t) < step / 2) {
       engine.cue(cue);

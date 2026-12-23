@@ -5,11 +5,14 @@
 //     --out tmp/listen/now   folder for everything written (keep it under tmp/)
 //     --groups               also render music-only and foley-only passes, to measure masking
 //     --rate 48000           sample rate
-//     --until 372            stop the journey early, for quick iterations on its first segments
+//     --until 402            stop the journey early, for quick iterations on its first segments
+//     --from 0               start it late, from a cold engine, for quick iterations on its later segments
 //
-// The journey: title, skim, soar, dive, pulse, each relay waking, all awake, gate, crossing, epilogue.
+// The journey: title, skim, soar, dive, pulse, the first relay with the tide ray waking and the astrolabe rising,
+// the ride beside the ray, the other relays, all awake, gate, crossing, the flight home.
 // Outputs per segment: <seg>.wav, <seg>-spectrum.png, <seg>-wave.png, <seg>-loudness.png, plus journey.wav,
-// reverb-ir.wav and report.md / report.json with loudness, true peak, DC, band balance, stereo and clicks.
+// ray-gallery.wav (the ray alone), reverb-ir.wav and report.md / report.json with loudness, true peak, DC, band
+// balance, stereo and clicks.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +25,8 @@ const { values } = parseArgs({
     out: { type: 'string', default: 'tmp/listen/now' },
     groups: { type: 'boolean', default: false },
     rate: { type: 'string', default: '48000' },
-    until: { type: 'string', default: '372' },
+    until: { type: 'string', default: '402' },
+    from: { type: 'string', default: '0' },
   },
 });
 const out = path.resolve(values.out);
@@ -31,10 +35,11 @@ fs.mkdirSync(out, { recursive: true });
 const rate = Number(values.rate);
 
 // ---------------------------------------------------------------- the journey
-// Keyframes are linearly interpolated; `scene` holds until the next keyframe that names one.
+// Keyframes are linearly interpolated; `scene` holds until the next keyframe that names one. The listener stands at
+// the origin facing -Z throughout, so a cue's `at` is where it is heard from: x to the right, z negative ahead.
 const K = (t, f) => ({ t, ...f });
 const keys = [
-  K(0, { scene: 'title', speed: 0, altitude: 0, skim: 1, unfurl: 0, turn: 0, lift: 0, current: 0, relayNear: 0 }),
+  K(0, { scene: 'title', speed: 0, altitude: 0, skim: 1, unfurl: 0, turn: 0, lift: 0, current: 0, relayNear: 0, pace: 1 }),
   K(44, { scene: 'title', speed: 0 }),
   K(45, { scene: 'play', speed: 2 }),
   K(52, { speed: 22, turn: 0 }),
@@ -56,23 +61,41 @@ const keys = [
   K(150, { speed: 4, relayNear: 0.9 }),
   K(152, { speed: 3, relayNear: 0 }),
   K(170, { speed: 18 }),
-  K(175, { speed: 4, relayNear: 0.8 }),
-  K(177, { relayNear: 0 }),
-  K(195, { speed: 20 }),
-  K(200, { speed: 4, relayNear: 0.8 }),
-  K(202, { relayNear: 0 }),
-  K(225, { speed: 36, turn: 0.3 }),
-  K(240, { speed: 44, skim: 1, altitude: 0, turn: 0, unfurl: 0 }),
-  K(242, { skim: 0, altitude: 10, unfurl: 1 }),
-  K(255, { altitude: 50, lift: 0.7 }),
-  K(270, { altitude: 30, lift: 0 }),
-  K(282, { altitude: 0, skim: 1, unfurl: 0, speed: 30 }),
-  K(290, { speed: 20 }),
-  K(300, { speed: 26 }),
-  K(310, { speed: 10, scene: 'play' }),
-  K(312, { scene: 'finale', speed: 8 }),
-  K(372, { scene: 'finale', speed: 2 }),
+  // The ride: the crossing current carries the skiff with the tide ray beside it.
+  K(178, { speed: 26, current: 0.7 }),
+  K(198, { speed: 28, current: 0.7 }),
+  K(203, { speed: 10, current: 0 }),
+  K(205, { speed: 4, relayNear: 0.8 }),
+  K(207, { relayNear: 0 }),
+  K(225, { speed: 20 }),
+  K(230, { speed: 4, relayNear: 0.8 }),
+  K(232, { relayNear: 0 }),
+  K(255, { speed: 36, turn: 0.3 }),
+  K(270, { speed: 44, skim: 1, altitude: 0, turn: 0, unfurl: 0 }),
+  K(272, { skim: 0, altitude: 10, unfurl: 1 }),
+  K(285, { altitude: 50, lift: 0.7 }),
+  K(300, { altitude: 30, lift: 0 }),
+  K(312, { altitude: 0, skim: 1, unfurl: 0, speed: 30 }),
+  K(320, { speed: 20 }),
+  K(330, { speed: 26 }),
+  // The crossing: a breath of slow motion either side of the instant the skiff passes the film.
+  K(331.4, { speed: 24, pace: 1 }),
+  K(331.9, { pace: 0.4 }),
+  K(332.5, { pace: 0.4 }),
+  K(333.4, { pace: 1 }),
+  // The flight home: a climb out beyond the gate, an easy cruise, a long glide in and a landing on the water.
+  K(334, { speed: 26, skim: 1 }),
+  K(336, { speed: 32, skim: 0, altitude: 10, unfurl: 1 }),
+  K(342, { scene: 'finale', altitude: 30, speed: 38 }),
+  K(350, { altitude: 42, speed: 40, turn: 0.25 }),
+  K(380, { altitude: 36, speed: 38, turn: 0 }),
+  K(391.9, { altitude: 4, speed: 26, skim: 0, unfurl: 1 }),
+  K(392, { altitude: 0, skim: 1, unfurl: 0.3 }),
+  K(395, { speed: 14, unfurl: 0 }),
+  K(402, { scene: 'finale', speed: 3 }),
 ];
+const at = (x, y, z) => ({ x, y, z });
+const ray = (moment, where, amount) => ({ kind: 'ray', moment, at: where, amount });
 const cues = [
   [90, { kind: 'launch', amount: 0.8 }],
   [128, { kind: 'splash', amount: 0.95 }],
@@ -81,18 +104,32 @@ const cues = [
   [143, { kind: 'pulse' }],
   [144.5, { kind: 'conduit', index: 1 }],
   [151, { kind: 'pulse' }],
-  [151.4, { kind: 'relay', index: 0 }],
-  [176, { kind: 'pulse' }],
-  [176.4, { kind: 'relay', index: 1 }],
-  [201, { kind: 'pulse' }],
-  [201.4, { kind: 'relay', index: 2 }],
-  [207.4, { kind: 'gate-open' }],
-  [242, { kind: 'launch', amount: 0.6 }],
-  [282, { kind: 'splash', amount: 0.4 }],
-  [300, { kind: 'echo' }],
-  [302, { kind: 'gate-cross' }],
+  // The first relay: the astrolabe rises 470 m ahead, and the ray wakes in its den off to the right and leaps across.
+  [151.4, { kind: 'relay', index: 0, at: at(0, 135, -470) }],
+  [151.4, ray('stir', at(70, -4, -240), 0.6)],
+  [157.2, ray('breach', at(-40, 0, -100), 1)],
+  [161.5, ray('splash', at(-62, 0, -160), 1)],
+  // The ride: it greets the skiff from its station ahead and to the right, then makes its one long leap.
+  [180, ray('call', at(24, -0.6, -34), 1)],
+  [190, ray('breach', at(20, 0, -42), 0.7)],
+  [192.3, ray('splash', at(26, 0, -74), 0.75)],
+  [206, { kind: 'pulse' }],
+  [206.4, { kind: 'relay', index: 1, at: at(-220, 120, -180) }],
+  [231, { kind: 'pulse' }],
+  [231.4, { kind: 'relay', index: 2, at: at(-120, 128, -620) }],
+  // The gate opens 1.3 km ahead, and far beyond it the ray calls as it climbs into the sky.
+  [237.4, { kind: 'gate-open', at: at(0, 56, -1320) }],
+  [237.4, ray('call', at(110, 20, -1180), 1)],
+  [272, { kind: 'launch', amount: 0.6 }],
+  [312, { kind: 'splash', amount: 0.4 }],
+  [330, { kind: 'echo' }],
+  [332, { kind: 'gate-cross' }],
+  [335.5, { kind: 'launch', amount: 0.5 }],
+  [392, { kind: 'splash', amount: 0.35 }],
 ];
-const wakes = [151.4, 176.4, 201.4];
+// Where the ray's back is once it has woken: it rides ahead and to the right through the crossing.
+const rayPath = [K(161.5, at(-62, -0.6, -160)), K(176, at(30, -0.6, -40)), K(204, at(22, -0.6, -36)), K(206, at(60, -0.6, -120)), K(237.4, at(110, -0.6, -1180))];
+const wakes = [151.4, 206.4, 231.4];
 const allSegments = [
   ['title', 0, 45],
   ['skim', 45, 90],
@@ -100,20 +137,41 @@ const allSegments = [
   ['dive', 120, 135],
   ['pulse', 135, 151],
   ['relay-0', 151, 176],
-  ['relay-1', 176, 201],
-  ['relay-2', 201, 226],
-  ['all-awake', 226, 290],
-  ['gate-crossing', 290, 312],
-  ['epilogue', 312, 372],
+  ['ride', 176, 206],
+  ['relay-1', 206, 231],
+  ['relay-2', 231, 256],
+  ['all-awake', 256, 320],
+  ['gate-crossing', 320, 342],
+  ['epilogue', 342, 402],
 ];
-const duration = Math.min(372, Number(values.until));
-const segments = allSegments.filter(([, , to]) => to <= duration);
+const END = 402;
+const duration = Math.min(END, Number(values.until));
+const from = Math.max(0, Math.min(duration - 1, Number(values.from)));
+const segments = allSegments.filter(([, start, to]) => start >= from && to <= duration);
+
+// The ray alone, no score, no world: its moments at the distances and bearings the realm puts them, and four calls
+// from four places, so no two can be compared at the same spot. Each row: seconds, cue.
+const gallery = [
+  [0.5, ray('stir', at(70, -4, -240), 0.6)],
+  [6, ray('breach', at(-40, 0, -100), 1)],
+  [10.3, ray('splash', at(-62, 0, -160), 1)],
+  [19, ray('breach', at(20, 0, -42), 0.7)],
+  [21.3, ray('splash', at(26, 0, -74), 0.75)],
+  [30, ray('call', at(24, -0.6, -34), 1)],
+  [44, ray('call', at(-90, -0.6, -60), 1)],
+  [58, ray('call', at(160, -0.6, 220), 1)],
+  [72, ray('call', at(110, 20, -1180), 1)],
+];
+const GALLERY_SECONDS = 86;
 
 // ---------------------------------------------------------------- render in the browser
-async function render(page, trims) {
+/** Plays `plan` from its `from` second to its `duration` second through a fresh engine. */
+async function render(page, plan) {
   const started = Date.now();
   const result = await page.evaluate(
-    async ({ keys, cues, wakes, duration, rate, trims }) => {
+    async ({ plan, rate }) => {
+      const { keys, cues, wakes, rayPath, from, trims } = plan;
+      const duration = plan.duration - from;
       const created = { count: 0 };
       for (const name of ['GainNode', 'BiquadFilterNode', 'OscillatorNode', 'AudioBufferSourceNode', 'StereoPannerNode', 'ConstantSourceNode', 'DelayNode', 'ConvolverNode', 'WaveShaperNode', 'DynamicsCompressorNode']) {
         const Base = window[`__base${name}`] ?? window[name];
@@ -125,7 +183,7 @@ async function render(page, trims) {
       const engine = createAudioEngine(ctx, ctx.destination, trims ?? undefined);
       engine.setScore({ tonic: 73.42, mode: [0, 2, 4, 6, 7, 9, 11], chords: [[0, 2, 4, 8], [1, 4, 6, 8], [5, 7, 9, 11], [3, 5, 7, 9]], chordSeconds: 12, tempo: 63 });
       engine.setVolume(1);
-      const fields = ['speed', 'altitude', 'skim', 'unfurl', 'turn', 'lift', 'current', 'relayNear'];
+      const fields = ['speed', 'altitude', 'skim', 'unfurl', 'turn', 'lift', 'current', 'relayNear', 'pace'];
       // Every keyframe carries forward what it does not name; fields ramp between neighbouring keyframes.
       const filled = [];
       for (const k of keys) filled.push({ ...(filled.at(-1) ?? {}), ...k });
@@ -135,18 +193,28 @@ async function render(page, trims) {
         const a = filled[i];
         const b = filled[Math.min(filled.length - 1, i + 1)];
         const k = b.t > a.t ? Math.min(1, (t - a.t) / (b.t - a.t)) : 0;
-        const frame = { dt: 0.05, scene: a.scene };
+        const frame = { dt: 0.05, scene: a.scene, listener: { x: 0, y: 2, z: 0, yaw: 0 } };
         for (const f of fields) frame[f] = a[f] + (b[f] - a[f]) * k;
         return frame;
       };
-      let awaken = 0;
-      let nextCue = 0;
+      const rayAt = (t) => {
+        if (!rayPath.length || t < rayPath[0].t || t > rayPath.at(-1).t) return null;
+        let i = 0;
+        while (i < rayPath.length - 2 && rayPath[i + 1].t <= t) i++;
+        const [a, b] = [rayPath[i], rayPath[i + 1] ?? rayPath[i]];
+        const k = b.t > a.t ? Math.min(1, (t - a.t) / (b.t - a.t)) : 0;
+        return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
+      };
       const step = 0.05;
-      const tick = (t) => {
+      let awaken = wakes.filter((w) => w <= from).length / Math.max(1, wakes.length);
+      let nextCue = cues.findIndex(([when]) => when >= from);
+      if (nextCue < 0) nextCue = cues.length;
+      const tick = (local) => {
+        const t = from + local;
         const awake = wakes.filter((w) => w <= t).length;
         engine.setStems(wakes.map((w) => (w <= t ? 1 : 0)));
-        awaken += (awake / wakes.length - awaken) * (1 - Math.exp(-0.42 * step));
-        engine.update({ ...at(t), awaken });
+        if (wakes.length) awaken += (awake / wakes.length - awaken) * (1 - Math.exp(-0.42 * step));
+        engine.update({ ...at(t), awaken, ray: rayAt(t) });
         while (nextCue < cues.length && cues[nextCue][0] <= t) engine.cue(cues[nextCue++][1]);
         engine.pump();
       };
@@ -180,13 +248,24 @@ async function render(page, trims) {
       }
       return { renderMs, nodes: created.count };
     },
-    { keys, cues, wakes, duration, rate, trims },
+    { plan, rate },
   );
   return { ...result, wallMs: Date.now() - started };
 }
 
+const journeyPlan = (trims) => ({ keys, cues, wakes, rayPath, from, duration, trims });
+const galleryPlan = {
+  keys: [K(0, { scene: 'play', speed: 0, altitude: 0, skim: 1, unfurl: 0, turn: 0, lift: 0, current: 0, relayNear: 0, pace: 1 })],
+  cues: gallery,
+  wakes: [],
+  rayPath: [],
+  from: 0,
+  duration: GALLERY_SECONDS,
+  trims: { music: 0, foley: 0, cues: 1 },
+};
+
 /** The same suspend-and-resume schedule with no engine: what the bench itself costs, to subtract. */
-async function renderBaseline(page) {
+async function renderBaseline(page, duration) {
   return page.evaluate(
     async ({ duration, rate }) => {
       const ctx = new OfflineAudioContext(2, Math.round(duration * rate), rate);
@@ -396,16 +475,22 @@ try {
   const passes = [['mix', null]];
   if (values.groups) passes.push(['music', { music: 1, foley: 0, cues: 0 }], ['foley', { music: 0, foley: 1, cues: 0 }]);
   const audio = {};
+  const length = duration - from;
   for (const [name, trims] of passes) {
     chunks = [];
-    const stats = await render(page, trims);
+    const stats = await render(page, journeyPlan(trims));
     audio[name] = Buffer.concat(chunks);
-    const baselineMs = await renderBaseline(page);
+    const baselineMs = await renderBaseline(page, length);
     // Offline rendering runs the audio graph on one thread as fast as it can: its time over the audio's length is the load.
-    const load = (stats.renderMs - baselineMs) / (duration * 1000);
-    report.renders[name] = { ...stats, baselineMs: Math.round(baselineMs), load: +(100 * load).toFixed(1), nodesPerMinute: Math.round(stats.nodes / (duration / 60)) };
+    const load = (stats.renderMs - baselineMs) / (length * 1000);
+    report.renders[name] = { ...stats, baselineMs: Math.round(baselineMs), load: +(100 * load).toFixed(1), nodesPerMinute: Math.round(stats.nodes / (length / 60)) };
     console.log(name, JSON.stringify(report.renders[name]));
   }
+  chunks = [];
+  await render(page, galleryPlan);
+  const galleryPcm = Buffer.concat(chunks);
+  wav(path.join(out, 'ray-gallery.wav'), galleryPcm);
+  report.gallery = { ...pictures(path.join(out, 'ray-gallery.wav'), 'ray-gallery'), ...analyse(galleryPcm, 0) };
 
   wav(path.join(out, 'journey.wav'), audio.mix);
   for (const name of ['music', 'foley']) {
@@ -418,16 +503,16 @@ try {
   wav(path.join(out, 'reverb-ir.wav'), ir);
   pictures(path.join(out, 'reverb-ir.wav'), 'reverb-ir');
 
-  const slice = (buffer, from, to) => buffer.subarray(Math.round(from * rate) * 4, Math.round(to * rate) * 4);
-  for (const [label, from, to] of segments) {
-    const pcm = slice(audio.mix, from, to);
+  const slice = (buffer, start, end) => buffer.subarray(Math.round((start - from) * rate) * 4, Math.round((end - from) * rate) * 4);
+  for (const [label, start, end] of segments) {
+    const pcm = slice(audio.mix, start, end);
     const file = path.join(out, `${label}.wav`);
     wav(file, pcm);
-    const row = { label, from, to, ...pictures(file, label), ...analyse(pcm, from) };
+    const row = { label, from: start, to: end, ...pictures(file, label), ...analyse(pcm, start) };
     if (audio.music) {
       const level = (buffer) => {
         let e = 0;
-        const part = slice(buffer, from, to);
+        const part = slice(buffer, start, end);
         for (let i = 0; i < part.length; i += 2) e += (part.readInt16LE(i) / 32768) ** 2;
         return e / (part.length / 2);
       };
@@ -443,7 +528,8 @@ try {
 const lines = [
   `# Listening bench: ${path.basename(out)}`,
   '',
-  `Journey: ${report.journey.lufs} LUFS integrated, ${report.journey.truePeak} dBTP, LRA ${report.journey.lra} LU.`,
+  `Journey${from ? ` from ${from} s` : ''}: ${report.journey.lufs} LUFS integrated, ${report.journey.truePeak} dBTP, LRA ${report.journey.lra} LU.`,
+  `Ray gallery (the ray alone): ${report.gallery.lufs} LUFS integrated, ${report.gallery.truePeak} dBTP, clicks: ${report.gallery.clicks.length ? report.gallery.clicks.join(', ') : 'none'}.`,
   ...Object.entries(report.renders).map(([k, r]) => `Render ${k}: audio thread load ${r.load}% of one core (offline, bench overhead subtracted), ${r.nodesPerMinute} nodes created per minute.`),
   '',
   `| segment | LUFS-I | dBTP | LRA | DC | corr | mono dB | sub | low | mud | mid | ring | air | music/foley dB | clicks |`,

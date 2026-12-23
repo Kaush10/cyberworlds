@@ -1,6 +1,7 @@
 import type { AudioCue, RealmScore } from './contract';
 import { chordLadder, createRng, degreeHz, initialVoicing, pitchClass, voiceLead } from './theory';
-import { bowed, createChannel, createVowelBank, drum, glass, glassBow, noiseSweep, struck, thump, transient, type Rig } from './voices';
+import { bowed, createChannel, createVowelBank, drum, glass, glassBow, noiseSweep, struck, thump, type Rig } from './voices';
+import { drop } from './water';
 
 export interface CueHarmony {
   score: RealmScore;
@@ -9,8 +10,11 @@ export interface CueHarmony {
   arrival: number;
 }
 
+/** The score's own cues. The tide ray speaks through creature.ts. */
+export type ScoreCue = Exclude<AudioCue, { kind: 'ray' }>;
+
 export interface Cues {
-  play(cue: AudioCue, time: number, harmony: CueHarmony): void;
+  play(cue: ScoreCue, time: number, harmony: CueHarmony): void;
 }
 
 /** Seconds from a relay's waking to its petals standing open; the moment is composed to land there. */
@@ -48,7 +52,7 @@ export function createCues(rig: Rig, out: AudioNode): Cues {
           const a = clamp01(cue.amount);
           noiseSweep(rig, near, t, { type: 'bandpass', from: 1700, to: 650, q: 0.8, attack: 0.02, hold: 0.25, release: 0.5, gain: 0.05 + 0.07 * a });
           noiseSweep(rig, near, t + 0.1, { type: 'bandpass', from: 280, to: 1100, q: 0.9, attack: 0.6, hold: 0.2, release: 0.9, gain: 0.04 + 0.06 * a, pan: 0.2 });
-          for (let i = 0; i < 4; i++) droplet(rig, near, t + 0.25 + i * 0.17 + (i % 2) * 0.05, 600 + ((i * 331) % 500), 0.02, (i % 2) * 0.8 - 0.4);
+          for (let i = 0; i < 4; i++) drop(rig, near, t + 0.25 + i * 0.17 + (i % 2) * 0.05, 600 + ((i * 331) % 500), 0.02, (i % 2) * 0.8 - 0.4);
           break;
         }
         case 'conduit': {
@@ -104,7 +108,6 @@ export function createCues(rig: Rig, out: AudioNode): Cues {
         if (index === 0) {
           // A harp glissando, every string of the mode, rushing up into the downbeat.
           for (let d = 10, k = 0; d <= 27; d++, k++) struck(rig, near, a - 1.5 + 1.5 * Math.sqrt(k / 17), 'pluck', hz(d), 0.07 + k * 0.004, (d - 18) * 0.06);
-          groan(rig, hall, t0 + 0.4, 13.5, score.tonic);
         } else if (index === 1) {
           chordLadder(score.chords[0]!, n, 21, 30).forEach((d, i) => glassBow(rig, hall, a - 2.2 + i * 0.3, hz(d), 0.022, 3.5, (i % 2) * 0.8 - 0.4));
           grind(rig, hall, t0 + 0.6, 5, 0.6, score.tonic);
@@ -157,66 +160,8 @@ function splash(rig: Rig, out: AudioNode, t: number, a: number): void {
   const rng = createRng(Math.round(t * 1000));
   const drops = 3 + Math.round(9 * a);
   for (let i = 0; i < drops; i++) {
-    droplet(rig, out, t + 0.15 + rng() ** 1.6 * (0.6 + 0.8 * a), 480 + rng() * 800, (0.012 + 0.02 * a) * (1 - i / (drops * 1.4)), rng() * 1.4 - 0.7);
+    drop(rig, out, t + 0.15 + rng() ** 1.6 * (0.6 + 0.8 * a), 480 + rng() * 800, (0.012 + 0.02 * a) * (1 - i / (drops * 1.4)), rng() * 1.4 - 0.7);
   }
-}
-
-/** A water drop: a short sine whose pitch leaps up as the bubble collapses. */
-function droplet(rig: Rig, out: AudioNode, t: number, hz: number, vel: number, pan: number): void {
-  const { ctx } = rig;
-  const osc = new OscillatorNode(ctx, { frequency: hz });
-  osc.frequency.setValueAtTime(hz, t);
-  osc.frequency.exponentialRampToValueAtTime(hz * 1.8, t + 0.07);
-  const amp = new GainNode(ctx, { gain: 0 });
-  amp.gain.setValueAtTime(0, t);
-  amp.gain.linearRampToValueAtTime(vel, t + 0.004);
-  amp.gain.setTargetAtTime(0, t + 0.004, 0.025);
-  const p = new StereoPannerNode(ctx, { pan });
-  osc.connect(amp).connect(p).connect(out);
-  osc.start(t);
-  osc.stop(t + 0.3);
-  osc.onended = () => [osc, amp, p].forEach((node) => node.disconnect());
-}
-
-/**
- * The sunken astrolabe groaning up out of the sea: bronze bearings sticking and slipping (a slow, wandering
- * pulse train ringing a handful of metal body modes), a low strain beneath, water pouring off its rings as they
- * clear the surface, and two gears catching on the way up.
- */
-function groan(rig: Rig, out: AudioNode, t: number, seconds: number, tonic: number): void {
-  const { ctx } = rig;
-  const rng = createRng(Math.round(t * 977));
-  const end = t + seconds;
-  const level = new GainNode(ctx, { gain: 0 });
-  level.gain.setValueAtTime(0, t);
-  level.gain.setTargetAtTime(1, t, 1.2);
-  level.gain.setTargetAtTime(0, end - 3, 1);
-  const sink = transient(rig, out, end + 2, [level]);
-  level.connect(sink);
-
-  const stick = new OscillatorNode(ctx, { type: 'sawtooth', frequency: 11 });
-  const wander = new Float32Array(24).map(() => 6 + rng() * 10);
-  stick.frequency.setValueCurveAtTime(wander, t, seconds);
-  const bank = [150, 330, 565, 910].map((f, i) => {
-    const filter = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: f, Q: 9 });
-    const g = new GainNode(ctx, { gain: [0.5, 0.35, 0.22, 0.1][i]! });
-    stick.connect(filter).connect(g).connect(level);
-    return [filter, g];
-  });
-  const strain = new OscillatorNode(ctx, { type: 'triangle', frequency: 66 });
-  strain.frequency.setTargetAtTime(57, t, seconds / 2);
-  const strainGain = new GainNode(ctx, { gain: 0.04 });
-  strain.connect(strainGain).connect(level);
-  [stick, strain].forEach((osc) => {
-    osc.start(t);
-    osc.stop(end + 1);
-  });
-  stick.onended = () => [stick, strain, strainGain, ...bank.flat()].forEach((node) => node.disconnect());
-
-  noiseSweep(rig, out, t + 2.5, { type: 'bandpass', from: 700, to: 1300, q: 0.6, attack: 4, hold: 2.5, release: 4, gain: 0.05, pan: 0.15 });
-  // The gears ring on the fifth and the sixth of the realm, so even the machinery is in key.
-  struck(rig, out, t + 3.6, 'bell', tonic * 1.5, 0.1, -0.3);
-  struck(rig, out, t + 8.4, 'bell', tonic * 2 ** (9 / 12), 0.09, 0.25);
 }
 
 /** Stone and bronze settling as a structure wakes: a slow grinding rumble and one deep knock at the end. */
