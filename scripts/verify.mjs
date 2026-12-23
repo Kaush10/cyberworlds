@@ -66,6 +66,8 @@ const arrival = () =>
     const frame = await measureFrame(page, 'title');
     // The dormant title is all pale mist, so its spread is low. An empty canvas has none.
     check('title: the frame is a real picture', frame.spread > 0.025 && frame.colours > 60, `spread ${frame.spread.toFixed(3)}, ${frame.colours} colours`);
+    const moving = await read(page);
+    check('title: the sea is moving as the veil lifts', moving.time > 0, `${moving.time.toFixed(2)} s of the world have passed`);
     // A light set that changes between passes sends every lit material back through program selection each frame.
     const churn = await page.evaluate(async () => {
       const { renderer, scene } = window.__cyberworlds.app.stage;

@@ -103,8 +103,11 @@ export class App {
 
   async start(): Promise<void> {
     await this.raise();
-    this.last = performance.now();
-    requestAnimationFrame(this.tick);
+    // Frame times are stamped when a frame begins, which after a long load can be seconds before now.
+    requestAnimationFrame((now) => {
+      this.last = now;
+      this.tick(now);
+    });
   }
 
   /**

@@ -6,7 +6,7 @@ const DEPTH = 14;
 const PLAYABLE = 1450;
 /** Beyond this the sea is open and empty, and the camera's far plane is near. */
 const HORIZON = 8600;
-/** Quadtree level of a tile: 128 m squares, each culled on its own. Cells coarser than this are tiles by themselves. */
+/** Quadtree level of a tile: 256 m squares, each culled on its own. Cells coarser than this are tiles by themselves. */
 const TILE_LEVEL = 6;
 
 /**

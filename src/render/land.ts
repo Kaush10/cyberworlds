@@ -18,22 +18,23 @@ const SHADOWLESS_DEPTH = 3;
 const UNREFLECTED_DEPTH = 1.5;
 
 /**
- * Starts triangulating a realm's landscape in a worker, so loading stays responsive while it runs. Detail is the
- * quality profile's density: lighter profiles get a coarser mesh.
+ * Starts triangulating a realm's landscape in a worker, so loading stays responsive while it runs. Answers with its
+ * tiles. Detail is the quality profile's density: lighter profiles get a coarser mesh.
  */
-export function buildLand(realmId: string, detail: number): Promise<LandTiles> {
+export async function buildLand(realmId: string, detail: number): Promise<Entry[]> {
   const worker = new LandWorker();
-  return new Promise<LandTiles>((resolve, reject) => {
+  const tiles = await new Promise<LandTiles>((resolve, reject) => {
     worker.onmessage = ({ data }: MessageEvent<LandTiles>) => resolve(data);
     worker.onerror = (event) => reject(new Error(`The landscape could not be built: ${event.message}`));
     worker.postMessage({ id: realmId, detail });
   }).finally(() => worker.terminate());
+  return tileEntries(tiles);
 }
 
 /** The seabed, islets and mainland, and what grows on them. */
-export function createLand(ctx: RenderContext, _surfaces: Surfaces, flora: Model, tiles: LandTiles): Piece {
+export function createLand(ctx: RenderContext, _surfaces: Surfaces, flora: Model, tiles: readonly Entry[]): Piece {
   const material = landMaterial(ctx);
-  const land = new Batch(ctx, material, tileEntries(tiles));
+  const land = new Batch(ctx, material, tiles);
   land.castShadow = true;
   land.receiveShadow = true;
   land.userData.piece = 'land:terrain';
