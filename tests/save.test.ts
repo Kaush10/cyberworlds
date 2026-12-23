@@ -33,6 +33,11 @@ describe('save slot', () => {
     (text) => expect(parseSave(text)).toBeNull(),
   );
 
+  it('keeps the game running when the slot is full', () => {
+    const full = { ...slot(), setItem: () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); } };
+    expect(() => writeSave(full, save)).not.toThrow();
+  });
+
   it('repairs settings it does not recognise without losing the journey', () => {
     const parsed = parseSave(JSON.stringify({ ...save, settings: { quality: 'ultra', volume: 9 } }));
     expect(parsed?.progress).toEqual(save.progress);

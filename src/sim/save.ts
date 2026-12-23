@@ -56,5 +56,10 @@ export function parseSave(text: string | null): Save | null {
 export type SaveSlot = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 export const readSave = (slot: SaveSlot): Save | null => parseSave(slot.getItem(KEY));
-export const writeSave = (slot: SaveSlot, save: Save): void => slot.setItem(KEY, JSON.stringify(save));
+/** A full or revoked slot costs the player this save, never the frame that tried to write it. */
+export function writeSave(slot: SaveSlot, save: Save): void {
+  try {
+    slot.setItem(KEY, JSON.stringify(save));
+  } catch {}
+}
 export const clearSave = (slot: SaveSlot): void => slot.removeItem(KEY);

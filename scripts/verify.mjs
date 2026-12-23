@@ -66,6 +66,17 @@ const arrival = () =>
     const frame = await measureFrame(page, 'title');
     // The dormant title is all pale mist, so its spread is low. An empty canvas has none.
     check('title: the frame is a real picture', frame.spread > 0.025 && frame.colours > 60, `spread ${frame.spread.toFixed(3)}, ${frame.colours} colours`);
+    // A light set that changes between passes sends every lit material back through program selection each frame.
+    const churn = await page.evaluate(async () => {
+      const { renderer, scene } = window.__cyberworlds.app.stage;
+      let lit = null;
+      scene.traverse((o) => (lit ??= o.material?.isMeshStandardMaterial ? o.material : null));
+      const version = () => renderer.properties.get(lit).lightsStateVersion;
+      const before = version();
+      for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+      return version() - before;
+    });
+    check('render: lit materials keep their programs from frame to frame', churn === 0, `light set changed ${churn} times in 10 frames`);
 
     await page.getByRole('button', { name: /begin journey/i }).click();
     await page.waitForFunction(() => window.__cyberworlds.read().phase === 'playing', null, { timeout: 8000 });
@@ -152,7 +163,9 @@ const ascent = () =>
     await page.waitForTimeout(500);
     await page.reload();
     await ready(page);
-    check('save: the finished realm survives a reload', (await read(page)).gate === 'crossed');
+    const resumed = await read(page);
+    check('save: the finished realm survives a reload', resumed.gate === 'crossed');
+    check('save: a journey saved in the air resumes on the water, where the title can see it', resumed.craft.height < 3, `${resumed.craft.height.toFixed(1)} m up`);
   });
 
 const panels = () =>
@@ -171,9 +184,11 @@ const panels = () =>
     await page.waitForTimeout(300);
     const orbit = await rig();
     check('photo mode: the world holds still while the camera orbits', orbit.time === before.time && Math.abs(orbit.yaw - before.yaw) > 0.3);
-    const download = page.waitForEvent('download', { timeout: 6000 });
-    await page.getByRole('button', { name: /capture|shutter|photograph/i }).click();
-    const file = await (await download).path();
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 6000 }),
+      page.getByRole('button', { name: /capture|shutter|photograph/i }).click({ timeout: 6000 }),
+    ]);
+    const file = await download.path();
     check('photo mode: saves a real PNG', (await stat(file)).size > 80000, `${((await stat(file)).size / 1024).toFixed(0)} KiB`);
     await page.keyboard.press('KeyP');
     check('photo mode: closes', (await panel()) === 'none');

@@ -1,6 +1,7 @@
 import { AnimationMixer, type AnimationAction, Group, Mesh, type Object3D, type Material } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { RELAY_MODEL } from '../realms/relay';
+import type { Gate } from '../sim/flow';
 import { clamp, smoothstep } from '../sim/math';
 import type { Placement } from '../sim/solids';
 import type { Model } from './assets';
@@ -72,8 +73,10 @@ export function createMonuments(ctx: RenderContext, surfaces: Surfaces, models: 
   };
 
   const { world } = ctx.game;
+  // The realm is whole once the world begins to open its gate, after the last relay has bloomed, not as it starts to.
+  const awake = (gate: Gate) => (gate === 'all' ? world.gate !== 'sealed' : world.isOpen(gate));
   for (const s of ctx.realm.structures) {
-    raise(s.model, s.at, () => (s.wakes === 'always' || world.isOpen(s.wakes) ? 1 : 0), {
+    raise(s.model, s.at, () => (awake(s.wakes) ? 1 : 0), {
       ...(s.node && { node: s.node }),
       ...(s.clip && { clip: s.clip }),
       ...(s.clipSeconds && { seconds: s.clipSeconds }),

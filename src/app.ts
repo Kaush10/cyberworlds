@@ -36,6 +36,8 @@ export class App {
   panel: Panel = 'none';
   settings: Settings;
   private stage: Stage | null = null;
+  private building: Promise<void> | null = null;
+  private stale = false;
   private readonly slot = openSlot();
   private readonly audio = createAudioDirector();
   private readonly input;
@@ -50,7 +52,11 @@ export class App {
   private last = 0;
   private world: RealmDefinition;
   private readonly bearings: Bearing[] = [];
+  /** Where the craft last rode the surface. A journey resumes there, because the title holds its camera at the waterline. */
+  private readonly harbour: Save['craft'];
   private canWake = false;
+  /** Moving the window to a screen of another density changes this without a resize event. */
+  private ratio = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -62,6 +68,8 @@ export class App {
     this.world = entry?.world ?? REALMS[0]!.world!;
     this.resumed = Boolean(save && entry?.world && save.progress.relays.some((r) => r.awake || r.conduits.some(Boolean)));
     this.game = new Game(this.world, this.resumed ? save! : undefined);
+    const { x, y, z, yaw } = this.game.craft;
+    this.harbour = { x, y, z, yaw };
     this.ui = createInterface(overlay, {
       begin: () => this.begin(),
       open: (panel) => this.open(panel),
@@ -98,17 +106,38 @@ export class App {
     requestAnimationFrame(this.tick);
   }
 
-  /** Builds the stage for the current realm and quality, replacing any earlier one. */
-  private async raise(): Promise<void> {
-    const previous = this.stage;
-    this.stage = null;
-    previous?.dispose();
-    const quality: Profile['name'] = this.settings.quality === 'auto' ? this.governor.profile : this.settings.quality;
-    this.stage = await Stage.create(this.canvas, this.game, quality, (r) => this.ui.loading(r));
-    this.resize();
+  /**
+   * Builds the stage for the current realm, game and quality, replacing any earlier one.
+   * One canvas holds one renderer, so a request during a build becomes one more build after it.
+   */
+  private raise(): Promise<void> {
+    if (this.building) {
+      this.stale = true;
+      return this.building;
+    }
+    this.building = (async () => {
+      try {
+        do {
+          this.stale = false;
+          this.stage?.dispose();
+          this.stage = null;
+          const quality: Profile['name'] = this.settings.quality === 'auto' ? this.governor.profile : this.settings.quality;
+          this.stage = await Stage.create(this.canvas, this.game, quality, (r) => this.ui.loading(r));
+        } while (this.stale);
+        this.governor.rest();
+        this.resize();
+      } catch (error) {
+        console.error(error);
+        this.ui.failed('The world did not finish loading.', 'Check your connection and reload the page.');
+      } finally {
+        this.building = null;
+      }
+    })();
+    return this.building;
   }
 
   private resize(): void {
+    this.ratio = devicePixelRatio;
     this.stage?.resize(innerWidth, innerHeight, devicePixelRatio);
   }
 
@@ -170,9 +199,16 @@ export class App {
     void this.raise();
   }
 
+  private moor(): void {
+    const { craft } = this.game;
+    this.harbour.x = craft.x;
+    this.harbour.y = craft.y;
+    this.harbour.z = craft.z;
+    this.harbour.yaw = craft.yaw;
+  }
+
   private save(): void {
-    const { x, y, z, yaw } = this.game.craft;
-    const save: Save = { version: 1, realm: this.world.id, progress: this.game.world.progress(), craft: { x, y, z, yaw }, settings: this.settings };
+    const save: Save = { version: 1, realm: this.world.id, progress: this.game.world.progress(), craft: this.harbour, settings: this.settings };
     writeSave(this.slot, save);
     this.sinceSave = 0;
   }
@@ -183,6 +219,7 @@ export class App {
     this.last = now;
     const { stage, game } = this;
     if (!stage) return;
+    if (devicePixelRatio !== this.ratio) this.resize();
 
     this.input.situate({ phase: game.phase, panel: this.panel, speed: Math.hypot(game.craft.vx, game.craft.vz) });
     const controls = this.input.read(dt);
@@ -192,6 +229,7 @@ export class App {
     if (running) {
       events = game.advance(dt, { ...controls, pulse: controls.pulse || this.wantsPulse });
       this.wantsPulse = false;
+      if (game.craft.skim > 0.9) this.moor();
     }
     const frame = { ...game.sample(), dt: game.time - before };
     if (this.panel === 'photo') {
