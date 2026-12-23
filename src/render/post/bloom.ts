@@ -3,9 +3,9 @@ import { halfFloatTarget, LUMA_GLSL, pass, type Quad, scaled } from './quad';
 
 const LEVELS = 6;
 /** Exposed radiance where glow begins: the sun, its glitter, lanterns, inlays, crystals, portals and the pulse. */
-export const BLOOM_THRESHOLD = 1.6;
+export const BLOOM_THRESHOLD = 2.6;
 /** How much of each wider level reaches the one above it. Higher spreads the glow wider. */
-const SCATTER = 0.68;
+const SCATTER = 0.62;
 
 /**
  * Soft high threshold on exposed radiance, shared with the composite so the energy taken out
@@ -54,7 +54,7 @@ void main() {
   float total = boxWeight(j, k, l, m, 0.5) + boxWeight(a, b, d, e, 0.125) + boxWeight(b, c, e, f, 0.125) + boxWeight(d, e, g, h, 0.125) + boxWeight(e, f, h, i, 0.125);
   vec3 color = sum / total;
   #if PREFILTER
-  color = overThreshold(min(color, vec3(256.0)), uExposure);
+  color = overThreshold(min(color, vec3(16.0) / uExposure), uExposure);
   #endif
   gl_FragColor = vec4(color, 1.0);
 }`;

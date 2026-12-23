@@ -62,7 +62,7 @@ export interface Vista {
 
 export type Rgb = readonly [number, number, number];
 
-/** One lighting state. The renderer blends between the dormant and the awakened one. */
+/** One lighting state. The renderer blends between neighbouring states of a realm's `moods`. */
 export interface Mood {
   zenith: Rgb;
   mid: Rgb;
@@ -107,8 +107,11 @@ export interface RealmDefinition {
   streams: readonly Stream[];
   thermals: readonly Thermal[];
   vistas: readonly Vista[];
-  dormant: Mood;
-  awake: Mood;
+  /**
+   * Lighting from dormant to fully awakened, spaced evenly across the awakening: a realm with three relays
+   * gives four, one for each number woken, so every stage on the way is a picture of its own.
+   */
+  moods: readonly [Mood, Mood, ...Mood[]];
   score: RealmScore;
 }
 

@@ -73,12 +73,14 @@ void main() {
     depthAlong += sigma * dt;
   }
   float cosine = dot(dir, uSunDir);
-  // A broad lobe so beams read from the side, a tight one for the aureole around the sun.
-  float phase = mix(henyeyGreenstein(cosine, 0.25), henyeyGreenstein(cosine, 0.85), 0.4);
-  // The shared fog already glows as if all air were lit: add the lit share again and take the shadowed
-  // share back out, so beams brighten and the air behind every silhouette darkens.
+  float broad = henyeyGreenstein(cosine, 0.25);
+  float tight = mix(broad, henyeyGreenstein(cosine, 0.85), 0.4);
+  // The shared fog already glows as if all air were lit, aureole included. So open air gains nothing here:
+  // the shadowed share comes back out with the full forward lobe, which carves the dark rays behind every
+  // silhouette, and the lit share adds only a little through the broad lobe, so beams glow from the side
+  // without the whole sky round the sun turning to milk.
   // Kept as one signed amount of sunlight; the composite tints what it adds and darkens neutrally what it takes.
-  gl_FragColor = vec4((light - (air - light)) * phase * uStrength, z, 0.0, 1.0);
+  gl_FragColor = vec4((light * broad * 0.6 - (air - light) * tight) * uStrength, z, 0.0, 1.0);
 }`;
 
 /** Separable blur that refuses to cross depth edges. The view depth rides along in green. */

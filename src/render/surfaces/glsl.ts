@@ -511,12 +511,14 @@ sheenSpecularIndirect *= cwI.ao;
 reflectedLight.directDiffuse *= mix(1.0, cwI.ao, 0.2);
 reflectedLight.directSpecular *= mix(1.0, cwI.ao, 0.3);
 {
-  // Thin parts pass light even where the shadow map calls them shaded.
+  // Thin parts pass light even where the shadow map calls them shaded. Against the sun that light gathers
+  // at the edges, where the stone is thin to the eye: broad faces stay a deep silhouette and the rims burn.
   vec3 sunIn = mix(uSunColor, cwSunLight, 0.5);
   float back = saturate(dot(geometryViewDir, -cwSunDir));
   float through = saturate(-dot(geometryNormal, cwSunDir));
+  float rim = pow(1.0 - cwNV, 3.0);
   reflectedLight.directDiffuse += sunIn * diffuseColor.rgb * RECIPROCAL_PI
-    * (cwS.sss * (1.6 * pow(back, 3.0) + 0.35) + cwS.sheet * (1.1 * through + 2.8 * pow(back, 6.0)));
+    * (cwS.sss * (pow(back, 3.0) * (0.15 + 2.2 * rim) + 0.35) + cwS.sheet * (1.1 * through + 2.8 * pow(back, 6.0)));
   reflectedLight.directSpecular += cwSunLight * cwS.glint * pow(saturate(dot(reflect(-geometryViewDir, geometryNormal), cwSunDir)), 64.0);
 }
 `;

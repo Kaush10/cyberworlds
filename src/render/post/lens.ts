@@ -21,10 +21,7 @@ void main() {
   gl_FragColor = vec4(open / 48.0);
 }`;
 
-/**
- * The soft veil and faint ghosts a lens makes of a low sun. Added to linear radiance before exposure.
- * Ghost centres sit on the line from the sun through the frame centre.
- */
+/** The soft veil a lens makes of a low sun, close round it. Added to linear radiance before exposure. */
 export const LENS_GLSL = /* glsl */ `
 uniform sampler2D uLens;
 uniform vec2 uSunUv;
@@ -33,20 +30,8 @@ uniform float uAspect;
 vec3 lensResponse(vec2 uv, vec3 sun) {
   float seen = texture(uLens, vec2(0.5)).r * uLensGain;
   if (seen <= 0.0) return vec3(0.0);
-  vec2 aspect = vec2(uAspect, 1.0);
-  float d = length((uv - uSunUv) * aspect);
-  vec3 veil = vec3(0.033 * exp(-d * 5.0) + 0.006 * exp(-d * 1.2));
-  vec2 axis = vec2(0.5) - uSunUv;
-  vec3 ghosts = vec3(0.0);
-  // position along the axis, radius, strength; tints run warm amber to pale sea-green.
-  const vec3 G[4] = vec3[4](vec3(0.62, 0.05, 0.9), vec3(1.32, 0.11, 0.55), vec3(1.78, 0.2, 0.32), vec3(2.35, 0.07, 0.5));
-  const vec3 T[4] = vec3[4](vec3(1.0, 0.82, 0.55), vec3(0.62, 0.92, 0.82), vec3(0.95, 0.85, 0.7), vec3(0.7, 0.88, 0.95));
-  for (int i = 0; i < 4; i++) {
-    float r = G[i].y;
-    float g = 1.0 - smoothstep(r * 0.25, r, length((uv - (uSunUv + axis * G[i].x)) * aspect));
-    ghosts += T[i] * (g * g * G[i].z);
-  }
-  return sun * seen * (veil + ghosts * 0.012);
+  float d = length((uv - uSunUv) * vec2(uAspect, 1.0));
+  return sun * seen * (0.02 * exp(-d * 9.0) + 0.0012 * exp(-d * 2.0));
 }`;
 
 export interface Lens {

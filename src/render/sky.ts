@@ -54,6 +54,8 @@ const DOME_FRAGMENT = /* glsl */ `
   const float SEGMENTS = 8.0;
   const float RIBS = 210.0;
   const float LAMPS = 15.0;
+  /** Angular radius of the sun's disc in radians, over twice the true one so it reads as a disc at game distances. */
+  const float SUN_RADIUS = 0.012;
 
   float hash(float n) {
     return fract(sin(n * 12.9898) * 43758.5453);
@@ -163,7 +165,30 @@ const DOME_FRAGMENT = /* glsl */ `
     vec3 n = uMoonX * xy.x + uMoonY * xy.y - uMoon * sqrt(max(1.0 - rr * rr, 0.0));
     float light = smoothstep(-0.04, 0.3, dot(n, uSunDir));
     float maria = smoothstep(0.35, 0.7, sin(xy.x * 3.1 + 1.3) * sin(xy.y * 2.6 - 0.4) + 0.45 * sin(xy.x * 7.0 - xy.y * 5.0));
-    return uSunColor * (0.11 - 0.035 * maria) * light * disc * airClear(dir);
+    // A day moon: a pale wafer only a little brighter than the sky round it, never a second sun.
+    return uSunColor * (0.045 - 0.015 * maria) * light * disc * airClear(dir);
+  }
+
+  /**
+   * The disc and the corona close round it, in units of the sun's radiance. Awake the disc is crisp, its limb
+   * dimmer and redder than its centre, and the corona falls from white-gold to peach within a few radii.
+   * Dormant it is a pearl behind silk: a soft edge, a fraction of the brightness and a wider, paler corona.
+   */
+  vec3 sunDisc(float x, float fx, float veil) {
+    float edge = mix(fx, 0.3, veil);
+    float disc = clamp((1.0 - x) / max(edge, 1e-3) + 0.5, 0.0, 1.0);
+    vec3 limb = pow(vec3(sqrt(max(1.0 - x * x, 0.0)) * 0.85 + 0.15), vec3(0.4, 0.55, 0.8));
+    float beyond = max(x - 1.0, 0.0);
+    vec3 warm = mix(vec3(1.0), vec3(1.0, 0.8, 0.6), 1.0 - exp(-beyond * 0.45));
+    vec3 corona = warm * mix(0.5 * exp(-beyond * 1.3), 0.45 * exp(-beyond * 0.45), veil);
+    return limb * disc * mix(28.0, 2.6, veil) + corona * (1.0 - disc);
+  }
+
+  /** A faint 22 degree halo, only where the high ice sheet is, and mostly while the sun is veiled. Its inner edge is red. */
+  vec3 iceHalo(float angle, float sheet, float veil) {
+    vec3 d = (angle - vec3(0.379, 0.384, 0.39)) / 0.011;
+    vec3 ring = exp(-d * d) + 0.25 * exp(-max(d, 0.0) * 0.35) * step(0.0, d);
+    return ring * vec3(1.0, 0.95, 0.9) * 0.028 * highSheet(sheet) * (0.35 + 0.65 * veil);
   }
 
   void main() {
@@ -173,11 +198,15 @@ const DOME_FRAGMENT = /* glsl */ `
     float sheet;
     cloudFetch(dir, tower, sheet);
     float cs = dot(dir, uSunDir);
-    float x = sqrt(max(2.0 - 2.0 * cs, 0.0)) / 0.0058;
-    float disc = clamp((1.0 - x) / max(fwidth(x), 1e-3) + 0.5, 0.0, 1.0) * step(0.0, cs);
+    float angle = sqrt(max(2.0 - 2.0 * cs, 0.0));
+    float x = angle / SUN_RADIUS;
+    float fx = fwidth(x);
+    float veil = 1.0 - smoothstep(0.0, 1.0, uAwaken);
     vec3 color = overClouds(skyRadiance(dir) + moon(dir) + orbitalRing(dir), dir, tower, sheet);
-    float limb = 0.45 + 0.55 * sqrt(max(1.0 - x * x, 0.0));
-    color += uSunColor * 40.0 * disc * limb * cloudClear(dir, tower, sheet) * (1.0 - uProbe);
+    // Through the dormant silk the pearl still shows; towers hide it whatever the mood.
+    float silk = 1.0 - mix(0.94, 0.55, veil) * highSheet(sheet);
+    float clear = silk * (1.0 - tower.b * cloudMist(dir));
+    color += (sunDisc(x, fx, veil) * step(0.0, cs) * clear + iceHalo(angle, sheet, veil)) * uSunColor * (1.0 - uProbe);
     // Breaks up 8-bit steps in the long gradients once tone mapped.
     float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
     gl_FragColor = vec4(color * (1.0 + grain * 0.012 * (1.0 - uProbe)), 1.0);

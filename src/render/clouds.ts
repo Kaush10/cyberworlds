@@ -108,6 +108,8 @@ vec3 overClouds(vec3 behind, vec3 dir, vec4 tower, float sheet) {
   float a = highSheet(sheet);
   float deep = clamp((sheet - 1.0 + sheetCover()) * 1.5, 0.0, 1.0);
   vec3 sheetLight = sky * mix(1.05, 0.8, deep) + uCloudSunColor * (0.05 + (0.34 * cloudPhase(mu, 0.72) + 0.05 * cloudPhase(mu, 0.2)) * (1.0 - 0.55 * deep));
+  // Overhead the sheet sees the deep sky and runs cool; low down it is lit through the long warm air.
+  sheetLight *= mix(vec3(0.86, 0.93, 1.04), vec3(1.06, 1.0, 0.92), exp(-max(dir.y, 0.0) * 3.0));
   vec3 color = mix(behind, sheetLight, a);
 
   float mist = cloudMist(dir);
@@ -115,11 +117,6 @@ vec3 overClouds(vec3 behind, vec3 dir, vec4 tower, float sheet) {
   vec3 ambient = mix(uCloudZenith * 0.5 + uCloudMid * 0.35, sky * 0.85, lit);
   vec3 radiance = tower.r * uCloudSunColor * veil + tower.g * ambient;
   return color * (1.0 - tower.b * mist) + radiance * mist;
-}
-
-/** How much light from beyond, such as the sun's disc, comes through the clouds unscattered. */
-float cloudClear(vec3 dir, vec4 tower, float sheet) {
-  return (1.0 - 0.94 * highSheet(sheet)) * (1.0 - tower.b * cloudMist(dir));
 }
 
 /** Fetches with the azimuth seam unwrapped from the derivatives, so it leaves no line. */

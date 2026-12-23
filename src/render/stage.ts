@@ -249,10 +249,14 @@ export class Stage {
     this.stats.triangles = renderer.info.render.triangles;
   }
 
-  /** Blends the realm's two lighting states by how awake it is. */
+  /** Blends the two of the realm's lighting states that the awakening lies between. */
   private applyMood(): void {
-    const { dormant: a, awake: b, sun } = this.game.realm;
-    const t = smoothstep(0, 1, this.game.world.awaken);
+    const { moods, sun } = this.game.realm;
+    const span = this.game.world.awaken * (moods.length - 1);
+    const i = Math.min(Math.floor(span), moods.length - 2);
+    const a = moods[i]!;
+    const b = moods[i + 1]!;
+    const t = smoothstep(0, 1, span - i);
     const s = this.shared;
     const mix = (key: { [K in keyof Mood]: Mood[K] extends Rgb ? K : never }[keyof Mood], out: Color) =>
       out.setRGB(lerp(a[key][0], b[key][0], t), lerp(a[key][1], b[key][1], t), lerp(a[key][2], b[key][2], t));
