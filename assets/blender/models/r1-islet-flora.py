@@ -15,59 +15,66 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cwlib as cw  # noqa: E402
 
 import bmesh  # noqa: E402
-from mathutils import Matrix, Vector  # noqa: E402
+from mathutils import Euler, Matrix, Vector  # noqa: E402
 
 TAU = math.tau
 cw.reset(seed=17)
 rng = random.Random(17)
 
 
-def _sphere_faces(nu, nv):
-    faces = [(0, 1 + (i + 1) % nu, 1 + i) for i in range(nu)]
-    for j in range(nv - 2):
-        a, b = 1 + j * nu, 1 + (j + 1) * nu
-        for i in range(nu):
-            i2 = (i + 1) % nu
-            if j % 2 == 0:
-                faces += [(a + i, a + i2, b + i), (a + i2, b + i2, b + i)]
-            else:
-                faces += [(a + i, a + i2, b + i2), (a + i, b + i2, b + i)]
-    top, last = 1 + (nv - 1) * nu, 1 + (nv - 2) * nu
-    faces += [(last + i, last + (i + 1) % nu, top) for i in range(nu)]
-    return faces
-
-
-def puff(center, radii, seed, lumps=8, nu=11, nv=6, flat=0.42, lean=(0.0, 0.0), name="clump"):
-    """A sculpted foliage clump: a cloud of rounded lobes over a flat, shadowed underside."""
+def pad(center, radius, height, seed, tiers=2, lobes=8, droop=0.4, squash=(1.0, 1.0), lean=(0.0, 0.0), name="pad"):
+    """A pad of foliage in layered tiers, each smaller and higher than the last. A tier is a low dome closed by a
+    hollow underside, its rim scalloped into rounded leaf lobes of uneven size that hang below the notches between
+    them, so the outline is ragged and leafy from every side with nothing cut out of a texture."""
     r = random.Random(seed)
-    lobes = []
-    for _ in range(lumps):
-        az, el = r.uniform(0, TAU), r.uniform(-0.05, 1.3)
-        lobes.append((Vector((math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el))), r.uniform(0.2, 0.42)))
-    rx, ry, rz = radii
-
-    def point(n):
-        k = 1.0
-        for d, a in lobes:
-            t = max(0.0, (n.dot(d) - 0.66) / 0.34)
-            k += a * t * t * (3 - 2 * t)
-        x, y, z = n.x * k, n.y * k, n.z * k
-        if z < 0:
-            z *= flat
-            x, y = x * (1 + 0.12 * z), y * (1 + 0.12 * z)
-        return (rx * x, ry * y, rz * z)
-
-    verts = [point(Vector((0, 0, -1)))]
-    for j in range(1, nv):
-        v = math.pi * j / nv
-        for i in range(nu):
-            u = TAU * i / nu + (0.5 * TAU / nu if j % 2 else 0.0)
-            verts.append(point(Vector((math.sin(v) * math.cos(u), math.sin(v) * math.sin(u), -math.cos(v)))))
-    verts.append(point(Vector((0, 0, 1))))
-    obj = cw.mesh(verts, _sphere_faces(nu, nv), "verdigris", name)
-    shear = Matrix(((1, 0, lean[0], 0), (0, 1, lean[1], 0), (0, 0, 1, 0), (0, 0, 0, 1)))
-    obj.data.transform(Matrix.Translation(center) @ shear)
-    return obj
+    turn = r.uniform(0, TAU)
+    parts = []
+    for k in range(tiers):
+        rk = radius * (1.0 - 0.32 * k) * r.uniform(0.92, 1.05)
+        hk = height * (0.62 if k < tiers - 1 else 0.8)
+        z0 = height * 0.34 * k
+        off = Vector((r.uniform(-0.15, 0.15) * radius, r.uniform(-0.15, 0.15) * radius, 0)) if k else Vector()
+        n = lobes if k == 0 else max(5, lobes - 3)
+        widths = [r.uniform(0.65, 1.35) for _ in range(n)]
+        total = sum(widths)
+        rim, a = [], turn
+        for w in widths:
+            span = TAU * w / total
+            size, sag = r.uniform(0.85, 1.25), r.uniform(0.6, 1.15)
+            for t, bulge in ((0.0, 0.0), (0.34, 1.0), (0.66, 1.0)):
+                reach = rk * (0.72 + 0.28 * bulge * size)
+                b = a + span * t
+                rim.append((reach * math.cos(b), reach * math.sin(b), hk * (0.1 - (0.1 + 0.5 * droop * sag) * bulge)))
+            a += span
+        inner = [(rk * 0.42 * math.cos(turn + TAU * (i + 0.5) / n), rk * 0.42 * math.sin(turn + TAU * (i + 0.5) / n),
+                  hk * r.uniform(0.7, 0.84)) for i in range(n)]
+        # The underside has a rim of its own, so the dome above and the hollow below each shade as one surface.
+        verts = rim + inner + [(0.0, 0.0, hk), (0.0, 0.0, hk * 0.1)] + rim
+        m = len(rim)
+        apex, under, below = m + n, m + n + 1, m + n + 2
+        # Zip the rim to the inner ring, always advancing whichever lags behind in angle.
+        ang = lambda v: (math.atan2(v[1], v[0]) - turn) % TAU
+        faces, i, j = [], 0, 0
+        while i < m or j < n:
+            ri, rn = i % m, (i + 1) % m
+            ji, jn = m + j % n, m + (j + 1) % n
+            next_rim = ang(rim[rn]) if i + 1 < m else TAU
+            next_inner = ang(inner[(j + 1) % n]) if j + 1 < n else TAU + 1
+            if i < m and (j >= n or next_rim <= next_inner):
+                faces.append((ji, ri, rn))
+                i += 1
+            else:
+                faces.append((ji, ri, jn))
+                j += 1
+        faces += [(apex, m + i, m + (i + 1) % n) for i in range(n)]
+        faces += [(under, below + (q + 1) % m, below + q) for q in range(m)]
+        placed = []
+        for x, y, z in verts:
+            x, y = x * squash[0], y * squash[1]
+            zz = z + z0
+            placed.append(Vector((x + lean[0] * zz, y + lean[1] * zz, zz)) + off + Vector(center))
+        parts.append(cw.mesh(placed, faces, "verdigris", name, recalc=False))
+    return parts
 
 
 def limb(path, r0, r1, sides=6, mat="alabaster_dark", flare=0.0, name="limb"):
@@ -112,7 +119,7 @@ def grow(r, base, direction, length, radius, depth, spread, rise, wind, limbs, t
 
 def tree_a():
     """Umbrella pine bent by the sea wind: a leaning trunk that opens into boughs carrying
-    separate flat-bottomed pads of foliage, with sky and branches showing between them."""
+    separate flat pads of foliage, with sky and branches showing between them."""
     r = random.Random(5)
     top = Vector((3.4, 0.3, 10.2))
     parts = [limb(bezier((0, 0, -0.6), (0.2, 0, 4.0), (1.2, 0.2, 7.3), tuple(top), 8), 0.6, 0.24, 8, flare=0.7)]
@@ -121,21 +128,20 @@ def tree_a():
         el = 0.5 + 0.12 * math.cos(az)
         grow(r, top, heading(az, el), 3.6 + 1.2 * math.cos(az), 0.26, 1, 0.9, 0.32, 0.12, parts, tips)
     for i, (p, d, length) in enumerate(tips):
-        size = 1.7 + 0.6 * r.random()
-        lift = Vector((0, 0, 0.5 + 0.9 * r.random()))
-        parts.append(puff(p + lift, (size * 1.15, size, size * 0.55), seed=100 + i, flat=0.3, lean=(0.06, 0.0)))
+        size = 1.6 + 0.6 * r.random()
+        lift = Vector((0, 0, 0.3 + 0.8 * r.random()))
+        parts += pad(p + lift, size, size * 0.62, seed=100 + i, lobes=8, droop=0.5, squash=(1.12, 0.95), lean=(0.08, 0.0))
         if i % 2 == 0:
-            out = Vector((d.x, d.y, 0)).normalized() * size * 0.9
-            parts.append(puff(p + lift + out + Vector((0, 0, 0.35)), (size * 0.6, size * 0.55, size * 0.38), seed=150 + i, lumps=5,
-                              nu=9, nv=5, flat=0.3))
+            out = Vector((d.x, d.y, 0)).normalized() * size * 0.95
+            parts += pad(p + lift + out + Vector((0, 0, 0.2)), size * 0.58, size * 0.38, seed=150 + i, tiers=1, lobes=6, droop=0.55)
     # a crown pad over the fork, and one off to leeward, with sky still showing between the pads
-    parts.append(puff(top + Vector((0.8, 0.2, 3.6)), (2.6, 2.3, 1.1), seed=90, lumps=8, nu=13, nv=6, flat=0.3))
-    parts.append(puff(top + Vector((2.6, -1.6, 2.4)), (1.6, 1.4, 0.8), seed=91, lumps=5, nu=9, nv=5, flat=0.32))
+    parts += pad(top + Vector((0.8, 0.2, 3.0)), 2.5, 1.2, seed=90, lobes=10, droop=0.45, squash=(1.05, 0.92))
+    parts += pad(top + Vector((2.6, -1.6, 2.0)), 1.5, 0.75, seed=91, lobes=8, droop=0.5)
     return parts
 
 
 def tree_b():
-    """Coastal cypress: a flame of clumps in three loose tiers swept leeward, the spine and its
+    """Coastal cypress: a flame of rounded leafy clumps in three loose tiers swept leeward, the spine and its
     short boughs showing in the gaps."""
     r = random.Random(11)
     parts = [limb(bezier((0, 0, -0.5), (0.1, 0, 2.0), (0.35, 0, 3.8), (0.7, 0, 5.2), 6), 0.42, 0.22, 7, flare=0.6)]
@@ -150,41 +156,66 @@ def tree_b():
         out = heading(az, 0.0) * size * 0.75 + Vector((0.35 * size, 0, 0))
         c = p + out + Vector((0, 0, 0.5 * size))
         parts.append(limb([tuple(p), tuple(p.lerp(c, 0.5) + Vector((0, 0, 0.2))), tuple(c)], 0.12 * size / 1.9 + 0.04, 0.03, 4))
-        parts.append(puff(c, (size * 1.05, size * 0.95, size * 1.1), seed=200 + i, lumps=6, nu=10, nv=6, flat=0.5, lean=(0.12, 0.0)))
-    parts.append(puff(Vector(spine[-1]) + Vector((0.3, 0, 0.4)), (0.55, 0.5, 0.95), seed=230, lumps=3, nu=8, nv=5, flat=0.6))
+        parts += pad(c - Vector((0, 0, 0.5 * size)), size * 1.1, size * 1.3, seed=200 + i, tiers=1, lobes=8 if size > 1.3 else 7,
+                     droop=0.3, lean=(0.14, 0.0))
+    parts += pad(Vector(spine[-1]) + Vector((0.3, 0, -0.3)), 0.6, 1.0, seed=230, tiers=1, lobes=7, droop=0.3)
     return parts
 
 
 def shrub():
+    """A low wind-shorn bush: a few leafy pads leaning together, their lowest leaves brushing the ground."""
     parts = []
-    for i, (c, rad) in enumerate((((0, 0, 0.55), (1.6, 1.5, 1.15)), ((1.3, 0.6, 0.4), (1.1, 1.0, 0.85)),
-                                   ((-1.0, 0.8, 0.35), (1.0, 0.9, 0.75)), ((0.3, -1.1, 0.3), (1.0, 0.9, 0.7)))):
-        parts.append(puff(Vector(c), rad, seed=300 + i, lumps=6, nu=10, nv=6, flat=0.3))
+    for i, (c, rad, h) in enumerate((((0, 0, 0.05), 1.55, 1.3), ((1.3, 0.6, 0.0), 1.05, 0.95), ((-1.0, 0.8, 0.0), 1.0, 0.85),
+                                     ((0.3, -1.1, 0.0), 0.95, 0.8))):
+        parts += pad(Vector(c), rad, h, seed=300 + i, lobes=7 if i else 9, droop=0.35, squash=(1.0, 0.9), lean=(0.12, 0.0))
+    return parts
+
+
+def thrift():
+    """Sea-thrift: a cushion of fine leaves on the sand with pink drumstick heads nodding on wiry stalks."""
+    r = random.Random(57)
+    parts = pad(Vector((0, 0, -0.04)), 0.26, 0.16, seed=58, tiers=1, lobes=5, droop=0.4)
+    for k in range(4):
+        az, lean, tall = r.uniform(0, TAU), r.uniform(0.04, 0.16), r.uniform(0.24, 0.4)
+        base = Vector((math.cos(az) * 0.08, math.sin(az) * 0.08, 0.06))
+        tip = base + Vector((math.cos(az) * lean, math.sin(az) * lean, tall))
+        side = Vector((-math.sin(az), math.cos(az), 0)) * 0.008
+        parts.append(cw.mesh([base - side, base + side, tip + side, tip - side], [(0, 1, 2, 3), (3, 2, 1, 0)], "verdigris", "stalk", recalc=False))
+        k = r.uniform(0.034, 0.048)
+        head = [tip + Vector(d) * k for d in ((1, 0, 0), (-0.5, 0.87, 0), (-0.5, -0.87, 0), (0, 0, 1.1), (0, 0, -0.9))]
+        faces = [(3, 0, 1), (3, 1, 2), (3, 2, 0), (4, 1, 0), (4, 2, 1), (4, 0, 2)]
+        parts.append(cw.mesh(head, faces, "cloth", "head"))
     return parts
 
 
 # ---------------------------------------------------------------- rocks
 
 
-def rock(size, height, seed, notch=1.0, points=26, name="rock"):
-    """Faceted sea rock: a jittered convex hull, cut by a wave notch near the waterline."""
+def rock(size, height, seed, sides=6, chips=10, name="rock"):
+    """A block of the realm's basalt broken from a column: a rough prism of `sides` faces with a top cut on a slant,
+    knocked about by chips taken off its edges, every face left flat so raking light finds the facets."""
     r = random.Random(seed)
+    turn = r.uniform(0, TAU)
+    slope = (r.uniform(-0.3, 0.3), r.uniform(-0.3, 0.3))
+    pts = []
+    for i in range(sides):
+        a = turn + TAU * (i + r.uniform(-0.2, 0.2)) / sides
+        x, y = size[0] * math.cos(a) * r.uniform(0.82, 1.0), size[1] * math.sin(a) * r.uniform(0.82, 1.0)
+        pts.append((x, y, -0.6))
+        top = height * r.uniform(0.86, 1.0) + slope[0] * x + slope[1] * y
+        pts.append((x * 0.88, y * 0.88, top))
     bm = bmesh.new()
-    for _ in range(points):
-        u, v = r.uniform(0, TAU), math.acos(r.uniform(-1, 1))
-        k = r.uniform(0.75, 1.0)
-        bm.verts.new((size[0] * math.sin(v) * math.cos(u) * k, size[1] * math.sin(v) * math.sin(u) * k, height * (math.cos(v) * 0.5 + 0.5) * k))
+    for p in pts:
+        bm.verts.new(p)
     bmesh.ops.convex_hull(bm, input=bm.verts)
-    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=2, use_grid_fill=True)
-    for _ in range(2):  # relax the hull so its edges read worn and rounded, its faces still broad
-        bmesh.ops.smooth_vert(bm, verts=bm.verts[:], factor=0.4, use_axis_x=True, use_axis_y=True, use_axis_z=True)
-    for v in bm.verts:
-        z = v.co.z
-        bite = 1.0 - 0.16 * notch * math.exp(-((z - 1.1) / 0.9) ** 2)
-        wobble = 1.0 + r.uniform(-0.05, 0.05)
-        v.co.x *= bite * wobble
-        v.co.y *= bite * wobble
-        v.co.z = max(z * (1.0 + r.uniform(-0.04, 0.04)), -0.6) - 0.6
+    for _ in range(chips):
+        # Each chip is a plane through a point a little inside the hull, cutting off the corner beyond it.
+        n = Vector((r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-0.2, 1.0))).normalized()
+        far = max(v.co.dot(n) for v in bm.verts)
+        cut = far - r.uniform(0.08, 0.2) * min(size[0], size[1], height)
+        geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+        bmesh.ops.bisect_plane(bm, geom=geom, plane_co=n * cut, plane_no=n, clear_outer=True)
+        bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary])
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     verts = [tuple(v.co) for v in bm.verts]
     faces = [tuple(v.index for v in f.verts) for f in bm.faces]
@@ -192,6 +223,19 @@ def rock(size, height, seed, notch=1.0, points=26, name="rock"):
     obj = cw.mesh(verts, faces, "basalt", name)
     cw.weld(obj)
     return [obj]
+
+
+def boulders(seed, count, spread, size, height):
+    """A heap of broken column blocks, the tallest in the middle, leaning on each other."""
+    r = random.Random(seed)
+    parts = []
+    for k in range(count):
+        a, d = r.uniform(0, TAU), spread * math.sqrt(r.random()) if k else 0.0
+        h = height * (1.0 - 0.45 * d / max(spread, 1e-3)) * r.uniform(0.7, 1.0)
+        block = rock((size * r.uniform(0.6, 1.0), size * r.uniform(0.5, 0.8)), h, seed * 31 + k, sides=r.choice((5, 6, 6, 7)), chips=7)
+        parts += [cw.place(o, at=(d * math.cos(a), d * math.sin(a), 0), rot=(r.uniform(-12, 12), r.uniform(-12, 12), r.uniform(0, 360)))
+                  for o in block]
+    return parts
 
 
 def columns(seed, count=11, spread=4.4, h0=1.6, h1=6.5):
@@ -326,8 +370,12 @@ def pebble(radius, squash, seed, mat="basalt"):
     r = random.Random(seed)
     bm = bmesh.new()
     bmesh.ops.create_icosphere(bm, subdivisions=1, radius=radius)
+    # Tumbled before it is flattened, so the outline seen from above is an irregular round, not the sphere's pentagon.
+    turn = Euler((r.uniform(0, TAU), r.uniform(0, TAU), 0)).to_matrix()
+    stretch = r.uniform(1.0, 1.35)
     for v in bm.verts:
-        v.co.x *= r.uniform(0.85, 1.25)
+        v.co = turn @ v.co
+        v.co.x *= stretch
         v.co.z *= squash
     verts = [tuple(v.co) for v in bm.verts]
     faces = [tuple(v.index for v in f.verts) for f in bm.faces]
@@ -339,11 +387,11 @@ def strand():
     """What the tide leaves on the strandline: sea-smoothed pebbles and pale cockle shells in a loose drift."""
     r = random.Random(41)
     parts = []
-    for k in range(5):
-        p = pebble(r.uniform(0.09, 0.2), r.uniform(0.45, 0.7), 60 + k, "basalt" if k % 2 else "alabaster_dark")
+    for k in range(4):
+        p = pebble(r.uniform(0.06, 0.13), r.uniform(0.45, 0.7), 60 + k, "basalt" if k % 2 else "alabaster_dark")
         parts.append(cw.place(p, at=(r.uniform(-0.9, 0.9), r.uniform(-0.5, 0.5), 0.02), rot=(0, 0, r.uniform(0, 360))))
     for k in range(4):
-        shell = cw.lathe([(0, 0.0), (0.09, 0.0), (0.075, 0.03), (0.0, 0.045)], "ceramic", segments=9)
+        shell = cw.lathe([(0, 0.0), (0.09, 0.0), (0.075, 0.03), (0.0, 0.045)], "ceramic", segments=7)
         parts.append(cw.place(shell, at=(r.uniform(-1.0, 1.0), r.uniform(-0.6, 0.6), 0.0), rot=(r.uniform(-20, 20), r.uniform(-20, 20), r.uniform(0, 360))))
     return parts
 
@@ -368,48 +416,175 @@ def marram():
     return [cw.mesh(verts, faces, "verdigris", "blades", recalc=False)]
 
 
-def soften(obj, amount=0.7):
-    """Bends each foliage clump's normals out from its own middle, so a canopy shades as soft masses, not facets."""
+# ---------------------------------------------------------------- finds: one small thing left on each islet
+
+
+def find_gear():
+    """A tooth of some great bronze wheel, standing half sunk in the sand where it fell, its rim worn bright."""
+    R, rim, teeth = 1.9, 0.34, 5
+    span = math.radians(80)
+    outline, w = [], span / teeth
+    for k in range(teeth):
+        # Each tooth: a gap of bare rim, then flanks narrowing to a flat tip.
+        for f, lift in ((0.0, 0.0), (0.22, 0.0), (0.36, 0.26), (0.64, 0.26), (0.78, 0.0)):
+            t = -span / 2 + w * (k + f)
+            outline.append(((R + lift) * math.sin(t), (R + lift) * math.cos(t)))
+    outline.append((R * math.sin(span / 2), R * math.cos(span / 2)))
+    for i in range(6):
+        t = span / 2 - span * i / 5
+        outline.append(((R - rim) * math.sin(t), (R - rim) * math.cos(t)))
+    wheel = cw.prism(outline, 0.32, "bronze", bevel_width=0.03, name="gear")
+    spoke = cw.box((0.22, 0.24, 0.9), "bronze", at=(0.0, 0.0, R - rim - 0.42), bevel_width=0.03, segments=1)
+    parts = [wheel, spoke]
+    for o in parts:
+        cw.place(o, at=(0, 0, -1.45), rot=(0, 14, 0))
+    return parts
+
+
+def find_lens():
+    """A lens from a fallen instrument in its brass ring, propped where it came down against a block of basalt."""
+    ring = cw.ring(0.55, cw.circle(0.07, 8, 1.4), "brass", segments=28, name="ring")
+    glass = cw.lathe([(0, -0.035), (0.5, -0.012), (0.5, 0.012), (0, 0.035)], "lacquer", segments=24, name="glass")
+    lens = [ring, glass]
+    for o in lens:
+        cw.place(o, at=(0, 0, 0.0), rot=(62, 0, 0))
+        cw.place(o, at=(0, 0.15, 0.42))
+    block = rock((0.5, 0.36), 0.55, 77, sides=5, chips=4)
+    for o in block:
+        cw.place(o, at=(0, -0.45, 0.25))
+    return lens + block
+
+
+def find_bell():
+    """A bronze bell on a weathered post at the water's edge, as if it once called boats in out of the mist."""
+    post = cw.box((0.2, 0.2, 2.5), "alabaster_dark", at=(0, 0, 0.85), bevel_width=0.03, segments=1, taper=0.8)
+    arm = cw.box((1.0, 0.16, 0.16), "alabaster_dark", at=(0.38, 0, 1.98), bevel_width=0.025, segments=1)
+    brace = cw.box((0.5, 0.1, 0.1), "alabaster_dark", at=(0.16, 0, 1.76), bevel_width=0.02, segments=1)
+    cw.place(brace, rot=(0, -40, 0))
+    cw.place(brace, at=(0.0, 0, 0.0))
+    bell = cw.lathe([(0, 0.34), (0.08, 0.33), (0.13, 0.27), (0.15, 0.12), (0.2, 0.03), (0.23, 0.0), (0.21, -0.01), (0, 0.06)],
+                    "bronze", segments=16, closed=True, name="bell")
+    cw.place(bell, at=(0.74, 0, 1.52))
+    hanger = cw.box((0.04, 0.04, 0.12), "bronze", at=(0.74, 0, 1.9))
+    stones = [cw.place(pebble(0.26, 0.6, 81 + k), at=(0.22 * math.cos(k * 2.1), 0.22 * math.sin(k * 2.1), 0.02)) for k in range(3)]
+    parts = [post, arm, brace, bell, hanger] + stones
+    for o in parts:
+        cw.place(o, rot=(3, -4, 0))
+    return parts
+
+
+def find_shrine():
+    """A wayside shrine no taller than a child: a niche of alabaster under a pitched cap, a ceramic bowl inside,
+    and in the bowl a wick that the waking realm lights."""
+    parts = [cw.box((0.95, 0.66, 0.24), "alabaster", at=(0, 0, 0.06), bevel_width=0.03, segments=1),
+             cw.box((0.8, 0.12, 0.72), "alabaster", at=(0, 0.22, 0.54), bevel_width=0.02, segments=1)]
+    for x in (-0.33, 0.33):
+        parts.append(cw.place(cw.lathe([(0.0, 0.0), (0.065, 0.0), (0.05, 0.08), (0.045, 0.6), (0.065, 0.66), (0.0, 0.66)], "alabaster",
+                                       segments=10, name="pillar"), at=(x, -0.18, 0.18)))
+    roof = cw.prism([(-0.6, 0.0), (0.6, 0.0), (0.0, 0.36)], 0.78, "alabaster", bevel_width=0.02, name="roof")
+    parts.append(cw.place(roof, at=(0, 0.02, 0.86)))
+    parts.append(cw.place(cw.lathe([(0, 0), (0.07, 0.0), (0.06, 0.12), (0.0, 0.2)], "bronze", segments=8, name="finial"), at=(0, 0.02, 1.2)))
+    parts.append(cw.place(cw.lathe([(0.0, 0.0), (0.06, 0.0), (0.13, 0.07), (0.12, 0.08), (0.05, 0.03), (0.0, 0.03)], "ceramic", segments=12,
+                                   name="bowl"), at=(0, -0.04, 0.18)))
+    parts.append(cw.place(cw.lathe([(0.0, 0.0), (0.04, 0.03), (0.032, 0.09), (0.0, 0.17)], "glow", segments=6, name="wick"), at=(0, -0.04, 0.24)))
+    return parts
+
+
+def islands(me, faces):
+    """Vertex index sets of each connected island among `faces` (polygon indices)."""
+    wanted = set(faces)
+    neighbours = {}
+    for f in faces:
+        vs = me.polygons[f].vertices
+        for v in vs:
+            neighbours.setdefault(v, set()).update(vs)
+    seen, out = set(), []
+    for start in neighbours:
+        if start in seen:
+            continue
+        stack, island = [start], []
+        seen.add(start)
+        while stack:
+            v = stack.pop()
+            island.append(v)
+            for w in neighbours[v]:
+                if w not in seen:
+                    seen.add(w)
+                    stack.append(w)
+        out.append(island)
+    return out if wanted else []
+
+
+def soften(obj, amount=1.0):
+    """Shades each tier of foliage as one soft dome: normals bend toward an ellipsoid round the tier, lit on top,
+    turned out at the rim and down beneath. The tier's leaf points are marked in the shade alpha, 0 at the
+    middle to 1 at the tips, for the engine's rim light and flutter."""
     me = obj.data
     leaf = {i for i, m in enumerate(me.materials) if m.name.startswith("verdigris")}
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    bm.faces.ensure_lookup_table()
-    centre, seen = {}, set()
-    for f in bm.faces:
-        if f.material_index not in leaf or f.index in seen:
-            continue
-        stack, island = [f], []
-        seen.add(f.index)
-        while stack:
-            g = stack.pop()
-            island.append(g)
-            for e in g.edges:
-                for h in e.link_faces:
-                    if h.index not in seen and h.material_index in leaf:
-                        seen.add(h.index)
-                        stack.append(h)
-        verts = {v for g in island for v in g.verts}
-        middle = sum((v.co for v in verts), Vector()) / len(verts)
-        for v in verts:
-            centre[v.index] = middle
-    normals = []
-    for v in bm.verts:
-        n = v.normal.copy()
-        if v.index in centre:
-            out = v.co - centre[v.index]
-            n = n.lerp((out.normalized() + Vector((0, 0, 0.3))).normalized(), amount).normalized()
-        normals.append(n)
-    bm.free()
+    shade = me.color_attributes["shade"]
+    normals = [v.normal.copy() for v in me.vertices]
+    for island in islands(me, [p.index for p in me.polygons if p.material_index in leaf]):
+        co = [me.vertices[i].co for i in island]
+        lo = Vector((min(c.x for c in co), min(c.y for c in co), min(c.z for c in co)))
+        hi = Vector((max(c.x for c in co), max(c.y for c in co), max(c.z for c in co)))
+        centre = Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z + 0.4 * (hi.z - lo.z)))
+        half = Vector((max((hi.x - lo.x) / 2, 1e-3), max((hi.y - lo.y) / 2, 1e-3), max(0.6 * (hi.z - lo.z), 1e-3)))
+        reach = max(math.hypot(c.x - centre.x, c.y - centre.y) for c in co) or 1.0
+        # Occlusion is evened out across a tier, so its leaf points and notches do not streak it with creases,
+        # while a tier deep in the crown stays darker than one out in the open.
+        mean = sum(shade.data[i].color[0] for i in island) / len(island)
+        side = 1.0 if sum(normals[i].z for i in island) >= 0 else -1.0
+        for i, c in zip(island, co):
+            d = c - centre
+            # The normal of a full, soft dome over the same spot, so leaf points and notches shade alike and a whole
+            # tier reads as one lit mass, turning away only gently toward its rim.
+            ex, ey = d.x / half.x, d.y / half.y
+            rho = min(math.hypot(ex, ey), 1.0) * 0.6
+            dome = Vector((ex * 0.6, ey * 0.6, side * math.sqrt(1.0 - rho * rho)))
+            if dome.length > 1e-6:
+                normals[i] = normals[i].lerp((dome.normalized() + Vector((0, 0, 0.3))).normalized(), amount).normalized()
+            t = min(max((math.hypot(d.x, d.y) / reach - 0.7) / 0.25, 0.0), 1.0)
+            r, g, b, _ = shade.data[i].color
+            shade.data[i].color = (mean + (r - mean) * 0.3, g, b, t * t * (3 - 2 * t))
     me.normals_split_custom_set_from_vertices(normals)
+
+
+def round_off(obj):
+    """Sea-smoothed: each pebble and shell shades as the ellipsoid round it, so a low-poly stone reads worn round."""
+    me = obj.data
+    me.shade_smooth()
+    normals = [v.normal.copy() for v in me.vertices]
+    for island in islands(me, [p.index for p in me.polygons]):
+        co = [me.vertices[i].co for i in island]
+        lo = Vector((min(c.x for c in co), min(c.y for c in co), min(c.z for c in co)))
+        hi = Vector((max(c.x for c in co), max(c.y for c in co), max(c.z for c in co)))
+        centre = (lo + hi) / 2
+        half = Vector((max((hi.x - lo.x) / 2, 1e-3), max((hi.y - lo.y) / 2, 1e-3), max((hi.z - lo.z) / 2, 1e-3)))
+        for i, c in zip(island, co):
+            d = c - centre
+            n = Vector((d.x / half.x ** 2, d.y / half.y ** 2, d.z / half.z ** 2))
+            if n.length > 1e-6:
+                normals[i] = n.normalized()
+    me.normals_split_custom_set_from_vertices(normals)
+
+
+def mark(obj, slot):
+    """Sets the shade alpha to 1 on faces of `slot` and 0 elsewhere: on a grass, which parts are flower heads."""
+    me = obj.data
+    shade = me.color_attributes["shade"]
+    heads = {v for p in me.polygons if me.materials[p.material_index].name.startswith(slot) for v in p.vertices}
+    for i in range(len(me.vertices)):
+        r, g, b, _ = shade.data[i].color
+        shade.data[i].color = (r, g, b, 1.0 if i in heads else 0.0)
 
 
 # ---------------------------------------------------------------- assemble
 
-BUILDERS = [("tree_a", tree_a), ("tree_b", tree_b), ("shrub", shrub), ("rock_a", lambda: rock((7.0, 4.6), 9.5, 1, 1.2, points=40)),
-            ("rock_b", lambda: columns(4) + rock((3.6, 2.4), 3.0, 8, 0.6)), ("rock_c", lambda: rock((2.2, 1.8), 3.6, 3, 0.7)),
+BUILDERS = [("tree_a", tree_a), ("tree_b", tree_b), ("shrub", shrub), ("rock_a", lambda: boulders(1, 4, 3.4, 4.2, 9.0)),
+            ("rock_b", lambda: columns(4) + rock((3.6, 2.4), 3.0, 8)), ("rock_c", lambda: rock((2.2, 1.8), 3.2, 3, sides=5)),
             ("ruin_a", ruin_a), ("ruin_b", ruin_b), ("column", column), ("column_fallen", column_fallen),
-            ("driftwood", driftwood), ("strand", strand), ("marram", marram)]
+            ("driftwood", driftwood), ("strand", strand), ("find_gear", find_gear), ("find_lens", find_lens), ("find_bell", find_bell),
+            ("find_shrine", find_shrine), ("thrift", thrift), ("marram", marram)]
 
 nodes = []
 for i, (name, build) in enumerate(BUILDERS):
@@ -419,11 +594,21 @@ for i, (name, build) in enumerate(BUILDERS):
 # bake each piece standing alone on its own patch of ground, then bring it home
 for i, node in enumerate(nodes):
     node.location = (i * 60.0, 0, 0)
-plants = nodes[:3] + [nodes[-1]]
+growing = {"tree_a", "tree_b", "shrub", "thrift", "marram"}
+# Basalt is welded whole, so the engine can coarsen it with distance; it draws its facets flat from the screen.
+stones = {"rock_a", "rock_b", "rock_c"}
+plants = [n for n in nodes if n.name in growing]
 cw.finish(plants, max_edge=3.0, smooth_angle=80, ao_distance=4.0, ao_samples=40, floor=0.0)
-cw.finish(nodes[3:-1], max_edge=3.0, ao_distance=4.0, ao_samples=40, floor=0.0)
-for plant in nodes[:3]:
-    soften(plant)
+cw.finish([n for n in nodes if n.name in stones], max_edge=3.0, smooth_angle=180, ao_distance=4.0, ao_samples=40, floor=0.0)
+cw.finish([n for n in nodes if n.name not in growing | stones], max_edge=3.0, ao_distance=4.0, ao_samples=40, floor=0.0)
+for node in nodes:
+    if node.name == "strand":
+        round_off(node)
+for plant in plants:
+    if plant.name in ("thrift", "marram"):
+        mark(plant, "cloth")
+    else:
+        soften(plant)
 layout = os.environ.get("CW_LAYOUT")
 for i, node in enumerate(nodes):
     node.location = ((i % 5) * 24.0 - 48.0, (i // 5) * 26.0 - 26.0, 0) if layout else (0, 0, 0)

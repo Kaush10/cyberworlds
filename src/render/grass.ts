@@ -286,7 +286,8 @@ function grassMaterial(ctx: RenderContext, reach: number, hide: { value: number 
         vec3 meadowTone = meadowColor(vWorld, wake);
         vec3 tip = mix(meadowTone * 1.3, mix(vec3(0.4, 0.39, 0.27), vec3(0.58, 0.48, 0.2), wake), 0.18);
         diffuseColor.rgb = mix(meadowTone * 0.72, tip, smoothstep(0.0, 1.0, vT));
-        vec3 petal = hash12(floor(vWorld.xz * 2.0)) > 0.4 ? vec3(0.92, 0.86, 0.68) : vec3(0.88, 0.6, 0.2);
+        float pick = hash12(floor(vWorld.xz * 2.0));
+        vec3 petal = pick > 0.55 ? vec3(0.92, 0.88, 0.76) : pick > 0.25 ? vec3(0.88, 0.5, 0.62) : vec3(0.88, 0.62, 0.24);
         diffuseColor.rgb = mix(diffuseColor.rgb, petal * mix(0.7, 1.0, wake), vFlower);`,
       )
       .replace('#include <normal_fragment_maps>', '// Both faces of a blade take the same soft normal.\nnormal = normalize(vNormal);')
@@ -313,8 +314,9 @@ const TUFT_VERTEX = /* glsl */ `
   float kept = step(seed, 1.0 - 0.5 * thin);
   float size = kept * (1.0 + 0.3 * thin) * (1.0 - smoothstep(uReach * 0.5, uReach, far));
   float cover = 0.0;
-  if (size > 0.0) cover = meadow(root, meadowBase(aGround.x, paint));
-  size *= cover;
+  if (size > 0.0) cover = tufted(meadow(root, meadowBase(aGround.x, paint)), root.xz);
+  // Out toward the sand the meadow breaks into tussocks that keep their height, not a lawn that shrinks.
+  size *= smoothstep(0.02, 0.3, cover);
   float wake = smoothstep(0.0, 1.0, uAwaken);
 
   vec3 transformed = root;
@@ -328,7 +330,7 @@ const TUFT_VERTEX = /* glsl */ `
     float angle = r1 * 6.2831;
     vec3 out1 = vec3(cos(angle), 0.0, sin(angle));
     vec3 base = root + out1 * (0.05 + 0.22 * r2);
-    float height = (0.28 + 0.4 * r2) * (0.75 + 0.5 * vnoise(root.xz / 7.0)) * (0.9 + 0.25 * wake) * size;
+    float height = (0.28 + 0.4 * r2) * (0.6 + 0.4 * vnoise(root.xz / 7.0) + 0.45 * tussock(root.xz)) * (0.9 + 0.25 * wake) * size;
 
     // Wind combs every blade the same way, gusts roll through, and the skiff's downwash parts them.
     float g = gust(root.xz);
