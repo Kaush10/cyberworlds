@@ -294,8 +294,9 @@ float caustics(vec2 p, float column) {
 /**
  * Sea lace: a net of bubble walls at two scales. Dense foam fattens the walls until only pores of water remain,
  * thin foam leaves bare threads. Where the cells are too small to see it settles to the share of white it would show.
+ * Returns how much of the water it covers, how thick it lies there, and how far that side of it faces the sun, -1..1.
  */
-float lacework(vec2 p, float density, float footprint) {
+vec3 lacework(vec2 p, float density, float footprint) {
   vec2 q = p + (vec2(vnoise(p * 0.8), vnoise(p * 0.8 + 17.0)) - 0.5) * 0.7;
   float a = texture(uLace, q * 0.27).a;
   float b = texture(uLace, mat2(0.8, 0.6, -0.6, 0.8) * q * 0.63 + 0.37).a;
@@ -306,7 +307,18 @@ float lacework(vec2 p, float density, float footprint) {
   float soft = 0.04 + fwidth(a) * 0.75;
   float net = smoothstep(hole - soft, hole + soft, a) * smoothstep(hole * 0.85 - soft, hole * 0.85 + soft, b);
   net *= smoothstep(0.0, 0.3, clump - (1.0 - density) * 0.85);
-  return mix(net, density * density * 0.8, smoothstep(0.04, 0.2, footprint));
+  // Froth is a heap of bubbles: a thin wet film at its edges, piled up along the middle of every strand.
+  float body = smoothstep(hole, hole + 0.3, a) * smoothstep(hole * 0.85, hole * 0.85 + 0.35, b);
+  float toSun = texture(uLace, (q + normalize(uSunDir.xz) * 0.16) * 0.27).a;
+  float lit = clamp((a - toSun) * 3.5, -1.0, 1.0);
+  float far = smoothstep(0.04, 0.2, footprint);
+  return mix(vec3(net, body, lit), vec3(density * density * 0.8, 0.6, 0.0), far);
+}
+
+/** Froth over what lies under it: a film the water still shows through, up to white heaps lit on the side of the sun. */
+vec3 frothOver(vec3 under, vec3 tone, vec3 lace, float strength) {
+  vec3 heap = tone * (0.82 + 0.18 * lace.y) * (1.0 + (lace.z > 0.0 ? 0.22 : 0.42) * lace.z * (1.0 - 0.5 * lace.y));
+  return mix(under, heap, lace.x * strength * mix(0.45, 1.0, lace.y));
 }
 
 /** The bow wave peeling off either side of the hull: a crisp bright V that frays into lace a few lengths astern. */
@@ -493,7 +505,7 @@ void main() {
   float contact = (1.0 - smoothstep(0.05, 0.9, column0)) * smoothstep(0.4, 1.4, depth) * 0.55;
   float caps = smoothstep(0.84, 0.7, wave.jacobian) * open * open * (1.0 - smoothstep(0.5, 4.0, footprint)) * 0.7;
   float coverage = max(max(shore, swash), contact) + caps;
-  float foam = lacework(vRest * 1.25 + lace.g * 3.0, min(coverage * 1.15, 1.0), footprint);
+  vec3 foam = lacework(vRest * 1.25 + lace.g * 3.0, min(coverage * 1.15, 1.0), footprint);
 
   // The water thins to nothing where it meets the land, so the mesh's polygons never show as a hard waterline.
   color = mix(texture(uSceneColor, screen).rgb, color, smoothstep(0.0, 0.3, column0));
@@ -509,11 +521,12 @@ void main() {
     float density = clamp(froth * 0.9 + aerated * 0.55, 0.0, 1.0);
     // Old foam tears: the net survives only along the streaks the hull combed into the track.
     float tear = smoothstep(0.15, 0.55, aerated + froth * 0.6 + (fine.g - 0.5) * 0.5);
-    float net = lacework(vRest, density, footprint) * tear;
+    vec3 net = lacework(vRest, density, footprint);
+    net.x *= tear;
     vec3 tone = mix(mix(white, milk, 0.45), white * 1.08, smoothstep(0.2, 0.9, froth));
-    color = mix(color, tone, net * mix(0.7, 0.97, froth));
+    color = frothOver(color, tone, net, mix(0.8, 0.98, froth));
   }
-  color = mix(color, white, clamp(foam, 0.0, 1.0) * 0.92);
+  color = frothOver(color, white, foam, 0.92);
 
   // The resonance pulse runs out across the water as a ring of light.
   if (uPulse.w >= 0.0) {
