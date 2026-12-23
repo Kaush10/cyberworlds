@@ -28,6 +28,7 @@ import { LAYER, PROFILES, type Piece, type Profile, type RenderContext, type Ren
 import { createLand } from './land';
 import { createMonuments } from './monuments';
 import { createPost, type Post } from './post';
+import { createRay, RAY_MODEL } from './ray';
 import { createResonance } from './resonance';
 import { createSkiff } from './skiff';
 import { createSky } from './sky';
@@ -131,7 +132,7 @@ export class Stage {
 
   private async build(onProgress: (ratio: number) => void): Promise<void> {
     const { realm } = this.game;
-    const models = await loadModels(['skiff', RELAY_MODEL, realm.flora.model, ...realm.structures.map((s) => s.model)], (r) => onProgress(r * 0.6));
+    const models = await loadModels(['skiff', RELAY_MODEL, RAY_MODEL, realm.flora.model, ...realm.structures.map((s) => s.model)], (r) => onProgress(r * 0.6));
     const ctx: RenderContext = {
       renderer: this.renderer,
       scene: this.scene,
@@ -152,6 +153,7 @@ export class Stage {
       createLand(ctx, this.surfaces, models.get(realm.flora.model)!),
       createMonuments(ctx, this.surfaces, models),
       createSkiff(ctx, this.surfaces, models.get('skiff')!),
+      createRay(ctx, this.surfaces, models.get(RAY_MODEL)!),
       this.water,
       createSpray(ctx),
       createAir(ctx),
