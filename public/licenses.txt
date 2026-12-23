@@ -20,6 +20,25 @@ Jost typeface
 Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type/Jost)
 SIL Open Font License 1.1, below.
 
+Music of World I (public/music/world-1), rendered from recorded instruments in:
+  Versilian Studios Chamber Orchestra 2, Community Edition (VSCO 2 CE), https://github.com/sgossner/VSCO-2-CE
+    violin, viola and cello sections, solo contrabass, F horn
+  Versilian Community Sample Library (VCSL), https://github.com/sgossner/VCSL
+    grand piano, pipe organ, wine glasses, bowed vibraphone, bowed psaltery, gong, tubular bells, claves
+Both libraries are dedicated to the public domain under Creative Commons CC0 1.0 Universal
+(https://creativecommons.org/publicdomain/zero/1.0/). No notice is required; it is kept here with thanks.
+
+
+Surface scans (the grain of every megastructure's stone, plate, paint, rust, moss, rock and salt)
+ambientCG, https://ambientcg.com/ : Concrete034, Concrete042A, Metal041B, Rust009, Moss002, Rock035, Plaster003
+CC0 1.0 Universal (public domain dedication), https://creativecommons.org/publicdomain/zero/1.0/
+Reworked: colour removed, large scale filtered out, repacked; see assets/surface/.
+
+Skies of World I (public/sky/w1.jpg, public/sky/w1-overcast.jpg), cropped, rescaled and re-encoded
+"Table Mountain 2 (Pure Sky)" by Greg Zaal and Jarod Guest, https://polyhaven.com/a/table_mountain_2_puresky
+"Overcast Soil (Pure Sky)" by Sergej Majboroda and Jarod Guest, https://polyhaven.com/a/overcast_soil_puresky
+Poly Haven, CC0 1.0 Universal (public domain dedication): https://creativecommons.org/publicdomain/zero/1.0/
+
 
 ================================================================
 MIT License
