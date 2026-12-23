@@ -1,6 +1,6 @@
 """Bake a sky panorama for one world from an unclipped equirectangular HDR.
 
-    python proto/air/bake/sky.py <in.hdr> <out.jpg> [--width 6144] [--norm 0.42] [--quality 86]
+    python scripts/bake-sky.py <in.hdr> <out.jpg> [--width 6144] [--norm 0.42] [--quality 86]
 
 Keeps the upper hemisphere and two degrees below the horizon, rows from zenith down. The sun is measured (direction,
 irradiance) and capped, because the page draws the disc itself. Radiance is scaled so the sky's own light on a level

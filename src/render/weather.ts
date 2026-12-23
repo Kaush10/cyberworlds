@@ -16,9 +16,9 @@ import {
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three';
-import { AIR } from './glsl';
-import type { Shared } from './surface';
-import type { Fall, Plume, Weather } from './worlds';
+import type { Fall, Plume, Weather } from './hours';
+import type { Shared } from './matter';
+import { AIR } from './optics';
 
 /**
  * Weather near the eye and over the world, from the sheet: what falls (rain, ash, dust) in a box that travels with the
@@ -34,15 +34,12 @@ uniform vec3 uVel;
 uniform float uTime;
 uniform float uStreak;
 uniform float uSize;
-uniform float uFlutter;
 uniform float uPxAngle;
 varying vec2 vUv;
 varying float vFade;
 varying vec3 vP;
 void main() {
-  float t = uTime + iSeed.w * 40.0;
-  vec3 wob = uFlutter * vec3(sin(t * 1.3 + iSeed.w * 6.0), sin(t * 0.7 + iSeed.x * 6.0) * 0.4, cos(t * 1.1 + iSeed.y * 6.0));
-  vec3 q = iSeed.xyz * uBox + uVel * uTime + wob;
+  vec3 q = iSeed.xyz * uBox + uVel * uTime;
   vec3 p = cameraPosition + (fract((q - cameraPosition) / uBox) - 0.5) * uBox;
   vP = p;
   vec3 a = (viewMatrix * vec4(p, 1.0)).xyz;
@@ -65,34 +62,23 @@ const FALL_FRAG = /* glsl */ `
 ${AIR}
 uniform sampler2D uDepth;
 uniform vec2 uRes;
-uniform vec3 uAlbedo;
-uniform float uKind;
 uniform float uAlpha;
 varying vec2 vUv;
 varying float vFade;
 varying vec3 vP;
 void main() {
   if (vP.y < 0.0) discard;
-  if (gl_FragCoord.z > texture(uDepth, gl_FragCoord.xy / uRes).r) discard;
+  if ((gl_FragCoord.z - texture(uDepth, gl_FragCoord.xy / uRes).r) * (1.0 - 2.0 * uReversed) > 0.0) discard;
   float edge = 1.0 - vUv.x * vUv.x;
-  float alpha = uAlpha * vFade * edge * (uKind > 0.5 ? 1.0 - vUv.y * vUv.y : 1.0);
+  float alpha = uAlpha * vFade * edge;
   vec3 v = normalize(vP - cameraPosition);
   float mu = dot(v, uSunDir);
-  vec3 col;
-  if (uKind < 0.5) {
-    // A drop shows the sky behind it, bent, and throws the sun forward.
-    col = uAmb * 1.5 + uSunCol * 0.1 * hg(mu, 0.7);
-  } else {
-    // A flake or a mote: lit on the side toward the sun, dust glowing when the sun is behind it.
-    float fwd = uKind > 1.5 ? hg(mu, 0.75) * 0.5 : 0.35;
-    col = uAlbedo * (uAmb + uGround * 0.5 + uSunCol * (0.3 + fwd));
-  }
+  // A drop shows the sky behind it, bent, and throws the sun forward.
+  vec3 col = uAmb * 1.5 + uSunCol * 0.1 * hg(mu, 0.7);
   gl_FragColor = vec4(col * alpha, alpha);
 }
 `;
 
-const FALL_ALPHA: Record<Fall['kind'], number> = { rain: 0.5, ash: 0.95, dust: 0.6 };
-const FALL_KIND: Record<Fall['kind'], number> = { rain: 0, ash: 1, dust: 2 };
 
 class Falls {
   readonly scene = new Scene();
@@ -101,8 +87,8 @@ class Falls {
   constructor(shared: Shared, falls: readonly Fall[]) {
     const quad = new PlaneGeometry(1, 1);
     for (const f of falls) {
-      // Rain needs room to read as a sheet; ash and dust are seen only close.
-      const box = new Vector3(f.kind === 'rain' ? 60 : 36, f.kind === 'rain' ? 34 : 24, f.kind === 'rain' ? 60 : 36);
+      // Rain needs room to read as a sheet.
+      const box = new Vector3(60, 34, 60);
       const n = Math.min(40000, Math.round(f.density * box.x * box.y * box.z));
       const g = new InstancedBufferGeometry();
       g.index = quad.index;
@@ -118,13 +104,10 @@ class Falls {
           uVel: { value: new Vector3(f.wind[0], -f.speed, f.wind[1]) },
           uStreak: { value: f.streak },
           uSize: { value: f.size },
-          uFlutter: { value: f.flutter },
           uPxAngle: { value: 0.001 },
           uDepth: { value: null },
           uRes: { value: new Vector2(1, 1) },
-          uAlbedo: { value: new Vector3(...f.albedo) },
-          uKind: { value: FALL_KIND[f.kind] },
-          uAlpha: { value: FALL_ALPHA[f.kind] },
+          uAlpha: { value: 0.5 },
         },
         vertexShader: FALL_VERT,
         fragmentShader: FALL_FRAG,
@@ -212,7 +195,7 @@ void main() {
   if (d > 1.0) discard;
   float seed = vLook.z * 17.0;
   float n = fbm2(vUv * 2.3 + vec2(seed, seed * 0.7) + vec2(0.0, -uTime * 0.05));
-  float body = smoothstep(1.0, 0.2, d + (n - 0.5) * 1.8) * smoothstep(0.2, 0.55, n + 0.25 * (1.0 - d));
+  float body = (1.0 - smoothstep(0.2, 1.0, d + (n - 0.5) * 1.8)) * smoothstep(0.2, 0.55, n + 0.25 * (1.0 - d));
   float alpha = body * vLook.x;
   if (alpha < 0.003) discard;
   // A rough sphere: its face toward the sun is lit, its underside takes the ground's light.
@@ -220,7 +203,7 @@ void main() {
   vec3 right = normalize(cross(v, vec3(0.0, 1.0, 0.0)));
   vec3 up = cross(right, v);
   vec3 nrm = normalize(right * vUv.x + up * vUv.y - v * sqrt(max(1.0 - d * d, 0.0)));
-  vec3 L = sunFrom(vP);
+  vec3 L = uSunDir;
   float lit = max(dot(nrm, L), 0.0) * 0.7 + 0.3 * hg(dot(v, L), 0.5) * (1.0 - vAlbedo.g * 0.6);
   float shade = 0.55 + 0.45 * (n * 1.4 - 0.2);
   vec3 col = vAlbedo * (uSunCol * lit * shadowVis(vP) + uAmb * (0.65 + 0.35 * nrm.y) + uGround * (0.5 - 0.5 * nrm.y)) * shade;
@@ -229,8 +212,8 @@ void main() {
   if (uReflect < 0.5) {
     vec2 suv = gl_FragCoord.xy / uRes;
     float z = texture(uDepth, suv).r;
-    if (z < 1.0) {
-      vec4 w = uInvVP * vec4(suv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
+    if (!isOpen(z)) {
+      vec4 w = uInvVP * vec4(suv * 2.0 - 1.0, clipZ(z), 1.0);
       keep = clamp((distance(w.xyz / w.w, cameraPosition) - distance(vP, cameraPosition)) / vFade, 0.0, 1.0);
     }
   }

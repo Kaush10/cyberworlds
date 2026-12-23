@@ -1,6 +1,6 @@
 """Lay unplanned frames beside the target paintings, all at one size.
 
-    python proto/air/bake/sheet.py <out.jpg> <target...> -- <frame...> [--cols 4] [--tile 960x600]
+    python scripts/side-by-side.py <out.jpg> <target...> -- <frame...> [--cols 4] [--tile 960x600]
 
 Targets come first, then frames in order; each is cropped to the tile's shape from its centre.
 """
