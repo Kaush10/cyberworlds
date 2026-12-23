@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import { REALMS } from '../src/realms/registry';
+import { Game } from '../src/sim/game';
+import { vec } from '../src/sim/math';
+import { newHit } from '../src/sim/solids';
+import { Pilot } from './pilot';
+
+describe('realm atlas', () => {
+  it('charts seven distinct realms and opens the first', () => {
+    expect(REALMS).toHaveLength(7);
+    expect(new Set(REALMS.map((r) => r.id)).size).toBe(7);
+    expect(REALMS.map((r) => r.numeral)).toEqual(['I', 'II', 'III', 'IV', 'V', 'VI', 'VII']);
+    expect(REALMS[0]!.world).not.toBeNull();
+  });
+});
+
+describe.each(REALMS.filter((r) => r.world).map((r) => [r.name, r.world!] as const))('%s', (_, realm) => {
+  const game = () => new Game(realm);
+
+  it('starts the craft afloat, in open water, clear of stone', () => {
+    const g = game();
+    expect(realm.ground(realm.spawn.x, realm.spawn.z)).toBeLessThan(-3);
+    expect(g.solids.nearest(g.craft.x, g.craft.y, g.craft.z, 500, newHit()).distance).toBeGreaterThan(20);
+  });
+
+  it('keeps every water stream over navigable water and clear of stone', () => {
+    const { solids } = game();
+    for (const stream of realm.streams.filter((s) => s.medium === 'water')) {
+      for (let i = 0; i + 1 < stream.path.length; i++) {
+        const a = stream.path[i]!;
+        const b = stream.path[i + 1]!;
+        for (let t = 0; t <= 1; t += 0.1) {
+          const p = vec(a.x + (b.x - a.x) * t, 1, a.z + (b.z - a.z) * t);
+          expect(realm.ground(p.x, p.z), `${stream.id} ${i} ${t}`).toBeLessThan(2.5);
+          expect(solids.nearest(p.x, p.y, p.z, 60, newHit()).distance, `${stream.id} ${i} ${t}`).toBeGreaterThan(4);
+        }
+      }
+    }
+  });
+});
+
+describe('The Glass Meridian, played through', () => {
+  it('can be finished from title to gate with nothing but the pilot controls', () => {
+    const realm = REALMS[0]!.world!;
+    const game = new Game(realm);
+    const pilot = new Pilot(game);
+    const relay = (i: number) => realm.relays[i]!.at;
+    const ring = (at: { x: number; z: number }, gap: number, angle: number) => vec(at.x + Math.sin(angle) * gap, 1, at.z + Math.cos(angle) * gap);
+    const pulse = () => pilot.fly(1.3, { pulse: true });
+
+    expect(pilot.seek(vec(-20, 1, 540), 25, 20)).toBe(true);
+    expect(pilot.seek(vec(-240, 1, 368), 30, 20)).toBe(true);
+    expect(pilot.seek(ring(relay(0), 40, 0.8), 22, 20)).toBe(true);
+    pulse();
+    expect(game.world.relays[0]!.phase).toBe('awakening');
+
+    expect(pilot.seek(vec(-150, 1, -130), 30, 30)).toBe(true);
+    for (const stone of realm.relays[1]!.conduits) {
+      expect(pilot.seek(vec(stone.x, 1, stone.z), 45, 40)).toBe(true);
+      pulse();
+    }
+    expect(game.world.relays[1]!.conduits).toEqual([true, true, true]);
+    expect(pilot.seek(vec(relay(1).x, 1, relay(1).z), 60, 40)).toBe(true);
+    pulse();
+    expect(game.world.relays[1]!.phase).not.toBe('dormant');
+
+    const warm = realm.thermals[0]!;
+    expect(pilot.seek(vec(warm.x, 1, warm.z), 40, 60)).toBe(true);
+    let highest = 0;
+    for (let i = 0; i < 60 && highest < 235; i++) {
+      pilot.seek(vec(warm.x + 26 * Math.sin(i), 260, warm.z + 26 * Math.cos(i)), 20, 1);
+      highest = Math.max(highest, game.craft.y);
+    }
+    expect(highest).toBeGreaterThan(230);
+    expect(pilot.seek(vec(relay(2).x, relay(2).y + 14, relay(2).z), 60, 25)).toBe(true);
+    pulse();
+    expect(game.world.relays[2]!.phase).not.toBe('dormant');
+
+    pilot.fly(8, { throttle: 0.5 });
+    expect(['opening', 'open']).toContain(game.world.gate);
+    expect(pilot.seek(vec(0, 60, -300), 80, 60)).toBe(true);
+    pilot.seek(vec(0, 40, -790), 20, 40);
+    expect(game.world.gate).toBe('crossed');
+    expect(game.phase).toBe('epilogue');
+    expect(pilot.events.filter((e) => e.kind === 'echo')).toHaveLength(3);
+  });
+});

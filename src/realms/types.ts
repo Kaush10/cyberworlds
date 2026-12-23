@@ -1,0 +1,121 @@
+import type { RealmScore } from '../audio/contract';
+import type { Bounds, Gate, Stream, Thermal } from '../sim/flow';
+import type { Vec3 } from '../sim/math';
+import type { Ground, SeaDefinition } from '../sim/sea';
+import type { Placement, Solid } from '../sim/solids';
+
+export type RealmId =
+  | 'glass-meridian'
+  | 'verdant-dyson-canopy'
+  | 'alabaster-zenith'
+  | 'rust-tide-archive'
+  | 'crystalline-conduit'
+  | 'helios-forge'
+  | 'quiet-continuum';
+
+/** A monument. Its clip plays, and its spinners turn, once `wakes` is satisfied. */
+export interface Structure {
+  id: string;
+  model: string;
+  at: Placement;
+  /** Only this node of the model, for files that hold several pieces. */
+  node?: string;
+  solids: readonly Solid[];
+  wakes: Gate;
+  clip?: string;
+  clipSeconds?: number;
+}
+
+export interface Echo {
+  title: string;
+  lines: readonly string[];
+}
+
+export interface RelayDefinition {
+  id: string;
+  at: Placement;
+  /** Height of the core above the base, before scale. */
+  core: number;
+  /** Tuning stones that must answer first. */
+  conduits: readonly Placement[];
+  /** What the camera turns to while the realm answers. */
+  reveal: Vec3;
+  echo: Echo;
+}
+
+export interface GateDefinition {
+  at: Placement;
+  /** Ring centre above the base, and the clear radius, before scale. */
+  centre: number;
+  radius: number;
+}
+
+/** Where the camera steps back to let a monument breathe. */
+export interface Vista {
+  x: number;
+  z: number;
+  radius: number;
+  look: Vec3;
+  pull: number;
+}
+
+export type Rgb = readonly [number, number, number];
+
+/** One lighting state. The renderer blends between the dormant and the awakened one. */
+export interface Mood {
+  zenith: Rgb;
+  mid: Rgb;
+  horizon: Rgb;
+  sun: Rgb;
+  sunIntensity: number;
+  ambient: number;
+  /** Extinction per metre at sea level, and the height where fog has thinned to a third. */
+  fog: number;
+  fogHeight: number;
+  cloud: number;
+  waterDeep: Rgb;
+  waterShallow: Rgb;
+  exposure: number;
+}
+
+export interface Scatter {
+  node: string;
+  /** Pieces per islet, and the ground heights they accept. */
+  perIslet: number;
+  low: number;
+  high: number;
+  scale: readonly [number, number];
+}
+
+export interface RealmDefinition {
+  id: RealmId;
+  spawn: { x: number; z: number; yaw: number };
+  bounds: Bounds;
+  sea: SeaDefinition;
+  ground: Ground;
+  /** Islet centres, for scattering plants and stones. */
+  islets: readonly { x: number; z: number; radius: number }[];
+  flora: { model: string; scatter: readonly Scatter[] };
+  /** Unit vector toward the sun. */
+  sun: Vec3;
+  structures: readonly Structure[];
+  relays: readonly RelayDefinition[];
+  gate: GateDefinition;
+  streams: readonly Stream[];
+  thermals: readonly Thermal[];
+  vistas: readonly Vista[];
+  dormant: Mood;
+  awake: Mood;
+  score: RealmScore;
+}
+
+/** One entry on the Realm Atlas. Sealed realms are named but have no world behind them yet. */
+export interface RealmEntry {
+  id: RealmId;
+  numeral: string;
+  name: string;
+  line: string;
+  /** Two swatches for the chart. */
+  hues: readonly [string, string];
+  world: RealmDefinition | null;
+}
