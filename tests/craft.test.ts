@@ -164,6 +164,27 @@ describe('stone', () => {
   });
 });
 
+describe('the shore', () => {
+  /** A long beach straight ahead, dry from a hundred metres out and flat at the top. */
+  const beach = (_x: number, z: number): number => Math.min((-100 - z) * 0.05, 6);
+
+  it('runs a hull aground, then slips it back down the beach until it floats', () => {
+    const pilot = new Pilot(new Game(openSea({ ground: beach })));
+    pilot.fly(4.5, { throttle: 1 });
+    const { craft } = pilot.game;
+    expect(beach(craft.x, craft.z)).toBeGreaterThan(0.5);
+    pilot.fly(14, {});
+    expect(beach(craft.x, craft.z)).toBeLessThan(0.2);
+    expect(speedOf(pilot.game)).toBeLessThan(2);
+  });
+
+  it('lets a pilot who holds the throttle drive on across the land', () => {
+    const pilot = new Pilot(new Game(openSea({ ground: beach })));
+    pilot.fly(20, { throttle: 1 });
+    expect(pilot.game.craft.z).toBeLessThan(-300);
+  });
+});
+
 describe('the edge of the world', () => {
   it('turns the craft home with wind rather than a wall', () => {
     const pilot = new Pilot(new Game(openSea({ bounds: { soft: 300, hard: 520 } })));

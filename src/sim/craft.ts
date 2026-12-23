@@ -46,6 +46,8 @@ export interface Craft extends Vec3 {
 export interface Surroundings {
   /** Height of water or land. */
   support(x: number, z: number): number;
+  /** Height of the land above the still sea, negative where it is under water. */
+  land(x: number, z: number): number;
   flow: FlowSample;
   /** Signed distance to the nearest stone, skipping anything further than `reach`. */
   stone(x: number, y: number, z: number, reach: number, out: Hit): Hit;
@@ -64,6 +66,8 @@ const SOAR = { glide: 27, cruise: 44, brake: 17, grip: 1.9, turnSlow: 1.25, turn
 const SUSPENSION = 62;
 const FLARE = 1.75;
 const HULL_REACH = 3;
+/** Dry land under the keel: share of the cruising speed it costs, drag per second, and how it sheds the hull, m/s². */
+const SAND = { slows: 0.5, drag: 0.8, slip: 14 };
 /** 1/seconds: how briskly the hull may close on stone. */
 const CUSHION = 4.5;
 /** Metres of stone the hull hops without breaking its stride. Anything taller in its path is a wall. */
@@ -128,7 +132,7 @@ export function stepCraft(c: Craft, intent: Intent, world: Surroundings, dt: num
   fx = -Math.sin(c.yaw);
   fz = -Math.cos(c.yaw);
   const diving = clamp(-c.climb / SOAR.dive, 0, 1);
-  stepSpeed(c, flow, diving, fx, fz, dt);
+  stepSpeed(c, world, diving, fx, fz, dt);
 
   const riding = 1 - diving;
   if (caught > 0) c.vy += (flow.lift - c.vy) * Math.min(1, 2.2 * flow.liftStrength * dt) * riding * caught;
@@ -286,20 +290,22 @@ function avoidStone(c: Craft, world: Surroundings, speed: number): void {
   dodge.boxed = threat * (1 - smoothstep(2, 10, Math.max(left, right))) * smoothstep(4, 12, speed);
 }
 
-function stepSpeed(c: Craft, flow: FlowSample, diving: number, fx: number, fz: number, dt: number): void {
+function stepSpeed(c: Craft, world: Surroundings, diving: number, fx: number, fz: number, dt: number): void {
+  const { flow } = world;
+  const sand = smoothstep(0.1, 0.9, world.land(c.x, c.z)) * c.skim;
   let ahead = c.vx * fx + c.vz * fz;
   let side = c.vx * -fz + c.vz * fx;
 
   const drive = Math.max(c.drive, 0);
   const brake = Math.max(-c.drive, 0);
-  const water = drive * lerp(SKIM.cruise, SKIM.tuck, diving);
+  const water = drive * lerp(SKIM.cruise, SKIM.tuck, diving) * (1 - SAND.slows * sand);
   // Climbing spends speed on height, so a long climb is a slow, deep breath.
   // A held turn bleeds speed too, which keeps a spiral tight.
   const climbing = Math.max(smoothstep(2, 16, c.vy), Math.abs(c.steer) * 0.5);
   const air = lerp(lerp(lerp(SOAR.glide, SOAR.cruise, drive), SOAR.glide, climbing), SOAR.brake, brake);
   // Only spread wings hold the hull to flying speed; a hop off a crest is still the water's business.
   const target = lerp(water, air, (1 - c.skim) * clamp(c.unfurl, 0, 1)) + flow.push * (1 - brake);
-  const thrust = ahead < target ? Math.min((target - ahead) * 1.1, 21) : (target - ahead) * lerp(0.16, 0.34 + brake * 1.6, c.skim);
+  const thrust = ahead < target ? Math.min((target - ahead) * 1.1, 21) : (target - ahead) * lerp(0.16, 0.34 + brake * 1.6 + SAND.drag * sand, c.skim);
   ahead += thrust * dt;
   // Diving trades height for speed, climbing pays a little back.
   ahead += -c.vy * (c.vy < 0 ? 0.42 : 0.16) * (1 - c.skim) * dt;
@@ -311,6 +317,14 @@ function stepSpeed(c: Craft, flow: FlowSample, diving: number, fx: number, fz: n
 
   c.vx = fx * ahead - fz * side;
   c.vz = fz * ahead + fx * side;
+  if (sand > 0) {
+    // A hull run up a beach slips back down it until it floats.
+    const gx = world.land(c.x + 8, c.z) - world.land(c.x - 8, c.z);
+    const gz = world.land(c.x, c.z + 8) - world.land(c.x, c.z - 8);
+    const slip = (SAND.slip * sand * dt) / (Math.hypot(gx, gz) + 0.2);
+    c.vx -= gx * slip;
+    c.vz -= gz * slip;
+  }
   if (flow.current > 0) {
     // The current takes a drifting or crossing hull along with it, up to the speed a hull running with it would have.
     const along = c.vx * flow.dir.x + c.vz * flow.dir.z;
@@ -322,30 +336,30 @@ function stepSpeed(c: Craft, flow: FlowSample, diving: number, fx: number, fz: n
 }
 
 /**
- * The hull may close on a stone face no faster than it could stop in 1/CUSHION seconds, so even a strike the
- * pilot steers into becomes a firm shove that starts from nothing instead of a one-frame jolt. The stone nearest a
- * hull is often the top it rides, which hides a wall or a flight of steps ahead, so the hull feels along its path and
- * sheds speed against each face it meets there. A low ledge is hopped. A top or an overhang is met as softly.
+ * The hull may close on stone no faster than it could stop in 1/CUSHION seconds, so even a strike the pilot steers
+ * into becomes a firm shove that starts from nothing instead of a one-frame jolt. The stone nearest a hull is often the
+ * top it rides or the wall it slides up, which hides the step or the overhang ahead, so the hull feels along its path
+ * and sheds speed against each face it meets there. A low ledge is hopped.
  */
 function cushionStone(c: Craft, world: Surroundings, dt: number): void {
   const give = 1 - Math.exp(-45 * dt);
-  const level = world.stone(c.x, c.y + KEEL, c.z, HULL_RADIUS + 8, hit);
-  if (Math.abs(level.ny) > LEDGE) {
-    const up = Math.sign(level.ny);
-    c.vy += up * Math.max(-c.vy * up - CUSHION * Math.max(level.distance - HULL_RADIUS, 0), 0) * give;
-  }
-
-  const speed = Math.hypot(c.vx, c.vz);
+  const speed = Math.hypot(c.vx, c.vy, c.vz);
   const ux = c.vx / Math.max(speed, 1e-6);
+  const uy = c.vy / Math.max(speed, 1e-6);
   const uz = c.vz / Math.max(speed, 1e-6);
   const reach = speed / CUSHION + HULL_RADIUS;
   let metX = 0;
   let metZ = 0;
   for (let along = 0; along < reach; along += Math.max(hit.distance - GIRTH, 0.25)) {
-    world.stone(c.x + ux * along, c.y + KEEL + FEELER, c.z + uz * along, GIRTH + reach, hit);
+    world.stone(c.x + ux * along, c.y + KEEL + FEELER + uy * along, c.z + uz * along, GIRTH + reach, hit);
+    if (hit.distance > GIRTH) continue;
     // Felt from above the keel, a ledge is met a little later than the hull itself will meet it, and seems flatter.
     const ny = hit.ny - FEELER / HULL_RADIUS;
-    if (hit.distance > GIRTH || Math.abs(ny) > LEDGE) continue;
+    if (Math.abs(ny) > LEDGE) {
+      const up = Math.sign(ny);
+      c.vy += up * Math.max(-c.vy * up - CUSHION * Math.max(-uy * up * along, 0), 0) * give;
+      continue;
+    }
     const flat = Math.hypot(hit.nx, hit.nz);
     const nx = hit.nx / flat;
     const nz = hit.nz / flat;

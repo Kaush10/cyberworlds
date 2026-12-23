@@ -174,6 +174,7 @@ export class Game {
     this.flow = new Flow(realm.streams, realm.thermals, realm.bounds);
     this.surroundings = {
       support: (x, z) => this.sea.support(x, z, this.time),
+      land: realm.ground,
       flow: this.air,
       stone: (x, y, z, reach, out) => this.solids.nearest(x, y, z, reach, out),
     };
