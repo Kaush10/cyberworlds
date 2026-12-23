@@ -85,7 +85,7 @@ const SHELL_FRAGMENT = /* glsl */ `
     vec3 gold = vec3(1.0, 0.74, 0.42);
     vec3 film = 0.5 + 0.5 * cos(6.2831 * (front * 0.8 + swell * 0.6 + vec3(0.0, 0.13, 0.29)));
     vec3 sheen = mix(gold, film * 1.4, 0.4);
-    vec3 light = sheen * gold * (2.0 * pow(front, 3.0) + 1.1 * rippleLight) + gold * contact * 2.0 + sheen * through * 0.006 * max(swell, 0.0);
+    vec3 light = sheen * gold * (1.4 * pow(front, 3.0) + 0.8 * rippleLight) + gold * contact * 1.4 + sheen * through * 0.006 * max(swell, 0.0);
     float cover = uRefract * step(0.002, lens + through);
     gl_FragColor = vec4(seen * cover + light * uLife, cover);
   }`;

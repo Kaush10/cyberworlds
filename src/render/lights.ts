@@ -187,6 +187,8 @@ export interface Strand {
   minPixels: number;
   /** Fades with height above `from` over this many metres. 0 keeps it even. */
   fade: number;
+  /** Fades out with distance from the camera, gone at this many metres. 0 never fades. */
+  reach: number;
   intensity: number;
   /** 0..1 of the arc drawn so far, from `from`. */
   drawn: number;
@@ -238,6 +240,7 @@ export function createStrands(ctx: RenderContext, count: number, order: number):
       varying vec4 vDraw;
       varying float vMirror;
       varying float vLength;
+      varying float vCore;
       vec3 curve(float s) {
         vec3 p = mix(aFrom.xyz, aTo.xyz, s) + vec3(0.0, aTo.w * 4.0 * s * (1.0 - s), 0.0);
         if (aWidth.z > 0.5) p.y = -p.y;
@@ -251,6 +254,8 @@ export function createStrands(ctx: RenderContext, count: number, order: number):
         vec3 toCamera = cameraPosition - p;
         float dist = length(toCamera);
         float w = max(aWidth.x, aWidth.y * dist / uPixel);
+        // Held to a few pixels far away, the ribbon spreads the same light thinner instead of thinning to a scratch.
+        vCore = aWidth.x / w;
         vec3 side = normalize(cross(tangent, toCamera) + 1e-5);
         vWorld = p + side * w * 0.5 * position.y;
         vAlong = vec2(s, position.y);
@@ -258,7 +263,8 @@ export function createStrands(ctx: RenderContext, count: number, order: number):
         vMirror = aWidth.z;
         vLength = length(aTo.xyz - aFrom.xyz);
         float climb = aWidth.w > 0.0 ? exp(-max(abs(p.y) - abs(aFrom.y), 0.0) / aWidth.w) : 1.0;
-        vColor = aTint * aDraw.x * pow(aWidth.x / w, 0.6) * climb * transmit(cameraPosition, p);
+        float near = (aDraw.w > 0.0 ? 1.0 - smoothstep(aDraw.w * 0.35, aDraw.w, dist) : 1.0) * smoothstep(6.0, 40.0, dist);
+        vColor = aTint * aDraw.x * vCore * climb * near * transmit(cameraPosition, p);
         gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
       }`,
     fragmentShader: /* glsl */ `
@@ -268,11 +274,12 @@ export function createStrands(ctx: RenderContext, count: number, order: number):
       varying vec4 vDraw;
       varying float vMirror;
       varying float vLength;
+      varying float vCore;
       ${HEADER}
       void main() {
         float s = vAlong.x;
         float y = vAlong.y;
-        float across = 0.7 * exp(-y * y * 40.0) + 0.45 * exp(-y * y * 5.0);
+        float across = exp(-y * y * 4.0) * (1.0 - y * y) + vCore * 0.8 * exp(-y * y * 26.0);
         float drawn = vDraw.y;
         float mask = smoothstep(drawn + 0.004, drawn - 0.004, s);
         float head = vDraw.z * exp(-pow((s - drawn) * vLength / 6.0, 2.0)) * step(drawn, 0.999);
@@ -295,7 +302,7 @@ export function createStrands(ctx: RenderContext, count: number, order: number):
     from.set([s.from.x, s.from.y, s.from.z, 0], slot * 4);
     to.set([s.to.x, s.to.y, s.to.z, s.lift], slot * 4);
     width.set([s.width, s.minPixels, mirror, s.fade], slot * 4);
-    draw.set([intensity, s.drawn, s.head, 0], slot * 4);
+    draw.set([intensity, s.drawn, s.head, s.reach], slot * 4);
     tint.set([s.r, s.g, s.b], slot * 3);
   };
   return {
@@ -322,6 +329,10 @@ export interface Pool {
   halo: number;
   /** Metres the halo spreads. */
   spread: number;
+  /** A lamp hung above the centre, lighting the sea and the stone that face it. */
+  lamp: number;
+  /** Height of the lamp above the centre, metres. */
+  lampHeight: number;
   r: number;
   g: number;
   b: number;
@@ -332,7 +343,7 @@ export interface Pools extends Slots {
 }
 
 /** Speed of the rings over the sea, metres a second, and the gap between them in seconds. */
-export const RING_SPEED = 48;
+const RING_SPEED = 48;
 const RING_GAP = 0.45;
 
 export function createPools(ctx: RenderContext, count: number, order: number): Pools {
@@ -343,6 +354,7 @@ export function createPools(ctx: RenderContext, count: number, order: number): P
   const centre = dynamic(geometry, 'aCentre', 4, count);
   const ring = dynamic(geometry, 'aRing', 4, count);
   const tint = dynamic(geometry, 'aTint', 4, count);
+  const lamp = dynamic(geometry, 'aLamp', 2, count);
   const material = new ShaderMaterial({
     ...fxMaterial(ADDITIVE),
     side: BackSide,
@@ -351,17 +363,20 @@ export function createPools(ctx: RenderContext, count: number, order: number): P
       attribute vec4 aCentre;
       attribute vec4 aRing;
       attribute vec4 aTint;
+      attribute vec2 aLamp;
       varying vec3 vWorld;
       varying vec4 vCentre;
       varying vec4 vRing;
       varying vec4 vTint;
+      varying vec2 vLamp;
       void main() {
         if (aCentre.w <= 0.0) { ${OFFSCREEN} }
         vCentre = aCentre;
         vRing = aRing;
         vTint = aTint;
-        // Flattened: the light lives near the sea, and low stone.
-        vWorld = aCentre.xyz + position * vec3(aCentre.w, aCentre.w * 0.25, aCentre.w);
+        vLamp = aLamp;
+        // Flattened: the light lives near the sea and low stone, and up to its lamp.
+        vWorld = aCentre.xyz + position * vec3(aCentre.w, max(aCentre.w * 0.25, aLamp.y * 1.3), aCentre.w);
         gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
       }`,
     fragmentShader: /* glsl */ `
@@ -369,6 +384,7 @@ export function createPools(ctx: RenderContext, count: number, order: number): P
       varying vec4 vCentre;
       varying vec4 vRing;
       varying vec4 vTint;
+      varying vec2 vLamp;
       ${HEADER}
       float band(float x, float w) { return exp(-x * x / (w * w)); }
       void main() {
@@ -384,26 +400,40 @@ export function createPools(ctx: RenderContext, count: number, order: number): P
         float sea = step(tSea, tStone);
         float hug = exp(-max(p.y - max(vCentre.y, 0.0), 0.0) / 7.0);
         vec2 swell = p.xz + vec2(uTime * 0.7, uTime * 0.4);
-        float sparkle = smoothstep(0.4, 0.9, vnoise(swell * vec2(1.1, 0.7))) * smoothstep(0.3, 0.8, vnoise(swell * vec2(3.7, 2.3) + 9.0));
-        float ripple = mix(1.0, 0.08 + 3.2 * sparkle, sea);
+        float sparkle = smoothstep(0.4, 0.9, vnoise(swell * vec2(2.2, 1.4))) * smoothstep(0.3, 0.8, vnoise(swell * vec2(6.1, 4.3) + 9.0));
+        // Far off, the glints are finer than a pixel: keep their average, not their noise.
+        sparkle = mix(sparkle, 0.1, smoothstep(60.0, 260.0, t));
+        // On the sea, light breaks into glitter; a travelling band keeps more of its body so it reads as one wave.
+        float glitter = mix(1.0, 0.08 + 3.2 * sparkle, sea);
+        float body = mix(0.3, 0.35 + 1.8 * sparkle, sea);
 
-        float light = 0.0;
+        float travelling = 0.0;
         float rings = vRing.x;
         if (rings > 0.0) {
           for (int k = 0; k < 3; k++) {
             float rk = ${RING_SPEED.toFixed(1)} * (rings - float(k) * ${RING_GAP.toFixed(2)});
             if (rk <= 0.0) break;
-            float w = 0.7 + rk * 0.018;
-            light += band(d - rk, w) * (1.0 - smoothstep(reach * 0.45, reach * 0.95, rk)) * pow(0.62, float(k));
+            float w = 0.8 + rk * 0.02;
+            float fade = 1.0 - smoothstep(reach * 0.4, reach * 0.95, rk);
+            travelling += band(d - rk, w) * fade * pow(0.5, float(k)) * body;
           }
-          light *= vRing.y;
+          travelling *= vRing.y;
         }
         if (vRing.z > 0.0) {
           float ri = (1.0 - vRing.z) * reach * 0.7;
-          light += band(d - ri, 1.5 + ri * 0.05) * smoothstep(0.0, 0.25, vRing.z) * (0.5 + 1.8 * vRing.z);
+          travelling += band(d - ri, 1.5 + ri * 0.05) * smoothstep(0.0, 0.25, vRing.z) * (0.5 + 1.8 * vRing.z) * body;
         }
-        light += vRing.w * exp(-d / vTint.w);
-        light *= hug * ripple * smoothstep(reach, reach * 0.8, d);
+        float light = (travelling + vRing.w * exp(-d / vTint.w) * glitter) * hug;
+        if (vLamp.x > 0.0) {
+          vec3 toLamp = vCentre.xyz + vec3(0.0, vLamp.y, 0.0) - p;
+          float far = length(toLamp);
+          vec3 normal = sea > 0.5 ? vec3(0.0, 1.0, 0.0) : normalize(cross(dFdx(p), dFdy(p)));
+          if (dot(normal, dir) > 0.0) normal = -normal;
+          float facing = max(dot(normal, toLamp / far), 0.0);
+          float k2 = vTint.w * vTint.w;
+          light += vLamp.x * k2 / (k2 + far * far) * mix(facing, glitter * 0.6, sea);
+        }
+        light *= smoothstep(reach, reach * 0.8, d);
         gl_FragColor = vec4(vTint.rgb * light * transmit(cameraPosition, p), 0.0);
       }`,
   });
@@ -414,6 +444,7 @@ export function createPools(ctx: RenderContext, count: number, order: number): P
       centre.set([p.x, p.y, p.z, p.reach], i * 4);
       ring.set([p.rings, p.ringStrength, p.inhale, p.halo], i * 4);
       tint.set([p.r, p.g, p.b, p.spread], i * 4);
+      lamp.set([p.lamp, p.lampHeight], i * 2);
     },
   };
 }
