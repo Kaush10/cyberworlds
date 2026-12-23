@@ -1,8 +1,8 @@
 """Realm 1, The Glass Meridian: islet dressing the engine instances.
 
 Every node is one mesh with its pivot on the ground at the origin: two wind-swept coastal
-trees, a shrub, three wave-worn sea rocks, two alabaster ruin fragments, the columns of a drowned
-colonnade (crowned, snapped, leaning, worn to a stump and fallen), and the strand: driftwood,
+trees, a shrub, three wave-worn sea rocks, the columns of a drowned colonnade (crowned, snapped, leaning, worn to a
+stump and fallen), two ruins of the same order left high on the islets, and the strand: driftwood,
 a drift of pebbles and shells, a tuft of marram.
 """
 
@@ -21,7 +21,6 @@ from mathutils import Euler, Matrix, Vector  # noqa: E402
 
 TAU = math.tau
 cw.reset(seed=17)
-rng = random.Random(17)
 
 
 def pad(center, radius, height, seed, tiers=2, lobes=8, droop=0.4, squash=(1.0, 1.0), lean=(0.0, 0.0), name="pad"):
@@ -265,74 +264,6 @@ def columns(seed, count=11, spread=4.4, h0=1.6, h1=6.5):
     return parts
 
 
-# ---------------------------------------------------------------- ruins
-
-
-def broken_top(obj, z, tilt, seed):
-    r = random.Random(seed)
-    pts = [(-6, z - 40)] + [(-6 + 12 * i / 7, z + r.uniform(-0.7, 0.7) + (i - 3.5) * tilt) for i in range(8)] + [(6, z - 40)]
-    pts = [(-6, z + 40), (6, z + 40)] + [(6, pts[-2][1])] + pts[-2:0:-1]
-    cutter = cw.prism([(x, zz) for x, zz in pts], 12.0, "alabaster", name="cut")
-    cw.place(cutter, rot=(0, 0, r.uniform(0, 180)))
-    cw._apply(obj, "BOOLEAN", operation="DIFFERENCE", solver="EXACT", object=cutter)
-    cw.delete(cutter)
-    return obj
-
-
-def drum(radius, height):
-    return cw.fluted_column(radius, height, "alabaster", flutes=12, depth=0.1, entasis=0.0, rows=1, per_flute=4, name="drum")
-
-
-def ruin_a():
-    """A broken column on its stylobate with fallen drums and a capital in the grass."""
-    parts = [cw.box((5.2, 5.2, 1.2), "alabaster", at=(0, 0, -0.2), bevel_width=0.12, segments=1),
-             cw.box((4.2, 4.2, 0.8), "alabaster", at=(0, 0, 0.75), bevel_width=0.1, segments=1)]
-    shaft = cw.fluted_column(1.6, 9.0, "alabaster", flutes=12, depth=0.1, entasis=0.08, rows=4, per_flute=4, name="shaft")
-    cw.place(shaft, at=(0, 0, 1.15))
-    broken_top(shaft, 7.4, 0.35, 3)
-    parts.append(shaft)
-    parts.append(cw.lathe([(0, 1.0), (1.95, 1.0), (1.95, 1.3), (1.75, 1.5), (0, 1.5)], "alabaster", segments=24))
-    d1 = drum(1.55, 2.4)
-    cw.place(d1, at=(0, 0, -1.2))
-    parts.append(cw.place(d1, at=(5.2, 1.6, 1.25), rot=(90, 0, 28)))
-    d2 = drum(1.5, 2.2)
-    cw.place(d2, at=(0, 0, -1.1))
-    parts.append(cw.place(d2, at=(7.6, -1.4, 0.9), rot=(84, 8, 62)))
-    cap = cw.lathe([(0, 0), (1.4, 0), (1.5, 0.3), (2.2, 0.9), (2.4, 1.2), (0, 1.2)], "alabaster", segments=20)
-    abacus = cw.box((5.0, 5.0, 0.7), "alabaster", at=(0, 0, 1.55), bevel_width=0.08, segments=1)
-    for p in (cap, abacus):
-        parts.append(cw.place(p, at=(-4.8, 3.6, -0.5), rot=(18, -12, 30)))
-    parts.append(cw.place(cw.box((2.4, 1.6, 1.0), "alabaster", bevel_width=0.15, segments=1), at=(-3.0, -3.4, 0.25), rot=(4, 10, 22)))
-    return parts
-
-
-def ruin_b():
-    """A moulded arch fragment half sunk in the ground, broken off at its head."""
-    sec = [(0.0, -1.2), (0.6, -1.2), (0.9, -0.9), (1.4, -0.9), (1.6, -1.25), (2.6, -1.25), (2.6, 1.25), (1.6, 1.25), (1.4, 0.9),
-           (0.9, 0.9), (0.6, 1.2), (0.0, 1.2)]
-    radius, centre = 4.6, Vector((0.0, 0.0, -0.6))
-    a0, a1, steps = math.radians(-12), math.radians(118), 18
-    rings = []
-    for i in range(steps + 1):
-        a = a0 + (a1 - a0) * i / steps
-        d = Vector((math.cos(a), 0, math.sin(a)))
-        rings.append([tuple(centre + d * (radius + n) + Vector((0, y, 0))) for n, y in sec])
-    arch = cw.loft(rings, "alabaster", name="arch")
-    cutter = cw.prism([(-6, 6.8), (-1.6, 6.2), (-2.4, 5.4), (-1.0, 4.6), (-1.8, 3.4), (-6, 3.0)], 6.0, "alabaster", name="cut")
-    cw._apply(arch, "BOOLEAN", operation="DIFFERENCE", solver="EXACT", object=cutter)
-    cw.delete(cutter)
-    parts = [arch]
-    parts.append(cw.box((3.6, 3.2, 1.6), "alabaster", at=(5.9, 0, 0.1), bevel_width=0.15, segments=1))
-    boss = cw.place(cw.lathe([(0, 0), (0.7, 0), (0.7, 0.35), (0, 0.35)], "bronze", segments=16), rot=(90, 0, 0))
-    a = math.radians(60)
-    parts.append(cw.place(boss, at=centre + Vector((math.cos(a), -1.15 / (radius + 1.3), math.sin(a))) * (radius + 1.3)))
-    for k, (x, y, rz) in enumerate(((-3.8, 2.6, 14), (-5.2, -1.8, 52), (2.2, 3.4, 80))):
-        v = cw.prism([(-0.8, 0), (0.8, 0), (1.1, 1.9), (-1.1, 1.9)], 2.4, "alabaster", name="voussoir")
-        cw.place(v, at=(0, 0, -0.95))
-        parts.append(cw.place(v, at=(x, y, 0.5), rot=(rng.uniform(-30, 30), 90 if k % 2 else 15, rz)))
-    return parts
-
-
 # ---------------------------------------------------------------- the drowned colonnade
 #
 # Each column stands where the realm sets it, sunk so the still sea meets it at its own waterline W (in the node's
@@ -399,15 +330,20 @@ class Shaft:
     """Stacked drums on a plinth. Each drum is a tube of courses, its foot chamfered in so every joint shows, and
     tucked down inside the open top of the drum below so no light shows through the joint."""
 
-    def __init__(self, W, seed, top, radius=1.05, lean=0.0, plinth=True):
-        """`top`: the height the rain runs down from, the break or the capital."""
+    def __init__(self, W, seed, top, radius=1.05, lean=0.0, plinth=True, base=PLINTH, taper=0.0):
+        """`top`: the height the rain runs down from, the break or the capital. `taper`: how much of its radius the
+        shaft loses per unit of height above `base`."""
         self.W, self.radius, self.lean, self.top = W, radius, math.radians(lean), top
+        self.base, self.taper = base, taper
         self.r = random.Random(seed)
         self.phase = self.r.uniform(0, TAU)
         self.runs = rain(seed + 1, self.phase)
         self.parts = [tagged(cw.box((2.7, 2.7, 0.9), WEED), grime=0.3)] if plinth else []
         self.wave = [self.r.uniform(0, TAU) for _ in range(3)]
-        self.z = PLINTH
+        self.z = base
+
+    def width(self, z):
+        return self.radius * (1 - self.taper * (z - self.base))
 
     def level(self, z, x):
         """Height in the node of a point at x that sits at height z once the column has leaned."""
@@ -435,7 +371,7 @@ class Shaft:
             zi = z(a) if callable(z) else z
             if kind == "level":
                 zi = self.level(zi, cx + self.radius * math.cos(a))
-            rad = self.radius * (1 - INSET if kind == "inset" else 1.0) * (1 + rough * self.r.uniform(-1, 1))
+            rad = self.width(zi) * (1 - INSET if kind == "inset" else 1.0) * (1 + rough * self.r.uniform(-1, 1))
             if i % 2:
                 rad *= 1 - flute_depth(zi, self.W)
             verts.append((cx + rad * math.cos(a), cy + rad * math.sin(a), zi))
@@ -487,7 +423,7 @@ class Shaft:
         mid = []
         for j in range(FLUTES):
             a = self.phase + turn + TAU * j / FLUTES
-            k = 0.55 * self.radius * self.r.uniform(0.85, 1.1)
+            k = 0.55 * self.width(zt) * self.r.uniform(0.85, 1.1)
             z = zt + 0.5 * slope * math.cos(a - facing) - 0.55 * notch(a) - 0.12 * math.cos(2 * (a - facing)) + 0.5 * rough(a)
             mid.append((cx + k * math.cos(a), cy + k * math.sin(a), z))
         centre = (cx + 0.08, cy - 0.05, zt - 0.14)
@@ -570,24 +506,158 @@ def column_stump():
     return s.snap(1.0, 0.3, 1.9, 0.45, 4.4).done()
 
 
+def lying_drum(length, radius, seed, at, yaw, roll, r):
+    """A drum that fell and rolled: only its courses, cut crisp to the foot, the underside dark where it lay in the
+    silt or the turf and the top bleached by the sun."""
+    s = Shaft(W=-9.0, seed=seed, top=0.0, radius=radius, plinth=False)
+    rings = [s.ring(z - length / 2, "course", (0.0, 0.0), 0.0, 0.01) for z in (0.0, length)]
+    faces = cw.grid_faces(2, SEG, wrap_cols=True) + [tuple(reversed(range(SEG))), tuple(range(SEG, 2 * SEG))]
+    piece = cw.mesh(rings[0][0] + rings[1][0], faces, WORN, "drum", recalc=False)
+    cw.place(piece, rot=(0, 0, roll))
+    cw.place(piece, at=at, rot=(0, 90, yaw))
+    grime = [0.15 + 0.4 * min(max(at[2] + 0.08 - v.co.z, 0.0), 1.0) + 0.1 * r.random() for v in piece.data.vertices]
+    return tagged(piece, rings[0][1] + rings[1][1], grime)
+
+
 def column_fallen():
     """A column that came down whole: its drums lying in a line where they rolled apart, the capital beyond them."""
     r = random.Random(71)
-    parts = []
-    for k, (length, x, y, yaw, roll) in enumerate(((2.3, 0.0, 0.0, 6, 0), (2.1, 2.55, 0.35, 14, 40), (1.8, 4.9, 0.4, -9, 75))):
-        # Only the drum's courses are wanted, cut as they were before the sea came: crisp to the foot.
-        s = Shaft(W=-9.0, seed=80 + k, top=0.0, radius=1.0, plinth=False)
-        rings = [s.ring(z - length / 2, "course", (0.0, 0.0), 0.0, 0.01) for z in (0.0, length)]
-        faces = cw.grid_faces(2, SEG, wrap_cols=True) + [tuple(reversed(range(SEG))), tuple(range(SEG, 2 * SEG))]
-        piece = cw.mesh(rings[0][0] + rings[1][0], faces, WORN, "drum", recalc=False)
-        cw.place(piece, rot=(0, 0, roll))
-        cw.place(piece, at=(x, y, 0.62), rot=(0, 90, yaw))
-        # The underside lay in the silt and grew weed; the top was bleached by the sun through the water.
-        grime = [0.15 + 0.4 * min(max(0.7 - v.co.z, 0.0), 1.0) + 0.1 * r.random() for v in piece.data.vertices]
-        parts.append(tagged(piece, rings[0][1] + rings[1][1], grime))
+    parts = [lying_drum(length, 1.0, 80 + k, (x, y, 0.62), yaw, roll, r)
+             for k, (length, x, y, yaw, roll) in enumerate(((2.3, 0.0, 0.0, 6, 0), (2.1, 2.55, 0.35, 14, 40), (1.8, 4.9, 0.4, -9, 75)))]
     # Its bronze band burst when it struck and lies lost in the silt.
     for p in capital(0.0, 1.0, 0.0, band=False):
         parts.append(cw.place(p, at=(7.4, 1.0, 1.2), rot=(0, 160, 18)))
+    return parts
+
+
+# ---------------------------------------------------------------- ruins on the islets
+#
+# The same order left high on dry land, where no tide has reached it: rain has run down from every break, lichen has
+# gathered on the beds and in the joints, soil has splashed up the feet, and the turf creeps over the lowest step.
+
+
+def slab(size, at, seed, rot=(0.0, 0.0, 0.0), wear=0.1, chips=2):
+    """A dressed block left out for ages: its top arrises worn round, a few deep chips knocked from them, and its
+    bed open beneath, where it sits on the course below or in the ground."""
+    r = random.Random(seed)
+    hx, hy, hz = (v / 2 for v in size)
+    per = 3
+    rim = []
+    for side, ((x0, y0), (x1, y1)) in enumerate((((-hx, -hy), (hx, -hy)), ((hx, -hy), (hx, hy)), ((hx, hy), (-hx, hy)), ((-hx, hy), (-hx, -hy)))):
+        for k in range(per):
+            f = k / per
+            rim.append((x0 + (x1 - x0) * f, y0 + (y1 - y0) * f))
+    n = len(rim)
+    bite = [wear * r.uniform(0.7, 1.3) for _ in range(n)]
+    for i in r.sample(range(n), chips):
+        bite[i] = wear * r.uniform(2.5, 4.0)
+        bite[(i + 1) % n] = max(bite[(i + 1) % n], wear * 1.8)
+    verts, grime = [], []
+    for z, inset, g in ((-hz, False, 0.35), (hz, False, 0.0), (hz, True, 0.0)):
+        for (x, y), b in zip(rim, bite):
+            sx, sy = (1 if x > 0 else -1), (1 if y > 0 else -1)
+            ix = b * sx if abs(abs(x) - hx) < 1e-6 else 0.0
+            iy = b * sy if abs(abs(y) - hy) < 1e-6 else 0.0
+            if inset:
+                verts.append((x - ix, y - iy, z + r.uniform(-0.03, 0.01)))
+            else:
+                verts.append((x, y, z - (b if z > 0 else 0.0)))
+            # Lichen in blotches on the bed and in the chips; damp soil splashed up the foot.
+            grime.append(g + 0.3 * r.random() ** 3 + (0.15 if b > wear * 2 else 0.0))
+    faces = cw.grid_faces(3, n, wrap_cols=True) + [tuple(range(2 * n, 3 * n))]
+    obj = cw.mesh(verts, faces, WORN, "slab", recalc=False)
+    return tagged(cw.place(obj, at=at, rot=rot), grime=grime)
+
+
+def ruin_a():
+    """A column of the order snapped on its heaved stylobate: two drums that came off it lie where they rolled, and
+    its capital beyond them, tipped on its side in the grass."""
+    r = random.Random(5)
+    parts = []
+    # Two steps of slabs, the lower one heaved by roots and frost so its beds no longer run true.
+    for k, (x, y) in enumerate(((-1.42, -1.42), (1.42, -1.42), (1.42, 1.42), (-1.42, 1.42))):
+        lift = 0.16 if k == 1 else r.uniform(-0.05, 0.05)
+        tilt = (5.0, -3.0) if k == 1 else (r.uniform(-1.5, 1.5), r.uniform(-1.5, 1.5))
+        parts.append(slab((2.8, 2.8, 2.2), (x, y, 0.0 + lift), 10 + k, rot=(*tilt, r.uniform(-1.5, 1.5)), wear=0.12, chips=3))
+    for k, x in enumerate((-1.1, 1.1)):
+        parts.append(slab((2.16, 4.3, 0.8), (x, 0.03 * k, 1.5), 20 + k, rot=(r.uniform(-1, 1), r.uniform(-1, 1), 1.5 * k - 0.5), wear=0.09))
+    s = Shaft(W=-9.0, seed=7, top=1.9 + 5.7, radius=1.45, plinth=False, base=1.9, taper=0.014)
+    s.drum(2.2)
+    s.drum(2.1, turn=0.05)
+    parts += s.snap(1.4, 0.5, math.pi + 0.3, 0.55, 2.2, slip=(0.12, 0.08), turn=0.17, ledge=True).parts
+    parts.append(lying_drum(2.1, 1.4, 90, (5.3, 1.3, 1.25), 28, 15, r))
+    parts.append(lying_drum(1.9, 1.38, 91, (8.0, -1.0, 1.1), 64, 50, r))
+    # The capital tore from the shaft at its neck, rolled, and settled on the rim of its disc.
+    rim = 0.97 * 1.35
+    ring = [(rim * math.cos(0.4 + TAU * i / SEG), rim * math.sin(0.4 + TAU * i / SEG), 0.0) for i in range(SEG)]
+    neck = cw.mesh(ring + [(0.1, -0.05, 0.14)], [((i + 1) % SEG, i, SEG) for i in range(SEG)], WORN, "neck", recalc=False)
+    for p in capital(0.0, 1.35, 0.4, band=False) + [tagged(neck, grime=0.05)]:
+        parts.append(cw.place(p, at=(-4.9, 3.6, 2.4), rot=(0, 112, 30)))
+    return parts
+
+
+# An archivolt of two orders: a narrow soffit, and outside it a broader band stepping out across the face.
+ARCH_R, ARCH_D, ARCH_C = 3.3, 2.2, Vector((1.0, 0.0, 1.3))
+ARCH_SEC = [(0.0, -0.95), (1.0, -0.95), (1.15, -1.2), (ARCH_D, -1.2), (ARCH_D, 1.2), (1.15, 1.2), (1.0, 0.95), (0.0, 0.95)]
+VOUSSOIRS = 11
+
+
+def voussoir(a0, a1, seed, ragged=False):
+    """One wedge of the arch between angles a0 and a1, its joint arrises chamfered so every joint reads as a dark
+    line. A `ragged` stone broke across its head: its far end is a torn, shell-like face."""
+    r = random.Random(seed)
+    span = 0.08 / (ARCH_R + ARCH_D / 2)
+    nc = ARCH_D / 2
+
+    def section(a, inset=False, jag=0.0):
+        out = []
+        for n, y in ARCH_SEC:
+            if inset:
+                n, y = nc + (n - nc) * (1 - 0.14 / ARCH_D), y * (1 - 0.12 / 2.4)
+            aa = a + (r.uniform(-jag, jag) if jag else 0.0)
+            out.append(ARCH_C + Vector((math.cos(aa), 0.0, math.sin(aa))) * (ARCH_R + n) + Vector((0.0, y, 0.0)))
+        return out
+    rings = [section(a0, True), section(a0 + span)]
+    if ragged:
+        rings += [section((a0 + a1) / 2), section(a1, jag=0.14)]
+    else:
+        rings += [section(a1 - span), section(a1, True)]
+    m = len(ARCH_SEC)
+    verts = [tuple(v) for ring in rings for v in ring]
+    faces = cw.grid_faces(len(rings), m, wrap_cols=True) + [tuple(reversed(range(m)))]
+    last = (len(rings) - 1) * m
+    if ragged:
+        verts.append(tuple(ARCH_C + Vector((math.cos(a1 - 0.06), 0.0, math.sin(a1 - 0.06))) * (ARCH_R + nc)))
+        faces += [(last + i, last + (i + 1) % m, len(verts) - 1) for i in range(m)]
+    else:
+        faces.append(tuple(last + i for i in range(m)))
+    obj = cw.mesh(verts, faces, WORN, "voussoir")
+    # Rain runs off the extrados and down the faces; lichen spots it; the torn head is fresh and pale.
+    grime = [0.06 + 0.22 * r.random() ** 3 + 0.12 * max(0.0, (v.co - ARCH_C).length - ARCH_R - ARCH_D + 0.6) for v in obj.data.vertices]
+    if ragged:
+        grime[-1] = 0.0
+    return tagged(obj, grime=grime)
+
+
+def ruin_b():
+    """An arch of the order springing from its pier, its voussoirs climbing past the crown before it broke off, the
+    stones of its head lying where they fell. A bronze boss on the springer has gone to verdigris."""
+    parts = [slab((3.0, 2.8, 1.4), (5.4, 0.0, -0.45), 30, rot=(1.0, -1.5, 2.0), wear=0.1),
+             slab((3.2, 2.9, 0.75), (5.35, 0.02, 0.6), 31, rot=(0.0, 1.0, -1.0), wear=0.08),
+             slab((3.7, 3.3, 0.35), (5.4, 0.0, 1.12), 32, wear=0.06, chips=3)]
+    step = math.pi / VOUSSOIRS
+    for k in range(6):
+        parts.append(voussoir(k * step, (k + 1) * step, 40 + k))
+    parts.append(voussoir(6 * step, 6.7 * step, 46, ragged=True))
+    for k, (x, y, z, rot) in enumerate(((-3.6, 2.4, 0.9, (90, 8, 24)), (-0.4, -3.1, 0.7, (82, -38, 112)))):
+        v = voussoir(-step / 2, step / 2, 50 + k)
+        cw.place(v, at=-(ARCH_C + Vector((ARCH_R + ARCH_D / 2, 0.0, 0.0))))
+        parts.append(cw.place(v, at=(x, y, z), rot=rot))
+    a = 0.6 * step
+    boss = cw.lathe([(0, 0), (0.42, 0), (0.42, 0.08), (0.3, 0.14), (0.12, 0.24), (0, 0.24)], "bronze", segments=12, name="boss")
+    cw.place(boss, rot=(90, 0, 0))
+    centre = ARCH_C + Vector((math.cos(a), 0.0, math.sin(a))) * (ARCH_R + 1.68) + Vector((0.0, -1.2, 0.0))
+    parts.append(tagged(cw.place(boss, at=centre), grime=0.55))
     return parts
 
 
@@ -872,7 +942,7 @@ cw.finish([n for n in nodes if n.name not in growing | stones], max_edge=3.0, ao
 for node in nodes:
     if node.name == "strand":
         round_off(node)
-    elif node.name.startswith("column"):
+    elif node.name.startswith(("column", "ruin")):
         weather(node)
 for plant in plants:
     if plant.name in ("thrift", "marram"):
