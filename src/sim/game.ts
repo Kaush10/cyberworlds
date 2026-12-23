@@ -5,6 +5,7 @@ import { blendView, copyView, DEPART_SECONDS, Director, newView, type EndingLine
 import { newCraft, stepCraft, type Craft, type CraftEvent, type Intent, RIDE_HEIGHT, type Surroundings } from './craft';
 import { Flow, newFlow } from './flow';
 import { clamp, lerp, lerpAngle, smoothstep, vec, wrapAngle, type Vec3 } from './math';
+import { tideRayFor, type RayEvent, type RaySense, type TideRay } from './ray';
 import { Sea } from './sea';
 import { Solids } from './solids';
 import { World, type Progress, type WorldEvent } from './world';
@@ -20,7 +21,7 @@ const COURSE_AHEAD = 70;
 const COURSE_RUDDER = 0.42;
 
 export type Phase = 'title' | 'departing' | 'playing' | 'epilogue';
-export type GameEvent = CraftEvent | WorldEvent;
+export type GameEvent = CraftEvent | WorldEvent | RayEvent;
 
 export interface Controls extends Intent {
   /** True on the frame the pulse was asked for. */
@@ -107,6 +108,8 @@ export class Game {
   readonly flow: Flow;
   readonly world: World;
   readonly craft: Craft;
+  /** The realm's great creature, if it has one. */
+  readonly ray: TideRay | null;
   readonly air = newFlow();
   phase: Phase = 'title';
   time = 0;
@@ -128,6 +131,7 @@ export class Game {
   private readonly view = newView();
   private readonly frame: Frame;
   private readonly surroundings: Surroundings;
+  private readonly raySense: RaySense;
   private debt = 0;
   private pendingPulse = false;
   /** Overrides the camera while set. */
@@ -150,6 +154,8 @@ export class Game {
     this.world = new World(realm, resume?.progress);
     const at = resume?.craft ?? { ...realm.spawn, y: 0 };
     this.craft = newCraft(at.x, Math.max(at.y, this.sea.support(at.x, at.z, 0) + RIDE_HEIGHT), at.z, at.yaw);
+    this.ray = tideRayFor(realm, this.solids, this.world);
+    this.raySense = { time: 0, craft: this.craft, relays: this.world.relays, gate: this.world.gate };
     this.camera = new Director(this.craft, this.phase);
     this.previousCraft = { ...this.craft };
     this.frame = { craft: { ...this.craft }, view: newView(), time: 0 };
@@ -233,6 +239,10 @@ export class Game {
     this.flow.sample(c, c.height, this.world.isOpen, this.air);
     stepCraft(c, intent, this.surroundings, STEP, this.emit);
     this.world.step(this.previousCraft, c, STEP, this.emit);
+    this.raySense.time = this.time;
+    this.raySense.gate = this.world.gate;
+    this.ray?.step(this.raySense, STEP, this.emit);
+    if (this.focus) this.focus.passing = this.ray?.leaping ? this.ray : null;
 
     if (this.focus && (this.focus.left -= STEP) <= 0) this.focus = null;
     this.stepCamera(controls.look, STEP);

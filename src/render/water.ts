@@ -241,6 +241,7 @@ uniform vec3 uWaterDeep;
 uniform vec3 uWaterShallow;
 uniform vec4 uPulse;
 uniform vec2 uResolution;
+uniform mat4 projectionMatrix;
 uniform sampler2D uSceneColor;
 uniform sampler2D uRipple;
 uniform sampler2D uLace;
@@ -429,19 +430,29 @@ void main() {
   // Refraction: what lies below, absorbed red first, never sampling things that stand in front of the water.
   vec2 screen = gl_FragCoord.xy / uResolution;
   float viewZ = -(viewMatrix * vec4(vWorld, 1.0)).z;
-  float sceneZ0 = sceneDepth(screen);
-  float column0 = max(vWorld.y - (cameraPosition.y + toSurface.y * sceneZ0 / viewZ), 0.0);
+  float stretch = min(sceneDepth(screen) / viewZ, 400.0);
+  vec3 bed = cameraPosition + toSurface * stretch;
+  float column0 = max(vWorld.y - bed.y, 0.0);
+  float solid = smoothstep(0.6, 2.0, bed.y - seaMaps(bed.xz).g);
   vec2 bend = N.xz * 0.045 * clamp(column0 * 0.4, 0.0, 1.0) / (1.0 + dist * 0.02);
   vec2 uvR = clamp(screen + bend, vec2(0.001), vec2(0.999));
-  float sceneZ = sceneDepth(uvR);
-  if (sceneZ < viewZ) {
-    uvR = screen;
-    sceneZ = sceneZ0;
-  }
-  vec3 below = texture(uSceneColor, uvR).rgb;
-  float stretch = min(sceneZ / viewZ, 400.0);
-  vec3 bed = cameraPosition + toSurface * stretch;
+  vec3 below = texture(uSceneColor, sceneDepth(uvR) < viewZ ? screen : uvR).rgb;
   float pathView = min(dist * (stretch - 1.0), 300.0);
+  // Stone standing in the water is seen straight through it. The seabed is not: the ray dives as it enters, so even
+  // from a boat the shallows read clear down to their rim, where a straight ray would skim over the edge of the shelf.
+  vec3 dive = refract(V, normalize(vec3(N.x * 0.5, 1.0, N.z * 0.5)), 0.75);
+  float fall = max(vWorld.y - ground, 0.0);
+  for (int i = 0; i < 3; i++) {
+    vec3 p = vWorld - dive * (fall / dive.y);
+    fall = mix(fall, max(vWorld.y - seaMaps(p.xz).g, 0.0), 0.7);
+  }
+  vec3 landing = vWorld - dive * (fall / dive.y);
+  vec4 seen = projectionMatrix * viewMatrix * vec4(landing, 1.0);
+  // Past the foot of the frame the picture of the bed folds back on itself.
+  vec2 uvBed = clamp(abs(seen.xy / seen.w * 0.5 + 0.5), vec2(0.001), vec2(0.999));
+  if (sceneDepth(uvBed) > viewZ) below = mix(texture(uSceneColor, uvBed).rgb, below, solid);
+  pathView = mix(distance(vWorld, landing), pathView, solid);
+  bed = mix(landing, bed, solid);
   float column = max(vWorld.y - bed.y, 0.0);
 
   float sunUp = max(uSunDir.y, 0.0);

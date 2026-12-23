@@ -205,13 +205,15 @@ const WAVE_FRAGMENT = /* glsl */ `
     float disc = b * b - dot(oc, oc) + r * r;
     if (disc > 0.0) {
       float h = sqrt(disc);
+      float bank = 4.0 + r * 0.02;
+      // Mist has depth: it gathers in from the front's outline and thins out where it meets a surface.
+      float gathered = smoothstep(0.0, w * 3.0, r - sqrt(max(r * r - disc, 0.0)));
       for (int k = 0; k < 2; k++) {
         float tHit = k == 0 ? -b - h : -b + h;
         if (tHit <= 0.0 || tHit >= t) continue;
         vec3 q = cameraPosition + dir * tHit;
         float graze = 0.25 / max(abs(dot(dir, (q - uWave.xyz) / r)), 0.25);
-        float bank = 4.0 + r * 0.02;
-        light += exp(-max(q.y, 0.0) / bank) * smoothstep(bank * 4.0, bank, q.y) * graze;
+        light += exp(-max(q.y, 0.0) / bank) * smoothstep(bank * 4.0, bank, q.y) * graze * gathered * smoothstep(0.0, bank * 3.0, t - tHit);
       }
     }
     light *= uStrength;

@@ -29,6 +29,7 @@ import { LAYER, PROFILES, type Piece, type Profile, type RenderContext, type Ren
 import { buildLand, createLand } from './land';
 import { createMonuments } from './monuments';
 import { createPost, type Post } from './post';
+import { createRay, RAY_MODEL } from './ray';
 import { createResonance } from './resonance';
 import { createSkiff } from './skiff';
 import { createSky } from './sky';
@@ -137,7 +138,7 @@ export class Stage {
   private async build(onProgress: (ratio: number) => void): Promise<void> {
     const { realm } = this.game;
     const land = buildLand(realm.id, this.profile.density);
-    const models = await loadModels(['skiff', RELAY_MODEL, WAYMARK_MODEL, realm.flora.model, ...realm.structures.map((s) => s.model)], (r) => onProgress(r * 0.6));
+    const models = await loadModels(['skiff', RELAY_MODEL, WAYMARK_MODEL, RAY_MODEL, realm.flora.model, ...realm.structures.map((s) => s.model)], (r) => onProgress(r * 0.6));
     const ctx: RenderContext = {
       renderer: this.renderer,
       scene: this.scene,
@@ -160,6 +161,7 @@ export class Stage {
       this.claim('monuments', () => createMonuments(ctx, this.surfaces, models)),
       this.claim('waymarks', () => createWaymarks(ctx, this.surfaces, models.get(WAYMARK_MODEL)!)),
       this.claim('skiff', () => createSkiff(ctx, this.surfaces, models.get('skiff')!)),
+      this.claim('ray', () => createRay(ctx, this.surfaces, models.get(RAY_MODEL)!)),
       this.water,
       this.claim('spray', () => createSpray(ctx)),
       this.claim('air', () => createAir(ctx)),

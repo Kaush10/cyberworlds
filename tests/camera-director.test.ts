@@ -111,7 +111,7 @@ describe('the director at a waking relay', () => {
     let sawAstrolabe = false;
     pilot.fly(9.5, {}, (g) => (sawAstrolabe ||= inFrame(g.sample().view, glassMeridian.relays[0]!.reveal)));
     expect(sawAstrolabe).toBe(true);
-    pilot.fly(8, {});
+    pilot.fly(glassMeridian.relays[0]!.revealSeconds - 9.5 + 2.5, {});
     const behind = wrapAngle(eyeBearing(pilot.game) - pilot.game.craft.yaw);
     expect(Math.abs(behind)).toBeLessThan(0.35);
   });

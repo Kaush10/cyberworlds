@@ -245,7 +245,7 @@ export const glassMeridian: RealmDefinition = {
       core: RELAY_CORE,
       conduits: [],
       reveal: vec(0, 135, 0),
-      revealSeconds: 15,
+      revealSeconds: 17,
       echo: {
         title: 'The Tide Ledger',
         lines: ['We timed the harbour by the moon', 'until the moon came late.', 'After that we timed the moon.'],

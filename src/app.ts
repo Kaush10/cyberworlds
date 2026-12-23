@@ -315,6 +315,7 @@ export class App {
   }
 
   private sound(event: GameEvent): void {
+    if (event.kind === 'ray') return;
     this.audio.cue(event.kind === 'conduit' ? { kind: 'conduit', index: event.lit - 1 } : event);
     if (event.kind === 'relay') this.audio.setStems(this.stems());
   }

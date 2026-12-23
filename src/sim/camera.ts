@@ -28,6 +28,8 @@ export interface Focus {
   total: number;
   /** Framed first, from low so it towers, before the camera drifts on to `at`. */
   hold?: Vec3;
+  /** Something alive that crosses the scene. The gaze goes with it while it is here, then on to `at`. */
+  passing?: Vec3 | null;
 }
 
 /** What the director is told each step besides the craft. */
@@ -444,6 +446,8 @@ export class Director {
   private gaze = 0;
   /** Where the last shot was looking when a new focus took over from it. */
   private readonly carry: { from: Vec3 | null; point: Vec3 } = { from: null, point: vec() };
+  /** How far the gaze has gone over to whatever is passing, and where that was last seen. */
+  private readonly glance = { weight: spring(0), at: vec() };
   private readonly orbit = spring(0);
   /** Half the shot's vertical field of view, radians, eased so the lens never pumps. */
   private lens = spring(0.5);
@@ -628,12 +632,16 @@ export class Director {
    * Puts the subject of a focus, `age` seconds in, into `sight.at` and returns how far the drift from the held subject
    * to the revealed one has gone. A focus that takes over from another drifts on from where the last one looked.
    */
-  private beat(focus: Focus, anchor: Vec3): number {
+  private beat(focus: Focus, anchor: Vec3, dt: number): number {
     const age = focus.total - focus.left;
     const t = focus.hold ? smootherstep((age - HOLD_SECONDS) / DRIFT_SECONDS) : 1;
     const at = this.sight.at;
     between(focus.hold ?? focus.at, focus.at, t, anchor, at);
     if (this.carry.from) between(this.carry.from, at, smootherstep(age / DRIFT_SECONDS), anchor, at);
+    const { weight, at: seen } = this.glance;
+    if (focus.passing) Object.assign(seen, { x: focus.passing.x, y: Math.max(focus.passing.y, 4), z: focus.passing.z });
+    stepSpring(weight, focus.passing ? 0.85 : 0, 1.7, dt);
+    if (weight.value > 1e-3) between(at, seen, weight.value, anchor, at);
     return t;
   }
 
@@ -644,10 +652,11 @@ export class Director {
     this.sight.turn = 0.42;
     this.sight.side = spring(0.42);
     this.sight.hidden = 0;
+    this.glance.weight = spring(0);
   }
 
   private frame(craft: Craft, anchor: Vec3, focus: Focus, steady: boolean, solids: Solids, dt: number): void {
-    const t = this.beat(focus, anchor);
+    const t = this.beat(focus, anchor, dt);
     const at = this.sight.at;
     const { x: sx, y: sy, z: sz } = at;
     const away = Math.max(Math.hypot(sx - anchor.x, sz - anchor.z), 1);
