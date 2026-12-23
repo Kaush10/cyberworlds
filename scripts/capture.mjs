@@ -134,7 +134,7 @@ const worker = async () => {
     const [name, shot] = next;
     const context = await browser.newContext(shot.context ?? DESKTOP);
     const page = await context.newPage();
-    watch(page, problems);
+    await watch(page, problems);
     if (shot.at) await resumeFrom(page, { awake: shot.awake, craft: shot.at });
     await page.goto(`${site.url}?probe`);
     await ready(page);

@@ -37,7 +37,7 @@ async function capture(dir) {
   const problems = [];
   try {
     const page = await browser.newPage({ viewport: { width, height } });
-    watch(page, problems);
+    await watch(page, problems);
     await seed(page, values.quality);
     await page.goto(`${site.url}?probe`);
     await ready(page);

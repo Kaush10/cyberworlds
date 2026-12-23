@@ -296,10 +296,8 @@ body {
   top: calc(50% + min(64px, 9vw));
   left: 50%;
   width: min(520px, 78vw);
-  height: auto;
+  height: 12px;
   transform: translateX(-50%);
-  overflow: visible;
-  fill: none;
   transition: opacity 0.6s ease;
 }
 
@@ -307,21 +305,60 @@ body {
   opacity: 0;
 }
 
+.loader-gauge > * {
+  position: absolute;
+  inset: 0;
+}
+
 .gauge-rule {
-  stroke: var(--ivory-4);
-  stroke-width: 1;
+  top: 5.5px;
+  bottom: auto;
+  height: 1px;
+  background: var(--ivory-4);
 }
 
+/* Twenty-one graduations, the first and last on the ends. */
 .gauge-ticks {
-  stroke: var(--ivory-3);
-  stroke-width: 5;
+  top: 3.5px;
+  bottom: auto;
+  height: 5px;
+  background: linear-gradient(to right, var(--ivory-3) 1px, transparent 1px) 0 0 / calc((100% - 1px) / 20) 100% repeat-x;
 }
 
-.gauge-tide {
-  stroke: var(--gold);
-  stroke-width: 1;
-  stroke-dasharray: 1 2;
-  transition: stroke-dashoffset 0.5s var(--ease-out);
+.gauge-pane {
+  overflow: hidden;
+}
+
+.gauge-pane,
+.gauge-water,
+.gauge-bead {
+  transition: transform 0.6s var(--ease-out);
+  will-change: transform;
+}
+
+.gauge-water {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, var(--gold) 1px, transparent 1px) 0 5.5px / 3px 1px repeat-x;
+}
+
+.gauge-bead::after {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 236 196 / 0.95) 0 1.2px, rgb(241 205 142 / 0.45) 2px, transparent 6px);
+  animation: bead-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes bead-breathe {
+  50% {
+    opacity: 0.45;
+    transform: scale(1.6);
+  }
 }
 
 .loader-mark path {
@@ -2164,6 +2201,10 @@ body {
 
   .pulse-ring {
     display: none;
+  }
+
+  .gauge-bead::after {
+    animation: none;
   }
 
   .arrival.is-playing > * {

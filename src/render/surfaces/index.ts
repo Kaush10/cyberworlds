@@ -66,6 +66,9 @@ const LOOK: Record<Slot, Look> = {
   glow: { kind: 'GLOW', color: 0xffc778, tint: 0xffc778, emissive: 0xffc05e, params: { GLOW: 3 } },
 };
 
+/** A kind's constants that differ between its looks, passed as uniforms so those looks share one program. */
+const TUNED: Partial<Record<Kind, readonly string[]>> = { STONE: ['COURSE', 'BLEACH', 'STREAK', 'SSS', 'WEATHERED'], METAL: ['PATINA', 'OXIDE', 'ROUGH'] };
+
 /** Texture tiles in metres: broad noise every 16 m, detail every 2.5 m unless a look says otherwise. */
 const BROAD = 1 / 16;
 const DETAIL = 1 / 2.5;
@@ -93,10 +96,9 @@ const LIGHTS_BEGIN = (() => {
 
 function defines(look: Look, low: boolean): Record<string, string> {
   const out: Record<string, string> = { [`CW_${look.kind}`]: '', CW_SCALE: BROAD.toFixed(5), CW_DETAIL: DETAIL.toFixed(5) };
-  for (const [name, value] of Object.entries(look.params ?? {})) {
-    if (name === 'WEATHERED') out.CW_WEATHERED = '';
-    else out[`CW_${name}`] = value.toFixed(5);
-  }
+  const tuned = TUNED[look.kind] ?? [];
+  tuned.forEach((name, i) => (out[`CW_${name}`] = `uLook[${i}]`));
+  for (const [name, value] of Object.entries(look.params ?? {})) if (!tuned.includes(name)) out[`CW_${name}`] = value.toFixed(5);
   if (look.params?.DETAIL) out.CW_DETAIL = (1 / look.params.DETAIL).toFixed(5);
   if (low) out.CW_LOW = '';
   return out;
@@ -115,7 +117,9 @@ export function createSurfaces(ctx: RenderContext): Surfaces {
     material.name = slot;
     material.defines = { ...material.defines, ...defines(look, low) };
     const tint = new Color(look.tint);
-    const key = `cw-${slot}-${ctx.profile.name}`;
+    const tuned = TUNED[look.kind];
+    const values = tuned?.map((name) => look.params?.[name] ?? 0);
+    const key = `cw-${tuned ? look.kind : slot}-${ctx.profile.name}`;
     material.customProgramCacheKey = () => key;
     material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
       Object.assign(shader.uniforms, airUniforms(ctx.shared), {
@@ -126,13 +130,14 @@ export function createSurfaces(ctx: RenderContext): Surfaces {
         uWaterShallow: ctx.shared.uWaterShallow,
         uWaterDeep: ctx.shared.uWaterDeep,
         uTint: { value: tint },
+        ...(values && { uLook: { value: values } }),
       });
       let vs = shader.vertexShader;
       vs = inject(vs, '#include <common>', VERTEX_PARS);
       vs = inject(vs, '#include <project_vertex>', VERTEX_MAIN);
       shader.vertexShader = vs;
       let fs = shader.fragmentShader;
-      fs = inject(fs, '#include <clipping_planes_pars_fragment>', AIR_GLSL + FRAGMENT_PARS);
+      fs = inject(fs, '#include <clipping_planes_pars_fragment>', AIR_GLSL + (values ? `uniform float uLook[${values.length}];\n` : '') + FRAGMENT_PARS);
       fs = inject(fs, '#include <color_fragment>', '', 'replace');
       fs = inject(fs, '#include <normal_fragment_maps>', SURFACE_MAIN, 'replace');
       fs = inject(fs, '#include <emissivemap_fragment>', 'totalEmissiveRadiance = cwS.emissive;', 'replace');

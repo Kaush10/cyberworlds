@@ -81,6 +81,10 @@ export interface RenderContext {
   profile: Profile;
   realm: RealmDefinition;
   game: Game;
+  /** Keeps the loading veil up until `ready` settles, for what the first frame cannot be drawn without. */
+  hold(ready: Promise<unknown>): void;
+  /** Settles once the first frame is drawn: the time for work the title does not need. */
+  built: Promise<void>;
 }
 
 export interface RenderFrame extends Frame {

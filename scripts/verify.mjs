@@ -46,7 +46,7 @@ async function leg(name, options, play) {
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true, ...options.context });
     const page = await context.newPage();
-    watch(page, problems);
+    await watch(page, problems);
     if (options.resume) await resumeFrom(page, options.resume);
     await page.goto(`${site.url}?probe`);
     await ready(page);
@@ -63,6 +63,8 @@ const arrival = () =>
   leg('arrival', {}, async (page, pilot) => {
     const title = await read(page);
     check('title: opens on the live world', title.phase === 'title');
+    // Measured once the veil has lifted off it: the title's picture, not the veil's.
+    await page.waitForFunction(() => !document.querySelector('.loader.is-shown'), null, { timeout: 10000 });
     const frame = await measureFrame(page, 'title');
     // The dormant title is all pale mist, so its spread is low. An empty canvas has none.
     check('title: the frame is a real picture', frame.spread > 0.025 && frame.colours > 60, `spread ${frame.spread.toFixed(3)}, ${frame.colours} colours`);

@@ -1,8 +1,11 @@
 import {
+  BatchedMesh,
+  type BufferGeometry,
   Color,
   DepthTexture,
   FloatType,
   HalfFloatType,
+  InstancedMesh,
   Mesh,
   NoToneMapping,
   OrthographicCamera,
@@ -38,12 +41,30 @@ import { createSkiff } from './skiff';
 import { createSky } from './sky';
 import { createSpray } from './spray';
 import { createSurfaces, type Surfaces } from './surfaces';
+import { breathe, dry, linked, precompile } from './warm';
 import { createWater, type Water } from './water';
 import { createWaymarks } from './waymarks';
 
 const NEAR = 0.6;
+/** Longest stretch of build work between breaths. */
+const SLICE_MS = 40;
 const FAR = 9000;
 const SHADOW_REACH = 950;
+
+/** Each part of the build, weighted by how long it takes on a busy machine. Parts that overlap all count. */
+const BUILD_STEPS = { models: 0.2, pieces: 0.15, land: 0.15, clouds: 0.15, programs: 0.3, frame: 0.05 };
+
+/** Reports the share of the build done, from how far each part has got. */
+function honestProgress(onProgress: (ratio: number) => void) {
+  const done = { models: 0, pieces: 0, land: 0, clouds: 0, programs: 0, frame: 0 };
+  onProgress(0);
+  return (step: keyof typeof BUILD_STEPS, ratio: number) => {
+    done[step] = Math.max(done[step], ratio);
+    let sum = 0;
+    for (const key of Object.keys(BUILD_STEPS) as (keyof typeof BUILD_STEPS)[]) sum += BUILD_STEPS[key] * done[key];
+    onProgress(sum);
+  };
+}
 
 export interface Stats {
   calls: number;
@@ -136,6 +157,11 @@ export class Stage {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.autoUpdate = false;
     renderer.info.autoReset = false;
+    // Reading a program's log waits on the driver. Players are spared it; scripts/browser.mjs checks every program.
+    renderer.debug.checkShaderErrors = import.meta.env.DEV;
+    // Asked now, while the GPU is idle: asked mid-build, each waits behind the work already queued.
+    renderer.extensions.has('KHR_parallel_shader_compile');
+    renderer.capabilities.getMaxAnisotropy();
     const stage = new Stage(renderer, game, PROFILES[quality]);
     await stage.build(onProgress);
     return stage;
@@ -143,9 +169,24 @@ export class Stage {
 
   private async build(onProgress: (ratio: number) => void): Promise<void> {
     const { realm } = this.game;
+    const progress = honestProgress(onProgress);
+    // Distance levels are worked out in workers: the land's as it arrives, the models' while the smaller pieces are made.
+    const land = Promise.all([buildLand(realm.id, this.profile.density), levelsReady])
+      .then(async ([tiles]) => {
+        await prepareLevels(tiles.map((t) => t.geometry));
+        return tiles;
+      })
+      .finally(() => progress('land', 1));
     const batched = [RELAY_MODEL, realm.flora.model, ...realm.structures.map((s) => s.model)];
-    const [models, tiles] = await Promise.all([loadModels(['skiff', RAY_MODEL, WAYMARK_MODEL, ...batched], (r) => onProgress(r * 0.6)), buildLand(realm.id, this.profile.density), levelsReady]);
+    const models = await loadModels(['skiff', RAY_MODEL, WAYMARK_MODEL, ...batched], (r) => progress('models', r));
     this.models = models;
+    const levelled = levelsReady.then(() => {
+      const geometries: BufferGeometry[] = [];
+      for (const name of batched) models.get(name)!.scene.traverse((node) => node instanceof Mesh && geometries.push(node.geometry));
+      return prepareLevels(geometries);
+    });
+    const held: Promise<unknown>[] = [];
+    let built = () => {};
     const ctx: RenderContext = {
       renderer: this.renderer,
       scene: this.scene,
@@ -155,34 +196,126 @@ export class Stage {
       profile: this.profile,
       realm,
       game: this.game,
+      hold: (ready) => held.push(ready),
+      built: new Promise((resolve) => (built = resolve)),
     };
     this.applyMood();
     this.surfaces = createSurfaces(ctx);
-    const sky = this.claim('sky', () => createSky(ctx));
-    this.water = this.claim('water', () => createWater(ctx));
-    this.post = createPost(ctx);
-    // The batches' distance levels are worked out in workers while the clouds bake.
-    const geometries = tiles.map((t) => t.geometry);
-    for (const name of batched) models.get(name)!.scene.traverse((node) => node instanceof Mesh && geometries.push(node.geometry));
-    await Promise.all([prepareLevels(geometries), sky.prepare((r) => onProgress(0.6 + r * 0.35))]);
-    this.pieces = [
-      sky,
-      this.claim('land', () => createLand(ctx, this.surfaces, models.get(realm.flora.model)!, tiles)),
-      this.claim('monuments', () => createMonuments(ctx, this.surfaces, models)),
-      this.claim('waymarks', () => createWaymarks(ctx, this.surfaces, models.get(WAYMARK_MODEL)!)),
-      this.claim('skiff', () => createSkiff(ctx, this.surfaces, models.get('skiff')!)),
-      this.claim('ray', () => createRay(ctx, this.surfaces, models.get(RAY_MODEL)!)),
-      this.water,
-      this.claim('spray', () => createSpray(ctx)),
-      this.claim('air', () => createAir(ctx)),
-      this.claim('resonance', () => createResonance(ctx)),
+    const makers: [string, () => Piece][] = [
+      ['waymarks', () => createWaymarks(ctx, this.surfaces, models.get(WAYMARK_MODEL)!)],
+      ['skiff', () => createSkiff(ctx, this.surfaces, models.get('skiff')!)],
+      ['ray', () => createRay(ctx, this.surfaces, models.get(RAY_MODEL)!)],
+      ['spray', () => createSpray(ctx)],
+      ['air', () => createAir(ctx)],
+      ['resonance', () => createResonance(ctx)],
+      ['monuments', () => createMonuments(ctx, this.surfaces, models)],
     ];
-    this.renderer.compile(this.scene, this.camera);
-    onProgress(1);
+    const pieces = makers.length + 3;
+    const sky = await this.claim('sky', () => createSky(ctx));
+    this.water = await this.claim('water', () => createWater(ctx));
+    this.post = createPost(ctx);
+    const made = new Map<string, Piece>();
+    for (const [name, make] of makers) {
+      if (name === 'monuments') await levelled;
+      made.set(name, await this.claim(name, make));
+      progress('pieces', (made.size + 2) / pieces);
+    }
+    // While the land is still being shaped off this thread, the clouds bake and the rest of the world's
+    // programs link: the sky's own start sets the light the others are compiled for.
+    const preparing = sky.prepare((r) => progress('clouds', r));
+    const frame = { ...this.game.sample(), dt: 0 };
+    const linking = this.start(frame, (r) => progress('programs', r * 0.8));
+    const tiles = await land;
+    const terrain = await this.claim('land', () => createLand(ctx, this.surfaces, models.get(realm.flora.model)!, tiles));
+    progress('pieces', 1);
+    const [waymarks, skiff, ray, spray, air, resonance, monuments] = makers.map(([name]) => made.get(name)!);
+    this.pieces = [sky, terrain, monuments!, waymarks!, skiff!, ray!, this.water, spray!, air!, resonance!];
+    await Promise.all([preparing, linking, ...held]);
+    await this.prime(frame, (r) => progress('programs', 0.8 + r * 0.2));
+    progress('frame', 1);
+    built();
   }
 
-  /** Marks what a piece adds to the scene with its name, so profiling can attribute every draw to its owner. */
-  private claim<T>(name: string, make: () => T): T {
+  /**
+   * Starts the programs of everything in the scene so far without waiting on any: each object's in a slice
+   * of its own, then whatever else a dry frame would draw. Resolves once the driver has linked them all.
+   */
+  private async start(frame: RenderFrame, onProgress: (ratio: number) => void): Promise<void> {
+    const { renderer, scene, camera } = this;
+    const programs = renderer.info.programs!;
+    const before = new Set(programs);
+    await this.measure();
+    let slice = performance.now();
+    for (const child of [...scene.children]) {
+      // Set again each time: the clouds bake between breaths.
+      renderer.setRenderTarget(this.opaque);
+      renderer.compile(child, camera, scene);
+      if (performance.now() - slice > SLICE_MS) {
+        await breathe();
+        slice = performance.now();
+      }
+    }
+    this.place(frame);
+    dry(renderer, () => this.dryDraw());
+    await linked(
+      renderer,
+      programs.filter((p) => !before.has(p)),
+      onProgress,
+    );
+  }
+
+  /**
+   * Links what the first frames need that is not linked yet, then draws one real frame, which takes up what
+   * only drawing reveals, such as the shadow casters. The dry frame runs what the pieces do each frame too.
+   */
+  private async prime(frame: RenderFrame, onProgress: (ratio: number) => void): Promise<void> {
+    // Its own task: what came before may have settled without one, straight after the land was made.
+    await breathe();
+    await this.measure();
+    await precompile(
+      this.renderer,
+      () => {
+        this.place(frame);
+        for (const piece of this.pieces) piece.update(frame);
+        this.dryDraw();
+      },
+      onProgress,
+    );
+    await breathe();
+    // Sized only now, so a rebuild for a new quality leaves the old picture up until this frame replaces it.
+    const canvas = this.renderer.domElement;
+    this.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
+    this.render(frame);
+  }
+
+  /** Measures, a slice at a time, the bounds that culling would otherwise measure all at once on the first frame. */
+  private async measure(): Promise<void> {
+    const meshes: Mesh[] = [];
+    this.scene.traverse((o) => o instanceof Mesh && meshes.push(o));
+    let slice = performance.now();
+    for (const o of meshes) {
+      o.geometry.boundingSphere ?? o.geometry.computeBoundingSphere();
+      if (o instanceof InstancedMesh || o instanceof BatchedMesh) o.boundingSphere ?? o.computeBoundingSphere();
+      if (performance.now() - slice > SLICE_MS) {
+        await breathe();
+        slice = performance.now();
+      }
+    }
+  }
+
+  /** Draws a frame as Photo Mode would, so its lens is among what a dry frame starts. */
+  private dryDraw(): void {
+    this.post.focus = { distance: 10, strength: 1 };
+    this.draw();
+    this.post.focus = null;
+  }
+
+  /**
+   * Marks what a piece adds to the scene with its name, so profiling can attribute every draw to its owner.
+   * Each piece is made in a task of its own, so the veil keeps moving while the world is put together.
+   */
+  private async claim<T>(name: string, make: () => T): Promise<T> {
+    await breathe();
     const from = this.scene.children.length;
     const made = make();
     for (const o of this.scene.children.slice(from)) o.userData.piece ??= name;
@@ -191,6 +324,9 @@ export class Stage {
 
   resize(width: number, height: number, pixelRatio: number): void {
     const ratio = Math.min(pixelRatio, this.profile.pixelRatio) * this.scale;
+    // Resizing clears the canvas, so a size it already has is left alone.
+    const size = this.renderer.getSize(new Vector2());
+    if (ratio === this.renderer.getPixelRatio() && size.x === width && size.y === height && this.camera.aspect === width / height) return;
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(width, height, false);
     const w = Math.max(1, Math.floor(width * ratio));
@@ -215,7 +351,14 @@ export class Stage {
   }
 
   render(frame: RenderFrame): void {
-    const { renderer, scene, camera, shared } = this;
+    this.place(frame);
+    for (const piece of this.pieces) piece.update(frame);
+    this.draw();
+  }
+
+  /** Points the camera and sets the shared uniforms for a frame. */
+  private place(frame: RenderFrame): void {
+    const { camera, shared } = this;
     const { view, craft } = frame;
     camera.position.set(view.position.x, view.position.y, view.position.z);
     camera.up.set(0, 1, 0);
@@ -235,8 +378,10 @@ export class Stage {
     if (pulse && pulse.reach < PULSE_RANGE) shared.uPulse.value.set(pulse.x, pulse.y, pulse.z, pulse.reach);
     else shared.uPulse.value.w = -1;
     this.applyMood();
-    for (const piece of this.pieces) piece.update(frame);
+  }
 
+  private draw(): void {
+    const { renderer, scene, camera } = this;
     renderer.info.reset();
     renderer.toneMapping = NoToneMapping;
     renderer.autoClear = true;

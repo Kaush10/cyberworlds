@@ -291,7 +291,7 @@ export function createPortal(ctx: RenderContext, clock: WakeClock): Piece {
   const { shared, profile, game } = ctx;
   const gate = gateFrame(ctx.realm);
   const { centre, normal, across, radius } = gate;
-  const beyond = createBeyond(ctx.renderer, profile);
+  const beyond = createBeyond(ctx);
   const open = { value: 0 };
   const frame = {
     uCentre: { value: centre },

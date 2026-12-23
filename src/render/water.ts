@@ -190,10 +190,13 @@ function streamSegments(streams: readonly Stream[]) {
  */
 function bakeOffThread(realm: RealmDefinition, done: (maps: SeaMaps) => void) {
   let finished = false;
+  let settle = () => {};
+  const ready = new Promise<void>((resolve) => (settle = resolve));
   const finish = (maps: SeaMaps) => {
     finished = true;
     worker.terminate();
     done(maps);
+    settle();
   };
   const worker = new Worker(new URL('./sea-maps.worker.ts', import.meta.url), { type: 'module' });
   worker.onmessage = ({ data }: MessageEvent<SeaMaps>) => {
@@ -203,6 +206,7 @@ function bakeOffThread(realm: RealmDefinition, done: (maps: SeaMaps) => void) {
   };
   worker.postMessage(realm.id);
   return {
+    ready,
     now() {
       if (!finished) finish(bakeSeaMaps(realm.sea, realm.ground));
     },
@@ -648,6 +652,8 @@ export function createWater(ctx: RenderContext): Water {
     u.uSeaNearBounds!.value = baked.near.bounds;
     u.uSeaFarBounds!.value = baked.far.bounds;
   });
+  // Baking on this thread instead would freeze the veil.
+  ctx.hold(finishBake.ready);
   const surface = onLayer(new Mesh(radialMesh(segmentsTheta), material), LAYER.sea);
   surface.frustumCulled = false;
   ctx.scene.add(surface);
