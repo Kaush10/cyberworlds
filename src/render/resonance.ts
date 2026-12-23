@@ -1,7 +1,8 @@
 import type { Piece, RenderContext } from './contract';
 import { createBeacons } from './beacons';
 import { createGrab } from './fx';
-import { createPortal } from './portal';
+import { createPassage } from './passage';
+import { createPortal, gateFrame } from './portal';
 import { createPulse } from './pulse';
 import { createWakeClock } from './waking';
 
@@ -12,12 +13,15 @@ import { createWakeClock } from './waking';
 export function createResonance(ctx: RenderContext): Piece {
   const grab = createGrab(ctx.shared);
   const clock = createWakeClock(ctx.game.world);
-  const parts = [createPortal(ctx, grab, clock), createPulse(ctx, grab), createBeacons(ctx, clock)];
+  const parts = [createPortal(ctx, clock), createPassage(ctx, clock, gateFrame(ctx.realm)), createPulse(ctx, grab), createBeacons(ctx, clock)];
   return {
     update(frame) {
       grab.frame();
       clock.update(frame.dt);
       for (const part of parts) part.update(frame);
+    },
+    event(e) {
+      for (const part of parts) part.event?.(e);
     },
     dispose() {
       for (const part of parts) part.dispose();
