@@ -184,7 +184,7 @@ function floraMaterial(
       .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nvarying float vLift;\n${AIR_GLSL}\n${LAND_GLSL}`)
       .replace(
         '#include <color_fragment>',
-        (shaded ? 'float ao = vColor.r;' : 'float ao = 1.0;') +
+        (shaded ? 'float ao = clamp(vColor.r, 0.0, 1.0);' : 'float ao = 1.0;') +
         (foliage
           ? /* glsl */ `
           float wake = smoothstep(0.0, 1.0, uAwaken);

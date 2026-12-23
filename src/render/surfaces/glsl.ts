@@ -455,12 +455,14 @@ cwI.p = vObj;
 cwI.on = normalize(vObjN);
 cwI.wp = vWorld;
 cwI.nW = inverseTransformDirection(normal, viewMatrix);
+// At a silhouette the pixel centre can lie outside the triangle, where the bake extrapolates below zero and the light turns negative.
+vec3 cwBake = clamp(vColor.rgb, 0.0, 1.0);
 // Paper-thin parts bake to zero occlusion; nothing open to the sky is ever that dark.
-cwI.ao = 0.2 + 0.8 * vColor.r;
+cwI.ao = 0.2 + 0.8 * cwBake.r;
 // Low-poly faces interpolate their corners' wear, so only the strongest values mark a real edge or crevice.
-cwI.edge = smoothstep(0.62, 0.95, vColor.g);
-cwI.hollow = smoothstep(0.4, 0.1, vColor.g);
-cwI.tone = vColor.b;
+cwI.edge = smoothstep(0.62, 0.95, cwBake.g);
+cwI.hollow = smoothstep(0.4, 0.1, cwBake.g);
+cwI.tone = cwBake.b;
 cwI.fp = max(length(fwidth(vObj)) * 0.5, 1e-4);
 cwI.n1 = cwTri(vObj * CW_SCALE, cwW);
 #ifdef CW_LOW
