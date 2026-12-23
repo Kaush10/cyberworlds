@@ -11,6 +11,8 @@ export interface RelayState {
   conduits: boolean[];
   /** 0..1 bloom. */
   bloom: number;
+  /** Seconds its rings have turned at full rate: they spin up with the square of the bloom. */
+  spun: number;
 }
 
 export interface Pulse extends Vec3 {
@@ -37,6 +39,8 @@ export const PULSE_RANGE = 105;
 const PULSE_COOLDOWN = 1.1;
 const BLOOM_SECONDS = 6;
 const GATE_SECONDS = 9;
+/** How long a structure without a clip of its own takes to wake. */
+const STRUCTURE_SECONDS = 4;
 
 const settled = (phase: RelayPhase): boolean => phase !== 'dormant';
 
@@ -48,6 +52,10 @@ export class World {
   gateBloom: number;
   /** 0..1 eased transformation of the whole realm. */
   awaken: number;
+  /** 0..1 of the way each structure has woken: its clip plays through and its spinners spin up as this rises. */
+  readonly wakes: number[];
+  /** Seconds each structure's spinners have turned at full rate. */
+  readonly spun: number[];
   pulse: Pulse | null = null;
   private cooldown = 0;
 
@@ -61,17 +69,25 @@ export class World {
         phase: from?.awake ? 'awake' : 'dormant',
         conduits: r.conduits.map((_, k) => from?.awake === true || from?.conduits[k] === true),
         bloom: from?.awake ? 1 : 0,
+        spun: 0,
       };
     });
     const whole = this.relays.every((r) => r.phase === 'awake');
     this.gate = whole ? (saved?.crossed ? 'crossed' : 'open') : 'sealed';
     this.gateBloom = whole ? 1 : 0;
     this.awaken = this.awakenTarget();
+    this.wakes = realm.structures.map((s) => (this.wakesFor(s.wakes) ? 1 : 0));
+    this.spun = realm.structures.map(() => 0);
   }
 
   /** Bound so it can be handed to the flow field and the renderer. */
   readonly isOpen = (gate: Gate): boolean =>
     gate === 'always' || (gate === 'all' ? this.relays.every((r) => settled(r.phase)) : settled(this.relays[gate]!.phase));
+
+  /** Whether a structure stirs. The whole realm's structures wait for its gate to begin opening, after the last bloom. */
+  private wakesFor(gate: Gate): boolean {
+    return gate === 'all' ? this.gate !== 'sealed' : this.isOpen(gate);
+  }
 
   corePosition(index: number): Vec3 {
     const relay = this.realm.relays[index]!;
@@ -115,6 +131,12 @@ export class World {
       this.gate = 'crossed';
       emit({ kind: 'gate-cross' });
     }
+    this.realm.structures.forEach((s, i) => {
+      const step = dt / (s.clipSeconds ?? STRUCTURE_SECONDS);
+      this.wakes[i] = clamp(this.wakes[i]! + clamp((this.wakesFor(s.wakes) ? 1 : 0) - this.wakes[i]!, -step, step), 0, 1);
+      this.spun[i]! += dt * this.wakes[i]! ** 2;
+    });
+    for (const relay of this.relays) relay.spun += dt * relay.bloom ** 2;
   }
 
   progress(): Progress {

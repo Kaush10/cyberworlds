@@ -44,6 +44,9 @@ MATERIALS = {
 }
 
 _colliders = []
+_clips = []
+# Frames sampled along a clip for every node that carries solids, evenly from its first frame to its last.
+MOVER_FRAMES = 33
 
 
 # ---------------------------------------------------------------- scene
@@ -54,6 +57,7 @@ def reset(seed=7):
     random.seed(seed)
     np.random.seed(seed)
     _colliders.clear()
+    _clips.clear()
     bpy.context.scene.render.fps = FPS
     for name, (base, metallic, rough, emit) in MATERIALS.items():
         mat = bpy.data.materials.new(name)
@@ -470,6 +474,7 @@ def clip(name, poses, seconds=1.0):
     `poses` maps object -> list of (t in 0..1, {"location": .., "rotation_euler": degrees, "scale": ..}).
     The object's transform when `clip` returns is the pose at t = 0.
     """
+    _clips.append((name, seconds))
     for obj, keys in poses.items():
         obj.rotation_mode = "XYZ"
         action = bpy.data.actions.new(f"{name}_{obj.name}")
@@ -495,20 +500,95 @@ def _engine(p):
     return [round(p[0], 3), round(p[2], 3), round(-p[1], 3)]
 
 
-def collide_capsule(a, b, radius, mover=None):
-    _colliders.append({"kind": "capsule", "a": _engine(a), "b": _engine(b), "r": radius, "mover": mover})
+def _collider(entry, mover, node):
+    """`mover`: a moving node the solid rides, given in that node's own space. `node`: the top-level node it belongs
+    to, for files the realm places one node at a time, given in that node's space."""
+    _colliders.append({**entry, "mover": mover, "node": node})
 
 
-def collide_ring(center, axis, radius, thickness, mover=None):
-    _colliders.append(
-        {"kind": "ring", "c": _engine(center), "n": _engine(Vector(axis).normalized()), "R": radius, "r": thickness, "mover": mover}
-    )
+def collide_capsule(a, b, radius, mover=None, node=None):
+    _collider({"kind": "capsule", "a": _engine(a), "b": _engine(b), "r": round(radius, 3)}, mover, node)
 
 
-def collide_box(center, size, yaw=0.0, mover=None):
-    """`yaw` in degrees about Blender Z."""
+def collide_cone(a, b, radius_a, radius_b, mover=None, node=None):
+    """A round cone: a capsule whose radius runs from `radius_a` at `a` to `radius_b` at `b`."""
+    _collider({"kind": "capsule", "a": _engine(a), "b": _engine(b), "r": round(radius_a, 3), "rb": round(radius_b, 3)}, mover, node)
+
+
+def collide_ring(center, axis, radius, thickness, mover=None, node=None):
+    _collider({"kind": "ring", "c": _engine(center), "n": _engine(Vector(axis).normalized()), "R": radius, "r": thickness}, mover, node)
+
+
+def collide_drum(center, axis, radius, half_height, hole=0.0, mover=None, node=None):
+    """A flat-ended cylinder about `axis`, hollow inside `hole`: a square-cut ring."""
+    half = round((radius - hole) / 2, 3)
+    _collider({"kind": "ring", "c": _engine(center), "n": _engine(Vector(axis).normalized()), "R": round(hole + half, 3), "r": half,
+               "h": round(half_height, 3)}, mover, node)
+
+
+def collide_box(center, size, yaw=0.0, rotation=None, mover=None, node=None):
+    """`yaw` in degrees about Blender Z. `rotation`, any Blender rotation (Euler, Matrix or Quaternion), tilts the box
+    instead and lets it ride a mover."""
     half = [round(size[0] / 2, 3), round(size[2] / 2, 3), round(size[1] / 2, 3)]
-    _colliders.append({"kind": "box", "c": _engine(center), "h": half, "yaw": round(math.radians(yaw), 5), "mover": mover})
+    entry = {"kind": "box", "c": _engine(center), "h": half, "yaw": round(math.radians(yaw), 5)}
+    if rotation is not None or mover:
+        if rotation is None:
+            m = Matrix.Rotation(math.radians(yaw), 3, "Z")
+        else:
+            m = rotation.to_3x3() if isinstance(rotation, Matrix) else rotation.to_matrix()
+        # The box's engine x, y and z run along Blender's local x, z and -y.
+        entry["axes"] = [_engine(m.col[0].normalized()), _engine(m.col[2].normalized())]
+    _collider(entry, mover, node)
+
+
+def collide_slices(obj, count, mover=None, node=None):
+    """Boxes holding an object's mesh in `count` slices along its own Z, square to its own axes, given in the
+    object's own space: for a piece that rides a mover named for it, or a node placed on its own."""
+    co = [v.co for v in obj.data.vertices]
+    lo, hi = min(p.z for p in co), max(p.z for p in co)
+    step = (hi - lo) / count
+    for k in range(count):
+        z0, z1 = lo + k * step, lo + (k + 1) * step
+        pts = [p for p in co if z0 <= p.z <= z1]
+        # where edges cross the slice's planes, so a slice between two rows of vertices still has its outline
+        for e in obj.data.edges:
+            a, b = co[e.vertices[0]], co[e.vertices[1]]
+            for z in (z0, z1):
+                if (a.z - z) * (b.z - z) < 0:
+                    pts.append(a.lerp(b, (z - a.z) / (b.z - a.z)))
+        xs, ys = [p.x for p in pts], [p.y for p in pts]
+        centre = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, (z0 + z1) / 2)
+        collide_box(centre, (max(xs) - min(xs), max(ys) - min(ys), step), mover=mover, node=node)
+
+
+def _engine_matrix(m):
+    """A Blender world matrix as a column-major engine matrix: Blender (x, y, z) is engine (x, z, -y)."""
+    axes = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))
+    e = axes @ m @ axes.inverted()
+    return [round(e[r][c], 3 if r < 3 and c == 3 else 5) for c in range(4) for r in range(4)]
+
+
+def _movers():
+    """Each moving node's pose through the model's clip, and its spin rate. Spin itself is left to the engine."""
+    names = sorted({c["mover"] for c in _colliders if c["mover"]})
+    if not names:
+        return None
+    assert len(_clips) <= 1, "solids can follow one clip"
+    scene = bpy.context.scene
+    seconds = _clips[0][1] if _clips else 0.0
+    count = MOVER_FRAMES if _clips else 1
+    frames = {name: [] for name in names}
+    for k in range(count):
+        f = 1 + (k / max(count - 1, 1)) * seconds * FPS
+        scene.frame_set(int(f), subframe=f - int(f))
+        for name in names:
+            frames[name].append(_engine_matrix(bpy.data.objects[name].matrix_world))
+    scene.frame_set(1)
+    out = {}
+    for name in names:
+        spin = bpy.data.objects[name].get("spin")
+        out[name] = {"frames": frames[name], **({"spin": spin} if spin else {})}
+    return out
 
 
 # ---------------------------------------------------------------- export
@@ -541,7 +621,13 @@ def export(asset):
     if _colliders:
         COLLIDER_DIR.mkdir(parents=True, exist_ok=True)
         entries = [{k: v for k, v in c.items() if v is not None} for c in _colliders]
-        text = "[\n" + ",\n".join("  " + json.dumps(c) for c in entries) + "\n]\n"
-        (COLLIDER_DIR / f"{asset}.json").write_text(text, encoding="utf-8", newline="\n")
+        text = '{\n  "solids": [\n' + ",\n".join("    " + json.dumps(c) for c in entries) + "\n  ]"
+        movers = _movers()
+        if movers:
+            text += ',\n  "movers": {\n' + ",\n".join(
+                f'    "{name}": {{"spin": {m.get("spin", 0)}, "frames": [\n' + ",\n".join("      " + json.dumps(f) for f in m["frames"]) + "\n    ]}"
+                for name, m in movers.items()
+            ) + "\n  }"
+        (COLLIDER_DIR / f"{asset}.json").write_text(text + "\n}\n", encoding="utf-8", newline="\n")
     tris = sum(len(p.vertices) - 2 for o in bpy.data.objects if o.type == "MESH" for p in o.data.polygons)
     print(f"MODEL {asset} tris={tris} bytes={path.stat().st_size} colliders={len(_colliders)}")

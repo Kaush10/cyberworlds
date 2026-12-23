@@ -12,8 +12,8 @@ export const NEAREST_SIDE: number = SIDES[0];
 /** Clear width a subject needs round the line of sight: to choose a side, so that stone does not crowd it either, and to keep one. */
 const CHOOSE_RADIUS = 3;
 const KEEP_RADIUS = 0.8;
-/** The subject's own stone reaches this far out from its middle, and never counts as in the way. */
-const SUBJECT_RADIUS = 12;
+/** The subject's own stone, rings and all, reaches this far out from its middle, and never counts as in the way. */
+const SUBJECT_RADIUS = 100;
 /** Seconds of its present speed a skiff left alone still covers. */
 const GLIDE = 2.8;
 

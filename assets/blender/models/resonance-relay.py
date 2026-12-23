@@ -628,6 +628,12 @@ def main():
         centre = Matrix.Rotation(math.radians(90 * k), 3, "Z") @ V((0, TIERS[0][0] + reach, -0.2))
         cw.collide_box(centre, (STAIR_W + 2 * RAIL_W + 0.4, 2 * reach, 1.9), yaw=90 * k)
     cw.collide_capsule((0, 0, STEM_Z0 + 2.0), (0, 0, HINGE_Z - 2.0), 2.0)
+    # the parts that rise and bloom ride their own nodes: each petal in slices up its length, the crystal, the rings
+    for obj, whorl, angle in petals:
+        cw.collide_slices(obj, 4, mover=obj.name)
+    cw.collide_capsule((0, 0, -1.7), (0, 0, 1.7), 1.45, mover=core.name)
+    for key, ring in rings.items():
+        cw.collide_ring((0, 0, 0), (0, 0, 1), RING_SPECS[key][0], 0.4, mover=ring.name)
     cw.export("resonance-relay")
 
 

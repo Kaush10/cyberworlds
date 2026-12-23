@@ -26,6 +26,20 @@ def steps(a, b, cell, least=1):
     return [a + (b - a) * k / n for k in range(n + 1)]
 
 
+def merged(bands, tol=0.45):
+    """Runs of bands [(z0, z1, numbers)] joined while no number moves more than `tol` from where the run began,
+    each run carrying its bands' numbers averaged by height."""
+    out = []
+    for za, zb, n in bands:
+        if out and all(abs(a - b) <= tol for a, b in zip(out[-1][3], n)):
+            z0, _, total, first = out[-1]
+            h0, h = total[0], zb - za
+            out[-1] = (z0, zb, (h0 + h, [(a * h0 + b * h) / (h0 + h) for a, b in zip(total[1], n)]), first)
+        else:
+            out.append((za, zb, (zb - za, list(n)), n))
+    return [(z0, z1, mean) for z0, z1, (_, mean), _ in out]
+
+
 def oriented(verts, quads, mat, name):
     """Mesh whose faces are turned to agree with a wanted direction each: [(indices, want)]."""
     faces = []
@@ -55,6 +69,7 @@ class Mass:
         self.ribs = {f: [] for f in FACES}
         self.lines = {f: [] for f in FACES}
         self.holes, self.levels = [], []
+        self.recesses = []  # (name, face, u0, u1, z0, z1, depth) of each opening with a back, to its spring
 
     # ------------------------------------------------------------ shape
 
@@ -97,6 +112,62 @@ class Mass:
     def radius(self, key, z):
         c = self.corners[key]
         return c[1] + (c[2] - c[1]) * self.lean(z)
+
+    def collide(self, side=1, step=6.0, least=1.2, open_to=()):
+        """Solid boxes stacked up the mass, cut at every moulding and at least every `step`, each band as wide as the
+        mass is on average over it, so lean, flare, mouldings, round corners and ribs are followed band by band; a
+        piece that hardly changes from one band to the next runs on through both. Openings on an end face named in
+        `open_to`, wide enough for a hull and with nothing across them, are left open to their backs. `side` -1
+        mirrors it across X, as a pier built east and copied west."""
+        recesses = [r[1:] for r in self.recesses if r[0] in open_to and r[1] in ("e", "w")]
+        bands = max(1, round((self.z1 - self.z0) / step))
+        even = [self.z0 + (self.z1 - self.z0) * k / bands for k in range(bands + 1)]
+        cuts = sorted({*even, *(z for _, z in self.profile if self.z0 < z < self.z1),
+                       *(z for r in recesses for z in r[3:5] if self.z0 < z < self.z1)})
+        heights = [cuts[0]]
+        for z in cuts[1:]:
+            if z - heights[-1] >= least or z == cuts[-1]:
+                heights.append(z)
+        runs = {}  # piece -> [(za, zb, numbers)], each piece's bands in order
+        for za, zb in zip(heights, heights[1:]):
+            zs = [za + (zb - za) * (i + 0.5) / 8 for i in range(8)]
+
+            def mean(f):
+                return sum(f(z) for z in zs) / len(zs)
+
+            o = mean(self.outset)
+            x0, x1, hy = self.x_in - o, mean(self.xo) + o, mean(self.yh) + o
+            body = [x0, x1]
+            for face, u0, u1, z0, z1, depth in recesses:
+                if z0 <= za and zb <= z1:  # the body stops at the opening's back; its jambs reach the face
+                    back = mean(self.xo) - depth if face == "e" else self.x_in + depth
+                    body[face == "e"] = back
+                    runs.setdefault(("jambs", u0, u1), []).append((za, zb, (back, x1, hy) if face == "e" else (x0, back, hy)))
+            runs.setdefault("body", []).append((za, zb, (*body, hy)))
+            for key, shape in self.corners.items():
+                if shape[0] == "round":
+                    c = self.corner(key, (za + zb) / 2)
+                    runs.setdefault(key, []).append((za, zb, (c.x, c.y, mean(lambda z, key=key: self.radius(key, z)) + o)))
+            for face, ribs in self.ribs.items():
+                for u, width, proj, _, _ in ribs:
+                    reach = mean(self._proj(proj))
+                    if face in ("s", "n"):
+                        box = (u, SIGN[face] * -(hy + reach / 2), width, reach)
+                    else:
+                        box = (x1 + reach / 2 if face == "e" else x0 - reach / 2, u, reach, width)
+                    runs.setdefault((face, u), []).append((za, zb, box))
+        for piece, bands in runs.items():
+            for za, zb, n in merged(bands):
+                zc, h = (za + zb) / 2, zb - za
+                if piece == "body":
+                    cw.collide_box((side * (n[0] + n[1]) / 2, 0, zc), (n[1] - n[0], 2 * n[2], h))
+                elif piece[0] == "jambs":
+                    for a, b in ((-n[2], piece[1]), (piece[2], n[2])):
+                        cw.collide_box((side * (n[0] + n[1]) / 2, (a + b) / 2, zc), (n[1] - n[0], b - a, h))
+                elif piece in self.corners:
+                    cw.collide_drum((side * n[0], n[1], zc), (0, 0, 1), n[2], h / 2)
+                else:
+                    cw.collide_box((side * n[0], n[1], zc), (n[2], n[3], h))
 
     # ------------------------------------------------------------ features
 
@@ -279,6 +350,8 @@ def opening(m, face, u0, u1, z0, z1, depth, head=True, back="alabaster_dark", su
     m.hole(face, u0, u1, z0, z1)
     uc, r = (u0 + u1) / 2, (u1 - u0) / 2
     zs = z1 - r if head else z1
+    if not through:
+        m.recesses.append((name, face, u0, u1, z0, zs, depth))
 
     def top(u):
         return zs + math.sqrt(max(r * r - (u - uc) ** 2, 0.0)) if head else z1

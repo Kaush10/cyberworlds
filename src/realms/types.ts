@@ -2,7 +2,7 @@ import type { RealmScore } from '../audio/contract';
 import type { Bounds, Gate, Stream, Thermal } from '../sim/flow';
 import type { Vec3 } from '../sim/math';
 import type { Ground, SeaDefinition } from '../sim/sea';
-import type { Placement, Solid } from '../sim/solids';
+import type { Moving, Placement, Solid } from '../sim/solids';
 import type { Terrain } from './terrain';
 
 export type RealmId =
@@ -21,7 +21,10 @@ export interface Structure {
   at: Placement;
   /** Only this node of the model, for files that hold several pieces. */
   node?: string;
+  /** Stone that stays put, in world space. */
   solids: readonly Solid[];
+  /** Stone that rides the clip, posed as the structure wakes. */
+  moving?: Moving;
   wakes: Gate;
   clip?: string;
   clipSeconds?: number;
@@ -103,6 +106,17 @@ export interface Planting {
   sink?: number;
 }
 
+/** A tide ray's places in its realm. */
+export interface TideRayHaunt {
+  /** The stream it keeps company along. The relay that opens the stream wakes it. */
+  crossing: string;
+  /**
+   * The circle of open water where it waits once two relays are awake, and rises from when the gate opens: seen from
+   * the last relay past every risen monument, inside the view of the gate.
+   */
+  waits: { x: number; z: number; radius: number };
+}
+
 export interface RealmDefinition {
   id: RealmId;
   spawn: { x: number; z: number; yaw: number };
@@ -118,8 +132,12 @@ export interface RealmDefinition {
   /** Unit vector toward the sun. */
   sun: Vec3;
   structures: readonly Structure[];
+  /** Stone for the sheer faces of the land itself, which the hull cannot ride up. */
+  cliffs: readonly Solid[];
   relays: readonly RelayDefinition[];
   gate: GateDefinition;
+  /** Set where a tide ray sleeps. */
+  tideRay?: TideRayHaunt;
   streams: readonly Stream[];
   thermals: readonly Thermal[];
   vistas: readonly Vista[];

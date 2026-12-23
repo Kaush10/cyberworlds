@@ -1,7 +1,6 @@
-import { AnimationMixer, type AnimationAction, Group, Mesh, type Object3D, type Material, PropertyBinding } from 'three';
+import { AnimationMixer, type AnimationAction, Group, Mesh, type Object3D, type Material, PropertyBinding, Vector3 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { RELAY_MODEL } from '../realms/relay';
-import type { Gate } from '../sim/flow';
+import { CONDUIT_OPENS, RELAY_MODEL } from '../realms/relay';
 import { clamp, smoothstep } from '../sim/math';
 import type { Placement } from '../sim/solids';
 import type { Model } from './assets';
@@ -19,6 +18,8 @@ export function dress(root: Object3D, surfaces: Surfaces, wake: { value: number 
     node.receiveShadow = true;
   });
 }
+
+const UP = new Vector3(0, 1, 0);
 
 /** Splits a spinning node in two: the outer keeps its name, so clips still pose it, and the inner is free to turn. */
 function mountSpinner(node: Object3D): Object3D {
@@ -51,6 +52,9 @@ interface Wake {
   target(): number;
   /** Seconds the clip takes. */
   seconds: number;
+  /** Seconds the spinners have turned at full rate, read from the world where it keeps them. */
+  spun: { value: number };
+  turns?: () => number;
 }
 
 interface Pose {
@@ -62,6 +66,7 @@ interface Pose {
   /** Meshes under a node the clip or a spin moves. */
   moving: Mesh[];
   time: number;
+  spun: number;
   refresh(moved: readonly Mesh[]): void;
 }
 
@@ -73,9 +78,9 @@ export function createMonuments(ctx: RenderContext, surfaces: Surfaces, models: 
   const wakes = new Map<string, Wake>();
   const groups = new Map<string, { model: string; poses: Pose[] }>();
 
-  const wakeFor = (key: string, target: () => number, seconds: number): Wake => {
+  const wakeFor = (key: string, target: () => number, seconds: number, turns?: () => number): Wake => {
     let wake = wakes.get(key);
-    if (!wake) wakes.set(key, (wake = { key, value: { value: target() }, target, seconds }));
+    if (!wake) wakes.set(key, (wake = { key, value: { value: target() }, target, seconds, spun: { value: turns?.() ?? 0 }, ...(turns && { turns }) }));
     return wake;
   };
 
@@ -111,25 +116,24 @@ export function createMonuments(ctx: RenderContext, surfaces: Surfaces, models: 
     const key = `${name}|${wake.key}`;
     let group = groups.get(key);
     if (!group) groups.set(key, (group = { model: name, poses: [] }));
-    const pose: Pose = { root, wake, clip: clip ? mixer.clipAction(clip).play() : null, mixer, spinners, moving, time: -1, refresh: () => {} };
-    repose(pose, 0);
+    const pose: Pose = { root, wake, clip: clip ? mixer.clipAction(clip).play() : null, mixer, spinners, moving, time: -1, spun: -1, refresh: () => {} };
+    repose(pose);
     root.updateMatrixWorld(true);
     group.poses.push(pose);
   };
 
   const { world } = ctx.game;
-  // The realm is whole once the world begins to open its gate, after the last relay has bloomed, not as it starts to.
-  const awake = (gate: Gate) => (gate === 'all' ? world.gate !== 'sealed' : world.isOpen(gate));
-  for (const s of ctx.realm.structures) {
+  // Structures follow the world's own wake, which their solids follow too, so stone is felt where it is seen.
+  ctx.realm.structures.forEach((s, index) => {
     const seconds = s.clipSeconds ?? 4;
-    const wake = wakeFor(`structure:${String(s.wakes)}:${seconds}`, () => (awake(s.wakes) ? 1 : 0), seconds);
+    const wake = wakeFor(`structure:${String(s.wakes)}:${seconds}`, () => world.wakes[index]!, seconds, () => world.spun[index]!);
     raise(s.model, s.at, wake, { ...(s.node && { node: s.node }), ...(s.clip && { clip: s.clip }) });
-  }
+  });
   ctx.realm.relays.forEach((relay, r) => {
     const state = world.relays[r]!;
-    raise(RELAY_MODEL, relay.at, wakeFor(`relay:${r}`, () => (state.phase === 'dormant' ? 0 : 1), 6), { clip: 'awaken' });
+    raise(RELAY_MODEL, relay.at, wakeFor(`relay:${r}`, () => state.bloom, 6, () => state.spun), { clip: 'awaken' });
     relay.conduits.forEach((at, i) =>
-      raise(RELAY_MODEL, at, wakeFor(`conduit:${r}:${i}`, () => (state.conduits[i] ? 1 : 0), 2.2), { clip: 'awaken' }),
+      raise(RELAY_MODEL, at, wakeFor(`conduit:${r}:${i}`, () => (state.conduits[i] ? 1 : 0), CONDUIT_OPENS), { clip: 'awaken' }),
     );
   });
 
@@ -155,8 +159,9 @@ export function createMonuments(ctx: RenderContext, surfaces: Surfaces, models: 
       for (const w of wakes.values()) {
         const step = dt / w.seconds;
         w.value.value = clamp(w.value.value + clamp(w.target() - w.value.value, -step, step), 0, 1);
+        w.spun.value = w.turns ? w.turns() : w.spun.value + dt * w.value.value ** 2;
       }
-      for (const pose of all) if (repose(pose, dt)) pose.refresh(pose.moving);
+      for (const pose of all) if (repose(pose)) pose.refresh(pose.moving);
     },
     dispose() {
       for (const batches of drawn) batches.dispose();
@@ -165,8 +170,8 @@ export function createMonuments(ctx: RenderContext, surfaces: Surfaces, models: 
   };
 }
 
-/** Brings a pose up to its wake: the clip to where it stands, the spinners on by `dt`. Says whether anything moved. */
-function repose(pose: Pose, dt: number): boolean {
+/** Brings a pose up to its wake: the clip to where it stands, the spinners to their turn. Says whether anything moved. */
+function repose(pose: Pose): boolean {
   const wake = pose.wake.value.value;
   let moved = false;
   if (pose.clip) {
@@ -178,9 +183,10 @@ function repose(pose: Pose, dt: number): boolean {
       moved = true;
     }
   }
-  const turn = dt * wake * wake;
-  if (turn > 0 && pose.spinners.length > 0) {
-    for (const s of pose.spinners) s.node.rotateY(s.rate * turn);
+  const spun = pose.wake.spun.value;
+  if (spun !== pose.spun && pose.spinners.length > 0) {
+    pose.spun = spun;
+    for (const s of pose.spinners) s.node.quaternion.setFromAxisAngle(UP, s.rate * spun);
     moved = true;
   }
   if (moved) pose.root.updateMatrixWorld(true);

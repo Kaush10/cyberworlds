@@ -25,9 +25,15 @@ const SOLIDS: Record<WaymarkKind, readonly Solid[]> = {
   lantern_heron: [],
   lantern_lotus: [],
   mooring_post: [{ kind: 'capsule', a: [0, -3, 0], b: [0, 4, 0], r: 0.5 }],
+  // The landing, then the flight in three lengths, each as high as its steps and cheeks are on average.
   drowned_stair: [
-    { kind: 'box', c: [0, -0.75, -1.6], h: [3.1, 3.25, 1.6], yaw: 0 },
-    { kind: 'box', c: [0, -1.4, 2.35], h: [3.1, 2.6, 2.35], yaw: 0 },
+    { kind: 'box', c: [0, -0.75, -1.6], h: [2.9, 3.25, 1.6], yaw: 0 },
+    { kind: 'box', c: [0, -1, 1.43], h: [2.9, 3, 1.43], yaw: 0 },
+    { kind: 'box', c: [0, -1.7, 4.29], h: [2.9, 2.3, 1.43], yaw: 0 },
+    { kind: 'box', c: [0, -1.9, 7.15], h: [2.9, 2.1, 1.43], yaw: 0 },
+    // The newel and the broken column standing on the landing.
+    { kind: 'capsule', a: [-2.57, 3.8, -0.1], b: [-2.57, 4.8, -0.1], r: 0.42 },
+    { kind: 'capsule', a: [1.1, 2.9, -2], b: [1.1, 3.7, -2], r: 0.55 },
   ],
   drowned_kerb: [{ kind: 'box', c: [0.2, -1, 0], h: [7, 1.7, 1.1], yaw: 0 }],
   drowned_head: [{ kind: 'capsule', a: [-1.8, 0.4, 0], b: [1.8, 0.4, 0], r: 3.5 }],

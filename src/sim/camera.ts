@@ -74,6 +74,14 @@ const RELEASE = { turn: 3.6, zoom: 30 };
 /** Steps between checks that the subject is still in sight. */
 const SIGHT_EVERY = 12;
 
+/** A move this long in one step is a cut, not a glide, so the eye is placed rather than carried. */
+const CUT = 20;
+/** Times the eye may turn along stone it runs into in one step. */
+const SLIDES = 2;
+/** Per second, how much of the distance stone held the eye back by it makes up once free, so it never leaps clear. */
+const LET_GO = 5;
+/** The gliding eye is this much smaller than the one held off stone, so resting against stone never pins it. */
+const SKIN = 0.2;
 const WATER_CLEARANCE = 1.1;
 /** How far above the floor the camera starts to be held off it. */
 const FLOOR_SOFTNESS = 0.6;
@@ -499,6 +507,10 @@ export class Director {
   private readonly clear = spring(1);
   private readonly floor: Spring;
   private readonly hit: Hit = newHit();
+  private readonly from = vec();
+  private readonly wanted = vec();
+  /** How far stone has held the eye back from where the rig wants it, let go of gradually. */
+  private readonly held = vec();
   /** The eye's last settled position and its velocity, so the ending can glide on from it. */
   private readonly motion = { at: vec(), x: 0, y: 0, z: 0 };
 
@@ -802,13 +814,7 @@ export class Director {
     look.x = lerp(look.x, anchor.x, turn);
     look.y = lerp(look.y, anchor.y, turn);
     look.z = lerp(look.z, anchor.z, turn);
-    solids.nearest(p.x, p.y, p.z, CAMERA_RADIUS, this.hit);
-    const inside = CAMERA_RADIUS - this.hit.distance;
-    if (inside > 0) {
-      p.x += this.hit.nx * inside;
-      p.y += this.hit.ny * inside;
-      p.z += this.hit.nz * inside;
-    }
+    this.glide(solids, p, dt);
     stepSpring(this.floor, floor, 8, dt);
     const lowest = this.floor.value + WATER_CLEARANCE;
     const above = (p.y - lowest) / FLOOR_SOFTNESS;
@@ -818,6 +824,50 @@ export class Director {
     m.y = (p.y - m.at.y) / dt;
     m.z = (p.z - m.at.z) / dt;
     Object.assign(m.at, p);
+  }
+
+  /**
+   * Brings the eye from where it last stood to `p` as a sphere that slides over the stone it meets, so it can neither
+   * sink into stone nor jump across a thin piece of it, and eases out what stone held it back by once past. Stone that
+   * moves into the eye pushes it out.
+   */
+  private glide(solids: Solids, p: Vec3, dt: number): void {
+    const from = Object.assign(this.from, this.motion.at);
+    const held = this.held;
+    const hit = this.hit;
+    const wanted = Object.assign(this.wanted, p);
+    if (Math.hypot(p.x - from.x, p.y - from.y, p.z - from.z) < CUT) {
+      const keep = Math.exp(-LET_GO * dt);
+      p.x -= held.x * keep;
+      p.y -= held.y * keep;
+      p.z -= held.z * keep;
+      for (let slide = 0; slide <= SLIDES; slide++) {
+        const t = solids.clearFraction(from, p, CAMERA_RADIUS - SKIN);
+        if (t === 1) break;
+        from.x = lerp(from.x, p.x, t);
+        from.y = lerp(from.y, p.y, t);
+        from.z = lerp(from.z, p.z, t);
+        if (slide === SLIDES) {
+          Object.assign(p, from);
+          break;
+        }
+        solids.nearest(from.x, from.y, from.z, 2 * CAMERA_RADIUS, hit);
+        const into = Math.min((p.x - from.x) * hit.nx + (p.y - from.y) * hit.ny + (p.z - from.z) * hit.nz, 0);
+        p.x -= hit.nx * into;
+        p.y -= hit.ny * into;
+        p.z -= hit.nz * into;
+      }
+    }
+    solids.nearest(p.x, p.y, p.z, CAMERA_RADIUS, hit);
+    const inside = CAMERA_RADIUS - hit.distance;
+    if (inside > 0) {
+      p.x += hit.nx * inside;
+      p.y += hit.ny * inside;
+      p.z += hit.nz * inside;
+    }
+    held.x = wanted.x - p.x;
+    held.y = wanted.y - p.y;
+    held.z = wanted.z - p.z;
   }
 }
 

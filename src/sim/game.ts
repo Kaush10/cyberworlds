@@ -1,4 +1,4 @@
-import { relaySolids } from '../realms/relay';
+import { CONDUIT_OPENS, relayMoving, relaySolids } from '../realms/relay';
 import { placeWaymarks, waymarkSolids, type Waymark } from '../realms/waymarks';
 import type { RealmDefinition } from '../realms/types';
 import { blendView, copyView, DEPART_SECONDS, Director, newView, type EndingLine, type Focus, type Look, type View } from './camera';
@@ -7,7 +7,7 @@ import { Flow, newFlow } from './flow';
 import { clamp, lerp, lerpAngle, smoothstep, vec, wrapAngle, type Vec3 } from './math';
 import { tideRayFor, type RayEvent, type RaySense, type TideRay } from './ray';
 import { Sea } from './sea';
-import { Solids } from './solids';
+import { poseMoving, Solids, type Moving, type Solid } from './solids';
 import { World, type Progress, type WorldEvent } from './world';
 
 export const STEP = 1 / 120;
@@ -136,6 +136,8 @@ export class Game {
   private readonly frame: Frame;
   private readonly surroundings: Surroundings;
   private readonly raySense: RaySense;
+  /** Structures whose stone rides their clip, with the clip progress their solids were last posed at. */
+  private readonly movers: { index: number; moving: Moving; solids: Solid[]; progress: () => number; spun: () => number; posed: number; turned: number }[] = [];
   private debt = 0;
   private pendingPulse = false;
   /** Overrides the camera while set. */
@@ -146,9 +148,29 @@ export class Game {
     resume?: { progress: Progress; craft: { x: number; y: number; z: number; yaw: number } },
   ) {
     this.sea = new Sea(realm.sea, realm.ground);
-    const monuments = [...realm.structures.map((s) => s.solids), ...realm.relays.flatMap((r) => [r.at, ...r.conduits].map(relaySolids))];
+    this.world = new World(realm, resume?.progress);
+    const ease = (wake: number) => smoothstep(0, 1, wake);
+    const still = () => 0;
+    // A tuning stone opens over the seconds the renderer plays its clip in, once lit; it is read once a step.
+    const opening = (lit: () => boolean) => {
+      let open = lit() ? 1 : 0;
+      return () => ease((open = lit() ? Math.min(1, open + STEP / CONDUIT_OPENS) : 0));
+    };
+    const bodies = [
+      ...realm.structures.map((s, i) => ({ solids: s.solids, moving: s.moving, progress: () => ease(this.world.wakes[i]!), spun: () => this.world.spun[i]! })),
+      ...realm.relays.flatMap((r, i) => [
+        { solids: relaySolids(r.at), moving: relayMoving(r.at), progress: () => ease(this.world.relays[i]!.bloom), spun: () => this.world.relays[i]!.spun },
+        ...r.conduits.map((at, k) => ({ solids: relaySolids(at), moving: relayMoving(at), progress: opening(() => this.world.relays[i]!.conduits[k] === true), spun: still })),
+      ]),
+    ];
+    const monuments = bodies.map(({ solids, moving, progress, spun }, index) => {
+      if (!moving) return solids;
+      const posed = poseMoving(moving, progress(), spun());
+      this.movers.push({ index, moving, solids: posed, progress, spun, posed: progress(), turned: spun() });
+      return [...solids, ...posed];
+    });
     this.waymarks = placeWaymarks(realm, new Solids(monuments));
-    this.solids = new Solids([...monuments, ...waymarkSolids(this.waymarks)]);
+    this.solids = new Solids([...monuments, ...waymarkSolids(this.waymarks), realm.cliffs]);
     this.flow = new Flow(realm.streams, realm.thermals, realm.bounds);
     this.surroundings = {
       support: (x, z) => this.sea.support(x, z, this.time),
@@ -249,6 +271,7 @@ export class Game {
     this.flow.sample(c, c.height, this.world.isOpen, this.air);
     stepCraft(c, intent, this.surroundings, STEP, this.emit);
     this.world.step(this.previousCraft, c, STEP, this.emit);
+    this.poseMovers();
     this.raySense.time = this.time;
     this.raySense.gate = this.world.gate;
     this.ray?.step(this.raySense, STEP, this.emit);
@@ -258,6 +281,19 @@ export class Game {
     if (this.unspoken.length > 0 && (this.focus?.left ?? 0) < ECHO_LEAD) this.events.push(this.unspoken.shift()!);
     this.stepCamera(controls.look, STEP);
     if (this.phase === 'departing' && this.phaseTime >= DEPART_SECONDS) this.enter('playing');
+  }
+
+  /** Moves the stone of every structure whose clip has moved since it was last posed. */
+  private poseMovers(): void {
+    for (const m of this.movers) {
+      const progress = m.progress();
+      const spun = m.spun();
+      if (progress === m.posed && spun === m.turned) continue;
+      m.posed = progress;
+      m.turned = spun;
+      poseMoving(m.moving, progress, spun, m.solids);
+      this.solids.moved(m.index);
+    }
   }
 
   /**

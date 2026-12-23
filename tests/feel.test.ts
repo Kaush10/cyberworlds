@@ -122,7 +122,7 @@ describe('in the air', () => {
   it('spirals up around a spire inside a thermal', () => {
     const spire: Solid = { kind: 'capsule', a: [0, -10, 0], b: [0, 160, 0], r: 9 };
     const pilot = new Pilot(
-      new Game(openSea({ structures: stone([spire]), thermals: [{ id: 't', x: 0, z: 0, radius: 46, top: 268, lift: 27, opens: 'always' }] })),
+      new Game(openSea({ spawn: { x: 30, z: 0, yaw: 0 }, structures: stone([spire]), thermals: [{ id: 't', x: 0, z: 0, radius: 46, top: 268, lift: 27, opens: 'always' }] })),
     );
     place(pilot.game, { x: 30, z: 0, yaw: 0, speed: 30, y: 40 });
     pilot.fly(30, { throttle: 0.3, ascend: 1, steer: 1 });

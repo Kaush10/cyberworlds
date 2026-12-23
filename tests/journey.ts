@@ -336,6 +336,7 @@ export function record(
   const reached: { label: string; t: number }[] = [];
   let index = 0;
   let t = 0;
+  let moved = 0;
   for (; index < legs.length && t < limit; t += dt) {
     const leg = legs[index]!;
     if (reached.length === index) reached.push({ label: leg.label, t });
@@ -348,7 +349,11 @@ export function record(
     if (leg.label === 'title' && t > 5) game.begin();
     if (leg.label === 'epilogue' && game.phaseTime > 17) game.sailOn();
     const c = game.craft;
-    const controls = hands.read(wish, t, dt, Math.hypot(c.vx, c.vz));
+    const speed = Math.hypot(c.vx, c.vz);
+    // Stopped against stone with the goal behind it, anyone turns away for a moment and goes round.
+    if (speed > 3 || t - moved > 4) moved = t;
+    if (leg.to && t - moved > 1.5) wish.steer = 1;
+    const controls = hands.read(wish, t, dt, speed);
     game.advance(dt, controls);
     const frame = snapshot(game, t, dt, leg.label, controls);
     frames.push(frame);

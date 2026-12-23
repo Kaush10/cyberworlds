@@ -254,7 +254,8 @@ describe('the tide ray', () => {
     const s = sense(['awake', 'awake', 'awake']);
     s.craft.x = 300;
     s.craft.z = 300;
-    const ray = new TideRay(realm, solids, sense(['awake', 'dormant', 'dormant']));
+    const risen = new Game(realm, { progress: { relays: realm.relays.map((r) => ({ awake: true, conduits: r.conduits.map(() => true) })), crossed: false }, craft: { ...realm.spawn, y: 0 } }).solids;
+    const ray = new TideRay(realm, risen, sense(['awake', 'dormant', 'dormant']));
     const waiting = swim(ray, s, 200).samples.slice(-60 * 60);
     const g = realm.gate.at;
     const eye = realm.relays[2]!.at;
@@ -267,7 +268,7 @@ describe('the tide ray', () => {
       const flat = Math.hypot(p.x - eye.x, p.z - eye.z);
       const below = Math.atan2(eye.y - p.y, flat) - Math.atan2(eye.y - g.y, Math.hypot(g.x - eye.x, g.z - eye.z));
       const from = vec(eye.x + ((p.x - eye.x) / flat) * 60, eye.y + 20, eye.z + ((p.z - eye.z) / flat) * 60);
-      const open = solids.clearFraction(from, vec(p.x, Math.max(p.y, 2), p.z), 4) === 1;
+      const open = risen.clearFraction(from, vec(p.x, Math.max(p.y, 2), p.z), 4) === 1;
       return across < 0.5 && below < 0.3 && flat < 0.8 * Math.hypot(g.x - eye.x, g.z - eye.z) && open;
     };
     for (const p of waiting) {

@@ -1,4 +1,4 @@
-import type { RealmDefinition } from '../realms/types';
+import type { RealmDefinition, TideRayHaunt } from '../realms/types';
 import { clamp, damp, lerp, lerpAngle, smoothstep, spring, stepSpring, vec, wrapAngle, type Vec3 } from './math';
 import { clearSide, glideFrom, NEAREST_SIDE, standOff } from './sightline';
 import { newHit, type Solids } from './solids';
@@ -96,7 +96,6 @@ const LEAP = {
 /** The faint light its veins keep once the wake has passed through them. */
 const SETTLED_GLOW = 0.2;
 const TURN_ACCEL = 0.35;
-const CROSSING = 'crossing';
 const MAX_SPEED = 90;
 /** The slowest: a near-hover with lazy beats. */
 const IDLE_SPEED = 0.8;
@@ -111,12 +110,6 @@ const WAIT = { ahead: 45, aside: 30, depth: -2.4 };
 const STATION = { gain: 0.9, ride: 30, wait: 14, accel: 26, near: 150, far: 210 };
 /** The one leap of the ride: dive, surge, a long hang in the air, then back in. */
 const HOP = { after: 4, dip: 0.9, depthDip: -3.4, launch: 9.5, thrust: 15, glide: 0.6 };
-/**
- * Where it waits once two relays are awake, and rises from when the gate opens: open water that the pilgrim at the
- * last relay sees past every monument, between `from` and `to` of the way from the gate toward that relay and
- * within `aside` of the line, near enough to fill the view of the gate opening and far enough to sit inside it.
- */
-const WATCH = { from: 0.25, to: 0.65, aside: 330, step: 30, sight: 12, best: 560 };
 const CHART_CELL = 20;
 /** Once the gate opens it climbs from where it waited and circles there, below the eye of the pilgrim at the last relay. */
 const SKY = { radius: 100, altitude: 170, speed: 21, climb: 6.5, look: 90 };
@@ -161,12 +154,6 @@ interface Goal {
   station: boolean;
   /** The way to `aim` is known to be clear, so it need not feel its way. */
   charted?: boolean;
-}
-
-interface Loop {
-  x: number;
-  z: number;
-  radius: number;
 }
 
 const heading = (dx: number, dz: number): number => Math.atan2(-dx, -dz);
@@ -225,9 +212,9 @@ const STAGINGS = [95, 120, 150, 190, 240]
   .flatMap((s) => [1, -1].flatMap((hand) => [1, -1].map((way) => ({ ...s, off: s.off * hand, way }))))
   .sort((a, b) => a.cost - b.cost);
 
-/** The realm's tide ray, if it has the crossing such a creature keeps company along. */
+/** The realm's tide ray, if one sleeps there. */
 export function tideRayFor(realm: RealmDefinition, solids: Solids, state: Pick<RaySense, 'relays' | 'gate'>): TideRay | null {
-  return realm.streams.some((s) => s.id === CROSSING && typeof s.opens === 'number') ? new TideRay(realm, solids, state) : null;
+  return realm.tideRay ? new TideRay(realm, solids, state) : null;
 }
 
 export class TideRay implements RayPose {
@@ -268,8 +255,7 @@ export class TideRay implements RayPose {
   private readonly crossing: Path;
   private readonly sunX: number;
   private readonly sunZ: number;
-  private readonly sky: Vec3;
-  private readonly loop: Loop;
+  private readonly loop: TideRayHaunt['waits'];
   /** The way to where it waits, corner by corner, charted when it is first needed. */
   private route: Vec3[] | null = null;
   /** Seconds the craft has been riding the crossing with the ray beside it, or 0. */
@@ -302,7 +288,9 @@ export class TideRay implements RayPose {
     private readonly solids: Solids,
     state: Pick<RaySense, 'relays' | 'gate'>,
   ) {
-    const stream = realm.streams.find((s) => s.id === CROSSING)!;
+    const { crossing, waits } = realm.tideRay!;
+    this.loop = waits;
+    const stream = realm.streams.find((s) => s.id === crossing)!;
     this.opener = stream.opens as number;
     this.crossing = makePath(stream.path);
     const relay = realm.relays[this.opener]!;
@@ -319,8 +307,6 @@ export class TideRay implements RayPose {
     this.den = { x: dx, y: Math.max(RAY_SLEEP_Y, realm.ground(dx, dz) + KEEL), z: dz };
     // Asleep it lies across the line from the relay, so the first look from the islet sees its whole span.
     this.denYaw = heading(ux, uz) + Math.PI / 2;
-    this.loop = this.waitingLoop();
-    this.sky = { x: this.loop.x, y: SKY.altitude, z: this.loop.z };
     this.last = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, beat: 0, stroke: 0, sweep: 0, glow: 0, reach: 0 };
 
     if (state.relays[this.opener]!.phase === 'dormant') {
@@ -335,7 +321,7 @@ export class TideRay implements RayPose {
       this.greeted = true;
       if (state.gate !== 'sealed') {
         this.launched = true;
-        Object.assign(this, { x: this.sky.x + SKY.radius, y: SKY.altitude, z: this.sky.z, yaw: 0, speed: SKY.speed });
+        Object.assign(this, { x: this.loop.x + SKY.radius, y: SKY.altitude, z: this.loop.z, yaw: 0, speed: SKY.speed });
       } else {
         pointAt(this.crossing, this.crossing.length / 2, 0, this.aim);
         Object.assign(this, { x: this.aim.x, y: RAY_CRUISE_Y, z: this.aim.z, yaw: 0, speed: 10 });
@@ -383,44 +369,6 @@ export class TideRay implements RayPose {
 
   private say(moment: RayMoment, amount: number, emit: (e: RayEvent) => void): void {
     emit({ kind: 'ray', moment, at: { x: this.x, y: this.y, z: this.z }, amount });
-  }
-
-  /** Where it waits: the roomiest small circle of open water in the last relay's view of the gate. */
-  private waitingLoop(): Loop {
-    const gate = this.realm.gate.at;
-    const eye = this.realm.relays[this.realm.relays.length - 1]!.at;
-    const length = Math.hypot(eye.x - gate.x, eye.z - gate.z);
-    const ux = (eye.x - gate.x) / length;
-    const uz = (eye.z - gate.z) / length;
-    let best: Loop = { x: lerp(gate.x, eye.x, WATCH.to), z: lerp(gate.z, eye.z, WATCH.to), radius: 30 };
-    let bestScore = -Infinity;
-    const from: Vec3 = { x: 0, y: 0, z: 0 };
-    const to: Vec3 = { x: 0, y: 2, z: 0 };
-    for (let along = WATCH.from * length; along <= WATCH.to * length; along += WATCH.step) {
-      for (let aside = -WATCH.aside; aside <= WATCH.aside; aside += WATCH.step) {
-        const cx = gate.x + ux * along - uz * aside;
-        const cz = gate.z + uz * along + ux * aside;
-        const flat = Math.hypot(cx - eye.x, cz - eye.z);
-        // The eye a little out from the relay's own stone, toward the water it looks at.
-        Object.assign(from, { x: eye.x + ((cx - eye.x) / flat) * 60, y: eye.y + 20, z: eye.z + ((cz - eye.z) / flat) * 60 });
-        Object.assign(to, { x: cx, z: cz });
-        if (this.solids.clearFraction(from, to, WATCH.sight) < 1) continue;
-        for (let radius = 30; radius <= 70; radius += 10) {
-          let room = Infinity;
-          for (let k = 0; k < 24 && room > 4; k++) {
-            const px = cx + Math.cos((k / 24) * 2 * Math.PI) * radius;
-            const pz = cz + Math.sin((k / 24) * 2 * Math.PI) * radius;
-            room = Math.min(room, this.stone(px, pz, RAY_CRUISE_Y) - STONE_CLEAR, RAY_CRUISE_Y - KEEL - 3 - this.realm.ground(px, pz));
-          }
-          const score = Math.min(room, 25) + radius * 0.5 - Math.abs(aside) * 0.08 - Math.abs(flat - WATCH.best) * 0.05;
-          if (room > 4 && score > bestScore) {
-            bestScore = score;
-            best = { x: cx, z: cz, radius };
-          }
-        }
-      }
-    }
-    return best;
   }
 
   private navigable(x: number, z: number): boolean {
@@ -789,7 +737,7 @@ export class TideRay implements RayPose {
         this.launched = true;
         this.say('call', 1, emit);
       }
-      this.circle(this.sky.x, this.sky.z, SKY.radius);
+      this.circle(this.loop.x, this.loop.z, SKY.radius);
       // Over anything tall in its way, rather than round it: it rises until the way ahead is open sky.
       const fx = this.aim.x - this.x;
       const fz = this.aim.z - this.z;

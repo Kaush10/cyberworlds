@@ -428,7 +428,8 @@ describe('a reveal', () => {
           const { at } = g.focus;
           const length = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
           frames++;
-          if (g.solids.clearFraction(eye, at, 0.1) * length < length - 12) hidden++;
+          // The astrolabe's own rings, up to 100 m from its heart, are part of what is revealed.
+          if (g.solids.clearFraction(eye, at, 0.1) * length < length - 100) hidden++;
         }
       }
     }

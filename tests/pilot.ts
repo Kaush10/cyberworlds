@@ -22,6 +22,7 @@ export const openSea = (over: Partial<RealmDefinition> = {}): RealmDefinition =>
     ground: () => -40,
     islets: [],
     structures: [],
+    cliffs: [],
     relays: [],
     streams: [],
     thermals: [],

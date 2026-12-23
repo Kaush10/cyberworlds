@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cwlib as cw  # noqa: E402
+from mathutils import Matrix  # noqa: E402
 
 TAU = math.tau
 PHI = (1 + 5 ** 0.5) / 2
@@ -292,6 +293,69 @@ def crown():
     cw.socket("thermal", (0, 0, 157.0))
 
 
+# ---------------------------------------------------------------- colliders
+
+
+def drum(z0, z1, r):
+    cw.collide_drum((0, 0, (z0 + z1) / 2), (0, 0, 1), r, (z1 - z0) / 2)
+
+
+def fin_reach(z):
+    """How far a buttress fin stands from the axis at height z."""
+    t = min(1.0, max(0.0, (z - 2.4) / 32.0)) ** (1 / 1.35)
+    return stem_radius(z) + (19.5 - stem_radius(2.4)) * (1 - t) ** 2.4
+
+
+def colliders():
+    """The spire's stone from the shapes above: footing and plinth drums, the door's portal and its steps, each
+    buttress fin in bands (a skiff fits between them), the root flare in drums and the stem and shaft in cones, the
+    calyx cup, each turbine as the disc its blades sweep (round, so its spin moves nothing) inside its bearing collars,
+    the horn solid to its floor, its bowl as rings up the wall and a capsule out along each petal, and the bell, pipes,
+    needle and orb inside the mouth."""
+    for z0, z1, r in ((-6.0, -1.2, 20.5), (-1.2, 1.2, 18.0), (1.2, 2.8, 16.4), (2.6, 14.9, 12.1)):
+        drum(z0, z1, r)
+    cw.collide_box((0, -11.75, 6.2), (4.8, 1.8, 6.8))
+    slope = math.atan2(0.42, 0.7)
+    cw.collide_box((0, -18.3, 0.0), (4.4, 5.6 / math.cos(slope), 2.4), rotation=Matrix.Rotation(slope, 3, "X"))
+    for k in range(6):
+        cw.collide_box((19.0 * math.cos(math.radians(60 * k)), 19.0 * math.sin(math.radians(60 * k)), 2.9), (2.0, 2.2, 1.0), yaw=60 * k)
+    for z0, z1 in ((2.4, 4.0), (4.0, 7.0), (7.0, 10.5), (10.5, 15.0), (15.0, 21.0), (21.0, 28.0), (28.0, 34.4)):
+        reach = sum(fin_reach(z0 + (z1 - z0) * k / 6) for k in range(7)) / 7
+        inner = stem_radius((z0 + z1) / 2) - 0.9
+        for k in range(6):
+            a = math.radians(60 * k)
+            mid = (inner + reach) / 2
+            cw.collide_box((mid * math.cos(a), mid * math.sin(a), (z0 + z1) / 2), (reach - inner, 1.6, z1 - z0), yaw=60 * k)
+    for z0, z1 in ((14.9, 16.5), (16.5, 18.5), (18.5, 21.0), (21.0, 25.0)):
+        drum(z0, z1, shaft_radius((z0 + z1) / 2) + 0.1)
+    for (za, ra), (zb, rb) in zip(((25.0, 5.35), (43.0, 5.7), (60.0, 4.7)), ((43.0, 5.7), (60.0, 4.7), (62.0, 4.65))):
+        cw.collide_cone((0, 0, za), (0, 0, zb), ra, rb)
+    for z0, z1, r in ((46.0, 51.0, 6.0), (51.0, 54.5, 6.3), (54.5, 57.0, 7.0), (57.0, 59.2, 8.2)):
+        drum(z0, z1, r)
+    for z, r_out in TURBINES:
+        drum(z - 1.3, z + 1.3, r_out + 0.75)
+        drum(z - 3.2, z + 3.2, shaft_radius(z) + 2.0)
+    for z in (TURBINES[1][0] - 4.0, TURBINES[1][0] + 4.0):
+        drum(z - 0.6, z + 0.6, shaft_radius(z) + 0.9)
+    cw.collide_cone((0, 0, 62.0), (0, 0, 100.0), 4.65, 4.4)
+    cw.collide_cone((0, 0, 100.0), (0, 0, HORN_Z), 4.4, 3.5)
+    cw.collide_cone((0, 0, HORN_Z - 2.0), (0, 0, 147.0), 4.4, 5.0)
+    angles = [TAU * c / 48 for c in range(48)]
+    for t in (0.6, 0.7, 0.8, 0.9):
+        wall = [horn(a, t) for a in angles]
+        cw.collide_ring((0, 0, sum(z for _, z in wall) / len(wall)), (0, 0, 1), sum(r for r, _ in wall) / len(wall), 0.9)
+    phase = twist(HORN_Z)
+    for k in range(FLUTES):
+        a = phase + TAU * k / FLUTES
+        (r0, z0), (r1, z1) = horn(a, 0.82), horn(a, 1.0)
+        cw.collide_capsule((r0 * math.cos(a), r0 * math.sin(a), z0), (r1 * math.cos(a), r1 * math.sin(a), z1), 1.4)
+    drum(147.6, 156.0, 4.2)
+    drum(151.5, 154.1, 6.4)
+    cw.collide_capsule((0, 0, 156.0), (0, 0, 165.0), 1.2)
+    cw.collide_ring((0, 0, 159.0), (0, 0, 1), 2.6, 0.45)
+    cw.collide_ring((0, 0, 159.0), (0, 1, 0), 2.6, 0.4)
+
+
 # ---------------------------------------------------------------- assemble
 
 plinth()
@@ -302,16 +366,7 @@ spinners = [turbine(z, r, name, rate) for (z, r), name, rate in zip(TURBINES, ("
 crown()
 
 spire = cw.join(static, "thermal_spire")
-cw.collide_capsule((0, 0, -6.0), (0, 0, 6.0), 17.0)
-cw.collide_capsule((0, 0, 8.0), (0, 0, 17.0), 11.6)
-cw.collide_capsule((0, 0, 17.0), (0, 0, 62.0), 6.0)
-cw.collide_capsule((0, 0, 62.0), (0, 0, 140.0), 4.9)
-cw.collide_ring((0, 0, 56.0), (0, 0, 1), 6.8, 2.2)
-cw.collide_ring((0, 0, 150.0), (0, 0, 1), 8.0, 2.6)
-cw.collide_ring((0, 0, 154.5), (0, 0, 1), 13.6, 1.8)
-cw.collide_capsule((0, 0, 147.0), (0, 0, 165.0), 2.0)
-for z, r in TURBINES:
-    cw.collide_ring((0, 0, z), (0, 0, 1), r, 1.6)
+colliders()
 cw.finish([spire], max_edge=9.0, ao_distance=14.0, ao_samples=40, floor=None)
 cw.finish(spinners, max_edge=9.0, ao_distance=2.5, ao_samples=40, floor=None)
 cw.export("r1-thermal-spire")

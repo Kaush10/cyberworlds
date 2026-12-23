@@ -70,8 +70,9 @@ const CUSHION = 4.5;
 const HOP = 0.6;
 /** The upward normal of the hull's touch on a ledge of that height. */
 const LEDGE = 1 - HOP / HULL_RADIUS;
-/** Metres above the keel the hull feels along its path, clear of the top it rides. */
+/** Metres above the keel the hull feels along its path, clear of the top it rides, and as much wider so it misses no graze. */
 const FEELER = 0.15;
+const GIRTH = HULL_RADIUS + 0.1;
 /** The foil lifts off the water below it. Past this height only warm air climbs. */
 const FOIL_CEILING = { fade: 48, end: 92 };
 /** Response of the eased commands, 1/s. A released turn unwinds more gently than it bites, so the hull rolls out of it. */
@@ -79,8 +80,6 @@ const EASE = { steer: 20, drive: 6, climb: 5.5, yaw: 12, unwind: 6, roll: 12 };
 
 const hit = newHit();
 const high = newHit();
-const far = newHit();
-const wall = newHit();
 const lean = spring(0);
 const dodge = { turn: 0, boxed: 0 };
 const ground = { rise: 0, riseAhead: 0, slope: 0, list: 0 };
@@ -238,7 +237,9 @@ function stepVertical(c: Craft, intent: Intent, lifted: number, gap: number, dt:
 function stepHeading(c: Craft, world: Surroundings, speed: number, dt: number): number {
   const water = lerp(SKIM.turnSlow, SKIM.turnFast, smoothstep(8, 45, speed));
   const air = lerp(SOAR.turnSlow, SOAR.turnFast, smoothstep(26, 46, speed));
-  const authority = Math.min(lerp(air, water, c.skim), lerp(SOAR.carve, SKIM.carve, c.skim) / Math.max(speed, 1)) * smoothstep(-4, 6, speed);
+  // An open throttle washes over the rudder, so a hull stopped against stone can still swing its nose clear.
+  const rudder = Math.max(smoothstep(-4, 6, speed), clamp(c.drive, 0, 1));
+  const authority = Math.min(lerp(air, water, c.skim), lerp(SOAR.carve, SKIM.carve, c.skim) / Math.max(speed, 1)) * rudder;
   // The nudge around stone yields to the pilot's own steering, entirely so once the hull has slowed.
   const yielded = 1 - Math.abs(c.steer) * lerp(1, 0.6, smoothstep(3, 12, speed));
   let rate = -c.steer * authority + dodge.turn * yielded;
@@ -323,42 +324,43 @@ function stepSpeed(c: Craft, flow: FlowSample, diving: number, fx: number, fz: n
 /**
  * The hull may close on a stone face no faster than it could stop in 1/CUSHION seconds, so even a strike the
  * pilot steers into becomes a firm shove that starts from nothing instead of a one-frame jolt. The stone nearest a
- * hull is often the top it rides, which hides a wall or a flight of steps ahead, so the hull also feels along its path.
+ * hull is often the top it rides, which hides a wall or a flight of steps ahead, so the hull feels along its path and
+ * sheds speed against each face it meets there. A low ledge is hopped. A top or an overhang is met as softly.
  */
 function cushionStone(c: Craft, world: Surroundings, dt: number): void {
-  const press = pressAhead(c, world);
-  if (press === 0) return;
-  const before = Math.hypot(c.vx, c.vz);
-  const flat = Math.hypot(wall.nx, wall.nz);
-  const closing = (c.vx * wall.nx + c.vz * wall.nz) / (flat * before);
-  const shed = (press * (1 - Math.exp(-30 * dt))) / flat;
-  c.vx += wall.nx * shed;
-  c.vz += wall.nz * shed;
-  keepPace(c, before, 1 - closing * closing);
-}
-
-/**
- * How much faster than the cushion allows the hull is closing on the stone in its path that presses hardest, left in
- * `wall`. Tops and overhangs are ridden or ducked under, and a low ledge is hopped.
- */
-function pressAhead(c: Craft, world: Surroundings): number {
-  const speed = Math.hypot(c.vx, c.vz);
-  const reach = speed / CUSHION + HULL_RADIUS;
-  let press = 0;
-  for (let along = 0; along < reach; along += Math.max(far.distance - HULL_RADIUS, 0.25)) {
-    const t = along / speed;
-    world.stone(c.x + c.vx * t, c.y + KEEL + FEELER, c.z + c.vz * t, HULL_RADIUS + reach, far);
-    // Felt from above the keel, a ledge is met a little later than the hull itself will meet it, and seems flatter.
-    const ny = far.ny - FEELER / HULL_RADIUS;
-    if (far.distance > HULL_RADIUS || Math.abs(ny) > LEDGE) continue;
-    const closing = -(c.vx * far.nx + c.vz * far.nz) / Math.hypot(far.nx, far.nz);
-    const late = halfWidth(ny) - halfWidth(far.ny);
-    const excess = closing - CUSHION * Math.max((closing / speed) * along - late, 0);
-    if (excess <= press) continue;
-    press = excess;
-    Object.assign(wall, far);
+  const give = 1 - Math.exp(-45 * dt);
+  const level = world.stone(c.x, c.y + KEEL, c.z, HULL_RADIUS + 8, hit);
+  if (Math.abs(level.ny) > LEDGE) {
+    const up = Math.sign(level.ny);
+    c.vy += up * Math.max(-c.vy * up - CUSHION * Math.max(level.distance - HULL_RADIUS, 0), 0) * give;
   }
-  return press;
+
+  const speed = Math.hypot(c.vx, c.vz);
+  const ux = c.vx / Math.max(speed, 1e-6);
+  const uz = c.vz / Math.max(speed, 1e-6);
+  const reach = speed / CUSHION + HULL_RADIUS;
+  let metX = 0;
+  let metZ = 0;
+  for (let along = 0; along < reach; along += Math.max(hit.distance - GIRTH, 0.25)) {
+    world.stone(c.x + ux * along, c.y + KEEL + FEELER, c.z + uz * along, GIRTH + reach, hit);
+    // Felt from above the keel, a ledge is met a little later than the hull itself will meet it, and seems flatter.
+    const ny = hit.ny - FEELER / HULL_RADIUS;
+    if (hit.distance > GIRTH || Math.abs(ny) > LEDGE) continue;
+    const flat = Math.hypot(hit.nx, hit.nz);
+    const nx = hit.nx / flat;
+    const nz = hit.nz / flat;
+    if (nx * metX + nz * metZ > 0.9) continue;
+    const late = halfWidth(ny) - halfWidth(hit.ny);
+    const closing = -(c.vx * nx + c.vz * nz);
+    const press = closing - CUSHION * Math.max(-(ux * nx + uz * nz) * along - late, 0);
+    if (press <= 0) continue;
+    metX = nx;
+    metZ = nz;
+    const before = Math.hypot(c.vx, c.vz);
+    c.vx += nx * press * give;
+    c.vz += nz * press * give;
+    keepPace(c, before, 1 - (closing / before) ** 2);
+  }
 }
 
 /** Metres from the hull's middle out to where its round belly has this upward normal. */

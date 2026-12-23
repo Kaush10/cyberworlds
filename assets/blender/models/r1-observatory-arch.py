@@ -18,7 +18,7 @@ import cwlib as cw  # noqa: E402
 import masonry as ms  # noqa: E402
 from masonry import Mass, block, gallery, opening, window  # noqa: E402
 
-from mathutils import Matrix, Vector  # noqa: E402
+from mathutils import Euler, Matrix, Vector  # noqa: E402
 
 TAU = math.tau
 cw.reset(seed=41)
@@ -35,6 +35,10 @@ TOWER_TOP = 196.0
 
 grids = []  # stone skinned at its own density: no further subdivision
 static = []  # everything else
+masses = []  # (mass, side) for the colliders: side -1 where the built mass was mirrored west
+spans = []  # (side, x from, x to, soffit, y from, y to, deck) of each flying bridge
+statues = []  # (x, y, facing) of each keeper at the east pier foot, mirrored west
+fallen = []  # (size, at, rot) of each fallen block
 
 
 def keep(*objs):
@@ -168,6 +172,7 @@ def rod(a, b, radius, mat, sides=8, name="rod"):
 
 def ashlar(size, at, rot, mat="alabaster"):
     """A fallen dressed block, its arrises softened by weather."""
+    fallen.append((size, at, rot))
     return cw.place(cw.box(size, mat, bevel_width=min(size) * 0.12, segments=1), at=at, rot=rot)
 
 
@@ -299,6 +304,7 @@ def build_crown():
     for face in ("e", "w"):
         grid(*opening(ped, face, -5.5, 5.5, 198.9, 205.4, 22.0, through=True, name="tunnel"))
     grid(ped.build())
+    masses.append((ped, 1))
     prof = [(0, 205.4), (18.4, 205.4), (18.4, 206.4), (17.6, 207.0), (16.6, 207.6), (15.6, 208.2),
             (15.6, 210.6), (16.2, 211.0), (16.8, 211.7), (17.5, 212.3), (17.5, 213.1), (16.6, 213.6), (16.0, TERRACE_Z),
             (12.6, TERRACE_Z), (12.6, 213.4), (11.4, 213.4), (11.4, TERRACE_Z), (0, TERRACE_Z)]
@@ -355,7 +361,7 @@ def build_walkway():
     return th_s, z_land, land
 
 
-def build_bridge(z_d, land_x, broken):
+def build_bridge(z_d, land_x, broken, side):
     """Flying bridge from the haunch landing (east side) to the tower door."""
     z_sp = z_d - 15.0
     table = [extrados(0.15 + 1.2 * i / 400) for i in range(401)]
@@ -378,6 +384,7 @@ def build_bridge(z_d, land_x, broken):
     for y0, y1, x_end in halves:
         cols = ms.steps(max(x_a, x_end), x_b, 2.5)
         parts.append(ms.comb_slab(cols, soffit, lambda x: z_d, y0, y1, 3, "alabaster", "bridge"))
+        spans.append((side, max(x_a, x_end), x_b, soffit, y0, y1, z_d))
     x0 = 95.5 if broken else x_a
     parts.append(cw.box((x_b - x0, 9.8, 0.8), "alabaster", at=((x0 + x_b) / 2, 0, z_d - 0.95)))
     for s in (-1, 1):
@@ -566,6 +573,7 @@ def build_pylon(keeper_mesh):
         parts.append(bracket(wall, wall + Vector((-2.6, 0, 0))))
         parts += lantern(wall + Vector((-2.4, 0, -0.55)), 1.3, 0.9)
     grid(p.build())
+    masses.extend([(p, 1), (p, -1)])
     for key in ("se", "ne"):
         parts += turret(p, key)
     for face, sy in (("s", 1), ("n", -1)):
@@ -574,6 +582,7 @@ def build_pylon(keeper_mesh):
         if face == "n":
             cw.place(statue, scale=(1, -1, 1))
         parts.append(cw.place(statue, at=(base.x, base.y, FOOT_TOP)))
+        statues.append((base.x, base.y, sy))
     return parts
 
 
@@ -666,6 +675,7 @@ def build_observatory(z_d):
         for z in (106.0, 114.0, 122.0, 130.0):
             parts += window(o, "w", u, z, width=1.1, height=2.3)
     grid(o.build())
+    masses.append((o, -1))
     parts += walkway_ring(o, 141.3, 2.4)
     for key in ms.PAIR:  # the corner columns rise through the cornice into little domed pavilions
         c = o.corner(key, TOWER_TOP)
@@ -848,6 +858,7 @@ def build_terrace_tower(z_d):
         if idx == 2:
             parts += opening(m, "w", -2.4, 2.4, z_d, z_d + 8.2, 5.0, back="basalt", surround=(0.8, 0.6), key=True, name="door")
         grid(m.build())
+        masses.append((m, 1))
     # external stairs climbing each upper tier's faces to its door
     for idx in (1, 2):
         out, hy, z0, z1, _ = TIERS[idx]
@@ -877,27 +888,50 @@ def build_terrace_tower(z_d):
     def buttress(x_face, z0, z1, reach, yc, width):
         """A stepped buttress: a sloped weathering, a set-back, a second slope up to the cornice."""
         h, knee = z1 - z0, x_face + reach * 0.45
-
-        def top(x):
-            if x <= x_face + 1.6:
-                return z1
-            if x < knee:
-                return z1 - 1.0 + (x - x_face - 1.6) / (knee - x_face - 1.6) * (z0 + 0.62 * h - z1 + 1.0)
-            return z0 + 0.55 * h + (x - knee) / (reach * 0.55) * (3.0 - 0.55 * h)
-
         cols = sorted(set(ms.steps(x_face - 0.6, x_face + 1.6, 3.0) + ms.steps(x_face + 1.6, knee, 3.0) + ms.steps(knee + 0.05, x_face + reach, 3.0)))
-        return ms.comb_slab(cols, lambda x: z0, top, yc - width / 2, yc + width / 2, max(4, round(h / 6)), "alabaster", "buttress")
+        return ms.comb_slab(cols, lambda x: z0, lambda x: buttress_top(x, x_face, z0, z1, reach), yc - width / 2, yc + width / 2,
+                            max(4, round(h / 6)), "alabaster", "buttress")
 
-    for yc in (-14.0, 14.0):
-        parts.append(buttress(157.2, 61.0, 108.0, 7.0, yc, 4.0))
-    for yc in (-11.0, 11.0):
-        parts.append(buttress(149.4, 115.6, 150.0, 6.6, yc, 3.6))
-    parts.append(buttress(142.5, 155.6, 192.0, 6.4, 0.0, 3.6))
+    for x_face, z0, z1, reach, ycs, width in BUTTRESSES:
+        for yc in ycs:
+            parts.append(buttress(x_face, z0, z1, reach, yc, width))
     parts += broken_storey()
     return parts
 
 
+# the terrace tower's buttresses: (face x, foot, head, reach, centres across, width)
+BUTTRESSES = ((157.2, 61.0, 108.0, 7.0, (-14.0, 14.0), 4.0), (149.4, 115.6, 150.0, 6.6, (-11.0, 11.0), 3.6), (142.5, 155.6, 192.0, 6.4, (0.0,), 3.6))
+
+
+def buttress_top(x, x_face, z0, z1, reach):
+    """A buttress's top at x: level to the cornice, a sloped weathering to the set-back, a second slope to the foot."""
+    h, knee = z1 - z0, x_face + reach * 0.45
+    if x <= x_face + 1.6:
+        return z1
+    if x < knee:
+        return z1 - 1.0 + (x - x_face - 1.6) / (knee - x_face - 1.6) * (z0 + 0.62 * h - z1 + 1.0)
+    return z0 + 0.55 * h + (x - knee) / (reach * 0.55) * (3.0 - 0.55 * h)
+
+
 ZB = 197.5
+
+
+def vault_ribs(x0, x1, y0, y1, th):
+    """The broken storey's vault ribs springing from the north-east corner, broken a third of the way across:
+    each rib's direction across the room and the points along its centre line."""
+    xi = x1 - th
+    corner = Vector((xi, y1 - th, ZB + 17.0))
+    ribs = []
+    for target in (Vector((x0 + th, y0 + th, 0)), Vector((x0 + th, y1 - th, 0)), Vector((xi, y0 + th, 0))):
+        d = Vector((target.x - corner.x, target.y - corner.y, 0))
+        span = d.length
+        ribs.append((d, [corner + d * (0.5 - 0.5 * math.cos(a)) + Vector((0, 0, span * 0.3 * math.sin(a))) for a in [math.pi * i / 16 for i in range(7)]]))
+    return ribs
+
+
+def springers(x0, x1, y0, y1, th):
+    """Centres of the springer stubs at the broken storey's other corners."""
+    return [(x + (0.6 if x < 120 else -0.6), y + (0.6 if y < 0 else -0.6)) for x, y in ((x0 + th, y1 - th), (x1 - th, y0 + th))]
 
 
 def broken_storey():
@@ -947,16 +981,11 @@ def broken_storey():
     # floor of the upper room, broken back to the east wall
     parts.append(cw.box((5.6, 20.0, 0.9), "alabaster", at=(xi - 2.8, 0.6, ZB + 20.6)))
     parts.append(cw.place(cw.box((3.4, 6.0, 0.9), "alabaster"), at=(xi - 6.8, 7.4, ZB + 20.6), rot=(0, 4, 0)))
-    # vault ribs springing from the north-east corner, broken a third of the way across
-    corner = Vector((xi, y1 - th, ZB + 17.0))
-    for target in (Vector((x0 + th, y0 + th, 0)), Vector((x0 + th, y1 - th, 0)), Vector((xi, y0 + th, 0))):
-        d = Vector((target.x - corner.x, target.y - corner.y, 0))
-        span = d.length
-        pts = [corner + d * (0.5 - 0.5 * math.cos(a)) + Vector((0, 0, span * 0.3 * math.sin(a))) for a in [math.pi * i / 16 for i in range(7)]]
+    for d, pts in vault_ribs(x0, x1, y0, y1, th):
         side = d.normalized().cross(Vector((0, 0, 1)))
         parts.append(cw.sweep([(-0.55, -0.7), (0.55, -0.7), (0.55, 0.7), (-0.55, 0.7)], pts, "alabaster", up=tuple(side), name="vault"))
-    for x, y in ((x0 + th, y1 - th), (xi, y0 + th)):  # springer stubs at the other corners
-        parts.append(cw.place(cw.box((1.6, 1.6, 2.4), "alabaster", bevel_width=0.1, segments=1), at=(x + (0.6 if x < 120 else -0.6), y + (0.6 if y < 0 else -0.6), ZB + 21.6)))
+    for x, y in springers(x0, x1, y0, y1, th):
+        parts.append(cw.place(cw.box((1.6, 1.6, 2.4), "alabaster", bevel_width=0.1, segments=1), at=(x, y, ZB + 21.6)))
     # what fell: dressed blocks on the roof below and on the terrace edge
     for k in range(12):
         s = rng.uniform(1.4, 2.4)
@@ -970,6 +999,10 @@ def broken_storey():
     return parts
 
 
+CORNICE_PIECE = ((174.0, 8.0, 1.0), (6, -18, 72))  # where the fallen cornice length lies, and how it is turned
+DRUM_PIECES = (((177.0, -4.0, 0.9), (88, 0, 20)), ((169.5, 39.0, FOOT_TOP + 1.4), (90, 4, -35)))
+
+
 def build_debris():
     """Masonry that fell to the east footing: dressed blocks, a cornice length and two column drums."""
     rng = random.Random(9)
@@ -979,8 +1012,8 @@ def build_debris():
         parts.append(ashlar((s * 1.9, s, s * 0.9), (x, y, z + s * 0.4), (rng.uniform(-14, 14), rng.uniform(-14, 14), rng.uniform(0, 90))))
     cornice = [(0, 0), (3.0, 0), (3.0, 0.6), (2.4, 1.1), (1.8, 1.6), (1.2, 2.2), (0, 2.2)]
     piece = cw.prism(cornice, 7.0, "alabaster", bevel_width=0.08, name="cornice_piece")
-    parts.append(cw.place(piece, at=(174.0, 8.0, 1.0), rot=(6, -18, 72)))
-    for at, rot in (((177.0, -4.0, 0.9), (88, 0, 20)), ((169.5, 39.0, FOOT_TOP + 1.4), (90, 4, -35))):
+    parts.append(cw.place(piece, at=CORNICE_PIECE[0], rot=CORNICE_PIECE[1]))
+    for at, rot in DRUM_PIECES:
         drum = cw.fluted_column(1.6, 2.6, "alabaster", flutes=14, depth=0.08, entasis=0.0, rows=1, per_flute=4, name="drum_piece")
         cw.place(drum, at=(0, 0, -1.3))
         parts.append(cw.place(drum, at=at, rot=rot))
@@ -1083,25 +1116,225 @@ def build_orrery():
 # ---------------------------------------------------------------- colliders
 
 
-def colliders(z_d, land_x):
-    chain = 6
-    for side in (-11.5, 11.5):
-        for k in range(chain):
-            t0, t1 = math.pi * k / chain, math.pi * (k + 1) / chain
-            r = max(thick(t0), thick(t1)) / 2 + 1.5
-            cw.collide_capsule(tuple(at(t0, thick(t0) / 2, side)), tuple(at(t1, thick(t1) / 2, side)), round(r, 2))
-    cw.collide_box((0, 0, 205.0), (36.0, 36.0, 18.0))
+def collide_planet(at, radius, mover):
+    cw.collide_capsule(tuple(at), tuple(at), radius, mover=mover)
+
+
+def collide_orrery():
+    """Each ring in its own turning frame with its planet and counterweight; the sun, its rays and the plumb fixed."""
+    cw.collide_ring((0, 0, 0), (0, 1, 0), 34.6, 1.8, mover="spin_orrery_a")
+    for z in (34.0, -34.0):
+        collide_planet((0, 0, z), 2.5, "spin_orrery_a")
+    cw.collide_cone((0, 0, -35.0), (0, 0, -36.4), 1.5, 0.6, mover="spin_orrery_a")
+    for key, radius, w, planet, moon, weight in (("b", 25.0, 2.0, 3.2, (3.6, 1.6), 1.6), ("c", 16.0, 1.5, 2.1, (2.0, 0.9), 1.1),
+                                                 ("d", 10.5, 0.9, 1.25, None, 0.8)):
+        mover = f"spin_orrery_{key}"
+        cw.collide_ring((0, 0, 0), (0, 0, 1), radius + 0.3, w * 0.65, mover=mover)
+        collide_planet((radius, 0, 0), planet + 0.1, mover)
+        if moon:
+            collide_planet((radius * math.cos(moon[0]), radius * math.sin(moon[0]), 0), moon[1] + 0.1, mover)
+        turn = math.pi + (0.4 if key == "c" else 0.0)
+        collide_planet(((radius - weight * 2.6) * math.cos(turn), (radius - weight * 2.6) * math.sin(turn), 0), weight, mover)
+    tilt = math.radians(18)
+    cw.collide_ring((25.0, 0, 0), (0, -math.sin(tilt), math.cos(tilt)), 5.6, 0.85, mover="spin_orrery_b")
+    c = Vector((0, 0, ORRERY_Z))
+    collide_planet(c, 6.6, None)
+    for k in range(8):
+        ray = Vector((math.cos(math.radians(45 * k + 22.5)), math.sin(math.radians(45 * k + 22.5)), 0))
+        cw.collide_capsule(tuple(c + ray * 6.6), tuple(c + ray * 9.0), 0.6)
+    cw.collide_capsule(tuple(c + Vector((0, 0, 6.0))), (0, 0, 176.0), 0.9)
+    cw.collide_ring((0, 0, 178.4), (0, 0, 1), 8.6, 3.6)
+    cw.collide_ring((0, 0, 177.0), (0, 0, 1), 2.6, 2.6)
+    for k in range(3):
+        ang = TAU * k / 3 + 0.5
+        cw.collide_capsule((9.0 * math.cos(ang), 9.0 * math.sin(ang), 175.2), (0, 0, 166.5), 0.5)
+
+
+def collide_box_in(turn, local_lo, local_hi):
+    """A box spanning local_lo to local_hi in the frame `turn`."""
+    lo, hi = Vector(local_lo), Vector(local_hi)
+    cw.collide_box(tuple(turn @ ((lo + hi) / 2)), tuple(hi - lo), rotation=turn)
+
+
+def collide_ring(th_s):
+    """The arch ring in steps along its curve, each a box in the ring's own frame from soffit to extrados, with the
+    walkway and its parapets standing on the extrados over the stretch it climbs."""
+    steps = 24
+    th0, th1 = -0.036, math.pi + 0.036
+    for k in range(steps):
+        ta, tb = th0 + (th1 - th0) * k / steps, th0 + (th1 - th0) * (k + 1) / steps
+        tm = (ta + tb) / 2
+        turn = Matrix((arc_tangent(tm), (0, 1, 0), arc_normal(tm))).transposed()
+        # the faces step out from the soffit to the extrados lip
+        layers = [((lambda th: (0.0, 11.2)), 23.5), ((lambda th: (11.2, thick(th) + 0.3)), 24.6)]
+        if th_s - 0.05 < tm < math.pi - th_s + 0.05:
+            layers.append(((lambda th: (thick(th) - 0.5, thick(th) + 2.0)), 6.9))
+        for n_of, half in layers:
+            local = [turn.transposed() @ at(th, n) for th in (ta, tm, tb) for n in n_of(th)]
+            lo = Vector([min(q[i] for q in local) for i in range(3)])
+            hi = Vector([max(q[i] for q in local) for i in range(3)])
+            lo.y, hi.y = -half, half
+            collide_box_in(turn, lo, hi)
+    # the keystone and its bronze disc proud of each face at the crown
+    crown = Matrix((arc_tangent(math.pi / 2), (0, 1, 0), arc_normal(math.pi / 2))).transposed()
+    t = thick(math.pi / 2)
+    for sy in (-1, 1):
+        lo, hi = Vector((-5.8, 23.5, -1.6)), Vector((5.8, 26.9, t + 1.8))
+        if sy < 0:
+            lo.y, hi.y = -hi.y, -lo.y
+        collide_box_in(crown, crown.transposed() @ arc_point(math.pi / 2) + lo, crown.transposed() @ arc_point(math.pi / 2) + hi)
+
+
+def collide_quadrant(c, R, y, side):
+    """A mural quadrant hung off a tower face: its limb and inner arc in short lengths, its spokes, the brass index
+    arm standing proud of it and the hub."""
+    out = math.copysign(1.0, y)
+
+    def put(p, proud=0.0):
+        return (side * p.x, y + out * proud, p.z)
+
+    def spoke(deg, r):
+        return c + Vector((math.cos(math.radians(deg)), 0, math.sin(math.radians(deg)))) * r
+
+    for r, thick in ((R, 1.6), (R * 0.52, 0.8)):
+        for k in range(6):
+            cw.collide_capsule(put(spoke(-90 + 15 * k, r)), put(spoke(-75 + 15 * k, r)), thick)
+    for deg in (0, -90, -45, -22.5, -67.5):
+        cw.collide_capsule(put(c), put(spoke(deg, R)), 1.0)
+    cw.collide_capsule(put(c, 1.6), put(spoke(-56, R + 2.5), 1.6), 1.0)
+    cw.collide_capsule(put(c, -2.2), put(c, 2.4), 2.6)
+
+
+def collide_fallen(lo, hi, at, rot):
+    """A box from `lo` to `hi` in a piece's own space, set down at `at` and turned by `rot` as cw.place turns it."""
+    turn = Euler([math.radians(a) for a in rot]).to_matrix()
+    lo, hi = Vector(lo), Vector(hi)
+    cw.collide_box(tuple(Vector(at) + turn @ ((lo + hi) / 2)), tuple(hi - lo), rotation=turn)
+
+
+def collide_debris():
+    for size, at, rot in fallen:
+        collide_fallen([-k / 2 for k in size], [k / 2 for k in size], at, rot)
+    at, rot = CORNICE_PIECE
+    collide_fallen((0, -3.5, 0), (3.0, 3.5, 1.1), at, rot)
+    collide_fallen((0, -3.5, 1.1), (1.8, 3.5, 2.2), at, rot)
+    for at, rot in DRUM_PIECES:
+        axis = Euler([math.radians(a) for a in rot]).to_matrix() @ Vector((0, 0, 1))
+        cw.collide_drum(at, tuple(axis), 1.6, 1.3)
+
+
+def collide_footing(sx):
+    """The basalt platforms under one pier, with their ghats and quay stairs stepping down to the water in pairs."""
+    x0, x1, hy = 81.5, 172.5, 41.0
+    cw.collide_box((sx * 127.25, 0, -6.4), (97.5, 89.2, 15.2))
+    cw.collide_box((sx * (x0 + x1) / 2, 0, (0.8 + FOOT_TOP) / 2), (x1 - x0 + 0.9, 2 * hy + 0.9, FOOT_TOP - 0.8))
+    for s in (-1, 1):
+        for k in range(0, 8, 2):
+            top, y_out = FOOT_TOP - (k + 1) * 0.55, hy + 0.45 + (k + 2) * 0.45
+            cw.collide_box((sx * (x0 + x1) / 2, s * (hy + y_out) / 2, (top + 1.2) / 2), (x1 - x0, y_out - hy, top - 1.2))
+        for k in range(0, 9, 3):
+            top, y_in = FOOT_TOP - (k + 1) * 0.5, 6.5 + k * 0.5
+            cw.collide_box((sx * (x0 - 1.15), s * (y_in + 0.75), (top + 1.2) / 2), (2.5, 1.5, top - 1.2))
+
+
+def collide_ruin(p0, p1, thickness, z0, tops, group=3, step=2.5):
+    """A broken wall in lengths of up to a few blocks whose tops stay within `step` of each other, each as high as
+    its tallest block."""
+    p0, p1 = Vector((p0[0], p0[1], 0)), Vector((p1[0], p1[1], 0))
+    along = (p1 - p0) / len(tops)
+    inward = Vector((-along.y, along.x, 0)).normalized() * thickness
+    yaw = math.degrees(math.atan2(along.y, along.x))
+    k = 0
+    while k < len(tops):
+        n = 1
+        while n < group and k + n < len(tops) and abs(tops[k + n] - tops[k]) <= step:
+            n += 1
+        mid = p0 + along * (k + n / 2) + inward / 2
+        top = max(tops[k:k + n])
+        cw.collide_box((mid.x, mid.y, (z0 + top) / 2), (along.length * n, thickness, top - z0), yaw=yaw)
+        k += n
+
+
+def collide_keeper(x, y, facing):
+    """A keeper on its pedestal at the pier foot: the drum, the robe and mantle as a round cone, the hood."""
+    cw.collide_drum((x, y, FOOT_TOP + 0.98), (0, 0, 1), 3.0, 0.98)
+    back = Vector((0, facing * 0.35, 0))
+    cw.collide_cone(tuple(Vector((x, y, FOOT_TOP + 4.2)) + back), tuple(Vector((x, y, FOOT_TOP + 11.6)) + back), 2.3, 1.9)
+    cw.collide_capsule((x, y + facing * 0.55, FOOT_TOP + 12.6), (x, y + facing * 0.55, FOOT_TOP + 13.2), 0.9)
+
+
+def colliders(z_d, land, th_s):
+    collide_orrery()
+    collide_ring(th_s)
+    for x, y, facing in statues:
+        for sx in (-1, 1):
+            collide_keeper(sx * x, y, facing)
+    collide_debris()
+    for m, side in masses:
+        m.collide(side, open_to=("lancet", "water_door"))
+    cw.collide_drum((0, 0, (205.4 + TERRACE_Z) / 2), (0, 0, 1), 18.4, (TERRACE_Z - 205.4) / 2)
     for sx in (-1, 1):
-        cw.collide_box((sx * 127.25, 0, -4.0), (97.5, 89.2, 20.0))
-        cw.collide_box((sx * 126.5, 0, 34.0), (85.0, 74.0, 56.0))
-        cw.collide_capsule((sx * 158.5, -28.5, 70.5), (sx * 158.5, 28.5, 70.5), 5.2)
-    tx = -(158.0 + TOWER_IN) / 2
-    cw.collide_box((tx, 0, (61.5 + TOWER_TOP) / 2), (158.0 - TOWER_IN + 3.0, 2 * 25.5 + 3.0, TOWER_TOP - 61.5))
-    cw.collide_capsule((tx, 0, TOWER_TOP + 8.0), (tx, 0, TOWER_TOP + 14.0), 19.0)
-    for (out, hy, z0, z1, _) in TIERS:
-        cw.collide_box(((out[0] + TOWER_IN) / 2 + 1.0, 0, (z0 + z1) / 2), (out[0] - TOWER_IN + 4.0, 2 * hy[0] + 3.0, z1 - z0))
-    cw.collide_box(((114.0 + 136.5) / 2, 0, ZB + 22.0), (24.0, 29.0, 44.0))
-    cw.collide_capsule((-land_x, 0, z_d - 2.0), (-TOWER_IN, 0, z_d - 2.0), 4.6)
+        collide_footing(sx)
+        cw.collide_box((sx * (land.x + 0.5), 0, land.z + 0.6 - 2.5), (10.0, 14.6, 5.0))
+        for sy in (-1, 1):  # the stair turrets on the pier corners
+            cw.collide_cone((sx * 158.5, sy * 28.5, 64.0), (sx * 158.5, sy * 28.5, 78.0), 4.6, 3.0)
+    # the observatory, west: drum, dome, telescope, corner pavilions, catwalk and quadrants
+    o = next(m for m, _ in masses if m.name == "tower")
+    cx = -(TOWER_IN + o.xo(TOWER_TOP)) / 2
+    cw.collide_drum((cx, 0, TOWER_TOP + 6.55), (0, 0, 1), 18.9, 7.05)
+    cw.collide_capsule((cx, 0, TOWER_TOP + 13.4), (cx, 0, TOWER_TOP + 13.4), 17.6)
+    pivot = Vector((cx, 0, TOWER_TOP + 15.4))
+    aim = Vector((math.sin(math.radians(38)), 0, math.cos(math.radians(38))))
+    cw.collide_capsule(tuple(pivot - aim * 9.0), tuple(pivot + aim * 29.0), 2.6)
+    for key in ms.PAIR:
+        c = o.corner(key, TOWER_TOP)
+        cw.collide_capsule((-c.x, c.y, TOWER_TOP + 1.0), (-c.x, c.y, TOWER_TOP + 5.0), 2.9)
+    reach = o.outset(141.3) + 2.5
+    cw.collide_box((-(TOWER_IN + o.xo(141.3)) / 2, 0, 141.3), (o.xo(141.3) - TOWER_IN + 2 * reach, 2 * (o.yh(141.3) + reach), 1.8))
+    for sy in (-1, 1):
+        collide_quadrant(Vector((TOWER_IN + 6.0, 0.0, 178.0)), 34.0, sy * (o.yh(160.0) + 1.5), -1)
+    # the terrace tower, east: buttresses, ledge stairs and the broken top storey
+    for x_face, z0, z1, reach, ycs, width in BUTTRESSES:
+        # in columns, each as tall as the buttress is on average across it, so both weathering slopes are followed
+        cols = sorted(set(ms.steps(x_face - 0.6, x_face + 1.6, 3.0) + ms.steps(x_face + 1.6, x_face + reach * 0.45, 1.3)
+                          + ms.steps(x_face + reach * 0.45, x_face + reach, 1.3)))
+        for a, b in zip(cols, cols[1:]):
+            top = sum(buttress_top(a + (b - a) * (i + 0.5) / 6, x_face, z0, z1, reach) for i in range(6)) / 6
+            for yc in ycs:
+                cw.collide_box(((a + b) / 2, yc, (z0 + top) / 2), (b - a, width, top - z0))
+    for idx in (1, 2):
+        out, hy, z0, z1, _ = TIERS[idx]
+        ledge = TIERS[idx - 1][1][1] - hy[0]
+        z_door = z0 + 0.5 + (z1 - z0) * 0.5
+        low, high = Vector((out[1] - 2.0, 0, z0 + 0.5)), Vector((TOWER_IN + 8.0, 0, z_door))
+        slope = high - low
+        turn = Matrix.Rotation(math.atan2(slope.z, -slope.x), 3, "Y")
+        for s in (-1, 1):
+            mid = (low + high) / 2 + Vector((0, s * (hy[0] + ledge / 2 - 0.4), 0))
+            cw.collide_box(tuple(mid), (slope.length + 1.0, ledge - 0.4, 3.4), rotation=turn)
+    x0, x1, y0, y1, th = 114.0, 136.5, -13.5, 13.5, 2.2
+
+    def course(*counts):
+        return [ZB + 1.25 * c for c in counts]
+
+    cw.collide_box(((x0 + x1) / 2, 0, ZB + 0.8), (x1 - x0 + 1.8, y1 - y0 + 1.8, 2.6))
+    collide_ruin((x1, y0), (x1, y1), th, ZB, course(8, 8, 9, 9, 10, 11, 11, 10, 12, 13, 14, 15, 15, 17, 34, 35, 36))
+    collide_ruin((x1, y1), (x0, y1), th, ZB, course(37, 36, 35, 22, 21, 21, 19, 17, 15, 13, 11, 9, 7, 6))
+    collide_ruin((x0, y1), (x0, y0), th, ZB, course(5, 5, 4, 4, 3, 3, 2, 2, 2, 3, 3, 2, 2, 3, 4, 4, 5))
+    collide_ruin((x0, y0), (x0 + 7 * 1.6, y0), th, ZB, course(5, 5, 4, 4, 5, 6, 6))
+    collide_ruin((x0 + 7 * 1.6 + 0.4, y0), (x1, y0), th, ZB, course(9, 10, 11, 11, 12, 12, 10))
+    cw.collide_box((x1 - th - 2.8, 0.6, ZB + 20.6), (5.6, 20.0, 0.9))
+    for _, pts in vault_ribs(x0, x1, y0, y1, th):
+        for a, b in zip(pts, pts[1:]):
+            cw.collide_capsule(tuple(a), tuple(b), 0.8)
+    for x, y in springers(x0, x1, y0, y1, th):
+        cw.collide_box((x, y, ZB + 21.6), (1.6, 1.6, 2.4))
+    # flying bridges from the haunch landings to the tower doors, in lengths that follow the arched soffit
+    for side, xa, xb, soffit, y0, y1, deck in spans:
+        cuts = ms.steps(xa, xb, 3.0)
+        for a, b in zip(cuts, cuts[1:]):
+            low = sum(soffit(a + (b - a) * (i + 0.5) / 4) for i in range(4)) / 4
+            cw.collide_box((side * (a + b) / 2, (y0 + y1) / 2, (low + deck + 1.5) / 2), (b - a, y1 - y0 + 0.4, deck + 1.5 - low))
 
 
 # ---------------------------------------------------------------- assemble
@@ -1109,8 +1342,8 @@ def colliders(z_d, land_x):
 build_ring()
 build_crown()
 th_s, z_d, land = build_walkway()
-keep(*mirrored(build_bridge(z_d, land.x, broken=False)))
-keep(*build_bridge(z_d, land.x, broken=True))
+keep(*mirrored(build_bridge(z_d, land.x, broken=False, side=-1)))
+keep(*build_bridge(z_d, land.x, broken=True, side=1))
 statue = keeper()
 mark = len(grids)
 east_pier = build_footing() + build_pylon(statue)
@@ -1134,7 +1367,7 @@ rest = [o for o in static if not o.name.startswith("trim")]
 trim = cw.join(trims, "trim")
 arch = cw.join(rest, "observatory_arch")
 cw.socket("relay", (0, 0, TERRACE_Z))
-colliders(z_d, land.x)
+colliders(z_d, land, th_s)
 cw.finish([stone], max_edge=None, ao_distance=20.0, ao_samples=40, unseen=[trim])
 cw.finish([arch, trim, *spinners], max_edge=14.0, ao_distance=20.0, ao_samples=40)
 arch = cw.join([arch, trim, stone], "observatory_arch")
