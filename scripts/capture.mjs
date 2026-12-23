@@ -26,7 +26,21 @@ const hold = async (page, keys, ms) => {
 };
 
 const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 };
-const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true };
+const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true };
+const PHONE_SIDEWAYS = { ...PHONE, viewport: { width: 844, height: 390 } };
+/** The notch and home bar of a current phone, held either way, so the shots show what a real screen keeps clear. */
+const NOTCH = { portrait: { top: 47, bottom: 34, left: 0, right: 0 }, landscape: { top: 0, bottom: 21, left: 47, right: 47 } };
+
+/** Starts the journey with a finger and holds the floating stick forward, as a thumb would. */
+async function flyByThumb(page, context) {
+  await page.getByRole('button', { name: /journey/i }).first().tap();
+  await page.waitForFunction(() => window.__cyberworlds.read().phase === 'playing', null, { timeout: 9000 });
+  const { width, height } = page.viewportSize();
+  const touch = await context.newCDPSession(page);
+  const send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+  await send('touchStart', [{ x: width * 0.2, y: height * 0.8 }]);
+  await send('touchMove', [{ x: width * 0.2 + 8, y: height * 0.8 - 56 }]);
+}
 
 /** Each shot starts from a save and is flown to with real keys wherever motion matters. */
 const SHOTS = {
@@ -115,16 +129,20 @@ const SHOTS = {
     at: { x: 20, z: 760 },
     context: PHONE,
     async play(page, context) {
-      await page.getByRole('button', { name: /journey/i }).first().tap();
-      await page.waitForFunction(() => window.__cyberworlds.read().phase === 'playing', null, { timeout: 9000 });
-      const touch = await context.newCDPSession(page);
-      const send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
-      await send('touchStart', [{ x: 90, y: 660 }]);
-      await send('touchMove', [{ x: 98, y: 604 }]);
+      await flyByThumb(page, context);
       await page.waitForTimeout(2600);
     },
   },
-  '09b-mobile-title': { at: null, context: PHONE, play: (page) => page.waitForTimeout(3000) },
+  '09b-mobile-title': { at: null, context: PHONE, play: (page) => page.waitForTimeout(9000) },
+  '09c-mobile-sideways': {
+    awake: [true, false, false],
+    at: { x: 20, z: 760 },
+    context: PHONE_SIDEWAYS,
+    async play(page, context) {
+      await flyByThumb(page, context);
+      await page.waitForTimeout(2600);
+    },
+  },
 };
 
 const queue = Object.entries(SHOTS).filter(([name]) => only.length === 0 || only.some((o) => name.startsWith(o)));
@@ -135,6 +153,10 @@ const worker = async () => {
     const context = await browser.newContext(shot.context ?? DESKTOP);
     const page = await context.newPage();
     watch(page, problems);
+    if (shot.context?.isMobile) {
+      const { width, height } = shot.context.viewport;
+      await (await context.newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', { insets: NOTCH[height > width ? 'portrait' : 'landscape'] });
+    }
     if (shot.at) await resumeFrom(page, { awake: shot.awake, craft: shot.at });
     await page.goto(`${site.url}?probe`);
     await ready(page);

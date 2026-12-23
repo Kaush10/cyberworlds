@@ -8,6 +8,26 @@ import { Pointers } from './pointer';
 import { cruiseThrottle, DeviceTracker, drain, LIFT_EASE, newLook, sceneOf, slew, STEER_EASE, stepLook, THROTTLE_EASE, type Device, type Scene } from './shape';
 import { TouchDeck } from './touch';
 
+/** Ground speed, metres per second, at which the rise instrument starts asking to be tried. */
+const CRUISING = 8;
+const ROSE_KEY = 'cyberworlds.rose';
+
+function remembered(key: string): boolean {
+  try {
+    return localStorage.getItem(key) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function remember(key: string): void {
+  try {
+    localStorage.setItem(key, '1');
+  } catch {
+    // Storage is blocked: the instrument simply asks again next visit.
+  }
+}
+
 /** Right stick look, radians per second at full deflection. */
 const STICK_LOOK = { yaw: 2.6, pitch: 1.6 };
 /** Photo Mode rates per second at full deflection, and how quickly they gather and settle. */
@@ -45,6 +65,7 @@ export function createInput(surface: HTMLElement, command: (c: Command) => void)
   const deck = new TouchDeck(command, heard);
   const pointers = new Pointers(surface, deck, hooks);
   const pads = new Gamepads(heard);
+  let rose = remembered(ROSE_KEY);
 
   const eased = { steer: 0, throttle: 0, ascend: 0, dive: 0 };
   const look = newLook();
@@ -62,6 +83,8 @@ export function createInput(surface: HTMLElement, command: (c: Command) => void)
   const hidden = () => document.hidden && release();
   addEventListener('blur', release);
   document.addEventListener('visibilitychange', hidden);
+  // Turning the phone moves every point under the thumbs, so a gesture held across it would steer from the wrong place.
+  screen.orientation?.addEventListener('change', release);
 
   /** Discrete gamepad requests, read off button edges. Meaning shifts with the scene. */
   const padCommands = () => {
@@ -114,6 +137,9 @@ export function createInput(surface: HTMLElement, command: (c: Command) => void)
       const touch = devices.device === 'touch';
       // Photo Mode carries its own way out, so the menu glyph would only crowd its corner.
       deck.show(!touch ? 'none' : scene === 'flight' ? 'flight' : scene === 'epilogue' ? 'menu' : 'none');
+      // One instrument asks at a time, and something waiting for a pulse matters more than a first flight.
+      const wake = scene === 'flight' && situation.canWake;
+      deck.cue({ rise: scene === 'flight' && !wake && !rose && speed > CRUISING, pulse: wake });
     },
 
     read(dt: number) {
@@ -129,6 +155,10 @@ export function createInput(surface: HTMLElement, command: (c: Command) => void)
       const padThrottle = pads.left.y + pads.rt;
       controls.steer = clamp(eased.steer + pads.left.x + stick.value.x, -1, 1);
       controls.throttle = clamp(eased.throttle + padThrottle + (stick.active ? cruiseThrottle(stick.value.y) : 0), -1, 1);
+      if (!rose && deck.rising) {
+        rose = true;
+        remember(ROSE_KEY);
+      }
       controls.ascend = clamp(eased.ascend + pads.held(PAD[BUTTONS.rise]) + deck.rising, 0, 1);
       controls.dive = clamp(eased.dive + Math.max(pads.held(PAD[BUTTONS.dive]), pads.lt) + deck.diving, 0, 1);
       controls.pulse = false;
@@ -174,6 +204,7 @@ export function createInput(surface: HTMLElement, command: (c: Command) => void)
     dispose() {
       removeEventListener('blur', release);
       document.removeEventListener('visibilitychange', hidden);
+      screen.orientation?.removeEventListener('change', release);
       keys.dispose();
       pointers.dispose();
       deck.dispose();

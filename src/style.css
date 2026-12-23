@@ -62,6 +62,24 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/*
+ * A phone must never treat play as a page: no pinch or double-tap zoom, no pull-to-refresh or rubber band,
+ * no text selection or callout under a held thumb, and no type swelling when the phone is turned.
+ */
+html {
+  touch-action: pan-x pan-y;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
 #world {
   position: fixed;
   inset: 0;
@@ -82,6 +100,11 @@ body {
 
 #overlay :is(button, input, label, .failure, .scroller) {
   pointer-events: auto;
+}
+
+/* A panel or camera fading out must not catch the next touch meant for the world. */
+#overlay :is(.panel:not(.is-shown), .photo:not(.is-shown), .epilogue:not(.is-shown)) :is(button, input, label, .scroller) {
+  pointer-events: none;
 }
 
 /* ---- Shared marks ---- */
@@ -128,6 +151,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 12px;
+  min-width: 44px;
   min-height: 44px;
   font-family: var(--display);
   font-size: clamp(20px, 1.7vw, 24px);
@@ -431,7 +455,7 @@ body {
 
 .arrival {
   position: absolute;
-  top: calc(var(--safe-t) + 15vh);
+  top: calc(var(--safe-t) + max(15vh, 78px));
   left: 50%;
   width: min(720px, 90vw);
   transform: translateX(-50%);
@@ -528,9 +552,9 @@ body {
   display: none;
 }
 
-/* Under a finger the lower corners belong to the thumbs, so the reminder sits high in the middle instead. */
+/* Under a finger the lower corners belong to the thumbs, so the reminder sits high in the middle, just under the compass. */
 .ui[data-device='touch'] .arrival.is-brief {
-  top: calc(var(--safe-t) + 22px);
+  top: calc(var(--safe-t) + 78px);
   bottom: auto;
   left: 50%;
   transform: translateX(-50%);
@@ -606,6 +630,11 @@ body {
   height: 58px;
   transform: translateX(-50%);
   opacity: 0;
+}
+
+/* Under a finger the menu glyph holds the top right corner, so the arc ends short of it on both sides. */
+.ui[data-device='touch'] .hud-arc {
+  width: min(760px, 84vw, 100vw - 2 * (max(var(--safe-l), var(--safe-r)) + 76px));
 }
 
 .hud-scale {
@@ -875,6 +904,12 @@ body {
 /* The tally sits where the right thumb works on a phone, so it rises above the instruments there. */
 .ui[data-device='touch'] .codex-tally {
   bottom: calc(var(--safe-b) + 206px);
+}
+
+@media (max-aspect-ratio: 4/5) {
+  .ui[data-device='touch'] .codex-tally {
+    bottom: calc(var(--safe-b) + 288px);
+  }
 }
 
 /* ---- Panels ---- */
@@ -1422,6 +1457,7 @@ body {
   position: relative;
   display: inline-flex;
   align-items: center;
+  min-width: 44px;
   min-height: 44px;
   margin-right: 22px;
   cursor: pointer;
@@ -1484,6 +1520,7 @@ body {
 }
 
 .dial {
+  touch-action: none;
   appearance: none;
   -webkit-appearance: none;
   width: 100%;
@@ -1844,6 +1881,22 @@ body {
   margin: 0;
 }
 
+/* A finger has no lens ring to turn, so the scale would only be a readout of something it cannot change. */
+.ui[data-device='touch'] .photo-lens {
+  display: none;
+}
+
+/* Held sideways, the shutter waits under the right thumb at the edge, as on a camera. */
+@media (orientation: landscape) {
+  .ui[data-device='touch'] .shutter {
+    left: auto;
+    right: calc(var(--safe-r) + var(--inset) + 30px);
+    top: 50%;
+    bottom: auto;
+    margin: -34px 0 0;
+  }
+}
+
 .photo-saved {
   position: absolute;
   left: 50%;
@@ -2004,6 +2057,7 @@ body {
 }
 
 .failure :is(h1, p),
+.title-line,
 .echo-lines,
 .arrival-line,
 .legend-line {
@@ -2060,7 +2114,9 @@ body {
     inset: 48% -70% -34% -70%;
   }
 
+  /* Wrapped short of the middle, where the skiff floats under the colophon. */
   .title-line {
+    max-width: 15em;
     font-size: 17px;
   }
 
