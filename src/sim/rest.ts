@@ -20,6 +20,8 @@ const REST = {
   /** The furthest a sight may stand, metres, and the furthest round from the present view the eye may go for it. */
   sight: 900,
   turn: 1.4,
+  /** How far the gaze rises for each radian the player looks up, as it does in the chase. */
+  raise: 0.7,
   /** The slow arc round the skiff: radians either way, and seconds for one breath of it. */
   arc: 0.12,
   period: 110,
@@ -248,22 +250,27 @@ export class Rest {
     const orbit = Math.atan2(anchor.x - s.at.x, anchor.z - s.at.z) + s.side + sway;
     stepSpring(this.reach, this.fit(anchor, s, orbit, cue.steady), 0.6, dt);
     const yaw = cue.look.yaw - this.look.yaw;
+    // Looking down lifts the eye over the skiff. Looking up only raises the gaze, for the eye is already at the water.
     const pitch = cue.look.pitch - this.look.pitch;
-    const reach = this.reach.value * Math.cos(pitch);
+    const over = Math.max(pitch, 0);
+    const reach = this.reach.value * Math.cos(over);
     const x = anchor.x + Math.sin(orbit + yaw) * reach;
-    const y = anchor.y + REST.rise + Math.sin(pitch) * this.reach.value;
+    const y = anchor.y + REST.rise + Math.sin(over) * this.reach.value;
     const z = anchor.z + Math.cos(orbit + yaw) * reach;
     // The hull rides about 0.9 m below the point the rig orbits.
     const skiff = Math.atan2(anchor.y - 0.9 - y, Math.hypot(craft.x - x, craft.z - z));
     const crown = Math.atan2(s.top - y, Math.hypot(s.at.x - x, s.at.z - z));
     const { least, most, steady } = REST_LENS;
     const half = clamp((crown - skiff) / (REST_EDGE.top + REST_EDGE.skiff), (least * RAD) / 2, ((cue.steady ? steady : most) * RAD) / 2);
-    const elevation = clamp(crown - REST_EDGE.top * half, skiff + REST_EDGE.skiff * half, skiff + REST_EDGE.floor * half) - pitch;
+    const elevation = clamp(crown - REST_EDGE.top * half, skiff + REST_EDGE.skiff * half, skiff + REST_EDGE.floor * half) + REST.raise * (over - pitch);
     const toSkiff = Math.atan2(craft.x - x, craft.z - z);
     const ax = Math.cos(s.facing) * s.spread;
     const az = -Math.sin(s.facing) * s.spread;
-    const middle = (wrapAngle(Math.atan2(s.at.x + ax - x, s.at.z + az - z) - toSkiff) + wrapAngle(Math.atan2(s.at.x - ax - x, s.at.z - az - z) - toSkiff)) / 2;
+    const toSight = Math.atan2(s.at.x - x, s.at.z - z);
+    const middle = wrapAngle(toSight - toSkiff) + (wrapAngle(Math.atan2(s.at.x + ax - x, s.at.z + az - z) - toSight) + wrapAngle(Math.atan2(s.at.x - ax - x, s.at.z - az - z) - toSight)) / 2;
+    // The gaze leans toward the sight, and lets go of it as the player looks round to where it lies behind the eye.
     const keep = Math.atan(Math.tan(half) * ASPECT * 0.55);
-    aimView(this.view, x, y, z, toSkiff + clamp(middle, -keep, keep), elevation, (2 * half) / RAD);
+    const lean = clamp(middle, -keep, keep) * (1 - smoothstep(1.2, 2.4, Math.abs(middle)));
+    aimView(this.view, x, y, z, toSkiff + lean, elevation, (2 * half) / RAD);
   }
 }

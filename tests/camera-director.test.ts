@@ -539,6 +539,33 @@ describe('resting on the water', () => {
     }
   });
 
+  it('turns with a player who looks up and right round, without a jump and with the eye above the water', () => {
+    for (const place of places) {
+      const pilot = new Pilot(meridian(place.at, awake(true, true, true)));
+      pilot.fly(SETTLED, {});
+      const look = { yaw: 0, pitch: 0 };
+      const seams = new Seams();
+      const turn = (seconds: number, by: { yaw?: number; pitch?: number }, check = () => {}) =>
+        pilot.fly(seconds, { look }, (g) => {
+          look.yaw += ((by.yaw ?? 0) / seconds) * STEP;
+          look.pitch += ((by.pitch ?? 0) / seconds) * STEP;
+          seams.watch(g);
+          const { view, craft } = g.sample();
+          expect(view.position.y).toBeGreaterThan(craft.y);
+          check();
+        });
+      const elevation = () => Math.asin(gaze(pilot.game.sample().view).y);
+      const level = elevation();
+      // Looking up raises the gaze, and by no more than was asked.
+      turn(1, { pitch: -0.2 }, () => expect(elevation() - level).toBeLessThan(0.2));
+      expect(elevation() - level).toBeGreaterThan(0.08);
+      turn(1, { pitch: 0.2 });
+      turn(3, { yaw: Math.PI });
+      turn(3, { yaw: -2 * Math.PI });
+      expect(seams.worstTurn).toBeLessThan(6);
+    }
+  });
+
   it('holds still, well framed, for a player who asked for reduced motion', () => {
     const game = meridian({ x: -90, z: -330, yaw: 0.3 });
     game.steady = true;
