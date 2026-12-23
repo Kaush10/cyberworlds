@@ -51,6 +51,44 @@ function panel(node: Object3D | undefined, moving: ReadonlySet<Object3D | undefi
   return box.isEmpty() ? [] : [{ node, box }];
 }
 
+/**
+ * Gives the foil skins of the wings their own copy of the foil material, rippling in the airstream:
+ * a shallow travelling wave across each panel tilts its cells in turn, so they catch the sun one after another.
+ */
+function rippleFoils(wings: readonly (Object3D | undefined)[], ripple: { value: number }, time: { value: number }): void {
+  const skins = new Map<Material, Material>();
+  for (const wing of wings) {
+    for (const mesh of slotMeshes(wing, 'foil')) {
+      const base = mesh.material as Material;
+      // A tip hangs under its wing, so its mesh can already wear the skin.
+      if ([...skins.values()].includes(base)) continue;
+      let skin = skins.get(base);
+      if (!skin) {
+        skin = base.clone();
+        // Material.copy resets defines, and the surface shader needs them.
+        skin.defines = { ...base.defines };
+        const key = `${base.customProgramCacheKey()}-ripple`;
+        skin.customProgramCacheKey = () => key;
+        skin.onBeforeCompile = (shader, renderer) => {
+          base.onBeforeCompile(shader, renderer);
+          Object.assign(shader.uniforms, { uRipple: ripple, uRippleTime: time });
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nuniform float uRipple;\nuniform float uRippleTime;')
+            .replace(
+              '#include <beginnormal_vertex>',
+              `#include <beginnormal_vertex>
+              float cwRipple = position.x * 7.0 + position.z * 2.5 - uRippleTime * 11.0;
+              objectNormal = normalize(objectNormal - vec3(7.0, 0.0, 2.5) * uRipple * cos(cwRipple));`,
+            )
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += uRipple * sin(cwRipple);');
+        };
+        skins.set(base, skin);
+      }
+      mesh.material = skin;
+    }
+  }
+}
+
 /** A spherical pendulum hung from a moving point, so the lantern answers every real acceleration of the hull. */
 function createPendulum(lantern: Object3D) {
   const rest = lantern.quaternion.clone();
@@ -163,6 +201,8 @@ export function createSkiff(ctx: RenderContext, surfaces: Surfaces, model: Model
   const lanternCores = slotMeshes(lantern, 'crystal');
   const light = createCraftLight(ctx, root, sockets.lantern);
   dress(root, surfaces, light.hullGlow);
+  const ripple = { value: 0 };
+  rippleFoils([...wings, ...tips], ripple, ctx.shared.uTime);
   for (const core of lanternCores) {
     core.material = surfaces.get('glow', light.lanternGlow);
     core.castShadow = false;
@@ -212,6 +252,8 @@ export function createSkiff(ctx: RenderContext, surfaces: Surfaces, model: Model
     const load = clamp((feel.local.y - GRAVITY) * 0.008, -0.06, 0.1);
     stepSpring(flex, open * (0.035 + load + 0.04 * smoothstep(20, 48, speed) * (1 - craft.skim)), 9, dt);
     const flutterReach = open * smoothstep(14, 44, speed) * (0.004 + 0.01 * smoothstep(32, 50, speed));
+    // The skin ripples harder the faster the air and the harder the wings are loaded.
+    ripple.value = open * (1 - craft.skim) * (0.003 + 0.009 * smoothstep(14, 44, speed)) * (1 + 6 * Math.abs(load));
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1;
       const phase = time * 23 + i * 1.7;

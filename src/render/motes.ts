@@ -29,7 +29,10 @@ const quads = (count: number, seed: number): InstancedBufferGeometry => {
   return geometry;
 };
 
-/** Dust and pollen hanging in the sun near the eye, soft as out-of-focus bokeh. Golden seeds once the realm wakes. */
+/**
+ * Dust and pollen hanging in the sun, golden seeds once the realm wakes. Each stays a crisp point of light at any range:
+ * nothing is drawn as a soft disc near the lens, where it would read as dirt on the glass.
+ */
 function motes(kit: AirKit): Points {
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(seeds(Math.round(900 * kit.density), 3, 5), 3));
@@ -42,7 +45,7 @@ function motes(kit: AirKit): Points {
       varying vec3 vColor;
       varying float vAlpha;
       varying float vViewZ;
-      varying float vBlur;
+      varying float vSeedling;
       void main() {
         vec3 s = position;
         float w = fract(s.x * 17.31 + s.y * 7.77 + s.z * 3.13);
@@ -54,21 +57,22 @@ function motes(kit: AirKit): Points {
         vec3 toCam = cameraPosition - p;
         float dist = length(toCam);
         float seedling = step(w, uAwaken * 0.45);
-        float size = mix(0.016, 0.05, seedling) * (0.6 + 0.8 * fract(w * 91.0));
+        float size = mix(0.012, 0.03, seedling) * (0.6 + 0.8 * fract(w * 91.0));
         float sharp = size * projectionMatrix[1][1] * uResolution.y * 0.5 / max(vViewZ, 0.1);
-        // Out of focus nearer than the craft: a wide soft disc holding the same light.
-        float blur = min(uResolution.y * 0.011 * abs(1.0 - 14.0 / max(vViewZ, 0.3)), 44.0);
-        float px = max(sharp, 1.2) + blur;
+        // Never smaller than a pixel and never a blot: below a pixel it dims, above a few it stops growing.
+        float px = clamp(sharp, 1.2, mix(3.0, 6.0, seedling));
+        float energy = min(sharp * sharp / (px * px), 1.0);
         float present = step(w, mix(0.55, 1.0, uAwaken));
         float sphere = 1.0 - smoothstep(BOX * 0.3, BOX * 0.5, dist);
         float twinkle = 0.65 + 0.35 * sin(uClock * (2.0 + 3.0 * w) + w * 80.0);
-        float energy = min(1.0, sharp * sharp / (px * px) * 4.0 + 0.004);
-        vAlpha = present * sphere * smoothstep(0.4, 1.2, dist) * smoothstep(0.2, 1.5, p.y) * energy * twinkle;
-        vBlur = clamp(blur / px, 0.0, 1.0);
         vec3 view = -toCam / max(dist, 1e-3);
-        vec3 tint = mix(vec3(0.82, 0.9, 1.0), mix(vec3(1.0, 0.92, 0.78), vec3(1.0, 0.78, 0.42), seedling), uAwaken);
         float sun = min(phaseHG(dot(view, uSunDir), 0.72), 12.0);
+        // A mote shows by the sun it scatters: bright against the light, nearly gone with it behind you.
+        float lit = 0.25 + 0.75 * smoothstep(0.6, 3.0, sun);
+        vAlpha = present * sphere * smoothstep(2.5, 6.0, dist) * smoothstep(0.2, 1.5, p.y) * (0.15 + 0.85 * energy) * twinkle * lit;
+        vec3 tint = mix(vec3(0.82, 0.9, 1.0), mix(vec3(1.0, 0.92, 0.78), vec3(1.0, 0.78, 0.42), seedling), uAwaken);
         vColor = tint * (uSunColor * (0.15 + 0.3 * sun) * (1.0 - 0.6 * uCloud) + skyRadiance(vec3(0.0, 1.0, 0.0)) * 0.6);
+        vSeedling = seedling;
         gl_PointSize = px;
         gl_Position = projectionMatrix * mv;
       }`,
@@ -76,15 +80,13 @@ function motes(kit: AirKit): Points {
       varying vec3 vColor;
       varying float vAlpha;
       varying float vViewZ;
-      varying float vBlur;
+      varying float vSeedling;
       void main() {
         vec2 d = gl_PointCoord * 2.0 - 1.0;
         float r2 = dot(d, d);
         if (r2 > 1.0) discard;
-        // Sharp motes are a bright point; blurred ones a flat disc with a faint rim, like lens bokeh.
-        float point = exp(-r2 * 6.0);
-        float disc = smoothstep(1.0, 0.55, r2) * (0.8 + 0.2 * smoothstep(0.4, 0.9, r2));
-        float a = mix(point, disc, vBlur) * vAlpha * softDepth(vViewZ, 0.6);
+        // A bright core; a seed carries a faint fringe of fluff round it.
+        float a = (exp(-r2 * 7.0) + vSeedling * 0.25 * exp(-r2 * 2.0)) * vAlpha * softDepth(vViewZ, 0.6);
         gl_FragColor = vec4(vColor * a, a * 0.15);
       }`,
   });
