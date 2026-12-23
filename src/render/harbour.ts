@@ -8,6 +8,7 @@ import {
   type Material,
   Matrix4,
   type Mesh,
+  RepeatWrapping,
   ShaderMaterial,
   type Texture,
   SRGBColorSpace,
@@ -35,6 +36,11 @@ export const light = {
   uExposure: { value: 1.0 } as IUniform<number>,
   /** How far the ring has risen: 0 at its first lean, 1 at 10 degrees. */
   uRisen: { value: 0 } as IUniform<number>,
+  /** The host's mirror image of the world in the sea, and the matrix from a world point to its place in it. */
+  uMirror: { value: null } as IUniform<Texture | null>,
+  uMirrorMatrix: { value: new Matrix4() } as IUniform<Matrix4>,
+  /** 0 while the mirror itself is being drawn, or for a host without one. */
+  uMirrorOn: { value: 0 } as IUniform<number>,
 };
 
 /**
@@ -68,7 +74,7 @@ vec3 haze(vec3 col, vec3 world) {
 export const SKY = /* glsl */ `
 uniform sampler2D uSky;
 vec2 skyUv(vec3 d) { return vec2(0.5 + atan(-d.z, d.x) / 6.2831853, 0.5 + asin(clamp(d.y, -1.0, 1.0)) / 3.1415927); }
-vec3 skyAt(vec3 d) { vec3 t = texture2D(uSky, skyUv(d)).rgb; return t * t * t * 6.0; }
+vec3 skyAt(vec3 d) { vec3 t = textureLod(uSky, skyUv(d), 0.0).rgb; return t * t * t * 6.0; }
 vec3 skyBlur(vec3 d, float lod) { vec3 t = textureLod(uSky, skyUv(d), lod).rgb; return t * t * t * 6.0; }
 vec3 airEnd(vec3 o, vec3 d) {
   vec3 lo = vec3(-7500.0, -2.0, -9000.0), hi = vec3(10500.0, 420.0, 9000.0);
@@ -77,8 +83,44 @@ vec3 airEnd(vec3 o, vec3 d) {
 }
 `;
 
-/** What glows, by the material it had in the bake: the lit slits in the doors. */
-const GLOW: Record<string, [number, number, number]> = { slit: [60, 30, 10.8] };
+/**
+ * What a wet surface gives back. Its ray is followed to the bay (an arc about x 930, z -1150, opening north), and
+ * that point is looked up in the sea's mirror image, taken from just under the eye; past the image's edge, the sky.
+ * `sigma` is the slope of the ripples too fine to draw: taps are strung along it, so lights stretch into streaks.
+ * Needs HAZE and SKY.
+ */
+export const MIRROR = /* glsl */ `
+uniform sampler2D uMirror;
+uniform mat4 uMirrorMatrix;
+uniform float uMirrorOn;
+vec3 mirrored(vec3 p, vec3 r, float lod) {
+  vec3 sky = skyBlur(r, lod);
+  if (uMirrorOn < 0.5) return sky;
+  vec2 o = p.xz - vec2(930.0, -1150.0);
+  float a = dot(r.xz, r.xz), b = dot(o, r.xz), c = dot(o, o) - 988036.0;
+  float t = clamp((sqrt(max(b * b - a * c, 0.0)) - b) / max(a, 1e-5), 1.0, 6000.0);
+  vec4 q = uMirrorMatrix * vec4(p + r * t, 1.0);
+  vec2 uv = q.xy / q.w;
+  vec2 e = smoothstep(vec2(0.0), vec2(0.03), uv) * smoothstep(vec2(0.0), vec2(0.03), 1.0 - uv);
+  return mix(sky, textureLod(uMirror, clamp(uv, 0.0, 1.0), lod).rgb, q.w > 0.0 ? e.x * e.y : 0.0);
+}
+float dither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+vec3 wetGlint(vec3 p, vec3 n, vec3 v, float sigma, float lod, float f0) {
+  vec3 away = normalize(vec3(-v.x, 0.0, -v.z) + 1e-5), sum = vec3(0.0);
+  float j = dither(gl_FragCoord.xy) - 0.5, wsum = 0.0;
+  n = normalize(n + v * max(0.03 - dot(n, v), 0.0));  // a ripple seen at all is seen from its near side
+  for (int i = 0; i < 8; i++) {
+    float s = (float(i) + 0.5 + j - 4.0) / 1.9;
+    vec3 m = normalize(n - away * s * sigma);
+    float c = dot(m, v), w = exp(-0.5 * s * s) * max(c, 0.0) + 1e-4;
+    vec3 r = reflect(-v, m);
+    r.y = abs(r.y) + 0.002;
+    sum += mirrored(p, normalize(r), lod) * w * (f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.0, 1.0), 5.0));
+    wsum += w;
+  }
+  return sum / max(wsum, 1e-4);
+}
+`;
 
 interface Meta {
   range: number;
@@ -87,23 +129,49 @@ interface Meta {
   lamps: number[][];
 }
 
+interface Part {
+  /** 1 for iron: its colour is its shine. */
+  metal?: number;
+  /** Cast in plates, 9 by 5 m, laid along the bay. */
+  plates?: boolean;
+  /** Wet stone underfoot that mirrors the bay. */
+  wet?: boolean;
+  glow?: [number, number, number];
+}
+
+const PARTS: Record<string, Part> = {
+  wall: { plates: true, wet: true },
+  hollow: { plates: true },
+  paving: { wet: true },
+  iron: { metal: 1 },
+  leaf: { metal: 1 },
+  slit: { glow: [60, 30, 10.8] },
+};
+
 /**
- * Stone, iron and the rest, all one shader: its own colour and roughness from the bake (the masses of stain, tide,
- * salt and green), lit by the traced sky, lamps and sun, with the sky's sheen at a slant where the sky is open.
+ * Stone, iron and the rest, one shader. From far off, the bake speaks: the masses of stain, tide, salt and green in
+ * the parts' own colour, under the traced sky, lamps and sun. Nearer, joints and the runs below them are drawn sharp
+ * along the bay's own directions, and at arm's length the surface library's scanned grain, raked by the same sun.
  */
-function bayMaterial(glow: [number, number, number], maps: { lm: [Texture, Texture]; albedo: Texture; sky: Texture }, meta: Meta): ShaderMaterial {
+function bayMaterial(part: Part, maps: { lm: [Texture, Texture]; albedo: Texture; grain: Texture; sky: Texture }, meta: Meta): ShaderMaterial {
   const t0 = meta.sunTint['50'] ?? [1, 1, 1];
   const t1 = meta.sunTint['10'] ?? t0;
+  const defines: Record<string, number> = {};
+  if (part.metal) defines.METAL = 1;
+  if (part.plates) defines.PLATES = 1;
+  if (part.wet) defines.WET = 1;
   return new ShaderMaterial({
+    defines,
     uniforms: {
       ...light,
       uLm0: { value: maps.lm[0] },
       uLm1: { value: maps.lm[1] },
       uAlbedo: { value: maps.albedo },
+      uGrain: { value: maps.grain },
       uSky: { value: maps.sky },
       uTint0: { value: new Color(...t0) },
       uTint1: { value: new Color(...t1) },
-      uEmit: { value: new Color(...glow) },
+      uEmit: { value: new Color(...(part.glow ?? [0, 0, 0])) },
     },
     vertexShader: /* glsl */ `
       varying vec2 vLm;
@@ -118,7 +186,7 @@ function bayMaterial(glow: [number, number, number], maps: { lm: [Texture, Textu
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform sampler2D uLm0, uLm1, uAlbedo;
+      uniform sampler2D uLm0, uLm1, uAlbedo, uGrain;
       uniform float uRisen;
       uniform float uExposure;
       uniform vec3 uTint0, uTint1;
@@ -128,20 +196,101 @@ function bayMaterial(glow: [number, number, number], maps: { lm: [Texture, Textu
       varying vec3 vNormal;
       ${HAZE}
       ${SKY}
+      ${MIRROR}
+      // the grain at two scales, turned against each other so the tile never shows: colour detail, slope
+      vec3 grainAt(vec2 p) {
+        vec3 a = texture2D(uGrain, p / 2.4).rgb - 0.5;
+        vec3 b = texture2D(uGrain, vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) / 11.0).rgb - 0.5;
+        b.yz = vec2(b.y * 0.8 + b.z * 0.6, -b.y * 0.6 + b.z * 0.8);
+        return a + b * 0.8;
+      }
+      float line(float d, float w) { float f = fwidth(d) * 0.75 + 1e-4; return (1.0 - smoothstep(w, w + f, abs(d))) * min(1.0, w * 2.0 / f); }
       void main() {
         vec4 l0 = texture2D(uLm0, vLm), l1 = texture2D(uLm1, vLm);
         l0 *= l0;
         l1 *= l1;
         vec3 sky = mix(l0.rgb, l1.rgb, uRisen) * ${meta.range.toFixed(1)};
-        vec3 sun = mix(l0.a * uTint0, l1.a * uTint1, uRisen) * ${meta.range.toFixed(1)};
+        float sunY = mix(l0.a, l1.a, uRisen) * ${meta.range.toFixed(1)};
+        vec3 tint = mix(uTint0, uTint1, uRisen);
         vec4 a = texture2D(uAlbedo, vLm);
-        vec3 n = normalize(vNormal);
-        vec3 v = normalize(cameraPosition - vWorld);
+        vec3 alb = a.rgb;
         float rough = a.a;
-        float F = 0.026 + 0.974 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
-        float open = clamp(dot(sky, vec3(0.333)) / 0.35, 0.0, 1.0);
-        vec3 sheen = skyBlur(reflect(-v, n), 2.0 + rough * 7.0) * F * open * (1.0 - 0.6 * rough);
-        vec3 col = (a.rgb * (sky + sun) + sheen + uEmit) * uExposure;
+        vec3 n0 = normalize(vNormal);
+        vec3 v = normalize(cameraPosition - vWorld);
+
+        // the bay's own directions: u along the arc, v out to sea, y up
+        vec2 rel = vWorld.xz - vec2(930.0, -1150.0);
+        float ang = atan(rel.x, rel.y);
+        vec3 T = vec3(cos(ang), 0.0, -sin(ang)), S = vec3(-sin(ang), 0.0, -cos(ang));
+        vec3 q = vec3(ang * 1000.0, 1000.0 - length(rel), vWorld.y);
+        vec3 k = vec3(abs(dot(n0, T)), abs(dot(n0, S)), abs(n0.y));
+        k = pow(k, vec3(6.0));
+        k /= k.x + k.y + k.z;
+        vec3 gu = grainAt(q.yz), gv = grainAt(q.xz), gy = grainAt(q.xy);
+        float g = gu.x * k.x + gv.x * k.y + gy.x * k.z;
+        vec3 bump = (S * gu.y + vec3(0, 1, 0) * gu.z) * k.x + (T * gv.y + vec3(0, 1, 0) * gv.z) * k.y + (T * gy.y + S * gy.z) * k.z;
+        #ifdef METAL
+          bump *= 0.4;
+          g *= 0.5;
+        #endif
+        #ifdef PLATES
+          float side = step(k.y, k.x);
+          float along = mix(q.x, q.y, side);
+          float row = floor(q.z / 5.0);
+          float across = along + (mod(row, 2.0) < 0.5 ? 4.5 : 0.0);
+          float dz = q.z - 5.0 * floor(q.z / 5.0 + 0.5);
+          float dx = across - 9.0 * floor(across / 9.0 + 0.5);
+          float wallish = 1.0 - k.z;
+          float seam = max(line(dz, 0.035), line(dx, 0.03)) * wallish;
+          // wet runs from every joint, strongest just under it, gone in three metres
+          float under = 5.0 * (floor(q.z / 5.0) + 1.0) - q.z;
+          float thread = texture2D(uGrain, vec2(along * 0.11, q.z * 0.004 + row * 0.37)).r + 0.6 * texture2D(uGrain, vec2(along * 0.031 + 0.3, row * 0.21)).r;
+          float run = smoothstep(0.82, 1.05, thread) * exp(-under / 1.7) * wallish;
+          alb *= 1.0 - 0.55 * run;
+          alb *= 1.0 - 0.75 * seam;
+          rough = mix(rough, 0.35, run * 0.7);
+          // the joint's lower lip catches the light
+          alb *= 1.0 + 0.35 * line(dz + 0.07, 0.03) * wallish;
+        #endif
+        alb *= max(1.0 + g * 1.5, 0.1);
+        vec3 n = normalize(n0 + bump * 0.9);
+
+        // the sun's traced light, turned to the grain it rakes
+        float d0 = dot(n0, uSunDir);
+        float relief = d0 > 0.03 ? clamp(dot(n, uSunDir) / d0, 0.0, 2.0) : 1.0;
+        vec3 sun = sunY * tint * mix(1.0, relief, 0.8);
+        float c = clamp(dot(n, v), 0.0, 1.0);
+        float fres = pow(1.0 - c, 5.0);
+        #ifdef METAL
+          vec3 f0 = mix(vec3(0.03), alb * 1.6, 0.6), diffuse = alb * 0.45;
+        #else
+          vec3 f0 = vec3(0.026), diffuse = alb;
+        #endif
+        vec3 F = f0 + (1.0 - f0) * fres * (1.0 - 0.5 * rough);
+        vec3 h = normalize(v + uSunDir);
+        float m2 = max(rough * rough, 0.01);
+        m2 *= m2;
+        float nh = max(dot(n, h), 0.0), dn = nh * nh * (m2 - 1.0) + 1.0;
+        vec3 glint = sun * F * m2 / (dn * dn) / (4.0 * mix(0.25, 1.0, c)) * step(0.0, d0);
+        float open = clamp(dot(sky, vec3(0.333)) / 0.3, 0.0, 1.0);
+        vec3 sheen = skyBlur(reflect(-v, n), 2.0 + rough * 6.0) * F * open;
+        #ifdef METAL
+          sheen += (sky * 0.8) * f0;
+        #endif
+        #ifdef WET
+          // standing water in the hollows of the slabs: sharp-edged, and a true mirror
+          float pool = texture2D(uGrain, vWorld.xz * 0.021).r * 0.65 + texture2D(uGrain, vWorld.zx * 0.083 + 0.4).r * 0.35;
+          pool = smoothstep(0.5, 0.54, pool + g * 0.06) * smoothstep(0.35, 0.2, rough);
+          rough = mix(rough, 0.03, pool);
+          diffuse *= 1.0 - 0.5 * pool;
+          float wet = smoothstep(0.35, 0.18, rough + g * 0.12) * smoothstep(0.8, 0.95, n0.y);
+          if (wet > 0.01) {
+            vec3 film = normalize(n0 + bump * vec3(0.12, 0.0, 0.12) * smoothstep(0.02, 0.16, rough));
+            sheen = mix(sheen, wetGlint(vWorld, film, v, 0.008 + rough * 0.24, 0.6 + rough * 6.0, 0.026), wet);
+            glint *= 1.0 - wet;
+          }
+        #endif
+        vec3 col = (diffuse * (sky + sun) + glint + sheen + uEmit) * uExposure;
         gl_FragColor = vec4(haze(col, vWorld), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -201,21 +350,23 @@ export async function loadHarbour(base: string, sky: Texture): Promise<Harbour> 
       if (srgb) t.colorSpace = SRGBColorSpace;
       return t;
     });
-  const [gltf, meta, lm0, lm1, albedo] = await Promise.all([
+  const [gltf, meta, lm0, lm1, albedo, grain] = await Promise.all([
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(base + 'bay.glb'),
     fetch(base + 'harbour.json').then((r) => r.json() as Promise<Meta>),
     tex('lm-50.webp'),
     tex('lm-10.webp'),
     tex('albedo.webp', true),
+    tex('grain.webp'),
   ]);
-  const maps = { lm: [lm0, lm1] as [Texture, Texture], albedo, sky };
+  grain.wrapS = grain.wrapT = RepeatWrapping;
+  const maps = { lm: [lm0, lm1] as [Texture, Texture], albedo, grain, sky };
   const group = gltf.scene;
   const made = new Map<string, ShaderMaterial>();
   group.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
     const name = (mesh.material as Material).name;
-    if (!made.has(name)) made.set(name, bayMaterial(GLOW[name] ?? [0, 0, 0], maps, meta));
+    if (!made.has(name)) made.set(name, bayMaterial(PARTS[name] ?? {}, maps, meta));
     mesh.material = made.get(name)!;
   });
   group.add(lampBalls(meta.lamps));

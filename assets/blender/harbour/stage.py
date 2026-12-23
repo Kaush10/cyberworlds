@@ -87,7 +87,8 @@ def materials(lean, clay=False):
             look.plain(M(n), (.42, .4, .37), .8)
     else:
         lo, hi = (.27, .26, .235), (.6, .58, .53)
-        look.weathered_stone(M("wall"), lo, hi, plate=(9, 5))
+        arc = (bay.CX, bay.CY, bay.R)
+        look.weathered_stone(M("wall"), lo, hi, plate=(9, 5), arc=arc)
         look.weathered_stone(M("rim"), lo, hi, plate=(26, 12))
         look.weathered_stone(M("paving"), (.15, .14, .125), (.3, .28, .25), plate=(3.4, 3.4), wet_floor=True, seam=False)
         look.weathered_stone(M("seat"), (.2, .18, .15), (.36, .33, .28), plate=(9, 9), seam=False)
@@ -95,7 +96,7 @@ def materials(lean, clay=False):
         look.iron(M("iron"))
         look.iron(M("mullion"))
         look.iron(M("leaf"), (.05, .04, .032))
-        look.weathered_stone(M("hollow"), (.05, .05, .047), (.1, .1, .092), plate=(9, 5))
+        look.weathered_stone(M("hollow"), (.05, .05, .047), (.1, .1, .092), plate=(9, 5), arc=arc)
     look.plain(M("dark"), (.004, .004, .004), .9)
     look.plain(M("slit"), (1, .6, .3), .5, emit=((1, .5, .18), 60))
     look.plain(M("lamp"), (1, .6, .3), .5, emit=((1, .55, .2), 90))

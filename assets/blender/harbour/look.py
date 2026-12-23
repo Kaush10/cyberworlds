@@ -156,7 +156,7 @@ def principled(g, base, rough, normal=None, metal=0.0, emit=None, spec=0.5):
     return b
 
 
-def weathered_stone(mat, base_lo, base_hi, plate=(7.6, 3.8), wet_floor=False, detail=1.0, seam=True):
+def weathered_stone(mat, base_lo, base_hi, plate=(7.6, 3.8), wet_floor=False, detail=1.0, seam=True, arc=None):
     """Pale stone plate, old and wet: plates with dark seams, stain run down from every lip, a tide band and salt line,
     green in the wet low corners, pale worn edges. One graph for the wall, the paving, the seats and the ring's cradle."""
     mat.use_nodes = True
@@ -168,6 +168,8 @@ def weathered_stone(mat, base_lo, base_hi, plate=(7.6, 3.8), wet_floor=False, de
     nz = g.xyz(Nrm).outputs[2]
     up = g.range(nz, 0.75, 0.95)
     along = g.math("ADD", g.math("MULTIPLY", p.outputs[0], ALONG[0]), g.math("MULTIPLY", p.outputs[1], ALONG[1]))
+    if arc:  # plates laid along a bay: (centre x, centre y, radius)
+        along = g.math("MULTIPLY", g.math("ARCTAN2", g.math("SUBTRACT", p.outputs[0], arc[0]), g.math("SUBTRACT", arc[1], p.outputs[1])), arc[2])
     z = p.outputs[2]
     # plates: a brick pattern on the wall (along, z), on the floor (x, y)
     wall_uv = g.combine(along, z, 0.0)

@@ -137,7 +137,14 @@ for which in passes:
     t0 = time.time()
     if which == "albedo":
         # the stone's own colour, its masses of stain, tide, salt and green, and its roughness in alpha
+        # iron gives its whole colour here (a metal has no diffuse of its own); the engine knows what is metal
         scene.cycles.samples = 16
+        for n in ("iron", "leaf"):
+            m = bpy.data.materials[n].node_tree
+            sock = m.nodes["Principled BSDF"].inputs["Metallic"]
+            for l in list(sock.links):
+                m.links.remove(l)
+            sock.default_value = 0.0
         bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, use_clear=True, margin=4)
         col = grab()
         bpy.ops.object.bake(type="ROUGHNESS", use_clear=True, margin=4)

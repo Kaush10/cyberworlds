@@ -28,7 +28,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { HAZE, light, loadHarbour, SKY } from '../../src/render/harbour';
+import { HAZE, light, loadHarbour, MIRROR, SKY } from '../../src/render/harbour';
 
 /**
  * A thin page to look at the harbour: the bay as the engine draws it, under the photographed sky, over a mirror sea,
@@ -155,11 +155,12 @@ function standinMaterial(kind: string, sky: Texture): ShaderMaterial {
       ${SKY}
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       vec2 hash2(vec2 p) { return vec2(hash(p), hash(p + 19.19)); }
+// stars are points in space cut by the glass, so most cells show none
       float stars(vec2 p, float scale, float r, float k) {
         vec2 q = p * scale, c = floor(q);
-        vec2 at = c + hash2(c);
-        float d = length(q - at);
-        return smoothstep(r, 0.0, d) * pow(hash(c + 7.7), 6.0) * k;
+        float off = hash(c + 3.3) * 0.5, rr = sqrt(max(r * r - off * off, 0.0));
+        float d = length(q - c - 0.15 - 0.7 * hash2(c));
+        return rr > 0.0 ? max(1.0 - d / rr, 0.0) * pow(hash(c + 7.7), 2.0) * k : 0.0;
       }
       void main() {
         vec3 n = normalize(vNormal);
@@ -171,12 +172,12 @@ function standinMaterial(kind: string, sky: Texture): ShaderMaterial {
           float across = p.x * 0.5736 - p.y * 0.8192;
           float river = pow(clamp(1.0 - abs(across - 330.0) / 300.0, 0.0, 1.0), 2.0);
           float st = stars(p, 0.05, 0.05, 40.0) + stars(p + 9.0, 0.13, 0.1, 14.0) + river * (stars(p + 5.0, 0.32, 0.2, 14.0) + 0.05);
-          vec3 em = mix(vec3(0.75, 0.95, 0.85), vec3(1.0, 0.72, 0.42), river) * st + vec3(0.25, 1.0, 0.72) * 0.006;
+          vec3 em = mix(vec3(0.75, 0.95, 0.85), vec3(1.0, 0.72, 0.42), river) * st + vec3(0.25, 1.0, 0.72) * 0.012;
           float F = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
           float k = 0.02 + F * 0.22;
-          col = mix(em, vec3(0.55, 0.8, 0.7) * skyAt(reflect(-v, n)), k);
+          col = mix(em, vec3(0.55, 0.8, 0.7) * skyBlur(reflect(-v, n), 2.0), k);
         #elif KIND == 1
-          col = vec3(0.12, 0.5, 0.36) * 0.05 + vec3(0.1, 0.3, 0.22) * 0.05;
+          col = vec3(0.12, 0.5, 0.36) * 0.05 + vec3(0.1, 0.3, 0.22) * (0.12 + 1.6 * uSunColor * max(dot(n, uSunDir), 0.0));
         #else
           vec3 alb = KIND == 2 ? vec3(0.05, 0.045, 0.04) : vec3(0.42, 0.4, 0.36);
           vec3 e = uSunColor * 6.0 / 3.14159 * max(dot(n, uSunDir), 0.0) * 0.6 + vec3(0.22, 0.2, 0.22) * (0.6 + 0.4 * n.y);
@@ -194,58 +195,57 @@ function standinMaterial(kind: string, sky: Texture): ShaderMaterial {
  * The sea: a dark body under a mirror, its fine chop drawing the lamps out in long streaks. The mirror view folds
  * the water plane into the reversed-depth projection (three's Reflector assumes the usual depth range).
  */
-function sea(): Mesh {
-  const target = new WebGLRenderTarget(size.x >> 1, size.y >> 1, { type: HalfFloatType, samples: 4 });
-  const textureMatrix = new Matrix4();
+function sea(sky: Texture): { mesh: Mesh; draw: (r: WebGLRenderer, s: Scene, cam: PerspectiveCamera) => void } {
+  const target = new WebGLRenderTarget(size.x >> 1, size.y >> 1, { type: HalfFloatType, samples: 4, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
   const material = new ShaderMaterial({
-    uniforms: { ...light, tMirror: { value: target.texture }, textureMatrix: { value: textureMatrix }, uTime: { value: 0 } },
+    uniforms: { ...light, uSky: { value: sky }, uTime: { value: 0 } },
     vertexShader: /* glsl */ `
-      uniform mat4 textureMatrix;
-      varying vec4 vUv;
       varying vec3 vWorld;
       void main() {
-        vUv = textureMatrix * vec4(position, 1.0);
         vec4 world = modelMatrix * vec4(position, 1.0);
         vWorld = world.xyz;
         gl_Position = projectionMatrix * viewMatrix * world;
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform sampler2D tMirror;
       uniform float uTime;
       uniform float uExposure;
-      varying vec4 vUv;
       varying vec3 vWorld;
       ${HAZE}
-      vec2 wave(vec2 p, vec2 k, float a, float w) { float ph = dot(p, k) + uTime * w; return k * a * cos(ph); }
+      ${SKY}
+      ${MIRROR}
+      vec2 hash2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453) * 2.0 - 1.0; }
+      // slope of gradient noise
+      vec2 slope(vec2 p) {
+        vec2 i = floor(p), f = fract(p), u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0), du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+        vec2 ga = hash2(i), gb = hash2(i + vec2(1, 0)), gc = hash2(i + vec2(0, 1)), gd = hash2(i + vec2(1, 1));
+        float a = dot(ga, f), b = dot(gb, f - vec2(1, 0)), c = dot(gc, f - vec2(0, 1)), d = dot(gd, f - vec2(1, 1));
+        return ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd) + du * (u.yx * (a - b - c + d) + vec2(b, c) - a);
+      }
       void main() {
         vec3 toCam = cameraPosition - vWorld;
         float dist = length(toCam);
         vec3 v = toCam / dist;
         vec2 p = vWorld.xz;
-        vec2 d = wave(p, vec2(0.05, 0.13), 0.6, 0.5) + wave(p, vec2(-0.11, 0.07), 0.5, 0.7)
-               + wave(p, vec2(0.29, 0.41), 0.35, 1.3) + wave(p, vec2(-0.47, 0.23), 0.3, 1.7)
-               + wave(p, vec2(1.3, 0.9), 0.12, 2.6) + wave(p, vec2(-0.8, 1.7), 0.1, 3.1)
-               + wave(p, vec2(2.9, -1.1), 0.05, 4.0) + wave(p, vec2(-2.3, 3.4), 0.04, 4.6);
-        d *= 0.12 / (1.0 + dist * 0.004);
-        // fine chop that never settles: what breaks the far mirror and strings the lights out
-        float h1 = sin(p.x * 3.7 + p.y * 1.3 + uTime * 2.1) * sin(p.y * 5.3 - p.x * 0.7 - uTime * 1.7);
-        float h2 = sin(p.x * 9.1 - p.y * 4.2 + uTime * 3.3) * sin(p.y * 11.7 + p.x * 2.9 + uTime * 2.6);
-        d += vec2(h1 * 0.6 + h2 * 0.3, h1 * 0.25 + h2 * 0.5) * 0.05 / (1.0 + dist * 0.01);
-        vec3 n = normalize(vec3(-d.x, 1.0, -d.y));
-        vec2 uv = vUv.xy / vUv.w;
-        // a rough mirror: taps strung along the view's vertical, so lights stretch into streaks
-        vec2 off = n.xz * vec2(0.08, 0.35);
-        vec3 refl = vec3(0.0);
-        float spread = 0.02 / (1.0 + dist * 0.002);
-        for (int i = 0; i < 8; i++) {
-          float f = (float(i) - 3.5) / 3.5;
-          refl += texture2D(tMirror, uv + off + vec2(0.0, f * spread)).rgb;
+        // each octave of the chop is drawn while it is wider than a pixel; what is lost goes into the streaks
+        float foot = sqrt(length(dFdx(p)) * length(dFdy(p)));
+        vec2 m = mat2(0.8776, -0.4794, 0.4794, 0.8776) * p * vec2(0.6, 1.5);
+        vec2 d = vec2(0.0);
+        float lost = 0.0, f = 0.09, amp = 0.05;
+        for (int i = 0; i < 7; i++) {
+          float keep = 1.0 - smoothstep(0.2, 0.7, foot * f);
+          vec2 g = slope(m * f + uTime * vec2(0.05, 0.11) * sqrt(f) * 2.0 + float(i) * 17.3) * amp;
+          d += g * keep;
+          lost += amp * amp * 0.11 * (1.0 - keep * keep);
+          f *= 2.1;
+          amp *= 0.9;
         }
-        refl /= 8.0;
-        float F = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
-        vec3 body = vec3(0.004, 0.017, 0.014) * 0.4;
-        vec3 col = (body + refl * F * 0.9) * uExposure;
+        vec2 gc = p * 0.004;
+        float gust = mix(0.4, 1.0, smoothstep(-0.25, 0.25, slope(gc).x * 0.5));
+        d *= gust;
+        vec3 n = normalize(vec3(-d.x, 1.0, -d.y));
+        vec3 refl = wetGlint(vWorld, n, v, sqrt(lost * gust * gust + 0.0012), 1.0, 0.017);
+        vec3 col = (vec3(0.004, 0.017, 0.014) * 0.35 + refl) * uExposure;
         gl_FragColor = vec4(haze(col, vWorld), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -262,8 +262,7 @@ function sea(): Mesh {
   const corner = new Vector4();
   const dir = new Vector3();
   const up = new Vector3();
-  mesh.onBeforeRender = (r, s, c) => {
-    const cam = c as PerspectiveCamera;
+  const draw = (r: WebGLRenderer, s: Scene, cam: PerspectiveCamera) => {
     Object.assign(eye, { _reversedDepth: r.state.buffers.depth.getReversed() });
     eye.fov = cam.fov;
     eye.aspect = cam.aspect;
@@ -276,7 +275,7 @@ function sea(): Mesh {
     eye.up.set(up.x, -up.y, up.z);
     eye.lookAt(eye.position.x + dir.x, eye.position.y - dir.y, eye.position.z + dir.z);
     eye.updateMatrixWorld();
-    textureMatrix.copy(bias).multiply(eye.projectionMatrix).multiply(eye.matrixWorldInverse).multiply(mesh.matrixWorld);
+    light.uMirrorMatrix.value.copy(bias).multiply(eye.projectionMatrix).multiply(eye.matrixWorldInverse);
     plane.set(new Vector3(0, 1, 0), 0).applyMatrix4(eye.matrixWorldInverse);
     clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
     corner.set(Math.sign(clip.x), Math.sign(clip.y), 0, 1).applyMatrix4(eye.projectionMatrixInverse);
@@ -288,15 +287,19 @@ function sea(): Mesh {
     e[10] = -1 - a * clip.z;
     e[14] = -a * clip.w;
     mesh.visible = false;
+    light.uMirrorOn.value = 0;
+    light.uMirror.value = null;
     const previous = r.getRenderTarget();
     r.setRenderTarget(target);
     r.state.buffers.depth.setMask(true);
     r.clear();
     r.render(s, eye);
     r.setRenderTarget(previous);
+    light.uMirror.value = target.texture;
+    light.uMirrorOn.value = 1;
     mesh.visible = true;
   };
-  return mesh;
+  return { mesh, draw };
 }
 
 // ------------------------------------------------ the offline renders' views, in the bay's own terms
@@ -310,7 +313,7 @@ const P = (u: number, v: number, z: number): [number, number, number] => {
 const B = (x: number, y: number, z: number): [number, number, number] => [x, z, -y];
 /** name: eye, direction, horizontal field of view, as in the renders. */
 const VIEWS: Record<string, [[number, number, number], [number, number, number], number]> = {
-  quay: [P(UC + 22, 40, QUAY + 3.2), B(-1, 0.02, 0.2), 80],
+  quay: [P(UC + 26, 28.85, QUAY + 2.29), B(-0.997, -0.061, 0.2), 80],
   water: [P(UC - 60, 230, 2.2), B(-1, -0.12, 0.22), 72],
   wide: [P(UC + 40, 620, 60), B(-0.86, -0.5, 0.1), 70],
   arrive: [B(900, 900, 9), B(-0.35, -0.94, 0.3), 84],
@@ -338,8 +341,8 @@ async function main(): Promise<void> {
   ]);
   grade.uniforms.uView!.value = view3d;
   scene.add(skyDome(sky));
-  const water = sea();
-  scene.add(water);
+  const water = sea(sky);
+  scene.add(water.mesh);
   standin.scene.traverse((o) => {
     const m = o as Mesh;
     if (m.isMesh) m.material = standinMaterial(o.name, sky);
@@ -379,6 +382,11 @@ async function main(): Promise<void> {
     return ms[ms.length >> 1]!;
   };
 
+  const frame = () => {
+    camera.updateMatrixWorld();
+    water.draw(renderer, scene, camera);
+    composer.render();
+  };
   let time = 0;
   let manual = false;
   let last = performance.now();
@@ -386,8 +394,8 @@ async function main(): Promise<void> {
     const now = performance.now();
     if (!manual) time += Math.min(0.05, (now - last) / 1000);
     last = now;
-    (water.material as ShaderMaterial).uniforms.uTime!.value = time;
-    composer.render();
+    (water.mesh.material as ShaderMaterial).uniforms.uTime!.value = time;
+    frame();
   });
 
   const view = {
@@ -412,7 +420,7 @@ async function main(): Promise<void> {
     async stats(frames = 40) {
       const target = composer.readBuffer;
       const parent = harbour.group.parent!;
-      const frame = await gpuTime(() => composer.render(), frames);
+      const whole = await gpuTime(frame, frames);
       bayOnly.add(harbour.group);
       renderer.setRenderTarget(target);
       renderer.info.autoReset = false;
@@ -427,7 +435,7 @@ async function main(): Promise<void> {
       }, frames);
       parent.add(harbour.group);
       renderer.setRenderTarget(null);
-      return { frameMs: frame, bayMs: bay, bayCalls: calls, bayTriangles: triangles, buffer: [size.x, size.y] };
+      return { frameMs: whole, bayMs: bay, bayCalls: calls, bayTriangles: triangles, buffer: [size.x, size.y] };
     },
   };
   (window as unknown as { __harbour: typeof view }).__harbour = view;
