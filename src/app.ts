@@ -55,6 +55,8 @@ export class App {
   /** Where the craft last rode the surface. A journey resumes there, because the title holds its camera at the waterline. */
   private readonly harbour: Save['craft'];
   private canWake = false;
+  /** Moving the window to a screen of another density changes this without a resize event. */
+  private ratio = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -135,6 +137,7 @@ export class App {
   }
 
   private resize(): void {
+    this.ratio = devicePixelRatio;
     this.stage?.resize(innerWidth, innerHeight, devicePixelRatio);
   }
 
@@ -216,6 +219,7 @@ export class App {
     this.last = now;
     const { stage, game } = this;
     if (!stage) return;
+    if (devicePixelRatio !== this.ratio) this.resize();
 
     this.input.situate({ phase: game.phase, panel: this.panel, speed: Math.hypot(game.craft.vx, game.craft.vz) });
     const controls = this.input.read(dt);
