@@ -1,5 +1,6 @@
 import {
   Color,
+  DataTexture,
   DepthTexture,
   FloatType,
   Group,
@@ -12,9 +13,11 @@ import {
   NearestFilter,
   OrthographicCamera,
   PlaneGeometry,
+  RepeatWrapping,
   RGBAFormat,
   Scene,
   ShaderMaterial,
+  TextureLoader,
   Vector2,
   Vector3,
   Vector4,
@@ -28,6 +31,7 @@ import { noise2D, noise3D } from './noise';
 import type { Standin } from './standins';
 import type { Shared } from './surface';
 import { Wake } from './wake';
+import { WeatherLayer } from './weather';
 import type { AirSettings, Quality } from './worlds';
 
 const FULL_VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -293,7 +297,9 @@ vec3 water(vec3 W, vec3 dir, float tW, float foot) {
   vec2 g = slope(W.xz, foot, lost);
   vec2 wg;
   wakeHeight(W.xz, wg);
-  g += wg;
+  // A steep wake tilts the mirror toward the dark water below; past a gentle slope it only roughens.
+  float wl = length(wg);
+  g += wg * min(1.0, 0.09 / max(wl, 1e-4));
   vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
   vec3 v = -dir;
   float ndv = max(dot(n, v), 1e-3);
@@ -451,8 +457,8 @@ void main() {
 }
 `;
 
-export type PassName = 'wake' | 'reflection' | 'main' | 'volume' | 'composite' | 'bloom+grade';
-const PASSES: PassName[] = ['wake', 'reflection', 'main', 'volume', 'composite', 'bloom+grade'];
+export type PassName = 'wake' | 'reflection' | 'main' | 'volume' | 'composite' | 'weather' | 'bloom+grade';
+const PASSES: PassName[] = ['wake', 'reflection', 'main', 'volume', 'composite', 'weather', 'bloom+grade'];
 
 /** GPU time per pass from EXT_disjoint_timer_query_webgl2, kept as rolling samples. */
 class Timers {
@@ -520,6 +526,27 @@ export class Pipeline {
   wake: Wake;
   private air!: AirSettings;
   private standin: Standin | null = null;
+  private weather: WeatherLayer | null = null;
+  private loading = 0;
+  private generation = 0;
+  private textures = new Map<string, Promise<Texture>>();
+  /** One load per file for the life of the page: hours that share a sky share its texture. */
+  private texture(file: string, setup: (t: Texture) => void): Promise<Texture> {
+    let p = this.textures.get(file);
+    if (!p) {
+      p = new TextureLoader().loadAsync(import.meta.env.BASE_URL + file).then((t) => {
+        setup(t);
+        t.needsUpdate = true;
+        return t;
+      });
+      this.textures.set(file, p);
+    }
+    return p;
+  }
+  /** True once the stored sky of the current world is on the GPU. */
+  get ready() {
+    return this.loading === 0;
+  }
   private width = 1;
   private height = 1;
   private shadowCam = new OrthographicCamera();
@@ -559,6 +586,7 @@ export class Pipeline {
       uDeckAlb: { value: new Color() },
       uDeckGlow: { value: new Color() },
       uFlash: { value: 0 },
+      uGrime: { value: 0 },
       uTime: { value: 0 },
       uNoise2: { value: n2 },
       uShadow: { value: this.shadow.depthTexture },
@@ -571,7 +599,14 @@ export class Pipeline {
       uPxPerRad: { value: 1000 },
       uGlowPos: { value: new Vector4(0, 0, 0, 1) },
       uGlowCol: { value: new Color(0, 0, 0) },
+      uPano: { value: new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) },
+      uPanoInfo: { value: new Vector4(0, 0, 1, 1) },
+      uPanoTint: { value: new Vector4(1, 1, 1, 0) },
+      uPanoOn: { value: 0 },
+      uPanoW: { value: 1 },
+      uSunDraw: { value: 1 },
     };
+    (this.shared.uPano!.value as DataTexture).needsUpdate = true;
     this.sky = new Mesh(
       new PlaneGeometry(2, 2),
       new ShaderMaterial({ uniforms: { ...this.shared, uPx: { value: 0.001 } }, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, depthTest: false, depthWrite: false }),
@@ -695,6 +730,31 @@ export class Pipeline {
     s.uAbsorb!.value.set(...air.water.absorb);
     s.uGlowPos!.value.set(...(air.glow?.position ?? [0, 0, 0]), air.glow?.radius ?? 1);
     s.uGlowCol!.value.setRGB(...(air.glow?.color ?? [0, 0, 0]));
+    s.uSunDraw!.value = sun.hidden ? 0 : 1;
+    s.uGrime!.value = air.grime ?? 0;
+    // The stored sky stays up until the next hour's is loaded, so a change of hour never flashes.
+    const gen = ++this.generation;
+    this.weather?.dispose();
+    const weather = air.weather;
+    this.weather = weather && (weather.falls.length || weather.plumes.length) ? new WeatherLayer(this.shared, weather) : null;
+    const sky = air.sky;
+    if (!sky) s.uPanoOn!.value = 0;
+    else {
+      this.loading++;
+      this.texture(sky.file, (t) => {
+        t.wrapS = RepeatWrapping;
+        t.minFilter = LinearMipmapLinearFilter;
+        t.generateMipmaps = true;
+      }).then((t) => {
+        this.loading--;
+        if (gen !== this.generation) return;
+        s.uPano!.value = t;
+        s.uPanoInfo!.value.set(sky.sunU, sun.azimuth, 90 / (90 + sky.below), sky.gain);
+        s.uPanoTint!.value.set(...(sky.tint ?? [1, 1, 1]), sky.grey ?? 0);
+        s.uPanoW!.value = (t.image as HTMLImageElement).width;
+        s.uPanoOn!.value = 1;
+      });
+    }
     const v = this.volume.u;
     v.uBands!.value = Math.min(air.bands.length, 2);
     air.bands.slice(0, 2).forEach((b, i) => {
@@ -805,6 +865,7 @@ export class Pipeline {
       r.setRenderTarget(this.refl);
       r.clear(true, true, false);
       r.render(this.scene, camera);
+      this.weather?.drawMirror(r, camera, time, this.refl);
       this.mirror.scale.y = 1;
       this.mirror.updateMatrixWorld(true);
       s.uReflect!.value = 0;
@@ -841,6 +902,10 @@ export class Pipeline {
     c.uPx!.value = 1 / pxPerRad;
     c.uWakeInfo!.value.set(this.wake.origin.x, this.wake.origin.y, this.wake.size, 1 / this.quality.wakeCells);
     this.composite.render(r, this.hdr);
+    this.timers.end();
+
+    this.timers.begin('weather');
+    this.weather?.draw(r, camera, time, this.hdr, this.main.depthTexture!, this.invVP);
     this.timers.end();
 
     this.timers.begin('bloom+grade');

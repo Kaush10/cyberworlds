@@ -23,6 +23,7 @@ uniform vec4 uDeck;        // altitude, coverage, size, speed
 uniform vec3 uDeckAlb;
 uniform vec3 uDeckGlow;
 uniform float uFlash;
+uniform float uGrime;
 uniform float uTime;
 uniform sampler2D uNoise2;
 uniform sampler2D uShadow;
@@ -30,6 +31,12 @@ uniform mat4 uShadowMat;
 uniform float uShadowOn;
 uniform float uShadowTexel;
 uniform float uShadowBias;
+uniform sampler2D uPano;
+uniform vec4 uPanoInfo;    // sun column, sun azimuth, row of the horizon (share from the top), gain
+uniform vec4 uPanoTint;    // colour it is multiplied by, and how far it is greyed first
+uniform float uPanoOn;
+uniform float uPanoW;
+uniform float uSunDraw;
 
 const float PI = 3.14159265;
 
@@ -45,6 +52,21 @@ float rayleigh(float mu) { return 0.75 * (1.0 + mu * mu); }
 
 /** Direction to the sun as seen from p. */
 vec3 sunFrom(vec3 p) { return uSunPos.w > 0.5 ? normalize(uSunPos.xyz - p) : uSunDir; }
+
+/** Radiance of the stored sky along d. The panorama is turned so its sun stands at the world's sun azimuth. */
+vec3 panoAt(vec3 d, float lod) {
+  float u = fract(uPanoInfo.x + (atan(d.z, d.x) - uPanoInfo.y) * 0.15915494);
+  float el = asin(clamp(d.y, -1.0, 1.0));
+  float v = clamp((1.5707963 - el) / 1.5707963 * uPanoInfo.z, 0.0, 0.999);
+  vec3 y = pow(textureLod(uPano, vec2(u, 1.0 - v), lod).rgb, vec3(2.2));
+  vec3 c = y / max(1.0 - y, 2e-3) * uPanoInfo.w;
+  return mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), uPanoTint.w) * uPanoTint.rgb;
+}
+
+/** The colour the air turns things toward, looking along dir: the stored sky just above the horizon, blurred. */
+vec3 panoHaze(vec3 dir) {
+  return panoAt(normalize(vec3(dir.x, clamp(dir.y, 0.03, 0.35), dir.z)), 6.0);
+}
 
 /** Integral of exp(-y/H) along a line from height y0 rising dy per metre, for t metres. */
 float odLayer(float y0, float dy, float t, float H) {
@@ -66,6 +88,7 @@ void hazeSeg(vec3 a, vec3 dir, float t, out vec3 T, out vec3 I) {
   vec3 S0 = uA0 * (uAmb + uSunCol * hg(mu, uG0) * 0.0796 + uFlash * vec3(0.5, 0.55, 0.7));
   vec3 S1 = uA1 * (uAmb + uSunCol * rayleigh(mu) * 0.0796);
   I = (od0 * S0 + od1 * S1) / max(od, vec3(1e-7)) * (1.0 - T);
+  if (uPanoOn > 0.5) I = (panoHaze(dir) + uFlash * vec3(0.5, 0.55, 0.7)) * (1.0 - T);
 }
 
 vec3 hazeTo(vec3 col, vec3 from, vec3 to) {
@@ -132,7 +155,7 @@ vec3 skyRadiance(vec3 dir, vec3 cam, float px, bool sunDisc) {
   float mu = dot(dir, sd);
   float ang = acos(clamp(mu, -1.0, 1.0));
   float r = uSunSize;
-  if (uSunMode == 0 && sunDisc) {
+  if (uSunMode == 0 && sunDisc && uSunDraw > 0.5) {
     float limb = 1.0 - 0.6 * (1.0 - sqrt(max(1.0 - (ang / r) * (ang / r), 0.0)));
     bg += uSunCol * uSunDisc * smoothstep(r + px, r - px, ang) * limb;
   } else if (uSunMode == 1) {
@@ -148,6 +171,10 @@ vec3 skyRadiance(vec3 dir, vec3 cam, float px, bool sunDisc) {
     bg += uSunCol * uSunDisc * (smoothstep(1.0 + px / r, 1.0 - px / r, x) * (0.75 + 0.25 * sqrt(max(1.0 - x * x, 0.0))) + 0.12 * exp(-(x - 1.0) * 1.2) * step(1.0, x));
   }
   vec3 col = bg * T + I;
+  if (uPanoOn > 0.5) {
+    float lod = clamp(log2(px * uPanoW * 0.15915494), 0.0, 8.0);
+    col = panoAt(vec3(dir.x, max(dir.y, 0.0), dir.z), lod) + (bg - uSpace) * smoothstep(0.0, 0.05, dir.y);
+  }
   if (uDeck.y > 0.0 && dir.y > 0.0 && cam.y < uDeck.x) {
     float t = (uDeck.x - cam.y) / dir.y;
     vec2 q = (cam.xz + dir.xz * t) / uDeck.z + vec2(1.0, 0.3) * uTime * uDeck.w / uDeck.z;

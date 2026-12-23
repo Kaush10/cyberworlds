@@ -4,6 +4,7 @@ import {
   BufferGeometry,
   type Color,
   CylinderGeometry,
+  ExtrudeGeometry,
   Group,
   InstancedMesh,
   Matrix4,
@@ -11,12 +12,14 @@ import {
   PlaneGeometry,
   Points,
   Quaternion,
+  Shape,
   SphereGeometry,
   Sphere,
   Vector3,
   type Material,
 } from 'three';
-import { lampMaterial, solidMaterial, type Shared } from './surface';
+import type { Waypoint } from './craft';
+import { lampMaterial, lensMaterial, solidMaterial, type Shared } from './surface';
 import type { AirSettings, RGB } from './worlds';
 
 /**
@@ -28,8 +31,8 @@ export interface Standin {
   /** What casts the static sun shadow. */
   casters: Group;
   bounds: Sphere;
-  /** Closed loop the craft follows, xz at the water. */
-  route: [number, number][];
+  /** What the craft follows: a run with speeds, or a closed loop. */
+  route: Waypoint[];
   /** Called every frame with world time. */
   update(t: number): void;
   /** World VI: the centre of the sphere that hides the sun. */
@@ -138,49 +141,94 @@ function ringModules(out: Matrix4[], center: Vector3, radius: number, axis: 'x' 
 function ring(k: Kit): Partial<Standin> {
   const C = new Vector3(0, 480, 0);
   const R = 1500;
+  /** A point of the ring's mid-line at angle a (0 at the top), its outward radial and its tangent. */
+  const at = (a: number, r = R) => ({
+    p: new Vector3(0, C.y + Math.cos(a) * r, Math.sin(a) * r),
+    n: new Vector3(0, Math.cos(a), Math.sin(a)),
+    t: new Vector3(0, -Math.sin(a), Math.cos(a)),
+  });
   const body: Matrix4[] = [];
-  ringModules(body, C, R, 'x', 140, 95, 150, (_a, p) => p.y > -60);
-  k.instances(body);
+  ringModules(body, C, R, 'x', 160, 95, 150, (_a, p) => p.y > -60);
+  k.instances(body, [0.1, 0.106, 0.118]);
   const lips: Matrix4[] = [];
-  for (const side of [-1, 1]) ringModules(lips, C.clone().setX(side * 62), R - 58, 'x', 140, 22, 28, (_a, p) => p.y > -40);
-  ringModules(lips, C, R + 60, 'x', 70, 26, 90, (a, p) => p.y > -40 && Math.floor(a * 9) % 3 !== 0);
-  k.instances(lips, [0.36, 0.36, 0.35]);
-  // The lens: a few sheets still held near the rim, the rest fallen.
-  const sheets: Matrix4[] = [];
-  for (let i = 0; i < 80; i++) {
-    const a = rand() * Math.PI * 2;
-    const r = R * (0.8 + rand() * 0.14);
-    const p = new Vector3(0, C.y + Math.cos(a) * r, Math.sin(a) * r);
-    if (p.y < 60 || rand() < 0.35) continue;
-    const t = new Vector3(0, -Math.sin(a), Math.cos(a));
-    sheets.push(boxAt(p, new Vector3(3, 150 + rand() * 120, 90 + rand() * 60), new Vector3(1, 0, 0), new Vector3(0, Math.cos(a), Math.sin(a)), t));
+  for (const side of [-1, 1]) ringModules(lips, C.clone().setX(side * 62), R - 58, 'x', 160, 22, 28, (_a, p) => p.y > -40);
+  ringModules(lips, C, R + 60, 'x', 80, 26, 90, (a, p) => p.y > -40 && Math.floor(a * 9) % 3 !== 0);
+  k.instances(lips, [0.095, 0.1, 0.105]);
+  // The feet: where the ring enters the sea it swells into a smooth flared base, wider than the ring is thick, and
+  // curved buttresses lean against both faces, each smaller than the one below it.
+  const flare = new CylinderGeometry(0.5, 1, 1, 4, 1).rotateY(Math.PI / 4);
+  const foot: Matrix4[] = [];
+  const fins: Matrix4[] = [];
+  const doors: Matrix4[] = [];
+  const water = Math.acos(-C.y / R);
+  const profile = new Shape();
+  profile.moveTo(0, 0);
+  profile.lineTo(1, 0);
+  profile.quadraticCurveTo(0.95, 0.95, 0, 1);
+  profile.lineTo(0, 0);
+  const finGeo = new ExtrudeGeometry(profile, { depth: 1, bevelEnabled: false, curveSegments: 10 }).translate(0, 0, -0.5);
+  for (const side of [-1, 1]) {
+    const a0 = side > 0 ? water : 2 * Math.PI - water;
+    const { p: base, t: up } = at(a0);
+    const lean = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up.clone().multiplyScalar(-side).setY(Math.abs(up.y)).normalize());
+    for (const [y0, h, w, d] of [[0, 200, 420, 260], [185, 160, 250, 190]] as const) {
+      const c = base.clone().add(new Vector3(0, y0 + h / 2, 0).applyQuaternion(lean));
+      foot.push(new Matrix4().compose(c, lean, new Vector3(w / 1.41, h, d / 1.41)));
+    }
+    for (let i = 0; i < 9; i++) {
+      const a = a0 - side * (0.035 + i * 0.03);
+      const { p, t } = at(a);
+      if (p.y < 0) continue;
+      const size = Math.pow(1 - i / 11, 1.3);
+      // Up along the ring, toward its top.
+      const rise = t.clone().multiplyScalar(-side);
+      for (const face of [-1, 1]) {
+        // Profile x runs out from the face, y up along the ring; the curve is the buttress's flank, its thickness radial.
+        const out = new Vector3(face, 0, 0);
+        const m = new Matrix4().makeBasis(out, rise, out.clone().cross(rise));
+        m.scale(new Vector3(110 * size + 25, 230 * size + 50, 16));
+        m.setPosition(p.clone().addScaledVector(out, 74));
+        fins.push(m);
+      }
+    }
+    // Doors along the foot at the waterline, the measure: 4 m tall in a wall 500 m wide.
+    for (const face of [-1, 1]) {
+      hatchesAlong(doors, new Vector3(face * 262, 0.5, base.z - 100), new Vector3(0, 0, 10), 20, new Vector3(face, 0, 0), 2);
+      // Round ports in a row above the doors, a few still lit by the last who live here.
+      for (let j = 0; j < 30; j++) {
+        const lit = (j * 7) % 11 < 3;
+        k.lamp(new Vector3(face * 262, 10, base.z - 110 + j * 7.5), lit ? 0.14 : 0.01, 1.1);
+      }
+    }
   }
-  // Fallen sheets lying across the shallows, some under, some breaking the surface.
-  const fallen: [number, number, number, number][] = [
-    [380, -500, -4, 0.3], [700, 200, -9, -0.4], [-420, 900, -2, 0.9], [1300, -150, -14, 0.1], [-900, -700, -6, -0.7], [200, 1000, 1, 0.5],
+  k.instances(foot, [0.104, 0.108, 0.118], flare);
+  k.instances(fins, [0.096, 0.1, 0.11], finGeo);
+  k.instances(doors, DARK, BOX, false);
+  // The lens: tall sheets hung from the inner rim, ragged where they broke, holding the far sky. Some lie in the sea.
+  const sheets: Matrix4[] = [];
+  const inner = R - 60;
+  for (let z = -1300; z <= 1300; z += 118) {
+    const top = C.y + Math.sqrt(inner * inner - z * z) - 10;
+    const fallen = Math.sin(z * 0.013) > 0.55 || rand() < 0.15;
+    if (fallen) continue;
+    const reach = top - C.y + Math.sqrt(inner * inner - z * z);
+    const len = reach * (0.25 + 0.55 * rand()) * (z > 300 ? 0.55 : 1);
+    sheets.push(boxAt(new Vector3((rand() - 0.5) * 6, top - len / 2, z + (rand() - 0.5) * 10), new Vector3(2, len, 112)));
+  }
+  const lens = new InstancedMesh(BOX, lensMaterial(k.shared), sheets.length);
+  sheets.forEach((m, i) => lens.setMatrixAt(i, m));
+  lens.frustumCulled = false;
+  k.casters.add(lens);
+  const fallenSheets: Matrix4[] = [];
+  const lying: [number, number, number, number][] = [
+    [380, -500, -4, 0.3], [700, 200, -9, -0.4], [-150, 1080, -2, 0.9], [1300, -150, -14, 0.1], [-900, -700, -6, -0.7], [200, 1000, 1, 0.5],
     [1900, 300, -3, 1.2], [2600, -300, -11, -0.2], [-1500, 200, -18, 0.6],
   ];
-  for (const [x, z, y, yaw] of fallen) {
+  for (const [x, z, y, yaw] of lying) {
     const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.08 + rand() * 0.12));
-    sheets.push(new Matrix4().compose(new Vector3(x, y, z), q, new Vector3(120 + rand() * 80, 3, 160 + rand() * 90)));
+    fallenSheets.push(new Matrix4().compose(new Vector3(x, y, z), q, new Vector3(120 + rand() * 80, 3, 160 + rand() * 90)));
   }
-  k.instances(sheets, [0.3, 0.33, 0.32]);
-  // The foot where the last of them live: terraces stepping up the outer face of the ring, doors as the measure.
-  const foot: Matrix4[] = [];
-  const doors: Matrix4[] = [];
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 7; i++) {
-      const z = s * (1480 + i * 26);
-      const h = 14 + i * 22;
-      const w = 150 + 40 * Math.sin(i);
-      foot.push(boxAt(new Vector3(0, h / 2, z), new Vector3(w, h, 30)));
-      hatchesAlong(doors, new Vector3(-w / 2 + 6, h - 14 * 0 - (i === 0 ? 14 : 0) * 0, z - s * 15), new Vector3(9, 0, 0), Math.floor(w / 9), new Vector3(0, 0, -s), 2);
-    }
-    foot.push(boxAt(new Vector3(0, 3, s * 1420), new Vector3(260, 6, 70)));
-    hatchesAlong(doors, new Vector3(-110, 6, s * 1385), new Vector3(10, 0, 0), 22, new Vector3(0, 0, -s), 3);
-  }
-  k.instances(foot, [0.4, 0.39, 0.37]);
-  k.instances(doors, DARK, BOX, false);
+  k.instances(fallenSheets, [0.035, 0.05, 0.05]);
   // One lamp on the rim for every year left; one short arc is still lit.
   for (let i = 0; i < 400; i++) {
     const a = (i / 400) * Math.PI * 2;
@@ -188,11 +236,12 @@ function ring(k: Kit): Partial<Standin> {
     if (p.y < 5) continue;
     if (i > 46 && i < 62) k.lamp(p, 1, 6);
   }
-  for (let i = 0; i < 18; i++) k.lamp(new Vector3(-60 + i * 7, 10, 1452), 0.25, 1.2);
   return {
-    bounds: new Sphere(C, R + 200),
+    bounds: new Sphere(C, R + 300),
+    // From far out, in close past the near foot and its harbour, the length of the face under the arch where the lens
+    // hangs, and out past the far foot: the ring is in view the whole minute.
     route: [
-      [4200, 300], [2200, -200], [800, -520], [-200, -300], [-1400, 300], [-1900, 1100], [-1100, 1500], [-500, 1340], [0, 1352], [600, 1290], [1500, 1700], [3000, 1600],
+      [-950, -3150, 100, 7], [-700, -2400, 95, 9], [-470, -1830, 70, 12], [-340, -1380, 45, 17, -10], [-420, -850, 55, 22, -30], [-600, -50, 95, 26, -40], [-560, 850, 110, 20, -45], [-450, 1750, 110, 12, -70],
     ],
   };
 }

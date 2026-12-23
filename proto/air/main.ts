@@ -2,16 +2,22 @@ import { WebGLRenderer } from 'three';
 import { Craft } from './craft';
 import { Pipeline, type PassName } from './pipeline';
 import { buildStandin } from './standins';
-import { QUALITY, WORLDS, type WorldId } from './worlds';
+import { airFor, QUALITY, WEATHERS, WORLDS, type WorldId } from './worlds';
 
 /**
- * Water, sky and air on their own page: ?world=1..7&q=high|medium. `window.air` lets a script step the clock and
- * read GPU time per pass; without a script the page simply plays.
+ * Water, sky and air on their own page: ?world=1..7&q=high|medium&hour=name&weather=rain|ash|dust. `window.air` lets
+ * a script step the clock, change the hour or weather, and read GPU time per pass; without a script the page plays,
+ * and H steps through the world's hours, W through the weathers.
  */
 const params = new URLSearchParams(location.search);
 const id = Math.min(7, Math.max(1, Number(params.get('world') ?? 1))) as WorldId;
 const quality = QUALITY[params.get('q') === 'medium' ? 'medium' : 'high'];
-const air = WORLDS[id];
+const sheet = WORLDS[id];
+let hour = params.get('hour') ?? sheet.hour ?? null;
+let weather = params.get('weather');
+const air = airFor(sheet, hour, weather);
+const hours = [sheet.hour ?? 'sheet', ...Object.keys(sheet.hours ?? {})];
+const weathers = [null, ...Object.keys(WEATHERS)];
 
 const canvas = document.querySelector('canvas')!;
 const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -35,6 +41,18 @@ function resize() {
 }
 resize();
 addEventListener('resize', resize);
+
+/** Puts the world at another hour or weather while it runs; null weather is the hour as the sheet has it. */
+function retime(h: string | null, w: string | null) {
+  hour = h;
+  weather = w;
+  pipeline.setWorld(airFor(sheet, hour, weather), standin);
+}
+addEventListener('keydown', (e) => {
+  const next = <T,>(list: T[], at: T) => list[(list.indexOf(at) + 1) % list.length]!;
+  if (e.key === 'h' || e.key === 'H') retime(next(hours, hour ?? hours[0]!), weather);
+  if (e.key === 'w' || e.key === 'W') retime(hour, next(weathers, weather));
+});
 
 let time = Number(params.get('t') ?? 0);
 let last = performance.now();
@@ -64,8 +82,14 @@ declare global {
 }
 
 window.air = {
-  ready: true,
+  get ready() {
+    return pipeline.ready;
+  },
   world: air.name,
+  hours,
+  weathers,
+  /** Changes the hour and weather in place; await `ready` before reading a frame. */
+  retime,
   quality: quality.name,
   /** Advances the world clock by `seconds` in steps of `dt`, rendering each step. */
   step(seconds: number, dt = 1 / 60) {

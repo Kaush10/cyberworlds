@@ -2,6 +2,7 @@
 //
 //   node proto/air/shoot.mjs <out folder> [--worlds 1,4] [--q high|medium] [--frames 6] [--every 3]
 //                            [--size 1440x900] [--dpr 2] [--film 10] [--fps 30] [--profile] [--warm 4]
+//                            [--hour overcast] [--weather rain|ash|dust]
 //
 // The craft flies its own loop; a frame is taken every --every seconds of world time, wherever it happens to be.
 import { execFileSync } from 'node:child_process';
@@ -25,6 +26,8 @@ const { values, positionals } = parseArgs({
     warm: { type: 'string', default: '4' },
     start: { type: 'string', default: '0' },
     profile: { type: 'boolean', default: false },
+    hour: { type: 'string', default: '' },
+    weather: { type: 'string', default: '' },
   },
 });
 const out = path.resolve(positionals[0] ?? 'tmp/air');
@@ -39,11 +42,11 @@ try {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: Number(values.dpr) });
     await watch(page, problems);
     page.on('console', (m) => m.type() === 'error' && console.log(`[w${world}] ${m.text().slice(0, 1500)}`));
-    await page.goto(`http://localhost:${port}/cyberworlds/proto/air/index.html?world=${world}&q=${values.q}&script&t=${values.start}`);
+    await page.goto(`http://localhost:${port}/cyberworlds/proto/air/index.html?world=${world}&q=${values.q}&script&t=${values.start}${values.hour ? `&hour=${values.hour}` : ''}${values.weather ? `&weather=${values.weather}` : ''}`);
     await page.waitForFunction(() => window.air?.ready, null, { timeout: 60000 });
     const step = (s, dt = 1 / 60) => page.evaluate(([s, dt]) => window.air.step(s, dt), [s, dt]);
     await step(Number(values.warm));
-    const tag = `w${world}-${values.q}`;
+    const tag = [`w${world}`, values.q, values.hour, values.weather].filter(Boolean).join('-');
     for (let i = 1; i <= Number(values.frames); i++) {
       await step(Number(values.every));
       const file = path.join(out, `${tag}-${String(i).padStart(2, '0')}.png`);
