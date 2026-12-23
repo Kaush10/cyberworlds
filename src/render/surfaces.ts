@@ -52,6 +52,9 @@ export function createSurfaces(ctx: RenderContext): Surfaces {
           .replace('#include <common>', '#include <common>\nvarying vec3 vWorld;')
           .replace('#include <project_vertex>', `#include <project_vertex>
             vec4 cwWorld = vec4(transformed, 1.0);
+            #ifdef USE_BATCHING
+              cwWorld = batchingMatrix * cwWorld;
+            #endif
             #ifdef USE_INSTANCING
               cwWorld = instanceMatrix * cwWorld;
             #endif

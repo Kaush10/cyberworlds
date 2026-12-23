@@ -18,6 +18,7 @@ import {
 } from 'three';
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { RELAY_MODEL } from '../realms/relay';
+import { WAYMARK_MODEL } from '../realms/waymarks';
 import type { Mood, Rgb } from '../realms/types';
 import type { Game, GameEvent } from '../sim/game';
 import { lerp, smoothstep } from '../sim/math';
@@ -34,6 +35,7 @@ import { createSky } from './sky';
 import { createSpray } from './spray';
 import { createSurfaces, type Surfaces } from './surfaces';
 import { createWater, type Water } from './water';
+import { createWaymarks } from './waymarks';
 
 const NEAR = 0.6;
 const FAR = 9000;
@@ -131,7 +133,7 @@ export class Stage {
 
   private async build(onProgress: (ratio: number) => void): Promise<void> {
     const { realm } = this.game;
-    const models = await loadModels(['skiff', RELAY_MODEL, realm.flora.model, ...realm.structures.map((s) => s.model)], (r) => onProgress(r * 0.6));
+    const models = await loadModels(['skiff', RELAY_MODEL, WAYMARK_MODEL, realm.flora.model, ...realm.structures.map((s) => s.model)], (r) => onProgress(r * 0.6));
     const ctx: RenderContext = {
       renderer: this.renderer,
       scene: this.scene,
@@ -151,6 +153,7 @@ export class Stage {
       sky,
       createLand(ctx, this.surfaces, models.get(realm.flora.model)!),
       createMonuments(ctx, this.surfaces, models),
+      createWaymarks(ctx, this.surfaces, models.get(WAYMARK_MODEL)!),
       createSkiff(ctx, this.surfaces, models.get('skiff')!),
       this.water,
       createSpray(ctx),
