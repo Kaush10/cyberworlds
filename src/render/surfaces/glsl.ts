@@ -174,10 +174,8 @@ void cwStone(inout CwSurface s, CwIn i) {
   c *= 1.0 - CW_STREAK * smoothstep(0.52, 0.8, drip) * (1.0 - abs(i.nW.y)) * (0.55 + 0.45 * fy);
   #endif
   c *= 1.0 - 0.3 * joint;
-  #ifdef CW_WEATHERED
   float lichen = smoothstep(0.6, 0.68, i.n1.g + up * 0.25 + (i.n2.a - 0.5) * 0.2) * smoothstep(0.2, 0.6, up + 0.25);
-  c = mix(c, mix(vec3(0.4, 0.42, 0.3), vec3(0.52, 0.4, 0.2), i.n2.r), lichen * 0.6);
-  #endif
+  c = mix(c, mix(vec3(0.4, 0.42, 0.3), vec3(0.52, 0.4, 0.2), i.n2.r), lichen * 0.6 * CW_WEATHERED);
 
   s.albedo = c;
   s.rough = 0.62 - 0.12 * edge + (i.n2.r - 0.5) * 0.16;

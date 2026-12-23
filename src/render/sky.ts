@@ -13,6 +13,7 @@ import {
 import { AIR_GLSL, airUniforms } from './atmosphere';
 import { bakeClouds, CLOUDS_GLSL, cloudUniforms } from './clouds';
 import type { Piece, RenderContext } from './contract';
+import { precompile } from './warm';
 
 const EARTH = 6360;
 /** The orbital ring: kilometres above the sea, the radius of its tube, and the tilt and turn of its plane. */
@@ -272,7 +273,10 @@ export function createSky(ctx: RenderContext): Piece & { prepare(onProgress: (ra
 
   return {
     async prepare(onProgress) {
+      // The probe's programs link while the clouds bake.
+      const lighting = precompile(renderer, relight);
       const baked = await bakeClouds(renderer, shared.uSunDir.value, ctx.profile.name, onProgress);
+      await lighting;
       clouds = baked;
       shared.uCloudMap.value = baked.texture;
       lit = Math.round(shared.uAwaken.value * LIGHT_STEPS);

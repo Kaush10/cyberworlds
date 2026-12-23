@@ -11,6 +11,7 @@
     "test": "vitest run",
     "build": "vite build",
     "build:models": "node scripts/build-models.mjs",
+    "build:paintings": "node scripts/build-paintings.mjs",
     "verify": "node scripts/verify.mjs"
   },
   "dependencies": {

@@ -18,6 +18,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import type { Profile, Shared } from './contract';
+import { precompile } from './warm';
 
 /**
  * The cloud panorama covers the upper hemisphere, as seen from sea level.
@@ -479,12 +480,6 @@ export async function bakeClouds(
   noise.texture.minFilter = noise.texture.magFilter = LinearFilter;
   noise.texture.generateMipmaps = false;
   const noiseMaterial = new ShaderMaterial({ uniforms: { uLayer: { value: 0 }, uCells: { value: 27 } }, vertexShader: QUAD_VERTEX, fragmentShader: NOISE_FRAGMENT });
-  quad.material = noiseMaterial;
-  for (let layer = 0; layer < NOISE_SIZE; layer++) {
-    noiseMaterial.uniforms.uLayer!.value = layer;
-    renderer.setRenderTarget(noise, layer);
-    renderer.render(scene, camera);
-  }
 
   const target = new WebGLRenderTarget(width, height, {
     type: HalfFloatType,
@@ -509,6 +504,21 @@ export async function bakeClouds(
     vertexShader: QUAD_VERTEX,
     fragmentShader: PANORAMA_FRAGMENT,
   });
+  // Both programs link side by side, and the page keeps moving while they do.
+  await precompile(renderer, () => {
+    quad.material = noiseMaterial;
+    renderer.setRenderTarget(noise, 0);
+    renderer.render(scene, camera);
+    quad.material = material;
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+  });
+  quad.material = noiseMaterial;
+  for (let layer = 0; layer < NOISE_SIZE; layer++) {
+    noiseMaterial.uniforms.uLayer!.value = layer;
+    renderer.setRenderTarget(noise, layer);
+    renderer.render(scene, camera);
+  }
   quad.material = material;
   target.scissorTest = true;
   const rows = Math.ceil(height / plan.tiles);

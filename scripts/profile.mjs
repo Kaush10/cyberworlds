@@ -206,7 +206,7 @@ const problems = [];
 const report = { quality: values.quality, size: values.size, views: {} };
 try {
   const page = await browser.newPage({ viewport: { width, height } });
-  watch(page, problems);
+  await watch(page, problems);
   await seed(page, values.quality);
   await page.goto(`${site.url}?probe`);
   await ready(page);
