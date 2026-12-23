@@ -75,10 +75,17 @@ const DOME_FRAGMENT = /* glsl */ `
     return w / wide * clamp((wide - abs(d)) / max(fw, 1e-6) + 0.5, 0.0, 1.0);
   }
 
-  /** Coverage of a box of half-size h at offset d, filtered over fw. */
-  float box(vec2 d, vec2 h, vec2 fw) {
-    vec2 k = (min(h, fw) / max(fw, vec2(1e-6))) * clamp((max(h, fw) - abs(d)) / max(fw, vec2(1e-6)) + 0.5, 0.0, 1.0);
-    return k.x * k.y;
+  /** Coverage of a sliver of hull drifting at offset d: a leaning lozenge of half-size h, filtered over fw. */
+  float shard(vec2 d, vec2 h, vec2 fw) {
+    d.x -= d.y * 0.16;
+    float edge = 1.0 - abs(d.x) / h.x - abs(d.y) / h.y;
+    return clamp(edge / max(fw.x / h.x + fw.y / h.y, 1e-6) + 0.5, 0.0, 1.0);
+  }
+
+  /** How far the hull is torn back at v, in segments: long splinters with smaller ones between them. */
+  float torn(float v, float seed) {
+    float splinter = abs(fract(v * 0.9 + seed) * 2.0 - 1.0);
+    return splinter * splinter * 0.62 + abs(fract(v * 3.7 + seed * 5.0) * 2.0 - 1.0) * 0.16;
   }
 
   /** Thickness of air toward a direction, for anything beyond the atmosphere. */
@@ -117,18 +124,16 @@ const DOME_FRAGMENT = /* glsl */ `
     float id = floor(s);
     float f = fract(s);
     float lane = floor(across * 5.0);
-    // Each girder of the hull snapped at its own rib, so both ends of the gap are ragged.
-    float girder = floor(v * 7.0);
-    float tornA = GAP.x + floor(hash(girder + 1.7) * hash(girder + 4.3) * 6.0) / 8.0;
-    float tornB = GAP.y - floor(hash(girder + 9.1) * hash(girder + 2.9) * 6.0) / 8.0;
-    float kept = clamp((tornA - s) / fs + 0.5, 0.0, 1.0) + clamp((s - tornB) / fs + 0.5, 0.0, 1.0);
+    // The edge runs aslant where the hull splintered, so it is filtered over both axes.
+    float tornA = GAP.x + torn(v, 0.35);
+    float tornB = GAP.y - torn(v, 0.82);
+    float ragged = fs + fv * 0.6;
+    float kept = clamp((tornA - s) / ragged + 0.5, 0.0, 1.0) + clamp((s - tornB) / ragged + 0.5, 0.0, 1.0);
     // Rails outlived the hull: one hangs far out from each torn end, and a few fragments drift in between.
     float railA = clamp((GAP.x + 1.2 - s) / fs + 0.5, 0.0, 1.0) * step(0.0, v);
     float railB = clamp((s - GAP.y + 0.8) / fs + 0.5, 0.0, 1.0) * step(v, 0.0);
     vec2 fw = vec2(fs, fv);
-    float debris = box(vec2(s + 6.45, v - 0.42), vec2(0.07, 0.2), fw)
-      + box(vec2(s + 6.05, v + 0.62), vec2(0.11, 0.16), fw)
-      + box(vec2(s + 5.72, v - 1.02), vec2(0.05, 0.1), fw);
+    float debris = shard(vec2(s + 6.2, v - 0.3), vec2(0.13, 0.5), fw) + shard(vec2(s + 5.95, v + 0.7), vec2(0.07, 0.3), fw);
 
     float hull = line(across, 1.0, fv) * kept + debris;
     float wall = step(dn, 0.0) * clamp((v - 1.0) / max(fv, 1e-6) + 0.5, 0.0, 1.0) * clamp((1.0 - depth) / max(fd, 1e-6) + 0.5, 0.0, 1.0) * kept;
@@ -158,7 +163,7 @@ const DOME_FRAGMENT = /* glsl */ `
 
     // Lamps along the spine and the rims; the few that still work kindle with the last relay.
     float lampId = floor(s + 0.5);
-    float lampRow = floor(v * 1.06 + 0.5);
+    float lampRow = clamp(floor(v * 1.06 + 0.5), -1.0, 1.0);
     float row = v - lampRow * 0.94;
     vec2 px = vec2((s - lampId) / max(fs, 1e-6), row / max(fv, 1e-6));
     float spark = exp(-dot(px, px) * 0.7) * kept;
