@@ -51,11 +51,12 @@ const STACKS: readonly Stack[] = [
   { x: 1000, z: 140, radius: 7, height: 16 },
 ];
 
+/** Currents stop short of the relays, so a skiff that has just woken one rests in calm water and can watch. */
 const STREAMS: readonly Stream[] = [
   {
     id: 'harbour',
     medium: 'water',
-    path: [vec(0, 0, 830), vec(-12, 0, 560), vec(-50, 0, 425), vec(-122, 0, 368), vec(-235, 0, 358), vec(-338, 0, 278), vec(-392, 0, 232)],
+    path: [vec(0, 0, 830), vec(-12, 0, 560), vec(-50, 0, 425), vec(-122, 0, 368), vec(-235, 0, 358), vec(-330, 0, 284), vec(-364, 0, 256)],
     radius: 24,
     push: 17,
     opens: 'always',
@@ -63,7 +64,7 @@ const STREAMS: readonly Stream[] = [
   {
     id: 'crossing',
     medium: 'water',
-    path: [vec(-380, 0, 150), vec(-280, 0, 42), vec(-196, 0, -44), vec(-104, 0, -72), vec(0, 0, -58), vec(112, 0, -78), vec(216, 0, -124), vec(330, 0, -112), vec(420, 0, -116)],
+    path: [vec(-380, 0, 150), vec(-280, 0, 42), vec(-196, 0, -44), vec(-104, 0, -72), vec(0, 0, -58), vec(112, 0, -78), vec(216, 0, -124), vec(330, 0, -112), vec(396, 0, -115)],
     radius: 26,
     push: 20,
     opens: 0,
@@ -71,7 +72,7 @@ const STREAMS: readonly Stream[] = [
   {
     id: 'return',
     medium: 'water',
-    path: [vec(508, 0, -72), vec(482, 0, 24), vec(424, 0, 150), vec(320, 0, 290), vec(212, 0, 372)],
+    path: [vec(516, 0, -14), vec(486, 0, 52), vec(424, 0, 150), vec(320, 0, 290), vec(212, 0, 372)],
     radius: 26,
     push: 20,
     opens: 1,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { REALMS } from '../src/realms/registry';
+import { Flow, newFlow } from '../src/sim/flow';
 import { Game } from '../src/sim/game';
 import { vec } from '../src/sim/math';
 import { newHit } from '../src/sim/solids';
@@ -47,6 +48,18 @@ describe.each(REALMS.filter((r) => r.world).map((r) => [r.name, r.world!] as con
         }
       }
       expect(steepest).toBeLessThan(1.4);
+    }
+  });
+
+  it('leaves calm water round each relay on the sea, so nobody is swept off while it wakes', () => {
+    const all = new Flow(realm.streams, realm.thermals, realm.bounds);
+    const out = newFlow();
+    for (const { at } of realm.relays.slice(0, 2)) {
+      for (let turn = 0; turn < 24; turn++) {
+        const x = at.x + Math.sin((turn * Math.PI) / 12) * 42;
+        const z = at.z + Math.cos((turn * Math.PI) / 12) * 42;
+        expect(all.sample(vec(x, 1, z), 1, () => true, out).current).toBeLessThan(0.05);
+      }
     }
   });
 
