@@ -5,7 +5,7 @@ import { AIR_GLSL, airUniforms } from './atmosphere';
 import { LAYER, onLayer, type Piece, type RenderContext } from './contract';
 import { ADDITIVE, fxMaterial, pixelScale, TRANSMIT_GLSL } from './fx';
 import { createGlows, createPools, createStrands, type Glow, type Pool, type Strand } from './lights';
-import type { WakeClock } from './wake';
+import type { WakeClock } from './waking';
 
 /** Height of the relay model's crystal core before it rises, in model metres. */
 const CORE_REST = 11;

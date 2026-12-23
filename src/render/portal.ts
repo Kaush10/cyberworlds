@@ -15,7 +15,7 @@ import { random, smoothstep } from '../sim/math';
 import { AIR_GLSL, airUniforms } from './atmosphere';
 import { LAYER, onLayer, type Piece, type RenderContext } from './contract';
 import { ADDITIVE, fxMaterial, type Grab, NOISE_GLSL, OVER, pixelScale, SURFACE_GLSL, surfaceUniforms, TRANSMIT_GLSL } from './fx';
-import type { WakeClock } from './wake';
+import type { WakeClock } from './waking';
 
 /** Seconds after waking that a relay's meridian reaches the gate. */
 const MERIDIAN_ARRIVES = 10;

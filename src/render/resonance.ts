@@ -3,7 +3,7 @@ import { createBeacons } from './beacons';
 import { createGrab } from './fx';
 import { createPortal } from './portal';
 import { createPulse } from './pulse';
-import { createWakeClock } from './wake';
+import { createWakeClock } from './waking';
 
 /**
  * Everything the realm's magic draws: the pulse, the relays and tuning stones waking, and the Meridian Gate.
