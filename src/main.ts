@@ -2,7 +2,7 @@ import { App } from './app';
 import { installProbe } from './probe';
 import './style.css';
 
-const canvas = document.querySelector<HTMLCanvasElement>('#world')!;
+const world = document.querySelector<HTMLElement>('#world')!;
 const overlay = document.querySelector<HTMLElement>('#overlay')!;
 
 const fail = (title: string, detail: string) => {
@@ -13,11 +13,11 @@ const fail = (title: string, detail: string) => {
   overlay.append(box);
 };
 
-const supported = document.createElement('canvas').getContext('webgl2') !== null;
-if (!supported) {
+const gl = document.createElement('canvas').getContext('webgl2');
+if (!gl) {
   fail('This world needs WebGL 2.', 'Try a current version of Chrome, Edge, Firefox or Safari with hardware acceleration turned on.');
 } else {
-  const app = new App(canvas, overlay);
+  const app = new App(world, overlay, gl.getParameter(gl.RENDERER));
   if (new URLSearchParams(location.search).has('probe')) installProbe(app);
   void app.start();
 }

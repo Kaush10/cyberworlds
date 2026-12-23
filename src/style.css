@@ -65,10 +65,21 @@ body {
 #world {
   position: fixed;
   inset: 0;
+  touch-action: none;
+}
+
+/* A change of quality is built on a canvas of its own, unseen, then dissolves in over the one still playing. */
+#world canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  display: block;
-  touch-action: none;
+  opacity: 0;
+}
+
+#world canvas.shown {
+  opacity: 1;
+  transition: opacity 0.35s linear;
 }
 
 /* The overlay never takes a pointer itself: only its controls do, so play passes straight through to the world. */

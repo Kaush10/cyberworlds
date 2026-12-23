@@ -208,8 +208,29 @@ const panels = () =>
     await page.keyboard.press('Escape');
     check('escape: closes the panel', (await panel()) === 'none');
 
+    // Another quality is another renderer. The world must sail on in the old one until it is ready, with nothing blank between.
+    await page.keyboard.press('Escape');
+    await page.locator('.menu-quality').getByText('Medium').click();
+    await page.keyboard.press('Escape');
+    const look = () =>
+      page.evaluate(() => {
+        const { app } = window.__cyberworlds;
+        return { profile: app.stage?.profile.name, time: app.game.time, shown: document.querySelectorAll('#world canvas.shown').length };
+      });
+    const asked = await look();
+    let last = asked;
+    let blank = 0;
+    for (const until = Date.now() + 40_000; last.profile !== 'medium' && Date.now() < until; await page.waitForTimeout(100)) {
+      const next = await look();
+      if (next.profile === 'high') last = next;
+      else if (next.profile === 'medium') last = { ...next, time: last.time };
+      if (next.shown === 0) blank++;
+    }
+    check('quality: the world sails on while a new picture is made', last.profile === 'medium' && blank === 0 && last.time - asked.time > 0.5, `${(last.time - asked.time).toFixed(1)} s sailed meanwhile`);
+    await page.waitForFunction(() => document.querySelectorAll('#world canvas').length === 1, null, { timeout: 5000 });
+
     // Losing the GPU is a real event on laptops. The game must say so instead of freezing.
-    await page.evaluate(() => document.querySelector('#world').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
+    await page.evaluate(() => document.querySelector('#world canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
     await page.waitForTimeout(400);
     check('context loss: explains itself', await page.getByText('The light went out').isVisible());
   });

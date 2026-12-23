@@ -5,7 +5,7 @@ import type { Command } from './input/contract';
 import { REALMS, realmEntry } from './realms/registry';
 import type { RealmDefinition, RealmId } from './realms/types';
 import type { Profile } from './render/contract';
-import { FrameGovernor } from './render/governor';
+import { FrameGovernor, guessProfile } from './render/governor';
 import { Stage } from './render/stage';
 import { newView } from './sim/camera';
 import { Game, type GameEvent } from './sim/game';
@@ -17,6 +17,8 @@ import { createInterface } from './ui';
 import type { Bearing, Panel, UiState } from './ui/contract';
 
 const AUTOSAVE_SECONDS = 5;
+/** A little longer than the canvas's own fade in style.css. */
+const DISSOLVE_MS = 400;
 
 /** Storage can be blocked outright. The journey then lasts as long as the tab. */
 function openSlot(): SaveSlot {
@@ -37,13 +39,15 @@ export class App {
   panel: Panel = 'none';
   settings: Settings;
   private stage: Stage | null = null;
+  /** The stage being dissolved out. */
+  private leaving: Stage | null = null;
   private building: Promise<void> | null = null;
   private stale = false;
   private readonly slot = openSlot();
   private readonly audio = createAudioDirector();
   private readonly input;
   private readonly ui;
-  private readonly governor = new FrameGovernor();
+  private readonly governor: FrameGovernor;
   private readonly photo: PhotoRig = { yaw: 0, pitch: 0.2, distance: 14, lens: 50, lift: 1 };
   private readonly photoFrame = newView();
   private readonly stillness = matchMedia('(prefers-reduced-motion: reduce)');
@@ -61,9 +65,11 @@ export class App {
   private ratio = 0;
 
   constructor(
-    private readonly canvas: HTMLCanvasElement,
+    private readonly host: HTMLElement,
     overlay: HTMLElement,
+    graphics: string,
   ) {
+    this.governor = new FrameGovernor(guessProfile(graphics, matchMedia('(pointer: coarse)').matches));
     const save = readSave(this.slot);
     this.settings = save?.settings ?? { ...DEFAULT_SETTINGS };
     const entry = save && REALMS.find((r) => r.id === save.realm);
@@ -90,16 +96,11 @@ export class App {
       },
       shutter: () => (this.wantsShutter = true),
     });
-    this.input = createInput(canvas, (c) => this.command(c));
+    this.input = createInput(host, (c) => this.command(c));
     this.audio.setVolume(this.settings.volume);
     this.audio.setScore(this.world.score);
     addEventListener('resize', () => this.resize());
     addEventListener('pagehide', () => this.save());
-    canvas.addEventListener('webglcontextlost', (e) => {
-      e.preventDefault();
-      this.save();
-      this.ui.failed('The light went out.', 'Your graphics driver stopped responding. Reload to pick up where you left off.');
-    });
   }
 
   async start(): Promise<void> {
@@ -112,8 +113,8 @@ export class App {
   }
 
   /**
-   * Builds the stage for the current realm, game and quality, replacing any earlier one.
-   * One canvas holds one renderer, so a request during a build becomes one more build after it.
+   * Builds the stage for the current realm, game and quality. An earlier one of the same game plays on until the new
+   * one dissolves in over it. A request during a build becomes one more build after it.
    */
   private raise(): Promise<void> {
     if (this.building) {
@@ -124,14 +125,15 @@ export class App {
       try {
         do {
           this.stale = false;
-          this.stage?.dispose();
-          this.stage = null;
+          if (this.stage && this.stage.game !== this.game) {
+            this.stage.dispose();
+            this.stage = null;
+          }
           const quality: Profile['name'] = this.settings.quality === 'auto' ? this.governor.profile : this.settings.quality;
-          this.stage = await Stage.create(this.canvas, this.game, quality, (r) => this.ui.loading(r));
+          const next = await Stage.create(this.host, this.game, quality, (r) => this.ui.loading(r), this.lost);
+          if (this.stale) next.dispose();
+          else this.show(next);
         } while (this.stale);
-        this.audio.setLean(this.stage.profile.name === 'low');
-        this.governor.rest();
-        this.resize();
       } catch (error) {
         console.error(error);
         this.ui.failed('The world did not finish loading.', 'Check your connection and reload the page.');
@@ -141,6 +143,28 @@ export class App {
     })();
     return this.building;
   }
+
+  private show(next: Stage): void {
+    const last = this.stage;
+    this.stage = next;
+    next.canvas.className = 'shown';
+    this.resize();
+    this.audio.setLean(next.profile.name === 'low');
+    this.governor.rest();
+    if (!last) return;
+    this.leaving = last;
+    setTimeout(() => {
+      this.leaving = null;
+      last.dispose();
+    }, DISSOLVE_MS);
+  }
+
+  /** Losing a stage still being built costs only that change of quality: the one on show plays on. */
+  private readonly lost = (canvas: HTMLCanvasElement): void => {
+    if (this.stage && this.stage.canvas !== canvas) return;
+    this.save();
+    this.ui.failed('The light went out.', 'Your graphics driver stopped responding. Reload to pick up where you left off.');
+  };
 
   private resize(): void {
     this.ratio = devicePixelRatio;
@@ -227,7 +251,7 @@ export class App {
     const dt = Math.min((now - this.last) / 1000, 0.25);
     this.last = now;
     const { stage, game } = this;
-    if (!stage) return;
+    if (stage?.game !== game) return;
     if (devicePixelRatio !== this.ratio) this.resize();
 
     game.steady = this.stillness.matches;
@@ -258,6 +282,7 @@ export class App {
     }
     stage.focus(this.panel === 'photo' ? photoFocus(this.photo) : null);
     stage.render(frame);
+    if (this.leaving?.game === game) this.leaving.render(frame);
     if (this.wantsShutter) this.capture();
     this.ui.update(state);
     this.listen(dt, frame.view);
@@ -266,7 +291,7 @@ export class App {
     if (events.some((e) => e.kind === 'relay' || e.kind === 'conduit' || e.kind === 'gate-cross')) this.save();
     else if (running && game.phase === 'playing' && this.sinceSave > AUTOSAVE_SECONDS) this.save();
 
-    if (this.settings.quality === 'auto') {
+    if (this.settings.quality === 'auto' && !this.building && !this.leaving) {
       const change = this.governor.observe(dt, stage.profile.name);
       if (change.scale !== stage.scale) {
         stage.scale = change.scale;
@@ -372,7 +397,7 @@ export class App {
   /** The drawing buffer is only valid within the frame that drew it. */
   private capture(): void {
     this.wantsShutter = false;
-    this.canvas.toBlob((blob) => {
+    this.stage?.canvas.toBlob((blob) => {
       if (!blob) return;
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);

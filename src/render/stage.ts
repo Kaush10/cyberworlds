@@ -112,9 +112,12 @@ export class Stage {
   private surfaces!: Surfaces;
   private exposure = 1;
 
+  /** Ends with the stage, and with it every listener on its canvas. */
+  private readonly life = new AbortController();
+
   private constructor(
     private readonly renderer: WebGLRenderer,
-    private readonly game: Game,
+    readonly game: Game,
     readonly profile: Profile,
   ) {
     const target = (samples: number) =>
@@ -152,7 +155,9 @@ export class Stage {
     this.copy = { scene: new Scene().add(mesh), camera: new OrthographicCamera(), mesh };
   }
 
-  static async create(canvas: HTMLCanvasElement, game: Game, quality: Profile['name'], onProgress: (ratio: number) => void): Promise<Stage> {
+  /** Builds a stage on a new, unseen canvas in `host`. `onLost` hears if the graphics driver takes that canvas away. */
+  static async create(host: HTMLElement, game: Game, quality: Profile['name'], onProgress: (ratio: number) => void, onLost: (canvas: HTMLCanvasElement) => void): Promise<Stage> {
+    const canvas = host.appendChild(document.createElement('canvas'));
     const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false });
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.autoUpdate = false;
@@ -163,6 +168,14 @@ export class Stage {
     renderer.extensions.has('KHR_parallel_shader_compile');
     renderer.capabilities.getMaxAnisotropy();
     const stage = new Stage(renderer, game, PROFILES[quality]);
+    canvas.addEventListener(
+      'webglcontextlost',
+      (e) => {
+        e.preventDefault();
+        onLost(canvas);
+      },
+      { signal: stage.life.signal },
+    );
     await stage.build(onProgress);
     return stage;
   }
@@ -283,7 +296,7 @@ export class Stage {
     );
     await breathe();
     // Sized only now, so a rebuild for a new quality leaves the old picture up until this frame replaces it.
-    const canvas = this.renderer.domElement;
+    const { canvas } = this;
     this.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
     this.render(frame);
   }
@@ -336,6 +349,10 @@ export class Stage {
     this.post.setSize(w, h);
     this.shared.uResolution.value.set(w, h);
     this.camera.aspect = width / height;
+  }
+
+  get canvas(): HTMLCanvasElement {
+    return this.renderer.domElement;
   }
 
   /** Extra resolution factor, driven by the adaptive scaler. */
@@ -445,5 +462,9 @@ export class Stage {
     this.opaque.dispose();
     this.main.dispose();
     this.renderer.dispose();
+    // The driver frees a context only when the page lets go of it, and two of these at once is all a phone can hold.
+    this.life.abort();
+    this.renderer.forceContextLoss();
+    this.canvas.remove();
   }
 }

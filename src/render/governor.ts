@@ -5,13 +5,21 @@ const WINDOW_SECONDS = 2.5;
 const TOO_SLOW = 1 / 46;
 const COMFORTABLE = 1 / 57;
 
+/** A first guess at what the graphics can carry, so few players ever see it corrected. */
+export function guessProfile(graphics: string, handheld: boolean): Profile['name'] {
+  if (/swiftshader|llvmpipe|basic render|software/i.test(graphics)) return 'low';
+  if (handheld || /intel(?!.*\barc\b)|radeon(\(tm\))? (vega \d+ )?graphics|mali|adreno|powervr/i.test(graphics)) return 'medium';
+  return 'high';
+}
+
 /** Keeps the frame rate up in Auto by trading resolution first and features second. It never raises features back mid-journey. */
 export class FrameGovernor {
-  profile: Profile['name'] = 'high';
   private scale = 1;
   private spent = 0;
   private frames = 0;
   private settle = 0;
+
+  constructor(public profile: Profile['name']) {}
 
   /** A fresh stage compiles as it first draws, and loading hitches are not evidence about the GPU. */
   rest(): void {
