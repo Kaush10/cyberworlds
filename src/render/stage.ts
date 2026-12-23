@@ -65,6 +65,7 @@ const newShared = (): Shared => ({
   uSceneColor: { value: null },
   uSceneDepth: { value: null },
   uClip: { value: new Vector2(NEAR, FAR) },
+  uCloudMap: { value: null },
 });
 
 /** Owns the renderer, the pass order and the shared uniforms. Visuals live in their own pieces. */
