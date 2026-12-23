@@ -10,15 +10,15 @@ const site = await serveDist();
 const problems = [];
 
 const probe = (page, source) => page.evaluate((code) => new Function('probe', code)(window.__cyberworlds), source);
-const enter = async (page) => {
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(() => window.__cyberworlds.read().phase === 'playing', null, { timeout: 9000 });
-};
 /** Lets the realm's name come and go, then returns the craft to where the shot begins. */
-const afterArrival = async (page, at) => {
-  await enter(page);
+const settle = async (page, at) => {
+  await page.waitForFunction(() => window.__cyberworlds.read().phase === 'playing', null, { timeout: 9000 });
   await page.waitForTimeout(8300);
   await probe(page, `probe.place(${JSON.stringify({ y: 0.4, yaw: 0, vx: 0, vz: 0, ...at })})`);
+};
+const afterArrival = async (page, at) => {
+  await page.keyboard.press('Enter');
+  await settle(page, at);
 };
 const hold = async (page, keys, ms) => {
   for (const k of keys) await page.keyboard.down(k);
@@ -32,9 +32,9 @@ const PHONE_SIDEWAYS = { ...PHONE, viewport: { width: 844, height: 390 } };
 const NOTCH = { portrait: { top: 47, bottom: 34, left: 0, right: 0 }, landscape: { top: 0, bottom: 21, left: 47, right: 47 } };
 
 /** Starts the journey with a finger and holds the floating stick forward, as a thumb would. */
-async function flyByThumb(page, context) {
+async function flyByThumb(page, context, at) {
   await page.getByRole('button', { name: /journey/i }).first().tap();
-  await page.waitForFunction(() => window.__cyberworlds.read().phase === 'playing', null, { timeout: 9000 });
+  await settle(page, at);
   const { width, height } = page.viewportSize();
   const touch = await context.newCDPSession(page);
   const send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
@@ -66,7 +66,7 @@ const SHOTS = {
   },
   '04-monument-vista': {
     awake: [true, true, true],
-    at: { x: 30, z: 330 },
+    at: { x: 30, z: 450 },
     async play(page) {
       await afterArrival(page, this.at);
       await hold(page, ['KeyW'], 2200);
@@ -95,12 +95,13 @@ const SHOTS = {
     at: { x: -40, z: 700, yaw: 0.1 },
     async play(page) {
       await afterArrival(page, this.at);
-      await probe(page, 'probe.place({x:-30,y:34,z:690,yaw:0.35,vx:-14,vz:-36,unfurl:1,skim:0,airTime:3})');
-      await hold(page, ['KeyW'], 700);
+      await probe(page, 'probe.place({x:-30,y:26,z:720,yaw:0.35,vx:-14,vz:-36,unfurl:1,skim:0,airTime:3})');
+      await hold(page, ['KeyW', 'Space'], 700);
+      await page.keyboard.up('Space');
       await page.keyboard.press('KeyP');
       await page.mouse.move(720, 450);
       await page.mouse.down();
-      await page.mouse.move(1010, 392, { steps: 10 });
+      await page.mouse.move(870, 455, { steps: 10 });
       await page.mouse.up();
       await hold(page, ['KeyR'], 420);
       await page.keyboard.up('KeyR');
@@ -127,10 +128,10 @@ const SHOTS = {
   },
   '09-mobile-view': {
     awake: [true, false, false],
-    at: { x: 20, z: 760 },
+    at: { x: -14, z: 800 },
     context: PHONE,
     async play(page, context) {
-      await flyByThumb(page, context);
+      await flyByThumb(page, context, this.at);
       await page.waitForTimeout(2600);
     },
   },
@@ -139,7 +140,7 @@ const SHOTS = {
     at: { x: 20, z: 760 },
     context: PHONE_SIDEWAYS,
     async play(page, context) {
-      await flyByThumb(page, context);
+      await flyByThumb(page, context, this.at);
       await page.waitForTimeout(2600);
     },
   },
