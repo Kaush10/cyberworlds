@@ -205,13 +205,14 @@ vec3 mirrorAt(vec2 uv, float span) {
   return l < 1.0 ? mix(textureLod(uRefl, uv, 0.0).rgb, tall, l) : mix(tall, textureLod(uTaller, uv, 0.0).rgb, l - 1.0);
 }
 
-/** Slope of the surface: four octaves of chop, the long swell, rain rings. The slope a pixel cannot see is lost. */
+/** Slope of the surface: five octaves of chop, the long swell, rain rings. The slope a pixel cannot see is lost. */
 vec2 slope(vec2 x, vec2 dx, vec2 dy, float foot, float paws, out float lost) {
   lost = 0.0;
   float amp = uRipple * paws;
-  vec2 g = 0.7 * chop(x, dx, dy, 117.0, 0.0, 3.2, lost) + 0.8 * chop(x, dx, dy, 37.0, 0.5, 1.9, lost) + chop(x, dx, dy, 9.7, -0.35, 1.0, lost) + 1.3 * chop(x, dx, dy, 2.9, 0.2, 0.55, lost);
+  vec2 g = 0.7 * chop(x, dx, dy, 117.0, 0.0, 3.2, lost) + 0.8 * chop(x, dx, dy, 37.0, 0.5, 1.9, lost) + chop(x, dx, dy, 9.7, -0.35, 1.0, lost) + 1.3 * chop(x, dx, dy, 2.9, 0.2, 0.55, lost) + 1.2 * chop(x, dx, dy, 0.83, -0.6, 0.3, lost);
   g *= amp;
-  lost *= amp * amp;
+  // The finest wrinkles are never seen one by one, however near the eye: they only soften.
+  lost = (lost + 0.35) * amp * amp;
   if (uSwell.x > 0.0) {
     vec2 d0 = vec2(cos(uSwell.z), sin(uSwell.z));
     vec2 d1 = vec2(cos(uSwell.z + 0.45), sin(uSwell.z + 0.45));
@@ -276,7 +277,8 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   vec3 dl = dir + vec3(2.0 * dir.y * g.x, -2.0 * dot(dir.xz, g), 2.0 * dir.y * g.y);
   // Ripples too small to see still tilt the mirror. Of their facets the eye sees most of those that lean toward it, so
   // a rough sea draws every light into a long streak that runs down toward the viewer.
-  float sig = sqrt(lost);
+  // Far off, the waves hide one another's steep faces, so the streak holds together.
+  float sig = sqrt(lost) * mix(1.0, 0.4, smoothstep(300.0, 1200.0, tW));
   float span = 12.0 / float(TAPS) * sig * uStreak * uReflSize;
   float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
   vec3 far = vec3(dl.x, abs(dl.y) + 2.0 * sig, dl.z);

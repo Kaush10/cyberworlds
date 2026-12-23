@@ -126,7 +126,7 @@ void main() {
   float film = (0.55 + 0.45 * smoothstep(0.3, 0.6, fbm2(vOwn.xz * 0.09))) * step(0.9, n.y) * (1.0 - uReflect);
   vec2 lap = vec2(noise2(vOwn.xz * 1.7), noise2(vOwn.xz * 1.7 + 5.3)) + 0.5 * vec2(noise2(vOwn.xz * 6.1), noise2(vOwn.xz * 6.1 + 2.7)) - 0.75;
   vec3 w = normalize(n + vec3(lap.x, 0.0, lap.y) * 0.05);
-  float wF = (0.1 + 0.9 * pow(1.0 - max(dot(w, v), 0.0), 4.0)) * film;
+  float wF = (0.24 + 0.76 * pow(1.0 - max(dot(w, v), 0.0), 4.0)) * film;
   col = mix(col * (1.0 - 0.3 * film), floorMirror(p, reflect(-v, w)), wF);
 #endif
   vec3 r = reflect(-v, n);

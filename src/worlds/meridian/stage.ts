@@ -70,7 +70,7 @@ const nameOf = (o: Mesh) => ((o.material as Material).name || o.name).replace(/\
 /** The harbour's matter by name: albedo and sheen. Pale ribs, dark hollows, black iron, wet paving. */
 const HARBOUR: Record<string, readonly [[number, number, number], number, [number, number, number]?]> = {
   wall: [[0.42, 0.4, 0.36], 0],
-  paving: [[0.17, 0.16, 0.145], 0.1],
+  paving: [[0.26, 0.23, 0.19], 0.1],
   seat: [[0.3, 0.28, 0.24], 0.1],
   craft: [[0.12, 0.11, 0.1], 0.2],
   hollow: [[0.07, 0.07, 0.066], 0],
@@ -81,7 +81,7 @@ const HARBOUR: Record<string, readonly [[number, number, number], number, [numbe
 };
 const STONE = new Set(['wall', 'paving', 'seat', 'craft', 'hollow']);
 const ALBEDO: Record<string, [number, number, number]> = {
-  concrete: [0.5, 0.48, 0.44],
+  concrete: [0.42, 0.4, 0.36],
   stone: [0.38, 0.365, 0.33],
   metal: [0.05, 0.05, 0.055],
   hollow: [0.07, 0.07, 0.065],

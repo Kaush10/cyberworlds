@@ -35,7 +35,7 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
 | Part | Method |
 | --- | --- |
 | Reflection | Planar, half resolution, then smeared up and down into two smaller copies. Chop bends the lookup through twice its slope along the view. Chop too small to see spreads it into a vertical streak, so every lamp throws a long broken line of gold. |
-| Chop | One tile of wind waves (`chop.ts`) laid at four sizes, 117 m to 3 m, over a slow swell and patched by gusts. Its mipmaps say how much slope a pixel cannot see, and that becomes roughness. |
+| Chop | One tile of wind waves (`chop.ts`) laid at five sizes, 117 m to under a metre, over a slow swell and patched by gusts. Its mipmaps say how much slope a pixel cannot see, and that becomes roughness. |
 | Wake | Damped wave equation on a grid that follows the craft. |
 | Under water | Refracted scene, light lost along the bent path down to a dark bed or the 1,100 m deep basin, water body colour. |
 | Roof | Each point asks how much sky the leaning lens hides about its normal. Under the glass, only dim green light and the low sun from the stone reach it. |
