@@ -6,7 +6,7 @@ import type { GatePhase, RelayPhase } from './world';
 
 /**
  * The tide ray: a 38 m creature asleep in the lagoon beside the astrolabe. The first relay wakes it, it rides the
- * crossing beside the pilgrim, waits by the gate, and climbs into the sky when the gate opens.
+ * crossing beside the pilgrim, waits on the way to the gate, and climbs into the sky there when the gate opens.
  * The game owns it and steps it on the fixed clock. Everything it reacts to is read from `RaySense`.
  */
 
@@ -40,6 +40,11 @@ export interface RayPose {
   /** Wing phase in radians and stroke depth 0..1. */
   beat: number;
   stroke: number;
+  /** How the wings are held: 1 swept back and tucked, 0 at ease, -1 spread wide and flat. */
+  sweep: number;
+  /** 0..1, the relay's light running through its veins, and how far out from the shrine it has spread. */
+  glow: number;
+  reach: number;
 }
 
 /** Closest the ray lets the craft come once awake, centre to centre. */
@@ -57,37 +62,39 @@ const KEEL = 2.6;
 /** Half the span with room to spare: stone never gets closer than this to the centre. */
 const STONE_CLEAR = 26;
 const STONE_HARD = 21;
+/** How far out along its wings it is looked for behind stone, and how wide the clear line to it must be. */
+const WING = 18;
+const SIGHT_WIDTH = 2;
 /** The den: metres out from the first relay toward what it reveals, then aside toward the sun, in open water. */
 const DEN = { out: 250, aside: 60 };
 const STIR_SECONDS = 0.8;
 /**
- * The waking leap: apex, speed along the ground, depth it rises from, how far from the craft and how many radians off the
- * sightline to what is rising it may break the surface, nearest first, and the directions it tries, as parts back
- * toward the craft and across the sightline. It comes up as the camera arrives, in front of what the relay raises.
+ * The waking leap: apex, speed along the ground and depth it rises from. It comes up as the camera arrives, in front of what
+ * the relay raises.
  */
 const LEAP = {
   height: 23,
   run: 15,
-  rise: 10,
-  distances: [75, 85, 95, 105, 120, 140, 165, 195, 230],
-  bearings: [0.3, -0.3, 0.1, -0.1, 0.5, -0.5, 0.75, -0.75, 1, -1],
-  /** Radians from the craft, as the eye sees them, that one frame can hold both. */
-  frame: 0.5,
+  /**
+   * How unevenly it spends its time in the air: it bursts out faster than a thrown body would, hangs at the top on
+   * spread wings, and goes in fast, all in the time and over the water a thrown body would take.
+   */
+  hang: 0.5,
+  /** How far it rolls its back toward the camera at the top of the leap. */
+  show: 1.05,
+  rise: 13,
+  /** Radians either side of the middle of the view that the whole leap keeps within. */
+  frame: 0.36,
+  /** What being wholly hidden behind stone costs a staging, against the costs in `STAGINGS`. */
+  hidden: 12,
   /** How far from the middle of what is rising it keeps. */
   berth: 190,
-  approach: { least: 4.8, most: 5.2 },
+  approach: { least: 4.8, most: 5.4 },
   /** Seconds before it breaks the surface that the camera starts to turn. */
   notice: 2,
-  ways: [
-    [0.3, 1],
-    [-0.3, 1],
-    [0.8, 0.8],
-    [-0.8, 0.8],
-    [0.3, -1],
-    [-0.3, -1],
-    [-0.8, -0.8],
-  ],
 } as const;
+/** The faint light its veins keep once the wake has passed through them. */
+const SETTLED_GLOW = 0.2;
 const TURN_ACCEL = 0.35;
 const CROSSING = 'crossing';
 const MAX_SPEED = 90;
@@ -104,14 +111,15 @@ const WAIT = { ahead: 45, aside: 30, depth: -2.4 };
 const STATION = { gain: 0.9, ride: 30, wait: 14, accel: 26, near: 150, far: 210 };
 /** The one leap of the ride: dive, surge, a long hang in the air, then back in. */
 const HOP = { after: 4, dip: 0.9, depthDip: -3.4, launch: 9.5, thrust: 15, glide: 0.6 };
-/** Its circle by the gate stays within this ring round the gate's centre. */
-const LOOP = { inner: 122, outer: 186 };
+/**
+ * Where it waits once two relays are awake, and rises from when the gate opens: open water that the pilgrim at the
+ * last relay sees past every monument, between `from` and `to` of the way from the gate toward that relay and
+ * within `aside` of the line, near enough to fill the view of the gate opening and far enough to sit inside it.
+ */
+const WATCH = { from: 0.25, to: 0.65, aside: 330, step: 30, sight: 12, best: 560 };
 const CHART_CELL = 20;
-/** Once the gate opens it circles high beyond it and a little toward the sun: from the crown where the last relay
- * wakes it shows just over the gate's spires, and it is ahead of the pilgrim as they pass through. */
-const SKY = { beyond: 300, sunward: 110, radius: 120, altitude: 190, speed: 21, climb: 6.5, look: 90 };
-
-type Flat = Pick<Vec3, 'x' | 'z'>;
+/** Once the gate opens it climbs from where it waited and circles there, below the eye of the pilgrim at the last relay. */
+const SKY = { radius: 100, altitude: 170, speed: 21, climb: 6.5, look: 90 };
 
 interface Leap {
   den: Vec3;
@@ -121,7 +129,10 @@ interface Leap {
   dz: number;
   run: number;
   flight: number;
+  /** Vertical speed of the thrown body it moves like, and its own as it breaks the surface. */
   rise: number;
+  burst: number;
+  /** Which way it rolls to show its back to the camera. */
   side: number;
 }
 
@@ -205,8 +216,14 @@ function pointAt(path: Path, s: number, lateral: number, out: Vec3): Vec3 {
   return out;
 }
 
-const inFrame = (eye: Flat, craft: Flat, x: number, z: number): boolean =>
-  Math.abs(wrapAngle(Math.atan2(x - eye.x, z - eye.z) - Math.atan2(craft.x - eye.x, craft.z - eye.z))) < LEAP.frame;
+/**
+ * Every leap worth trying, best first: how far from the eye and how far off the middle of the view its top is, and how
+ * far its course leans in or out from straight across the view. The best is near, right in the middle, and in profile.
+ */
+const STAGINGS = [95, 120, 150, 190, 240]
+  .flatMap((far) => [0, 0.1, 0.2, 0.3].flatMap((off) => [0, 0.35, -0.35].map((lean) => ({ far, off, lean, cost: far / 100 + off * 3 + Math.abs(lean) }))))
+  .flatMap((s) => [1, -1].flatMap((hand) => [1, -1].map((way) => ({ ...s, off: s.off * hand, way }))))
+  .sort((a, b) => a.cost - b.cost);
 
 /** The realm's tide ray, if it has the crossing such a creature keeps company along. */
 export function tideRayFor(realm: RealmDefinition, solids: Solids, state: Pick<RaySense, 'relays' | 'gate'>): TideRay | null {
@@ -228,6 +245,9 @@ export class TideRay implements RayPose {
   roll = 0;
   beat = 0;
   stroke = 0.04;
+  sweep = 0;
+  glow = 0;
+  reach = 0;
   /** 0..1 glow of its lines. */
   wake = 0;
   /** The pose before the latest step, for drawing between steps. */
@@ -250,7 +270,7 @@ export class TideRay implements RayPose {
   private readonly sunZ: number;
   private readonly sky: Vec3;
   private readonly loop: Loop;
-  /** The way to the gate, corner by corner, charted when it is first needed. */
+  /** The way to where it waits, corner by corner, charted when it is first needed. */
   private route: Vec3[] | null = null;
   /** Seconds the craft has been riding the crossing with the ray beside it, or 0. */
   private ride = 0;
@@ -299,14 +319,9 @@ export class TideRay implements RayPose {
     this.den = { x: dx, y: Math.max(RAY_SLEEP_Y, realm.ground(dx, dz) + KEEL), z: dz };
     // Asleep it lies across the line from the relay, so the first look from the islet sees its whole span.
     this.denYaw = heading(ux, uz) + Math.PI / 2;
-    const gate = realm.gate.at;
-    this.sky = {
-      x: gate.x - Math.sin(gate.yaw) * SKY.beyond + this.sunX * SKY.sunward,
-      y: SKY.altitude,
-      z: gate.z - Math.cos(gate.yaw) * SKY.beyond + this.sunZ * SKY.sunward,
-    };
-    this.loop = this.gateLoop();
-    this.last = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, beat: 0, stroke: 0 };
+    this.loop = this.waitingLoop();
+    this.sky = { x: this.loop.x, y: SKY.altitude, z: this.loop.z };
+    this.last = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, beat: 0, stroke: 0, sweep: 0, glow: 0, reach: 0 };
 
     if (state.relays[this.opener]!.phase === 'dormant') {
       Object.assign(this, { x: this.den.x, y: this.den.y, z: this.den.z, yaw: this.denYaw });
@@ -314,6 +329,8 @@ export class TideRay implements RayPose {
       // Resumed after the first relay: already awake and roaming.
       this.mode = 'swimming';
       this.wake = 1;
+      this.glow = SETTLED_GLOW;
+      this.reach = 1;
       this.stroke = 0.5;
       this.greeted = true;
       if (state.gate !== 'sealed') {
@@ -359,34 +376,43 @@ export class TideRay implements RayPose {
     p.roll = this.roll;
     p.beat = this.beat;
     p.stroke = this.stroke;
+    p.sweep = this.sweep;
+    p.glow = this.glow;
+    p.reach = this.reach;
   }
 
   private say(moment: RayMoment, amount: number, emit: (e: RayEvent) => void): void {
     emit({ kind: 'ray', moment, at: { x: this.x, y: this.y, z: this.z }, amount });
   }
 
-  /**
-   * Where it waits by the gate: the roomiest small circle in the ring round the gate, favouring the side toward the
-   * sun, beyond the gate from the lagoon, where it rises from when the gate opens.
-   */
-  private gateLoop(): Loop {
-    const g = this.realm.gate.at;
-    let best: Loop = { x: g.x, z: g.z, radius: LOOP.outer };
+  /** Where it waits: the roomiest small circle of open water in the last relay's view of the gate. */
+  private waitingLoop(): Loop {
+    const gate = this.realm.gate.at;
+    const eye = this.realm.relays[this.realm.relays.length - 1]!.at;
+    const length = Math.hypot(eye.x - gate.x, eye.z - gate.z);
+    const ux = (eye.x - gate.x) / length;
+    const uz = (eye.z - gate.z) / length;
+    let best: Loop = { x: lerp(gate.x, eye.x, WATCH.to), z: lerp(gate.z, eye.z, WATCH.to), radius: 30 };
     let bestScore = -Infinity;
-    for (let a = 0; a < 360; a += 10) {
-      const ux = Math.cos((a * Math.PI) / 180);
-      const uz = Math.sin((a * Math.PI) / 180);
-      for (let r = LOOP.inner + 30; r <= LOOP.outer - 30; r += 5) {
-        for (let radius = 30; r - radius >= LOOP.inner && r + radius <= LOOP.outer; radius += 4) {
-          const cx = g.x + ux * r;
-          const cz = g.z + uz * r;
+    const from: Vec3 = { x: 0, y: 0, z: 0 };
+    const to: Vec3 = { x: 0, y: 2, z: 0 };
+    for (let along = WATCH.from * length; along <= WATCH.to * length; along += WATCH.step) {
+      for (let aside = -WATCH.aside; aside <= WATCH.aside; aside += WATCH.step) {
+        const cx = gate.x + ux * along - uz * aside;
+        const cz = gate.z + uz * along + ux * aside;
+        const flat = Math.hypot(cx - eye.x, cz - eye.z);
+        // The eye a little out from the relay's own stone, toward the water it looks at.
+        Object.assign(from, { x: eye.x + ((cx - eye.x) / flat) * 60, y: eye.y + 20, z: eye.z + ((cz - eye.z) / flat) * 60 });
+        Object.assign(to, { x: cx, z: cz });
+        if (this.solids.clearFraction(from, to, WATCH.sight) < 1) continue;
+        for (let radius = 30; radius <= 70; radius += 10) {
           let room = Infinity;
           for (let k = 0; k < 24 && room > 4; k++) {
             const px = cx + Math.cos((k / 24) * 2 * Math.PI) * radius;
             const pz = cz + Math.sin((k / 24) * 2 * Math.PI) * radius;
             room = Math.min(room, this.stone(px, pz, RAY_CRUISE_Y) - STONE_CLEAR, RAY_CRUISE_Y - KEEL - 3 - this.realm.ground(px, pz));
           }
-          const score = Math.min(room, 25) + radius * 0.5 + 8 * (ux * this.sunX + uz * this.sunZ);
+          const score = Math.min(room, 25) + radius * 0.5 - Math.abs(aside) * 0.08 - Math.abs(flat - WATCH.best) * 0.05;
           if (room > 4 && score > bestScore) {
             bestScore = score;
             best = { x: cx, z: cz, radius };
@@ -470,73 +496,64 @@ export class TideRay implements RayPose {
   private wakeUp(moving: RaySense['craft'], emit: (e: RayEvent) => void): void {
     // The leap is planned round where the craft will have glided to by then.
     const craft = glideFrom(moving, moving);
-    const ux = craft.x - this.reveal.x;
-    const uz = craft.z - this.reveal.z;
-    const u = Math.max(Math.hypot(ux, uz), 1);
-    const toCraft = { x: ux / u, z: uz / u };
-    const left = { x: uz / u, z: -ux / u };
-    const sunny = left.x * this.sunX + left.z * this.sunZ >= 0 ? 1 : -1;
-    const eye = standOff(craft, this.reveal, clearSide(craft, this.reveal, NEAREST_SIDE, this.solids), vec());
-    const { exit, dx, dz } = this.stage(craft, toCraft, left, sunny, eye) ??
-      this.stage(craft, toCraft, left, sunny, null) ?? {
-        // Failing all else it comes up over its own den, where the water is known to be open.
-        exit: { x: this.den.x, y: 0, z: this.den.z },
-        dx: -left.x * sunny,
-        dz: -left.z * sunny,
-      };
+    const turn = clearSide(craft, this.reveal, NEAREST_SIDE, this.solids);
+    const eye = standOff(craft, this.reveal, turn, vec());
+    // The gaze rests midway between what is rising and the craft.
+    const gaze = Math.atan2(this.reveal.x - eye.x, this.reveal.z - eye.z) + turn / 2;
     const vy = Math.sqrt(2 * GRAVITY * LEAP.height);
-    const side = wrapAngle(heading(dx, dz) - heading(ux, uz)) >= 0 ? 1 : -1;
+    const { exit, dx, dz } = this.stage(eye, gaze, vy) ?? {
+      // Failing all else it comes up over its own den, where the water is known to be open.
+      exit: { x: this.den.x, y: 0, z: this.den.z },
+      dx: Math.cos(this.denYaw),
+      dz: Math.sin(this.denYaw),
+    };
+    const flight = (2 * vy) / GRAVITY;
+    // Rolling to its left (positive roll) lifts its back toward an eye on its left: right of travel is (-dz, dx).
+    const apex = { x: exit.x + dx * LEAP.run * flight * 0.5, z: exit.z + dz * LEAP.run * flight * 0.5 };
+    const side = (eye.x - apex.x) * -dz + (eye.z - apex.z) * dx < 0 ? 1 : -1;
     const run = clamp(Math.hypot(exit.x - this.den.x, exit.z - this.den.z) / 20, LEAP.approach.least, LEAP.approach.most);
-    this.leap = { den: { ...this.den }, exit, dx, dz, run, flight: (2 * vy) / GRAVITY, rise: vy, side };
+    this.leap = { den: { ...this.den }, exit, dx, dz, run, flight, rise: vy, burst: vy * (1 + LEAP.hang / 2), side };
     this.mode = 'waking';
     this.clock = 0;
     this.say('stir', 0.6, emit);
   }
 
-  /**
-   * Finds open water to come up in and land in, near the craft and to one side of the sightline to what the camera turns
-   * to, so the leap shows its profile. Given an eye, the whole leap is in plain sight of it: the islets' towers
-   * stand close enough to hide all of it.
-   */
-  private stage(craft: Flat, toCraft: Flat, left: Flat, sunny: number, eye: Vec3 | null): Pick<Leap, 'exit' | 'dx' | 'dz'> | null {
-    const vy = Math.sqrt(2 * GRAVITY * LEAP.height);
-    const range = (LEAP.run * 2 * vy) / GRAVITY + 30;
-    const apex = (LEAP.run * vy) / GRAVITY;
-    const arc = [0, 0.5, 1, 1.5].map((k) => ({ along: k * apex, y: Math.max(LEAP.height * (1 - (1 - k) ** 2), 2) }));
-    for (const distance of LEAP.distances) {
-      for (const bearing of LEAP.bearings) {
-        const along = Math.cos(bearing) * distance;
-        const aside = Math.sin(bearing) * distance * sunny;
-        const exit = { x: craft.x - toCraft.x * along + left.x * aside, y: 0, z: craft.z - toCraft.z * along + left.z * aside };
-        if (Math.hypot(exit.x - this.reveal.x, exit.z - this.reveal.z) < LEAP.berth) continue;
-        if (!this.openWater(exit.x, exit.z) || (eye && !this.inSight(eye, exit.x, 2, exit.z))) continue;
-        const over = -Math.sign(aside);
-        for (const [back, across] of LEAP.ways) {
-          const d = Math.hypot(back, across);
-          const dx = (toCraft.x * back + left.x * over * across) / d;
-          const dz = (toCraft.z * back + left.z * over * across) / d;
-          if (!this.openWater(exit.x + dx * range, exit.z + dz * range)) continue;
-          if (eye && !arc.every((a) => inFrame(eye, craft, exit.x + dx * a.along, exit.z + dz * a.along) && this.inSight(eye, exit.x + dx * a.along, a.y, exit.z + dz * a.along))) continue;
-          return { exit, dx, dz };
-        }
+  /** Finds the best leap in the middle of the view with open water to come up in and land in, hidden by as little stone as can be. */
+  private stage(eye: Vec3, gaze: number, vy: number): Pick<Leap, 'exit' | 'dx' | 'dz'> | null {
+    const half = (LEAP.run * vy) / GRAVITY;
+    const arc = [-1, -0.5, 0, 0.5, 1].map((k) => ({ along: k * half, y: Math.max(LEAP.height * (1 - k * k), 2) }));
+    let best: Pick<Leap, 'exit' | 'dx' | 'dz'> | null = null;
+    let least = Infinity;
+    for (const { far, off, lean, way, cost } of STAGINGS) {
+      if (cost >= least) break;
+      const bearing = gaze + off;
+      const x = eye.x + Math.sin(bearing) * far;
+      const z = eye.z + Math.cos(bearing) * far;
+      const course = bearing + (Math.PI / 2 + lean) * way;
+      const dx = Math.sin(course);
+      const dz = Math.cos(course);
+      const framed = ({ along }: { along: number }) =>
+        Math.abs(wrapAngle(Math.atan2(x + dx * along - eye.x, z + dz * along - eye.z) - gaze)) < LEAP.frame;
+      if (!arc.every(framed)) continue;
+      const exit = { x: x - dx * half, y: 0, z: z - dz * half };
+      if (Math.hypot(exit.x - this.reveal.x, exit.z - this.reveal.z) < LEAP.berth) continue;
+      if (!this.openWater(exit.x, exit.z) || !this.openWater(x + dx * (half + 30), z + dz * (half + 30))) continue;
+      let total = cost;
+      for (let i = 0; i < arc.length * 3 && total < least; i++) {
+        const { along, y } = arc[Math.floor(i / 3)]!;
+        const wing = ((i % 3) - 1) * WING;
+        const point = { x: x + dx * along + dz * wing, y, z: z + dz * along - dx * wing };
+        if (this.solids.clearFraction(eye, point, SIGHT_WIDTH) < 1) total += LEAP.hidden / (arc.length * 3);
       }
+      if (total >= least) continue;
+      least = total;
+      best = { exit, dx, dz };
     }
-    return null;
+    return best;
   }
 
   private roomy(at: Vec3): boolean {
     return this.realm.ground(at.x, at.z) < RAY_CRUISE_Y - KEEL - 3 && this.stone(at.x, at.z, RAY_CRUISE_Y) > STONE_CLEAR + 10;
-  }
-
-  /** Whether an eye sees a creature this size whole at a point, with nothing solid in front of it. */
-  private inSight(eye: Vec3, x: number, y: number, z: number): boolean {
-    const d = Math.hypot(x - eye.x, z - eye.z);
-    // The camera tucks in past whatever stands right beside it, so only what stands further out can hide the view.
-    for (let k = 20; k < d; k += 5) {
-      const t = k / d;
-      if (this.solids.nearest(lerp(eye.x, x, t), lerp(eye.y, y, t), lerp(eye.z, z, t), 20, this.hit).distance < 9) return false;
-    }
-    return true;
   }
 
   private openWater(x: number, z: number): boolean {
@@ -550,11 +567,13 @@ export class TideRay implements RayPose {
     return true;
   }
 
-  /** The scripted wake: stir, sink and run along the bottom, then one slow ballistic leap. */
+  /**
+   * The scripted wake: stir, sink and run along the bottom, then one leap. It drives up with its wings swept back,
+   * spreads them wide and hangs at the top rolling its back to the camera, then folds them and goes in nose first.
+   */
   private followLeap(dt: number): void {
     const l = this.leap!;
     const t = this.clock - STIR_SECONDS;
-    const vh = LEAP.run;
     let x: number;
     let y: number;
     let z: number;
@@ -562,20 +581,29 @@ export class TideRay implements RayPose {
       // A quintic from rest at the den to the exit at the leap's own velocity, with nothing left to jolt it at either end.
       const u = clamp(t / l.run, 0, 1);
       const far = u ** 3 * (10 - 15 * u + 6 * u * u);
-      const lead = u ** 3 * (-4 + 7 * u - 3 * u * u) * l.run * vh;
+      const lead = u ** 3 * (-4 + 7 * u - 3 * u * u) * l.run * LEAP.run;
       x = lerp(l.den.x, l.exit.x, far) + lead * l.dx;
       z = lerp(l.den.z, l.exit.z, far) + lead * l.dz;
       // Ease down off its resting depth, then accelerate steadily to the leap's vertical speed at the surface.
-      const accel = (l.rise * l.rise) / (2 * LEAP.rise);
-      const kick = l.run - l.rise / accel;
+      const accel = (l.burst * l.burst) / (2 * LEAP.rise);
+      const kick = l.run - l.burst / accel;
       y = t < kick ? lerp(l.den.y, -LEAP.rise, smoothstep(0, kick, Math.max(t, 0))) : -LEAP.rise + 0.5 * accel * (t - kick) ** 2;
+      this.sweep = smoothstep(l.run - 1.6, l.run - 0.4, t);
     } else {
       const f = t - l.run;
-      x = l.exit.x + l.dx * vh * f;
-      z = l.exit.z + l.dz * vh * f;
-      y = l.rise * f - 0.5 * GRAVITY * f * f;
-      this.roll = 0.32 * l.side * Math.sin(Math.PI * clamp(f / l.flight, 0, 1));
+      // Height is a thrown body's, in a clock that runs fast at the surface and slow at the top.
+      const thrown = f + (LEAP.hang / 2) * (l.flight / (2 * Math.PI)) * Math.sin((2 * Math.PI * f) / l.flight);
+      x = l.exit.x + l.dx * LEAP.run * f;
+      z = l.exit.z + l.dz * LEAP.run * f;
+      y = l.rise * thrown - 0.5 * GRAVITY * thrown * thrown;
+      const u = clamp(f / l.flight, 0, 1);
+      this.sweep = 1 - 2 * smoothstep(0.06, 0.36, u) + 2 * smoothstep(0.6, 0.86, u);
     }
+    // It rolls as it rises, so its back is already toward the camera when it breaks the surface.
+    this.roll = l.side * LEAP.show * smoothstep(l.run - 0.9, l.run + l.flight * 0.4, t) * (1 - smoothstep(l.run + l.flight * 0.68, l.run + l.flight * 0.98, t));
+    // The light sets out from the shrine as it nears the surface and has reached the wing tips by the top of the leap.
+    this.reach = smoothstep(l.run - 0.8, l.run + l.flight * 0.5, t);
+    this.glow = lerp(this.reach, SETTLED_GLOW, smoothstep(l.run + l.flight * 0.5, l.run + l.flight * 0.5 + 6, t));
     x += this.shove.x;
     z += this.shove.z;
     this.vx = (x - this.x) / dt;
@@ -585,7 +613,7 @@ export class TideRay implements RayPose {
     this.y = y;
     this.z = z;
     const flat = Math.hypot(this.vx, this.vz);
-    const want = lerpAngle(this.denYaw, heading(this.vx, this.vz), smoothstep(0.5, 14, flat));
+    const want = lerpAngle(this.denYaw, heading(this.vx, this.vz), smoothstep(0.5, 9, flat));
     this.yaw = wrapAngle(this.yaw + clamp(wrapAngle(want - this.yaw), -0.8 * dt, 0.8 * dt));
     this.pitch = t > 0 ? Math.atan2(this.vy, Math.max(flat, 1)) * smoothstep(0, 1.5, t) : 0;
     this.speed = flat;
@@ -593,7 +621,7 @@ export class TideRay implements RayPose {
       this.mode = 'swimming';
       this.clock = 0;
       this.yaw = heading(l.dx, l.dz);
-      this.speed = vh;
+      this.speed = LEAP.run;
     }
   }
 
@@ -607,6 +635,8 @@ export class TideRay implements RayPose {
     this.keepOffShallows();
     this.pitch = damp(this.pitch, Math.atan2(this.vy, Math.max(this.speed, 4)) * 0.85, 1.6, dt);
     this.roll = damp(this.roll, clamp(this.yawRate * this.speed * 0.09, -0.5, 0.5), 1.2, dt);
+    this.sweep = damp(this.sweep, this.hop >= 0 && this.y > 0 ? -0.6 : 0, 0.7, dt);
+    this.glow = damp(this.glow, SETTLED_GLOW, 0.3, dt);
   }
 
   /** Swims for `aim`: a heavy body that turns on a rate, slows to turn and feels its way past stone and shallows. */
@@ -752,7 +782,7 @@ export class TideRay implements RayPose {
     this.y = Math.max(this.y, g(this.x, this.z) + KEEL);
   }
 
-  /** Where it wants to be: beside the craft on the crossing, round the gate, or circling in the sky. */
+  /** Where it wants to be: beside the craft on the crossing, waiting on the way to the gate, or circling in the sky. */
   private goal(s: RaySense, dt: number, emit: (e: RayEvent) => void): Goal {
     if (s.gate !== 'sealed') {
       if (!this.launched) {
@@ -769,7 +799,7 @@ export class TideRay implements RayPose {
       const blocked = 1 - smoothstep(30, SKY.look, ahead);
       return { speed: lerp(SKY.speed, 6, blocked), y: Math.max(SKY.altitude + 10 * Math.sin(s.time * 0.13), this.skyClimb), climb: lerp(SKY.climb, 12, blocked), station: false };
     }
-    // A second relay sends it on to wait by the gate.
+    // A second relay sends it on to wait where the gate will be watched from.
     if (s.relays.filter((r) => r.phase !== 'dormant').length >= 2) {
       const { x, z, radius } = this.loop;
       this.circle(x, z, radius);
@@ -950,8 +980,10 @@ export class TideRay implements RayPose {
         ? [11, 0.04]
         : scripted && this.y < 0
           ? [3.4, 0.95]
-          : air
-            ? [this.launched ? 4.2 : 5.2, this.launched ? 0.8 : 0.35]
+          : scripted
+            ? [6, 0.1]
+            : air
+              ? [this.launched ? 4.2 : 5.2, this.launched ? 0.8 : 0.35]
             : [lerp(4.6, 3.6, this.effort), lerp(0.55, 0.95, this.effort)];
     this.period = damp(this.period, period, 0.8, dt);
     this.stroke = damp(this.stroke, depth, 0.7, dt);

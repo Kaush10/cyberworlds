@@ -3,7 +3,7 @@ import type { Craft } from './craft';
 import type { FlowSample } from './flow';
 import type { Phase } from './game';
 import { clamp, lerp, lerpAngle, smoothstep, spring, stepAngleSpring, stepSpring, vec, wrapAngle, type Spring, type Vec3 } from './math';
-import { CAMERA_RADIUS, clearSide, glideFrom, NEAREST_SIDE, REVEAL_REACH, REVEAL_RISE, sees } from './sightline';
+import { CAMERA_RADIUS, clearSide, glideFrom, NEAREST_SIDE, REVEAL_REACH, REVEAL_RISE, stillSees } from './sightline';
 import { newHit, type Hit, type Solids } from './solids';
 
 /** What the renderer needs. Everything here is safe to interpolate. */
@@ -634,7 +634,10 @@ export class Director {
     const focus = cue.focus;
     if (focus !== this.cue) {
       const engaged = this.engage.value.value > 0.05;
-      if (focus && !engaged) this.frameFrom(anchor);
+      if (focus && !engaged) {
+        this.frameFrom(anchor);
+        this.sight.turn = clearSide(glideFrom(anchor, craft), focus.at, NEAREST_SIDE, solids);
+      }
       this.carry.from = focus && engaged ? Object.assign(this.carry.point, this.sight.at) : null;
       this.cue = focus;
       this.framing = focus ?? this.framing;
@@ -692,7 +695,6 @@ export class Director {
     this.orbit.velocity = 0;
     this.lens = spring((this.view.fov * RAD) / 2);
     this.reach = spring(Math.hypot(this.view.position.x - anchor.x, this.view.position.z - anchor.z));
-    this.sight.turn = NEAREST_SIDE;
     this.sight.side = spring(0.42);
     this.sight.hidden = 0;
     this.glance.weight = spring(0);
@@ -755,7 +757,7 @@ export class Director {
    */
   private lookAround(anchor: Vec3, subject: Vec3, solids: Solids, dt: number): void {
     const sight = this.sight;
-    sight.hidden = sees(anchor, subject, sight.turn, solids) ? 0 : sight.hidden + dt;
+    sight.hidden = stillSees(anchor, subject, sight.turn, solids) ? 0 : sight.hidden + dt;
     if (sight.hidden < 0.3) return;
     sight.hidden = 0;
     sight.turn = clearSide(anchor, subject, sight.turn, solids);
