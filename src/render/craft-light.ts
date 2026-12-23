@@ -16,7 +16,7 @@ import {
   Vector4,
   type Object3D,
 } from 'three';
-import { clamp, damp, lerp, smoothstep } from '../sim/math';
+import { clamp, damp, lerp, noise2, smoothstep } from '../sim/math';
 import { AIR_GLSL, airUniforms, DEPTH_GLSL } from './atmosphere';
 import { LAYER, onLayer, type RenderContext, type RenderFrame } from './contract';
 
@@ -32,9 +32,12 @@ export interface CraftLight {
 }
 
 const LANTERN = new Color(1, 0.62, 0.32);
-const LANTERN_CANDELA = 8;
-/** Radius of the halo the lantern makes in the air around it. */
-const HALO = 0.9;
+/** The flame burns deeper orange as it gutters and whiter as it flares. */
+const EMBER = new Color(1, 0.48, 0.2);
+const BLAZE = new Color(1, 0.74, 0.46);
+const LANTERN_CANDELA = 30;
+/** Radius of the glow the lantern makes in the air around it; most of its light sits in a tight core. */
+const HALO = 2.4;
 const KEEL = new Color(0.42, 0.92, 1);
 /** Keel crystal ends in hull space. */
 const KEEL_ENDS = [new Vector3(0, -0.36, -1.6), new Vector3(0, -0.3, 3.7)] as const;
@@ -44,6 +47,18 @@ const POOL_LIFT = 0.05;
 /** The felt waves are long, so the water under the pool is measured on a coarse grid and filled in between. */
 const PROBES = { cols: 5, rows: 7 };
 const POOL_CEILING = 16;
+
+/**
+ * How brightly the flame burns just now, about 1: a restless lick, a slower breath, and now and then a gutter
+ * when a draught catches it.
+ */
+function flame(time: number): number {
+  const lick = noise2(time * 9.1, 1.7) - 0.5;
+  const flutter = noise2(time * 23.7, 5.3) - 0.5;
+  const breath = noise2(time * 1.3, 9.1) - 0.5;
+  const gutter = smoothstep(0.72, 0.92, noise2(time * 0.9, 13.4));
+  return 1 + 0.22 * lick + 0.1 * flutter + 0.12 * breath - 0.3 * gutter * (0.6 + 0.8 * (noise2(time * 14.0, 21.0) - 0.5));
+}
 
 /** The craft's own light: the swinging lantern, the glowing keel, and what both do to the water beneath. */
 export function createCraftLight(ctx: RenderContext, hull: Object3D, lanternCore: Object3D): CraftLight {
@@ -161,6 +176,7 @@ export function createCraftLight(ctx: RenderContext, hull: Object3D, lanternCore
 
   const haloUniforms = {
     uHalo: { value: new Color() },
+    uMist: { value: 0 },
     uSceneDepth: ctx.shared.uSceneDepth,
     uClip: ctx.shared.uClip,
     uResolution: ctx.shared.uResolution,
@@ -187,9 +203,11 @@ export function createCraftLight(ctx: RenderContext, hull: Object3D, lanternCore
       uniform vec3 uHalo;
       uniform vec2 uResolution;
       ${DEPTH_GLSL}
+      uniform float uMist;
       void main() {
         float r2 = dot(vQuad, vQuad);
-        float glow = exp(-r2 * 5.0) + 0.35 * exp(-r2 * 40.0);
+        // A hot core in the glass, a softer globe round it, and in mist a wide glow that fades into the air.
+        float glow = 0.9 * exp(-r2 * 220.0) + 0.45 * exp(-r2 * 30.0) + uMist * 0.22 * exp(-r2 * 4.5);
         // Hidden softly by whatever solid stands in front of the lantern.
         float open = clamp((sceneDepth(gl_FragCoord.xy / uResolution) - vDepth + 0.3) / 0.6, 0.0, 1.0);
         gl_FragColor = vec4(uHalo * glow * open * (1.0 - smoothstep(0.7, 1.0, r2)), 1.0);
@@ -201,6 +219,7 @@ export function createCraftLight(ctx: RenderContext, hull: Object3D, lanternCore
   ctx.scene.add(halo);
 
   const lampAt = new Vector3();
+  const flameColor = new Color();
   const keelA = new Vector3();
   const keelB = new Vector3();
   let near = 0;
@@ -252,17 +271,25 @@ export function createCraftLight(ctx: RenderContext, hull: Object3D, lanternCore
       near = damp(near, ctx.game.relayNearness(), 1.5, dt);
       flare *= Math.exp(-2.2 * dt);
       const awake = ctx.shared.uAwaken.value;
-      const flicker = 1 + 0.035 * Math.sin(time * 7.3) + 0.02 * Math.sin(time * 12.9 + 1.3);
-      const strength = (0.8 + 1.4 * near + 4 * flare) * flicker;
-      lanternGlow.value = (1.1 + 1.2 * near + 3.5 * flare) * flicker;
+      const mist = 1 - awake;
+      const burn = flame(time);
+      // In the dormant mist the lantern is the warmest thing for miles: it carries further and lights more.
+      const strength = (0.8 + 1.4 * near + 4 * flare) * burn * (1 + 1.6 * mist);
+      lanternGlow.value = (1.1 + 1.2 * near + 3.5 * flare) * burn * (1 + 0.8 * mist);
       hullGlow.value = 0.86 + 0.08 * Math.sin(time * 1.2) + 0.45 * flare;
+      flameColor.lerpColors(EMBER, BLAZE, clamp((burn - 0.75) / 0.5, 0, 1));
 
       lanternCore.getWorldPosition(lampAt);
       lamp.position.copy(lampAt);
+      // The flame sways in its glass, so the light it throws never quite holds still.
+      lamp.position.x += 0.02 * (noise2(time * 3.1, 31.0) - 0.5);
+      lamp.position.z += 0.02 * (noise2(time * 3.3, 37.0) - 0.5);
+      lamp.position.y += 0.015 * (noise2(time * 4.7, 41.0) - 0.5);
+      lamp.color.copy(flameColor);
       lamp.intensity = LANTERN_CANDELA * strength;
       halo.position.copy(lampAt);
-      // Mist scatters the lantern into a soft globe; clear golden air barely shows it.
-      haloUniforms.uHalo.value.copy(LANTERN).multiplyScalar(strength * (0.05 + 0.1 * (1 - awake)));
+      haloUniforms.uHalo.value.copy(flameColor).multiplyScalar(strength * (0.1 + 0.25 * mist));
+      haloUniforms.uMist.value = mist;
 
       const visible = craft.height < POOL_CEILING;
       pool.visible = visible;
@@ -272,7 +299,8 @@ export function createCraftLight(ctx: RenderContext, hull: Object3D, lanternCore
       layPool(craft.x, craft.z, craft.yaw, time);
       const low = 1 - smoothstep(0.5, POOL_CEILING, craft.height);
       uniforms.uLantern.value.copy(lampAt);
-      uniforms.uLanternColor.value.copy(LANTERN).multiplyScalar(lamp.intensity);
+      // The pool takes a share of the lamp: a wet sheen beneath it, never a floodlit patch of sea.
+      uniforms.uLanternColor.value.copy(flameColor).multiplyScalar(lamp.intensity * 0.15);
       uniforms.uKeelA.value.copy(keelA);
       uniforms.uKeelB.value.copy(keelB);
       uniforms.uKeelColor.value.copy(KEEL).multiplyScalar(0.14 * (0.55 + 0.75 * (1 - awake)) * hullGlow.value * low * low);
