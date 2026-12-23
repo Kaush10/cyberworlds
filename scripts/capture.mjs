@@ -74,11 +74,12 @@ const SHOTS = {
   },
   '05-resonance-awakening': {
     awake: [false, false, false],
-    at: { x: -372, z: 258, yaw: 0.86 },
+    at: { x: -470, z: 268, yaw: -0.6 },
     async play(page) {
       await afterArrival(page, this.at);
       await page.keyboard.press('KeyE');
-      await page.waitForTimeout(3600);
+      // The top of the tide ray's leap, in front of the rising astrolabe.
+      await page.waitForFunction(() => window.__cyberworlds.app.game.ray.y > 21.5, null, { timeout: 20_000, polling: 30 });
     },
   },
   '06-realm-awakened-gate': {
