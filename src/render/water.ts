@@ -448,8 +448,10 @@ void main() {
   }
   vec3 landing = vWorld - dive * (fall / dive.y);
   vec4 seen = projectionMatrix * viewMatrix * vec4(landing, 1.0);
-  // Past the foot of the frame the picture of the bed folds back on itself.
-  vec2 uvBed = clamp(abs(seen.xy / seen.w * 0.5 + 0.5), vec2(0.001), vec2(0.999));
+  vec2 uvBed = seen.xy / seen.w * 0.5 + 0.5;
+  // The landing always lies lower in the picture. Near the foot of the frame the shift eases off, so it never leaves it.
+  uvBed.y = screen.y * exp(min(uvBed.y / screen.y - 1.0, 0.0));
+  uvBed = clamp(uvBed, vec2(0.001), vec2(0.999));
   if (sceneDepth(uvBed) > viewZ) below = mix(texture(uSceneColor, uvBed).rgb, below, solid);
   pathView = mix(distance(vWorld, landing), pathView, solid);
   bed = mix(landing, bed, solid);

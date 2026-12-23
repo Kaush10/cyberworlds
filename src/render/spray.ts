@@ -9,7 +9,6 @@ import {
   OneFactor,
   OneMinusSrcAlphaFactor,
   ShaderMaterial,
-  Vector2,
   Vector3,
   type Object3D,
 } from 'three';
@@ -18,23 +17,20 @@ import { clamp, smoothstep } from '../sim/math';
 import { AIR_GLSL, airUniforms, DEPTH_GLSL } from './atmosphere';
 import { frameClock } from './clock';
 import { LAYER, onLayer, type Piece, type RenderContext } from './contract';
+import { carveLoad, createSheets, crownAt, crownJet, CROWN_LIFT_DRAG, fanAt, FAN_RUN_DRAG, crownLife, crownThrow, FAN_REACH, fanJet, fly, GRAVITY, HULL, SHEET_DRAG, WIND, type Flight } from './spray-sheets';
 
-/** What a particle is drawn as. Water breaks up in this order: sheet, string, bead, mist. */
+/** What a particle is drawn as. Thrown sheets (spray-sheets.ts) tear into strings, strings into beads; the finest hangs as mist. */
 const BEAD = 0;
 const STRING = 1;
-const SHEET = 2;
+/** A torn, aerated patch of a thrown sheet. */
+const FROTH = 2;
 const MIST = 3;
 /** A ring on the water where a falling drop lands. */
 const PRICK = 4;
-type Kind = typeof BEAD | typeof STRING | typeof SHEET | typeof MIST | typeof PRICK;
+type Kind = typeof BEAD | typeof STRING | typeof FROTH | typeof MIST | typeof PRICK;
 
-const GRAVITY = -9.81;
 /** Spray mist is warm and light: it settles to a slow rise. */
 const BUOYANCY = 0.25;
-/** The breeze the mist drifts on, the same one the realm's low mist rides. */
-const WIND = new Vector2(1.3, 0.6);
-/** Hull outline in its own frame: bow ahead of the centre, half beam, keel line. */
-const HULL = { bow: 3.3, beam: 0.78, keelFore: -1.6, keelAft: 3.6, keelY: -0.38, sternZ: 2.85 };
 /** Parts of the craft that shed water after a launch. */
 const FOILS = ['wing_L', 'wing_R', 'wingtip_L', 'wingtip_R', 'vane_L', 'vane_R'];
 /** Seconds the hull and foils keep dripping after leaving the water. */
@@ -56,6 +52,8 @@ interface Spark {
   delay: number;
   water: number;
   glow: number;
+  /** Drag on its climb, if the air holds that harder than its run; 0 for the same. */
+  lift: number;
 }
 
 const rand = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
@@ -75,7 +73,7 @@ export function createSpray(ctx: RenderContext): Piece {
   const origin = new Float32Array(capacity * 4);
   const motion = new Float32Array(capacity * 4);
   const look = new Float32Array(capacity * 4);
-  const shape = new Float32Array(capacity * 2);
+  const shape = new Float32Array(capacity * 4);
   // Born dead: a birth far in the past hides every slot until it is used.
   for (let i = 0; i < capacity; i++) origin[i * 4 + 3] = -1e6;
 
@@ -86,7 +84,7 @@ export function createSpray(ctx: RenderContext): Piece {
     new InstancedBufferAttribute(origin, 4).setUsage(DynamicDrawUsage),
     new InstancedBufferAttribute(motion, 4).setUsage(DynamicDrawUsage),
     new InstancedBufferAttribute(look, 4).setUsage(DynamicDrawUsage),
-    new InstancedBufferAttribute(shape, 2).setUsage(DynamicDrawUsage),
+    new InstancedBufferAttribute(shape, 4).setUsage(DynamicDrawUsage),
   ] as const;
   geometry.setAttribute('aOrigin', attributes[0]);
   geometry.setAttribute('aMotion', attributes[1]);
@@ -101,7 +99,6 @@ export function createSpray(ctx: RenderContext): Piece {
       uTime: { value: 0 },
       uWind: { value: WIND },
       uAwaken: shared.uAwaken,
-      uWaterShallow: shared.uWaterShallow,
       uSceneDepth: shared.uSceneDepth,
       uClip: shared.uClip,
       uResolution: shared.uResolution,
@@ -118,11 +115,10 @@ export function createSpray(ctx: RenderContext): Piece {
       uniform float uAwaken;
       uniform vec2 uResolution;
       uniform vec3 uCraftVel;
-      uniform vec3 uWaterShallow;
       attribute vec4 aOrigin;
       attribute vec4 aMotion;
       attribute vec4 aLook;
-      attribute vec2 aShape;
+      attribute vec4 aShape;
       varying vec2 vQuad;
       varying float vKind;
       varying float vLife;
@@ -161,6 +157,13 @@ export function createSpray(ctx: RenderContext): Piece {
           float decay = exp(-drag * age);
           p += terminal * age + (aMotion.xyz - terminal) * (1.0 - decay) / drag;
           v = terminal + (aMotion.xyz - terminal) * decay;
+          if (aShape.z > 0.0) {
+            float k = aShape.z;
+            float fall = ${GRAVITY.toFixed(2)} / k;
+            float hold = exp(-k * age);
+            p.y = aOrigin.y + fall * age + (aMotion.y - fall) * (1.0 - hold) / k;
+            v.y = fall + (aMotion.y - fall) * hold;
+          }
           // Water that reaches the sea is gone; the prick it leaves is its own particle.
           if (!mist && p.y < water && v.y < 0.0) { hide(); return; }
         }
@@ -183,7 +186,7 @@ export function createSpray(ctx: RenderContext): Piece {
           vec3 mirror = reflect(view, vec3(0.0, 1.0, 0.0));
           light = skyRadiance(mirror) * 1.1 + uSunColor * 0.25 * hg(dot(mirror, uSunDir), 0.9);
           float pixels = radius * projectionMatrix[1][1] * uResolution.y * 0.5 / max(-eye.z, 0.1);
-          alpha = 0.5 * (1.0 - life) * (1.0 - life) * smoothstep(1.5, 5.0, pixels) * aShape.y;
+          alpha = 0.3 * (1.0 - life) * (1.0 - life) * smoothstep(3.0, 8.0, pixels) * aShape.y;
           vAspect = 1.0;
         } else {
           eye = viewMatrix * vec4(p, 1.0);
@@ -205,24 +208,27 @@ export function createSpray(ctx: RenderContext): Piece {
             wide = size * mix(0.4, 0.85, life);
             reach = size * mix(6.0, 1.3, life * (2.0 - life));
           } else if (kind < 2.5) {
-            // A sheet is drawn out along its flight and narrows as it tears.
-            wide = size * mix(0.75, 0.4, life);
-            reach = size * mix(1.0, 1.4, life);
+            // Froth spreads as it flies and is drawn out along its flight.
+            wide = size * (0.7 + 0.6 * life);
+            reach = wide * 1.7;
           } else {
             float grow = 1.0 + 2.4 * sqrt(life);
             wide = size * grow;
             reach = size * grow * 1.8;
           }
           float cover = 1.0;
-          if (!mist) {
+          // A drop this close is far out of focus: let it go rather than draw a soft white blob across the lens.
+          float blur = 1.0;
+          if (kind < 1.5) {
             // Keep a thin thing a pixel and a half across, and dim it to hold its light.
             float pixels = wide * perMetre;
+            blur = 1.0 - smoothstep(5.0, 14.0, pixels);
             cover = min(pixels / 0.75, 1.0);
             wide /= max(cover, 1e-3);
             reach = max(reach, wide);
-            // A 12 ms shutter: a fast drop spreads the same light along a longer streak.
+            // A 12 ms shutter: a fast drop spreads the same light along a longer streak, but never so long it reads as a scratch.
             float still = reach;
-            reach += speed * 0.006;
+            reach = min(reach + speed * 0.006, max(still, wide * 3.5));
             cover *= pow(still / reach, 0.6);
           }
           vec2 offset = across * position.x * wide + along * position.y * reach;
@@ -231,15 +237,16 @@ export function createSpray(ctx: RenderContext): Piece {
           vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
           world = p + right * offset.x + up * offset.y;
           vAspect = reach / wide;
-          float near = kind > 1.5 && !mist ? smoothstep(1.5, 5.0, depth) : smoothstep(mist ? 2.5 : 0.5, mist ? 7.0 : 1.6, depth);
+          float near = mist ? smoothstep(3.0, 6.0 + 2.0 * size, depth) : kind > 1.5 ? smoothstep(1.2, 3.5, depth) : smoothstep(0.5, 1.6, depth) * blur;
           float ending = smoothstep(0.0, mist ? 0.6 : 0.12, span - age);
           if (mist) {
             light = sky * 0.95 + uSunColor * (0.1 + 0.16 * broad + 0.03 * tight);
             alpha = 0.055 * smoothstep(0.0, 0.18, life) * ending * near;
           } else if (kind > 1.5) {
-            // A torn film of water: the sea's own colour in it, the sun through it.
-            light = sky * 0.65 + uWaterShallow * 0.22 + uSunColor * (0.06 + 0.08 * broad + 0.045 * tight);
-            alpha = 0.6 * smoothstep(0.0, 0.05, age) * (1.0 - life * life) * cover * near;
+            // Against a low sun its thin edges glow gold and its thick core goes grey.
+            vec3 through = uSunColor * (0.03 * broad + 0.014 * tight);
+            light = sky * 1.3 + uSunColor * 0.13 + through * 1.3;
+            alpha = 0.5 * smoothstep(0.0, 0.05, age) * (1.0 - life * life) * near;
           } else {
             light = sky * 0.72 + uSunColor * (0.05 + 0.07 * broad + 0.05 * tight);
             // Now and then a drop catches the sun as a hard little star.
@@ -298,20 +305,16 @@ export function createSpray(ctx: RenderContext): Piece {
           float beads = 0.7 + 0.3 * sin(vQuad.y * vAspect * 2.2 + vSeed * 40.0);
           form = (1.0 - smoothstep(0.35, 1.0, capsule() / mix(1.0, beads, smoothstep(0.2, 0.7, vLife))));
         } else if (vKind < 2.5) {
-          vec2 q = vQuad * vec2(1.6, 1.1) + vSeed * 37.0;
-          float n = noise(q) * 0.6 + noise(q * 2.7) * 0.4;
-          // Holes open as the film thins, until only its strands are left.
-          float hole = vLife * 0.8 - 0.12;
-          float film = smoothstep(hole - 0.03, hole + 0.03, n);
-          // A ragged rounded outline, crisp like the edge of thrown water, with a thick bright rim round a thin film.
-          float edge = length(vQuad) + (noise(q * 3.1) - 0.5) * 0.5;
-          float rim = 1.0 - smoothstep(0.66, 0.74, edge);
-          float lip = 1.0 - smoothstep(0.0, 0.16, min(abs(edge - 0.7), abs(n - hole)));
-          // Flow lines run along the sheet the way it was thrown: the film is thick in them and all but clear between.
-          float streaks = noise(vec2(vQuad.x * 4.5, vQuad.y * 0.7) + vSeed * 11.0);
-          form = film * rim * max(lip, 0.15 + 0.85 * streaks * streaks);
-          tone = 0.75 + 0.35 * streaks + 0.6 * lip;
-          soft = 0.4;
+          vec2 q = vQuad + vSeed * 37.0;
+          // Torn water is fibrous: strands drawn out along its flight, crisp-edged, holed as it thins.
+          float strands = noise(vec2(q.x * 3.6, q.y * 1.3)) * 0.65 + noise(vec2(q.x * 8.0, q.y * 2.6)) * 0.35;
+          float r = length(vec2(vQuad.x, vQuad.y * 0.85)) + (noise(q * 2.4 + 5.0) - 0.5) * 0.5;
+          float body = 1.0 - smoothstep(0.62, 0.74, r);
+          float holes = smoothstep(vLife * 0.8 - 0.02, vLife * 0.8 + 0.06, noise(q * vec2(3.0, 1.2) + 3.0));
+          form = body * holes * smoothstep(0.32, 0.58, strands);
+          // Thin at its torn edges, the water lets the light through; thick in the middle, it goes grey.
+          tone = mix(0.75, 1.3, smoothstep(0.3, 0.7, r));
+          soft = 0.3;
         } else if (vKind < 3.5) {
           vec2 q = vQuad * 1.7 + vSeed * 31.0 + vec2(vLife * 0.6, 0.0);
           float n = noise(q) * 0.55 + noise(q * 2.3 + 4.1) * 0.3 + noise(q * 5.1) * 0.15;
@@ -344,7 +347,10 @@ export function createSpray(ctx: RenderContext): Piece {
   let dirtyTo = -1;
   let born = 0;
   let now = 0;
-  const carry = { sheetL: 0, sheetR: 0, fineL: 0, fineR: 0, carve: 0, stern: 0, mist: 0, drip: 0 };
+  const carry = { fineL: 0, fineR: 0, lipL: 0, lipR: 0, frothL: 0, frothR: 0, stern: 0, mist: 0, drip: 0 };
+  /** How hard each chine's fan is throwing just now, 0..1. */
+  const fans = { left: 0, right: 0 };
+  const sheets = createSheets(ctx);
   let dripLeft = 0;
   let dripAmount = 0;
   let splash = 0;
@@ -354,9 +360,10 @@ export function createSpray(ctx: RenderContext): Piece {
   /** The bow's extra throw while the hull bursts out of its own landing. */
   let surge = 0;
 
-  const s: Spark = { kind: BEAD, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, size: 0.01, drag: 1, delay: 0, water: 0, glow: 1 };
+  const s: Spark = { kind: BEAD, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, size: 0.01, drag: 1, delay: 0, water: 0, glow: 1, lift: 0 };
   /** The spark's state, carried forward along its path; reused so the hot path never allocates. */
-  const path = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+  const path: Flight = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+  const jet: Flight = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
   const at = new Vector3();
 
   const spawn = () => {
@@ -373,27 +380,18 @@ export function createSpray(ctx: RenderContext): Piece {
     look[i + 1] = Math.max(s.drag, 0.05);
     look[i + 2] = Math.random();
     look[i + 3] = s.kind;
-    shape[cursor * 2] = s.water;
-    shape[cursor * 2 + 1] = s.glow;
+    shape[cursor * 4] = s.water;
+    shape[cursor * 4 + 1] = s.glow;
+    shape[cursor * 4 + 2] = s.lift;
     if (dirtyFrom < 0) dirtyFrom = cursor;
     dirtyTo = cursor;
     cursor = (cursor + 1) % capacity;
     born++;
+    s.lift = 0;
   };
 
   /** Where the spark is `t` seconds after it appears, on the same path the shader draws. */
-  const follow = (t: number) => {
-    const k = Math.max(s.drag, 0.05);
-    const lift = s.kind === MIST ? BUOYANCY : GRAVITY;
-    const decay = Math.exp(-k * t);
-    const reach = (1 - decay) / k;
-    path.vx = WIND.x + (s.vx - WIND.x) * decay;
-    path.vy = lift / k + (s.vy - lift / k) * decay;
-    path.vz = WIND.y + (s.vz - WIND.y) * decay;
-    path.x = s.x + WIND.x * t + (s.vx - WIND.x) * reach;
-    path.y = s.y + (lift / k) * t + (s.vy - lift / k) * reach;
-    path.z = s.z + WIND.y * t + (s.vz - WIND.y) * reach;
-  };
+  const follow = (t: number) => fly(path, s, Math.max(s.drag, 0.05), s.kind === MIST ? BUOYANCY : GRAVITY, t);
 
   /** Seconds until a falling spark meets its water, or Infinity if it would not within `limit`. */
   const landing = (limit: number): number => {
@@ -425,20 +423,8 @@ export function createSpray(ctx: RenderContext): Piece {
     s.z = path.z;
     s.delay += t;
     s.life = rand(0.3, 0.55);
-    s.size = clamp(size * rand(9, 14), 0.08, 0.45);
+    s.size = clamp(size * rand(6, 10), 0.06, 0.35);
     spawn();
-  };
-
-  /** Carries the spark forward `t` seconds along its path, to start what it breaks into there. */
-  const breakAt = (t: number) => {
-    follow(t);
-    s.x = path.x;
-    s.y = path.y;
-    s.z = path.z;
-    s.vx = path.vx;
-    s.vy = path.vy;
-    s.vz = path.vz;
-    s.delay += t;
   };
 
   const take = (key: keyof typeof carry, rate: number, dt: number): number => {
@@ -448,37 +434,30 @@ export function createSpray(ctx: RenderContext): Piece {
     return n;
   };
 
-  /**
-   * One piece of sheet thrown from the hull, and what it becomes: it tears into strings, the strings into beads,
-   * and the finest of it hangs as mist. The pieces scale with the sheet; `spread` jitters their paths.
-   * The spark's drag says how hard the air holds the sheet back.
-   */
-  const sheet = (size: number, life: number, spread: number, strings: number, beads: number, mist: number) => {
-    const x = s.x, y = s.y, z = s.z, vx = s.vx, vy = s.vy, vz = s.vz, water = s.water, delay = s.delay, drag = s.drag;
-    s.kind = SHEET;
-    s.size = size;
-    s.life = life;
+  /** Starts the spark from a jet of thrown water. */
+  const launchFrom = (jet: Flight, water: number, delay: number, drag: number) => {
+    s.x = jet.x;
+    s.y = jet.y;
+    s.z = jet.z;
+    s.vx = jet.vx;
+    s.vy = jet.vy;
+    s.vz = jet.vz;
+    s.water = water;
+    s.delay = delay;
     s.glow = 1;
-    spawn();
-    const restore = () => {
-      s.x = x; s.y = y; s.z = z; s.vx = vx; s.vy = vy; s.vz = vz; s.water = water; s.delay = delay; s.drag = drag; s.kind = SHEET;
-    };
-    for (let k = 0; k < strings + beads; k++) {
-      restore();
-      breakAt(life * rand(0.45, 1));
-      s.vx += rand(-spread, spread);
-      s.vy += rand(-spread, spread) * 0.7;
-      s.vz += rand(-spread, spread);
-      s.kind = k < strings ? STRING : BEAD;
-      s.size = k < strings ? dropSize(size * 0.06, size * 0.14) : dropSize(size * 0.025, size * 0.11);
-      s.drag = dropDrag(s.size);
-      fall(3, s.size > 0.012 ? 0.6 : 0.15);
-    }
-    if (Math.random() < mist) {
-      restore();
-      breakAt(life * rand(0.5, 1));
-      veil(rand(0.35, 0.7), rand(1.2, 2.2), 0.3);
-    }
+    s.kind = BEAD;
+    s.drag = drag;
+  };
+
+  /** Where the spark is now, the lip of a sheet tears it loose as a bead or a string, nudged off the sheet's path by `spread`. */
+  const tear = (spread: number, fine: number, fat: number, strings: number, limit: number, prick: number) => {
+    s.vx += rand(-spread, spread);
+    s.vy += rand(-spread, spread) * 0.6;
+    s.vz += rand(-spread, spread);
+    s.kind = Math.random() < strings ? STRING : BEAD;
+    s.size = dropSize(fine, fat) * (s.kind === STRING ? 1.3 : 1);
+    s.drag = dropDrag(s.size);
+    fall(limit, s.size > 0.012 ? prick : prick * 0.25);
   };
 
   /** A wisp of mist starting where the spark is, keeping `keep` of its speed. */
@@ -494,66 +473,72 @@ export function createSpray(ctx: RenderContext): Piece {
     spawn();
   };
 
-  /** The two sheets that peel off the bow, flying higher and wider on the side the turn loads. */
-  const bowSheets = (c: Craft, speed: number, dt: number, fx: number, fz: number, water: number) => {
+  /** Fine spray flicked off the bow, more of it on the side the turn loads. */
+  const bowSpray = (c: Craft, speed: number, dt: number, fx: number, fz: number, water: number) => {
     const going = c.skim * smoothstep(5, 30, speed);
     if (going <= 0) return;
     const turn = clamp((c.yawRate * speed) / 28, -1, 1);
-    const burst = 1 + 1.2 * surge;
     for (let side = -1; side <= 1; side += 2) {
       // Turning left (positive yaw rate) loads the right side of the hull.
       const load = (1 + 1.4 * Math.max(0, side * turn) - 0.6 * Math.max(0, -side * turn)) * (1 + 0.5 * surge);
-      const sheets = take(side < 0 ? 'sheetL' : 'sheetR', 50 * scale * going * load * burst, dt);
-      const fine = take(side < 0 ? 'fineL' : 'fineR', 160 * scale * going * load * burst, dt);
-      for (let k = 0; k < sheets + fine; k++) {
+      const n = take(side < 0 ? 'fineL' : 'fineR', 120 * scale * going * load * (1 + 1.2 * surge), dt);
+      for (let k = 0; k < n; k++) {
         const ahead = rand(0.7, HULL.bow - 0.6);
         const beam = HULL.beam * Math.sqrt(clamp(1 - (ahead / (HULL.bow + 0.4)) ** 2, 0.05, 1)) + 0.04;
         const out = (1.1 + speed * 0.13) * rand(0.6, 1.1) * load;
-        const up = (0.9 + speed * 0.1) * rand(0.45, 1.05) * Math.sqrt(load);
         const keep = rand(0.6, 0.85);
         s.x = c.x + fx * ahead - fz * side * beam;
         s.y = water + 0.05;
         s.z = c.z + fz * ahead + fx * side * beam;
         s.vx = c.vx * keep - fz * side * out;
-        s.vy = up;
+        s.vy = (0.9 + speed * 0.1) * rand(0.45, 1.05) * Math.sqrt(load);
         s.vz = c.vz * keep + fx * side * out;
         s.water = water;
         s.delay = 0;
         s.glow = 1;
-        if (k < sheets) {
-          s.drag = 1.1;
-          sheet(rand(0.1, 0.22) * Math.sqrt(load), rand(0.16, 0.3), 0.9, 1, 3, 0.1);
-        } else {
-          s.kind = Math.random() < 0.25 ? STRING : BEAD;
-          s.size = s.kind === STRING ? dropSize(0.01, 0.03) : dropSize(0.004, 0.028);
-          s.drag = dropDrag(s.size);
-          fall(1.6, 0.25);
-        }
+        s.kind = Math.random() < 0.25 ? STRING : BEAD;
+        s.size = s.kind === STRING ? dropSize(0.008, 0.024) : dropSize(0.004, 0.022);
+        s.drag = dropDrag(s.size);
+        fall(1.6, 0.2);
       }
     }
   };
 
-  /** In a hard carve the outside chine throws a tall fan of water up and away into the light. */
-  const carveFan = (c: Craft, speed: number, dt: number, fx: number, fz: number, water: number) => {
-    const turn = clamp((c.yawRate * speed) / 28, -1, 1);
-    const hard = smoothstep(0.25, 0.9, Math.abs(turn)) * c.skim * smoothstep(14, 34, speed);
-    const n = take('carve', 100 * scale * hard, dt);
-    const side = turn > 0 ? 1 : -1;
-    for (let k = 0; k < n; k++) {
-      const ahead = rand(-1.6, 1.2);
-      const out = (3 + speed * 0.16) * rand(0.6, 1.1) * (0.6 + 0.6 * hard);
-      const keep = rand(0.45, 0.75);
-      s.x = c.x + fx * ahead - fz * side * HULL.beam;
-      s.y = water + 0.05;
-      s.z = c.z + fz * ahead + fx * side * HULL.beam;
-      s.vx = c.vx * keep - fz * side * out;
-      s.vy = (2.2 + speed * 0.1) * rand(0.5, 1.15) * (0.7 + 0.5 * hard);
-      s.vz = c.vz * keep + fx * side * out;
-      s.water = water;
-      s.delay = 0;
-      s.drag = 1.1;
-      sheet(rand(0.2, 0.42), rand(0.3, 0.5), 1.2, 2, 3, 0.08);
+  /** The torn lip of each chine's fan: beads and strings leave it on the fan's own paths, and a little mist hangs behind. */
+  const fanLips = (c: Craft, dt: number, water: number) => {
+    for (let side = -1; side <= 1; side += 2) {
+      const load = side < 0 ? fans.left : fans.right;
+      const n = take(side < 0 ? 'lipL' : 'lipR', 170 * scale * load * load, dt);
+      for (let k = 0; k < n; k++) {
+        fanAt(c, side, load, rand(0.6, 1), water, FAN_REACH * rand(0.35, 1.05), jet);
+        launchFrom(jet, water, 0, SHEET_DRAG);
+        if (Math.random() < 0.04) veil(rand(0.3, 0.55), rand(0.9, 1.6), 0.3);
+        else tear(0.7, 0.006, 0.03, 0.35, 1.6, 0.35);
+      }
+      const blobs = take(side < 0 ? 'frothL' : 'frothR', 240 * scale * load, dt);
+      for (let k = 0; k < blobs; k++) {
+        const v = Math.random() ** 0.8;
+        fanJet(c, side, load, v, water, jet);
+        launchFrom(jet, water, 0, FAN_RUN_DRAG);
+        s.lift = SHEET_DRAG;
+        s.kind = FROTH;
+        s.size = (0.1 + 0.2 * v) * (0.5 + 0.5 * load) * rand(0.7, 1.3);
+        s.life = FAN_REACH * rand(0.8, 1.4);
+        spawn();
+      }
     }
+  };
+
+  /** Each chine's fan: a whisper of bow wave at cruise, a curling fan off the outside of a hard carve. Eases in and dies fast. */
+  const steerFans = (c: Craft, speed: number, dt: number) => {
+    const going = c.skim * smoothstep(8, 30, speed);
+    const carve = carveLoad(c);
+    const cruise = 0.16 * going + 0.35 * surge * c.skim;
+    const right = Math.max(cruise * (1 - Math.max(0, -carve)), carve);
+    const left = Math.max(cruise * (1 - Math.max(0, carve)), -carve);
+    const ease = (from: number, to: number) => from + (to - from) * (1 - Math.exp(-(to > from ? 9 : 6) * dt));
+    fans.left = ease(fans.left, left);
+    fans.right = ease(fans.right, right);
   };
 
   /** A low rooster tail of strings and beads behind the transom, and the mist it leaves on the air. */
@@ -593,86 +578,53 @@ export function createSpray(ctx: RenderContext): Piece {
   };
 
   /**
-   * The landing: a crown of sheet rising round the hull, a column that climbs out of the hole it leaves,
-   * mist rolling out across the water, and drops raining down for a second after. The craft bursts on out of it.
+   * The landing: a wing of water stands up off each chine where the hull struck (spray-sheets.ts), its rim tears into
+   * beads and strings that rain back down, and a fine mist is left hanging along the wings. The craft bursts on out of it.
    */
   const crown = (c: Craft, amount: number, water: number, fx: number, fz: number) => {
     const a = amount;
-    const walls = Math.round((40 + 110 * a) * scale);
-    const reachX = 1.3 * (1 + 0.4 * a);
-    const reachZ = 3.0 * (1 + 0.3 * a);
-    for (let k = 0; k < walls; k++) {
-      const angle = Math.random() * Math.PI * 2;
-      const spread = rand(0.75, 1.3);
-      const lx = Math.cos(angle) * reachX * spread;
-      const lz = Math.sin(angle) * reachZ * spread;
-      const ox = lx * -fz + lz * -fx;
-      const oz = lx * fx + lz * -fz;
-      const reach = Math.hypot(ox, oz);
-      const out = (1 + 2 * a) * rand(0.7, 1.1);
-      // The wall leans out, and climbs highest at the bow where the hull drove in.
-      const up = (6 + 12 * a) * rand(0.45, 1.1) * (1 + 0.35 * Math.max(0, -Math.sin(angle)));
-      const keep = rand(0.1, 0.25);
-      s.x = c.x + ox;
-      s.y = water + 0.05;
-      s.z = c.z + oz;
-      s.vx = c.vx * keep + (ox / reach) * out;
-      s.vy = up;
-      s.vz = c.vz * keep + (oz / reach) * out;
-      s.water = water;
-      s.delay = rand(0, 0.06);
-      s.drag = 0.7;
-      sheet(rand(0.35, 0.7) * (0.75 + 0.5 * a), rand(0.5, 0.8), 1.6, 3, 4, 0.06);
+    const shape = sheets.crown(c.x, c.z, water, fx, fz, c.vx, c.vz, a, now);
+    const throwing = crownThrow(shape);
+    const life = crownLife(shape);
+    const beads = Math.round((24 + 300 * a) * scale);
+    for (let k = 0; k < beads; k++) {
+      // The fastest water is the lip: most beads come from it, a few from the wall below as it thins.
+      const emitted = throwing * Math.random() ** 1.5;
+      const torn = rand(0.1, 0.85) * (life - emitted);
+      crownAt(shape, Math.random() < 0.5 ? -1 : 1, emitted, rand(0.75, 1), torn, jet);
+      launchFrom(jet, water, emitted + torn, SHEET_DRAG);
+      tear(0.3 + 0.6 * a, 0.008 + 0.012 * a, 0.03 + 0.04 * a, 0.35, 3.5, 0.7);
     }
-    // The column: the hole the hull punched closes and throws a jet straight up, which falls back as rain.
-    const column = Math.round((50 + 120 * a) * scale);
-    for (let k = 0; k < column; k++) {
-      const r = rand(0, 0.6);
-      const angle = Math.random() * Math.PI * 2;
-      const x = c.x + Math.cos(angle) * r;
-      const z = c.z + Math.sin(angle) * r;
-      const vx = Math.cos(angle) * rand(0.2, 1.2) + c.vx * 0.05;
-      const vy = (8 + 10 * a) * rand(0.5, 1.05);
-      const vz = Math.sin(angle) * rand(0.2, 1.2) + c.vz * 0.05;
-      const delay = rand(0.18, 0.32);
-      for (let piece = 0; piece < 3; piece++) {
-        s.x = x; s.y = water; s.z = z; s.vx = vx; s.vy = vy; s.vz = vz; s.water = water; s.delay = delay; s.glow = 1;
-        s.kind = STRING;
-        s.drag = 0.5;
-        if (piece > 0) {
-          // Near the top of its climb the jet breaks into the drops that rain back down.
-          breakAt(rand(0.35, 0.8) * vy / 9.81);
-          s.vx += rand(-0.8, 0.8);
-          s.vz += rand(-0.8, 0.8);
-          s.kind = BEAD;
-        }
-        s.size = piece === 0 ? dropSize(0.05, 0.12) * (0.8 + 0.4 * a) : dropSize(0.015, 0.05);
-        if (piece > 0) s.drag = dropDrag(s.size);
-        fall(3.5, piece === 0 ? 0 : 0.7);
-      }
-    }
-    const cloud = Math.round((5 + 10 * a) * scale);
-    for (let k = 0; k < cloud; k++) {
-      s.x = c.x + rand(-2, 2);
-      s.y = water + rand(1, 3.5) * (0.5 + a);
-      s.z = c.z + rand(-3, 3);
-      s.vx = c.vx * 0.15;
-      s.vy = rand(0.5, 1.5);
-      s.vz = c.vz * 0.15;
-      s.delay = rand(0.2, 0.5);
-      veil(rand(1, 1.8) * (0.7 + 0.5 * a), rand(2.2, 3.4), 1);
-    }
-    for (let k = 0; k < 2; k++) {
-      s.kind = PRICK;
-      s.x = c.x;
-      s.y = water + 0.05;
-      s.z = c.z;
-      s.delay = k * 0.25;
-      s.life = 1.1 + k * 0.4;
-      s.size = (3.5 + 4 * a) * (1 + k * 0.7);
-      s.glow = 0.7 - k * 0.3;
+    // Aerated froth rides the same paths: the body of the wings.
+    const blobs = Math.round((50 + 550 * a) * scale);
+    for (let k = 0; k < blobs; k++) {
+      const emitted = throwing * Math.random() ** 1.2;
+      const v = Math.random() ** 0.7;
+      crownJet(shape, Math.random() < 0.5 ? -1 : 1, emitted, v, jet);
+      launchFrom(jet, water, emitted, SHEET_DRAG);
+      s.lift = CROWN_LIFT_DRAG;
+      s.kind = FROTH;
+      s.size = (0.1 + 0.2 * v) * (0.6 + 0.6 * a) * rand(0.7, 1.3);
+      s.life = (life - emitted) * rand(0.55, 1);
       spawn();
     }
+    const wisps = Math.round((2 + 12 * a * a) * scale);
+    for (let k = 0; k < wisps; k++) {
+      const emitted = throwing * rand(0, 0.6);
+      const torn = rand(0.25, 0.6) * life;
+      crownAt(shape, Math.random() < 0.5 ? -1 : 1, emitted, rand(0.5, 0.9), torn, jet);
+      launchFrom(jet, water, emitted + torn, SHEET_DRAG);
+      veil(rand(0.7, 1.3) * (0.5 + 0.6 * a), rand(1.8, 2.8), 0.25);
+    }
+    s.kind = PRICK;
+    s.x = c.x;
+    s.y = water + 0.05;
+    s.z = c.z;
+    s.delay = 0;
+    s.life = 1.1;
+    s.size = 2 + 4 * a;
+    s.glow = 0.3 + 0.4 * a;
+    spawn();
     surge = Math.max(surge, a);
   };
 
@@ -771,10 +723,11 @@ export function createSpray(ctx: RenderContext): Piece {
       const fx = -Math.sin(craft.yaw);
       const fz = -Math.cos(craft.yaw);
       const water = craft.y - craft.height;
-      dive = Math.max(dive * Math.exp(-0.25 * dt), clamp(-craft.vy / 30, 0, 1));
+      dive = Math.max(dive * Math.exp(-0.12 * dt), clamp(-craft.vy / 30, 0, 1));
       surge *= Math.exp(-3 * dt);
-      bowSheets(craft, speed, dt, fx, fz, water);
-      carveFan(craft, speed, dt, fx, fz, water);
+      steerFans(craft, speed, dt);
+      bowSpray(craft, speed, dt, fx, fz, water);
+      fanLips(craft, dt, water);
       stern(craft, speed, dt, fx, fz, water);
       if (splash > 0) {
         // The sim flares a dive into a soft touchdown; the water still answers the speed the dive brought.
@@ -790,6 +743,7 @@ export function createSpray(ctx: RenderContext): Piece {
       dripLeft = Math.max(dripLeft - dt, 0);
       splash = 0;
       launch = 0;
+      sheets.update(craft, water, fans.left, fans.right, time);
       upload();
     },
     event(event) {
@@ -797,6 +751,7 @@ export function createSpray(ctx: RenderContext): Piece {
       if (event.kind === 'launch') launch = Math.max(launch, event.amount);
     },
     dispose() {
+      sheets.dispose();
       mesh.removeFromParent();
       geometry.dispose();
       material.dispose();
