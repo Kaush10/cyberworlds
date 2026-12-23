@@ -32,6 +32,8 @@ export interface Glance {
 const EYE = 0.6;
 /** How briskly the camera swings round after the Voyager, close and running, 1/s. */
 const YAW_OMEGA = { close: 3.4, run: 2.2 };
+/** How briskly it believes a turn, 1/s: a held turn is led, a flick left and right does not whip the view. */
+const BELIEVES = 2.5;
 /** Seconds the hand's view is kept after the hand goes still, before it eases back behind. */
 const HAND_HOLDS = 2.5;
 /** The elevations it looks up along for a towering face, and how far. */
@@ -161,7 +163,7 @@ export class Follow {
     const omega = lerp(YAW_OMEGA.close, YAW_OMEGA.run, run);
     const travel = speed > 3 ? Math.atan2(-v.vx, -v.vz) : v.yaw;
     const heading = lerpAngle(v.yaw, travel, 0.3);
-    stepSpring(this.turning, v.yawRate, 8, dt);
+    stepSpring(this.turning, v.yawRate, BELIEVES, dt);
     stepAngleSpring(this.yaw, offTheWall(heading + (this.turning.value * 2) / omega, v), omega, dt);
     stepSpring(this.lead, clamp(this.turning.value * f.lead, -0.5, 0.5), 2.5, dt);
 
