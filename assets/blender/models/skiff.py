@@ -329,56 +329,139 @@ def enamel(y0, y1, half_width, lift=0.014, na=20, nb=6):
 # ---------------------------------------------------------------- pilgrim
 
 YP = -0.62
+# z, centre y, half width, half depth, squareness: the seated figure from hem to hood peak
+FIGURE = [
+    (0.04, 0.03, 0.35, 0.37, 2.0),
+    (0.09, 0.015, 0.325, 0.335, 2.0),
+    (0.16, 0.005, 0.305, 0.31, 2.05),
+    (0.26, -0.005, 0.29, 0.275, 2.15),
+    (0.40, -0.02, 0.265, 0.22, 2.3),
+    (0.54, -0.03, 0.235, 0.165, 2.7),
+    (0.62, -0.03, 0.215, 0.14, 3.2),
+    (0.68, -0.03, 0.17, 0.125, 2.6),
+    (0.73, -0.025, 0.128, 0.122, 2.1),
+    (0.80, -0.02, 0.134, 0.146, 2.0),
+    (0.89, -0.025, 0.132, 0.152, 2.0),
+    (0.96, -0.035, 0.117, 0.139, 2.0),
+    (1.01, -0.05, 0.09, 0.108, 2.0),
+    (1.045, -0.068, 0.052, 0.064, 2.0),
+    (1.062, -0.08, 0.008, 0.01, 2.0),
+]
+FIG = [pchip([(row[0], row[k]) for row in FIGURE]) for k in range(1, 5)]
+ROBE_TOP, HOOD_BASE = 0.66, 0.74
+
+
+def back_of(a):
+    return max(0.0, -math.sin(a))
+
+
+def robe_folds(a, z):
+    """Radial gain of the robe at angle a (0 = right, -pi/2 = back) and height z."""
+    if z < ROBE_TOP:
+        depth = 0.034 * (1 - z / ROBE_TOP) ** 0.8 + 0.007
+        phase = 9 * a + 0.6 + 3.2 * z + 0.5 * math.sin(3 * a)
+        ridge = (0.5 + 0.5 * math.cos(phase)) ** 2.5 * 2 - 0.45
+        hem = 0.035 * smooth((0.11 - z) / 0.07) * math.cos(11 * a + 1.3)
+        return 1 + depth * ridge * (0.35 + 0.65 * back_of(a)) + hem
+    if z > HOOD_BASE:
+        q = smooth((z - HOOD_BASE) / 0.05) * smooth((1.05 - z) / 0.12)
+        crease = (0.5 + 0.5 * math.cos(7 * a + 1.6 + 5 * (z - HOOD_BASE))) ** 3 * 2 - 0.5
+        return 1 + 0.065 * q * crease * (0.3 + 0.7 * back_of(a))
+    return 1.0
+
+
+def figure_point(a, z, grow=0.0, folds=True):
+    cy, rx, ry, p = (f(z) for f in FIG)
+    k = robe_folds(a, z) if folds else 1.0
+    c, s = math.cos(a), math.sin(a)
+    x = (rx * k + grow) * math.copysign(abs(c) ** (2 / p), c)
+    y = (ry * k + grow) * math.copysign(abs(s) ** (2 / p), s)
+    return V((x, YP + cy + y, z))
+
+
+def capelet_hem(a):
+    return 0.47 - 0.085 * back_of(a) ** 1.5 + 0.012 * math.cos(6 * a)
+
+
+def capelet_point(a, v, inner=False):
+    """The shoulder cape: hugs the neck at v = 0 and flares into deep folds at its hem, v = 1."""
+    z = 0.7 + (capelet_hem(a) - 0.7) * v
+    phase = 8 * a + 0.4 + 0.25 * math.sin(2 * a)
+    fold = (0.004 + 0.03 * v**1.3) * ((0.5 + 0.5 * math.cos(phase)) ** 2.2 * 2 - 0.55)
+    grow = 0.03 * v**0.8 + fold - (0.008 if inner else 0.0) - 0.004
+    return figure_point(a, z, grow, folds=False)
 
 
 def build_pilgrim():
-    rows = [
-        # z, centre y, rx, ry, fold, squareness
-        (0.04, 0.00, 0.31, 0.33, 0.06, 2.0),
-        (0.22, 0.00, 0.30, 0.30, 0.05, 2.1),
-        (0.40, -0.02, 0.265, 0.22, 0.032, 2.3),
-        (0.54, -0.03, 0.235, 0.165, 0.016, 2.7),
-        (0.62, -0.03, 0.215, 0.14, 0.006, 3.2),
-        (0.68, -0.03, 0.17, 0.125, 0.0, 2.6),
-        (0.73, -0.025, 0.128, 0.122, 0.0, 2.1),
-        (0.80, -0.02, 0.132, 0.142, 0.0, 2.0),
-        (0.89, -0.025, 0.13, 0.148, 0.0, 2.0),
-        (0.96, -0.035, 0.115, 0.135, 0.0, 2.0),
-        (1.01, -0.05, 0.088, 0.105, 0.0, 2.0),
-        (1.045, -0.065, 0.05, 0.062, 0.0, 2.0),
-        (1.058, -0.075, 0.008, 0.01, 0.0, 2.0),
-    ]
-    n = 40
-    sections = []
-    for z, cy, rx, ry, fold, p in rows:
-        ring = []
-        for i in range(n):
-            a = math.tau * i / n
-            c, s = math.cos(a), math.sin(a)
-            k = 1 + fold * math.cos(9 * a + 0.6) * (0.6 + 0.4 * abs(s))
-            x = rx * k * math.copysign(abs(c) ** (2 / p), c)
-            y = ry * k * math.copysign(abs(s) ** (2 / p), s)
-            ring.append(V((x, YP + cy + y, z)))
-        sections.append(ring)
-    body = cw.loft(sections, "cloth", name="cloak")
-    tail_path = spline([(0, YP - 0.11, 1.015), (0, YP - 0.19, 0.975), (0, YP - 0.215, 0.88), (0, YP - 0.2, 0.76), (0, YP - 0.185, 0.66)], 18)
-    tail = cw.sweep(cw.circle(1.0, 10, 0.45), tail_path, "cloth", up=(1, 0, 0), scale=lambda t: (0.055 * (1 - 0.75 * t), 0.055 * (1 - 0.6 * t)), name="liripipe")
-    face = ellipsoid((0.078, 0.06, 0.09), "basalt", at=(0, YP + 0.078, 0.875), segments=16, rings=8)
-    rim_pts = [V((0.088 * math.cos(a), YP + 0.118 - 0.035 * math.sin(a) ** 2, 0.876 + 0.104 * math.sin(a))) for a in (math.tau * i / 36 for i in range(36))]
+    n = 54
+    angles = [math.tau * i / n for i in range(n)]
+    heights = [0.04, 0.06, 0.09, 0.13, 0.18, 0.25, 0.32, 0.40, 0.47, 0.54, 0.59, 0.63, 0.68, 0.73, 0.78, 0.84, 0.89, 0.93, 0.97, 1.01, 1.04, 1.062]
+    body = cw.loft([[figure_point(a, z) for a in angles] for z in heights], "cloth", name="robe")
+    rows = [[capelet_point(a, v / 5) for a in angles] for v in range(6)]
+    rows += [[capelet_point(a, v / 5, inner=True) for a in angles] for v in range(5, -1, -1)]
+    capelet = cw.loft(rows, "cloth", cap=False, name="capelet")
+    piping = cw.sweep(cw.circle(0.009, 5), [capelet_point(a, 1.0) for a in angles[::2]], "brass", closed_path=True, name="piping")
+    tail_path = spline([(0, YP - 0.12, 1.02), (0, YP - 0.2, 0.98), (0, YP - 0.226, 0.88), (0, YP - 0.214, 0.78), (0, YP - 0.2, 0.69)], 18)
+    tail = cw.sweep(cw.circle(1.0, 10, 0.45), tail_path, "cloth", up=(1, 0, 0), scale=lambda t: (0.058 * (1 - 0.7 * t), 0.05 * (1 - 0.55 * t)), name="liripipe")
+    tassel = ellipsoid((0.022, 0.022, 0.04), "brass", at=(0, YP - 0.2, 0.675), segments=10, rings=6)
+    face = ellipsoid((0.08, 0.06, 0.092), "basalt", at=(0, YP + 0.08, 0.875), segments=16, rings=8)
+    rim_pts = [V((0.09 * math.cos(a), YP + 0.122 - 0.035 * math.sin(a) ** 2, 0.876 + 0.106 * math.sin(a))) for a in (math.tau * i / 36 for i in range(36))]
     rim = cw.sweep(cw.circle(0.014, 6), rim_pts, "brass", up=(0, 1, 0), closed_path=True, name="hood_rim")
-    collar = cw.ring(0.13, cw.circle(0.016, 6), "brass", 36, name="collar")
-    cw.place(collar, at=(0, YP - 0.025, 0.73), scale=(1, 0.95, 1))
-    hem = cw.ring(0.2, cw.circle(0.012, 6), "brass", 40, name="mantle_band")
-    cw.place(hem, at=(0, YP - 0.03, 0.62), scale=(1.08, 0.72, 1))
-    parts = [body, tail, face, rim, collar, hem]
+    neck = [figure_point(a, 0.722 - 0.012 * back_of(a), 0.012) for a in angles]
+    roll = cw.sweep(cw.circle(0.034, 6, 0.8), neck[::2], "cloth", closed_path=True, name="cowl")
+    collar = cw.ring(0.128, cw.circle(0.012, 6), "brass", 36, name="collar")
+    cw.place(collar, at=(0, YP - 0.025, 0.752), scale=(1, 0.95, 1))
+    parts = [body, capelet, piping, tail, tassel, face, rim, roll, collar]
+    parts += build_satchel()
     for side in (1, -1):
-        arm = spline([(side * 0.19, YP - 0.01, 0.6), (side * 0.235, YP + 0.12, 0.44), (side * 0.13, YP + 0.30, 0.45)], 12)
-        parts.append(tube(arm, lambda t: 0.055 + 0.03 * t**2, "cloth", 10, up=(0, 0, 1), name="sleeve"))
-    helm = spline([(-0.15, YP + 0.36, 0.43), (0, YP + 0.40, 0.46), (0.15, YP + 0.36, 0.43)], 10)
-    parts.append(tube(helm, 0.016, "brass", 8, name="helm"))
-    post = [V((0, YP + 0.40, 0.46)), V((0, YP + 0.48, 0.25)), V((0, YP + 0.50, 0.05))]
+        arm = spline([(side * 0.2, YP - 0.02, 0.61), (side * 0.262, YP + 0.07, 0.5), (side * 0.282, YP + 0.16, 0.44)], 12)
+        parts.append(tube(arm, lambda t: 0.052 + 0.022 * t**1.5, "cloth", 10, name="sleeve"))
+        cuff = cw.ring(0.07, cw.circle(0.008, 5), "brass", 16, name="cuff")
+        orient(cuff, (side * 0.282, YP + 0.163, 0.438), (side * 0.15, 1, -0.45))
+        parts.append(cuff)
+        parts.append(ellipsoid((0.036, 0.05, 0.034), "alabaster_dark", at=(side * 0.29, YP + 0.205, 0.43), segments=10, rings=6))
+    yoke = spline([(-0.31, YP + 0.2, 0.425), (-0.2, YP + 0.33, 0.445), (0, YP + 0.39, 0.46), (0.2, YP + 0.33, 0.445), (0.31, YP + 0.2, 0.425)], 18)
+    parts.append(tube(yoke, 0.014, "brass", 8, name="yoke"))
+    for side in (1, -1):
+        parts.append(ellipsoid((0.02, 0.02, 0.02), "bronze", at=(side * 0.318, YP + 0.188, 0.424), segments=8, rings=5))
+    post = [V((0, YP + 0.39, 0.46)), V((0, YP + 0.47, 0.26)), V((0, YP + 0.5, 0.05))]
     parts.append(tube(post, 0.02, "bronze", 8, up=(1, 0, 0), name="helm_post"))
     return parts
+
+
+def surface_frame(a, z, lift):
+    """A point standing `lift` off the robe or capelet at (a, z), with its outward normal and tangent."""
+    over = smooth((z - capelet_hem(a) + 0.03) / 0.05)
+    p = figure_point(a, z, lift + over * 0.036, folds=False)
+    e = 1e-3
+    da = figure_point(a + e, z, lift + over * 0.036, folds=False) - figure_point(a - e, z, lift + over * 0.036, folds=False)
+    dz = figure_point(a, z + e, lift, folds=False) - figure_point(a, z - e, lift, folds=False)
+    return p, da.cross(dz).normalized(), da.normalized()
+
+
+def build_satchel():
+    """A shoulder strap from the right shoulder across the back to a satchel on the left hip."""
+    pts, nrm = [], []
+    for i in range(22):
+        t = i / 21
+        a = -0.06 * PI - 0.8 * PI * t
+        z = 0.705 - 0.43 * t + 0.05 * math.sin(PI * t)
+        p, n, _ = surface_frame(a, z, 0.016)
+        pts.append(p)
+        nrm.append(n)
+    strap = strip(pts, nrm, ribbon_section(0.05, 0.014, 0.3), "lacquer", "strap")
+    p, n, tangent = surface_frame(-0.84 * PI, 0.25, 0.05)
+    if n.cross(tangent).z < 0:
+        tangent = -tangent
+    frame = Matrix((tangent, n.cross(tangent), n)).transposed().to_4x4()
+    bag = cw.box((0.22, 0.17, 0.075), "lacquer", bevel_width=0.022, segments=2)
+    flap = cw.box((0.232, 0.1, 0.016), "lacquer", at=(0, 0.045, 0.043), bevel_width=0.006, segments=1)
+    clasp = cw.box((0.034, 0.042, 0.016), "brass", at=(0, 0.0, 0.05), bevel_width=0.005, segments=1)
+    for obj in (bag, flap, clasp):
+        obj.data.transform(Matrix.Translation(p) @ frame)
+    ring_at, ring_n, _ = surface_frame(-0.45 * PI, 0.53, 0.032)
+    buckle = orient(cw.ring(0.028, cw.circle(0.007, 5), "brass", 14, name="buckle"), ring_at, ring_n)
+    return [strap, bag, flap, clasp, buckle]
 
 
 # ---------------------------------------------------------------- crook and lantern
@@ -491,9 +574,7 @@ def build_dressing():
     sz = ZC(0.0)
     collar = cw.lathe([(0.0, 0.03), (0.1, 0.03), (0.11, 0.0), (0.095, -0.05), (0.06, -0.08), (0.0, -0.08)], "bronze", 20, name="stern_collar")
     cw.place(collar, at=(0, Y0 + 0.03, sz), rot=(90, 0, 0))
-    gem = cw.crystal(0.055, 0.24, sides=6, waist=0.3, jitter=0.0, name="stern_gem")
-    cw.place(gem, at=(0, Y0 - 0.03, sz), rot=(90, 0, 0))
-    parts += [collar, gem]
+    parts.append(collar)
     nose = Y0 + LENGTH
     needle = cw.lathe([(0.0, -0.06), (0.035, -0.06), (0.04, 0.0), (0.026, 0.05), (0.012, 0.2), (0.0, 0.34)], "brass", 12, name="needle")
     cw.place(needle, at=(0, nose - 0.04, ZC(1.0)), rot=(-90, 0, 0))
@@ -501,120 +582,305 @@ def build_dressing():
     return parts
 
 
+# ---------------------------------------------------------------- stern and belongings
+
+RING_AT = V((0, -3.86, 0.80))
+
+
+def build_stern():
+    """A swan-neck stern post carrying a brass rosette with the keel crystal at its heart."""
+    base = V((0, -3.2, deck_z(0, -3.2) - 0.02))
+    neck = spline([base, (0, -3.5, ZC(to_u(-3.5)) + 0.09), (0, -3.74, 0.5), (0, -3.86, 0.6), RING_AT - V((0, 0, 0.13))], 24)
+    parts = [tube(neck, lambda t: 0.05 - 0.022 * t, "ceramic", 10, up=(1, 0, 0), name="stern_post")]
+    for t in (0.42, 0.97):
+        i = int(t * (len(neck) - 1))
+        parts.append(tube(neck[i - 1 : i + 2], 0.05 - 0.022 * t + 0.012, "brass", 12, up=(1, 0, 0), name="stern_collar"))
+    rosette = cw.ring(0.125, cw.circle(0.016, 6), "brass", 32, name="rosette")
+    inner = cw.ring(0.082, cw.circle(0.008, 5), "bronze", 28, name="rosette_inner")
+    for ring in (rosette, inner):
+        cw.place(ring, at=RING_AT, rot=(90, 0, 0))
+    parts += [rosette, inner]
+    for k in range(8):
+        a = math.tau * (k + 0.5) / 8
+        d = V((math.cos(a), 0, math.sin(a)))
+        parts.append(tube([RING_AT + d * 0.05, RING_AT + d * 0.118], 0.006, "brass", 5, up=(0, 1, 0), name="spoke"))
+    gem = cw.crystal(0.05, 0.13, sides=6, waist=0.5, jitter=0.0, name="stern_gem")
+    cw.place(gem, at=RING_AT + V((0, 0.065, 0)), rot=(90, 0, 0))
+    parts.append(gem)
+    for k in range(4):
+        a = math.tau * k / 4 + PI / 4
+        parts.append(stud(RING_AT + V((math.cos(a) * 0.125, -0.012, math.sin(a) * 0.125)), (0, -1, 0), 0.012))
+    drop = cw.lathe([(0.0, 0.0), (0.016, -0.01), (0.02, -0.035), (0.01, -0.06), (0.0, -0.075)], "brass", 10, name="drop")
+    cw.place(drop, at=RING_AT - V((0, 0, 0.142)))
+    parts.append(drop)
+    return parts
+
+
+def build_seams():
+    """Thin bronze seams between the ceramic deck plates aft of the cockpit."""
+    parts = []
+    for y in (-1.95, -2.28, -2.6, -2.9):
+        u = to_u(y)
+        x0 = 0.125 * math.sin(PI * ((y + 3.18) / 1.68) ** 0.8) ** 0.6 + 0.03
+        x1 = 0.93 * W(u)
+        for side in (1, -1):
+            pts = [V((side * (x0 + (x1 - x0) * i / 7), y, deck_z(x0 + (x1 - x0) * i / 7, y) + 0.002)) for i in range(8)]
+            parts.append(tube(pts, 0.007, "bronze", 5, up=(0, 1, 0), name="seam"))
+    return parts
+
+
+def build_belongings():
+    """A traveller's things lashed to the aft deck: a bedroll, a flask, a coil of cord."""
+    parts = []
+    y = -1.66
+    z = deck_z(0, y) + 0.085
+    roll = cw.lathe([(0, -0.29), (0.07, -0.3), (0.088, -0.285), (0.092, -0.25), (0.092, 0.25), (0.088, 0.285), (0.07, 0.3), (0, 0.29)], "alabaster_dark", 16, name="bedroll")
+    cw.place(roll, at=(0, y, z), rot=(0, 90, 0))
+    parts.append(roll)
+    for k in range(3):
+        r = 0.025 + 0.022 * k
+        spiral = cw.ring(r, cw.circle(0.0045, 4), "alabaster", 12, name="roll_end")
+        for side in (1, -1):
+            parts.append(cw.place(cw.copy(spiral), at=(side * (0.297 - 0.004 * k), y, z), rot=(0, 90, 0)))
+        cw.delete(spiral)
+    for x in (-0.17, 0.17):
+        band = cw.ring(0.095, cw.circle(0.011, 5), "lacquer", 18, name="tie")
+        cw.place(band, at=(x, y, z), rot=(0, 90, 0))
+        parts.append(band)
+        cord = spline([(x, y, z - 0.07), (x * 1.3, y - 0.12, deck_z(x * 1.3, y - 0.12) + 0.02), (x * 1.6, y - 0.2, deck_z(x * 1.6, y - 0.2) + 0.008)], 8)
+        parts.append(tube(cord, 0.006, "lacquer", 5, name="cord"))
+        parts.append(stud((x * 1.6, y - 0.2, deck_z(x * 1.6, y - 0.2) + 0.006), deck_normal(x * 1.6, y - 0.2), 0.016, "brass"))
+    fy = -2.12
+    fx = 0.31
+    flask = cw.lathe([(0, 0), (0.05, 0.004), (0.068, 0.05), (0.062, 0.1), (0.032, 0.14), (0.022, 0.17), (0.026, 0.19), (0.016, 0.2), (0, 0.2)], "verdigris", 14, name="flask")
+    cw.place(flask, at=(fx, fy, deck_z(fx, fy) - 0.01), rot=(-8, 6, 0))
+    parts.append(flask)
+    coil_y, coil_x = -2.5, -0.3
+    pts = []
+    for i in range(48):
+        t = i / 47
+        a = t * 2.6 * math.tau
+        r = 0.075 + 0.008 * math.sin(3 * a)
+        pts.append(V((coil_x + r * math.cos(a), coil_y + r * math.sin(a) * 0.9, deck_z(coil_x, coil_y) + 0.01 + 0.012 * t)))
+    parts.append(tube(pts, 0.0085, "alabaster_dark", 5, name="coil"))
+    return parts
+
+
 # ---------------------------------------------------------------- wings
+#
+# Each wing is a cambered quilt of thin foil cells stitched by brass ribs and veins.
+# A piano hinge across the chord joins the inner wing to the tip: both leaves rise to
+# its barrel, so the open wing is one sweep and the tip folds flat over the inner.
 
 PIVOT = V((-0.70, 0.12, 0.50))
-S_BREAK_IN, S_BREAK_OUT, S_TIP = 2.56, 2.72, 5.3
-HINGE_H = 0.075
-LE = pchip([(0, 0.62), (0.8, 0.76), (1.8, 0.84), (2.6, 0.83), (3.4, 0.74), (4.2, 0.56), (4.8, 0.32), (5.15, 0.08), (5.3, -0.06)])
-TE = pchip([(0, 0.0), (1.2, -0.03), (2.6, -0.05), (3.6, -0.06), (4.4, -0.07), (5.0, -0.08), (5.3, -0.06)])
+S_HINGE, S_TIP = 2.64, 5.28
+HINGE_H, BARREL = 0.08, 0.026
+LEAF_H = HINGE_H - BARREL
+LE = pchip([(0, 0.62), (0.8, 0.76), (1.8, 0.84), (2.6, 0.84), (3.4, 0.76), (4.1, 0.6), (4.7, 0.36), (5.1, 0.13), (5.3, -0.02)])
+TE = pchip([(0, 0.0), (1.2, -0.03), (2.6, -0.05), (3.6, -0.06), (4.4, -0.07), (5.3, -0.06)])
+INNER_RIBS = [(0.0, 0.0), (0.38, 0.44), (0.76, 0.86), (1.14, 1.28), (1.52, 1.68), (1.9, 2.06), (2.27, 2.38), (S_HINGE - BARREL, S_HINGE - BARREL)]
+TIP_RIBS = [(S_HINGE + BARREL, S_HINGE + BARREL), (3.0, 3.1), (3.36, 3.5), (3.72, 3.9), (4.08, 4.28), (4.46, 4.64), (4.84, 5.0), (S_TIP, S_TIP)]
+CELL_SPLITS = (0.0, 0.34, 0.67, 1.0)
 
 
 def wpt(s, c, z=0.0):
     return V((PIVOT.x - s, PIVOT.y + c, PIVOT.z + z))
 
 
-def build_panel(s0, s1, t0, t1, na=7, nb=7, scallop=0.12, billow=0.016, thick=0.006):
-    """Membrane between two ribs: spar edge from s0 to s1, trailing edge from t0 to t1."""
-    top, bot = [], []
-    for ia in range(na + 1):
-        a = ia / na
-        for ib in range(nb + 1):
-            b = ib / nb
-            sl = s0 + (s1 - s0) * b
-            st = t0 + (t1 - t0) * b
-            le = V((sl, LE(sl)))
-            te = V((st, TE(st) + scallop * math.sin(PI * b)))
-            p = le.lerp(te, a)
-            z = billow * math.sin(PI * b) * math.sin(PI * min(a / 0.95, 1))
-            top.append(wpt(p.x, p.y, z + thick))
-            bot.append(wpt(p.x, p.y, z - thick))
-    cols = nb + 1
-    faces = cw.grid_faces(na + 1, cols)
+def lift(s):
+    """Both leaves rise to meet the underside of the hinge barrel, so folded they lie a barrel apart."""
+    return LEAF_H * smooth(1 - abs(s - S_HINGE) / 0.3)
+
+
+def upsweep(s):
+    return 0.06 * smooth((s - 3.5) / 1.8) ** 2
+
+
+def camber(s, a):
+    fade = (1 - lift(s) / LEAF_H) ** 1.5
+    depth = (0.075 - 0.04 * min(s / S_TIP, 1.0)) * fade
+    q = min(max(a, 0.0), 1.0) ** 0.7
+    return depth * 4 * q * (1 - q)
+
+
+def surface(s, c, a, z=0.0):
+    """A point on the wing's mid-surface: `a` runs 0 at the leading edge to 1 at the trailing edge."""
+    return wpt(s, c, lift(s) + upsweep(s) + camber(s, a) + z)
+
+
+def along_rib(rib, a):
+    s_le, s_te = rib
+    return s_le + (s_te - s_le) * a, LE(s_le) * (1 - a) + TE(s_te) * a
+
+
+def slab(grid, rows, cols, thick, mat, name):
+    """A thin closed sheet from a rows x cols grid of mid-surface points."""
+    up = V((0, 0, thick / 2))
+    top, bot = [p + up for p in grid], [p - up for p in grid]
+    faces = cw.grid_faces(rows, cols)
     off = len(top)
     faces += [tuple(off + i for i in reversed(f)) for f in faces]
-    ring = list(range(cols)) + [ia * cols + nb for ia in range(1, na + 1)]
-    ring += [na * cols + ib for ib in range(nb - 1, -1, -1)] + [ia * cols for ia in range(na - 1, 0, -1)]
+    ring = list(range(cols)) + [r * cols + cols - 1 for r in range(1, rows)]
+    ring += [(rows - 1) * cols + c for c in range(cols - 2, -1, -1)] + [r * cols for r in range(rows - 2, 0, -1)]
     for i in range(len(ring)):
         a, b = ring[i], ring[(i + 1) % len(ring)]
         faces.append((a, b, off + b, off + a))
-    obj = cw.mesh(top + bot, faces, "foil", "membrane")
-    cw.weld(obj, 1e-5)
+    obj = cw.mesh(top + bot, faces, "foil", name)
+    cw.weld(obj, 1e-6)
     return obj
 
 
-def rib(s_le, s_te, radius=0.018, extra=0.07, sides=6, mat="brass"):
-    a = wpt(s_le, LE(s_le))
-    b = wpt(s_te, TE(s_te))
-    end = b + (b - a).normalized() * extra
-    mid = a.lerp(b, 0.5) + V((0, 0, 0.01))
-    return tube(spline([a, mid, end], 12), lambda t: radius * (1 - 0.6 * t**1.5), mat, sides, name="rib")
+def foil_cell(r0, r1, a0, a1, scallop, na=3, nb=3):
+    grid = []
+    for ia in range(na + 1):
+        q = ia / na
+        a = a0 + (a1 - a0) * q
+        for ib in range(nb + 1):
+            b = ib / nb
+            s0, c0 = along_rib(r0, a)
+            s1, c1 = along_rib(r1, a)
+            s, c = s0 + (s1 - s0) * b, c0 + (c1 - c0) * b
+            if a1 >= 1.0:
+                c += scallop * math.sin(PI * b) * q**2
+            puff = 0.006 * math.sin(PI * q) * math.sin(PI * b) + 0.008 * math.sin(PI * b) * math.sin(PI * a)
+            grid.append(surface(s, c, a, puff))
+    return slab(grid, na + 1, nb + 1, 0.007, "foil", "cell")
 
 
-def spar(s0, s1, r0, r1, count=32):
-    pts = [wpt(s, LE(s)) for s in (s0 + (s1 - s0) * i / (count - 1) for i in range(count))]
+def vein(points, width, height, mat="brass"):
+    section = [(math.cos(math.tau * i / 6) * width, math.sin(math.tau * i / 6) * height) for i in range(6)]
+    return cw.sweep(section, points, mat, up=(0, 0, 1), name="vein")
+
+
+def rib_line(rib, extra, count=12):
+    pts = []
+    for i in range(count):
+        a = -0.02 + (1.0 + extra + 0.02) * i / (count - 1)
+        s, c = along_rib(rib, a)
+        pts.append(surface(s, c, min(a, 1.0)))
+    return pts
+
+
+def span_line(ribs, a, per_bay=4):
+    pts = []
+    for r0, r1 in zip(ribs, ribs[1:]):
+        for k in range(per_bay):
+            b = k / per_bay
+            s0, c0 = along_rib(r0, a)
+            s1, c1 = along_rib(r1, a)
+            pts.append(surface(s0 + (s1 - s0) * b, c0 + (c1 - c0) * b, a, 0.008 * math.sin(PI * b) * math.sin(PI * a)))
+    s, c = along_rib(ribs[-1], a)
+    pts.append(surface(s, c, a))
+    return pts
+
+
+def quilt(ribs, scallop):
+    """Cells, ribs and spanwise veins between consecutive ribs."""
+    parts = []
+    for r0, r1 in zip(ribs, ribs[1:]):
+        for a0, a1 in zip(CELL_SPLITS, CELL_SPLITS[1:]):
+            parts.append(foil_cell(r0, r1, a0, a1, scallop if r1[0] - r0[0] > 0.2 else 0.0))
+    for rib in ribs:
+        if rib[0] >= S_TIP:
+            continue
+        hinge_side = abs(rib[0] - S_HINGE) < 0.05
+        parts.append(vein(rib_line(rib, 0.0 if hinge_side else 0.06), 0.0085, 0.0065))
+    for a in CELL_SPLITS[1:-1]:
+        parts.append(vein(span_line(ribs, a), 0.0075, 0.005))
+    return parts
+
+
+def spar(s0, s1, r0, r1, count):
+    pts = [wpt(s, LE(s), lift(s) + upsweep(s)) for s in (s0 + (s1 - s0) * i / (count - 1) for i in range(count))]
     return tube(pts, lambda t: r0 + (r1 - r0) * t, "ceramic", 10, name="spar")
 
 
-def collar_at(s, r):
-    return tube([wpt(x, LE(x)) for x in (s - 0.03, s, s + 0.03)], r, "bronze", 12, name="spar_collar")
+def build_hinge():
+    """Piano hinge along the chord at S_HINGE. Knuckles alternate between the two halves."""
+    c0, c1 = TE(S_HINGE) - 0.04, LE(S_HINGE) + 0.01
+    inner = [tube([wpt(S_HINGE, c0, HINGE_H), wpt(S_HINGE, c1, HINGE_H)], 0.011, "brass", 8, up=(1, 0, 0), name="pin")]
+    tip = []
+    knuckles = 6
+    for k in range(knuckles):
+        a, b = c0 + (c1 - c0) * k / knuckles, c0 + (c1 - c0) * (k + 1) / knuckles
+        barrel = cw.lathe([(0, 0), (BARREL - 0.005, 0), (BARREL, 0.006), (BARREL, b - a - 0.016), (BARREL - 0.005, b - a - 0.01), (0, b - a - 0.01)], "bronze" if k % 2 else "brass", 10, name="knuckle")
+        cw.place(barrel, at=wpt(S_HINGE, a + 0.005, HINGE_H), rot=(-90, 0, 0))
+        (inner if k % 2 == 0 else tip).append(barrel)
+    inner.append(ellipsoid((0.05, 0.05, 0.05), "brass", at=wpt(S_HINGE, LE(S_HINGE) + 0.035, HINGE_H), segments=14, rings=8))
+    inner.append(ellipsoid((0.03, 0.03, 0.03), "brass", at=wpt(S_HINGE, c0 - 0.012, HINGE_H), segments=10, rings=6))
+    return inner, tip
+
+
+def covert(s_root, angle, length, half):
+    """A short rounded vane tucked under the trailing edge, splayed aft and outboard."""
+    heading = math.radians(angle)
+    axis, side = V((math.sin(heading), -math.cos(heading))), V((math.cos(heading), math.sin(heading)))
+    root = V((s_root, TE(s_root) + 0.1))
+    nu, nv = 8, 3
+    grid = []
+    for iu in range(nu + 1):
+        u = iu / nu
+        env = math.sqrt(max(0.0, 1 - u**3)) * (0.8 + 0.2 * math.sin(PI * min(u / 0.4, 1) * 0.5))
+        for iv in range(nv + 1):
+            w = half * env * (2 * iv / nv - 1)
+            p = root + axis * length * u + side * w
+            grid.append(surface(p.x, p.y, 1.0, -0.006 + 0.004 * (1 - (2 * iv / nv - 1) ** 2)))
+    return slab(grid, nu + 1, nv + 1, 0.005, "foil", "covert")
+
+
+COVERTS = [
+    # root span position, splay outboard of straight aft (deg), length, half width
+    (3.55, 16, 0.21, 0.066),
+    (3.85, 22, 0.22, 0.068),
+    (4.15, 28, 0.22, 0.068),
+    (4.43, 35, 0.21, 0.066),
+    (4.7, 43, 0.2, 0.062),
+    (4.95, 52, 0.18, 0.054),
+]
 
 
 def build_wing():
     """Left wing in the spread pose. Returns (inner parts, tip parts, tip pivot, tip socket point)."""
-    inner_ribs = [(0.04, 0.04), (0.66, 0.74), (1.30, 1.42), (1.94, 2.06), (S_BREAK_IN, S_BREAK_IN)]
-    tip_ribs = [(S_BREAK_OUT, S_BREAK_OUT), (3.32, 3.46), (3.9, 4.08), (4.44, 4.66)]
-    inner, tip = [], []
-    for ribs, out in ((inner_ribs, inner), (tip_ribs, tip)):
-        for i, (s, t) in enumerate(ribs):
-            out.append(rib(s, t, 0.022 if i == 0 else 0.018))
-        for (s0, t0), (s1, t1) in zip(ribs, ribs[1:]):
-            out.append(build_panel(s0, s1, t0, t1, scallop=0.09))
-            out.append(rib((s0 + s1) / 2, (t0 + t1) / 2 + 0.01, 0.008, -0.035, 5))
-    s_last, t_last = tip_ribs[-1]
-    tip.append(build_panel(s_last, 5.27, t_last, 5.27, na=7, nb=8, scallop=0.04))
-    tip.append(rib(4.84, 5.0, 0.008, -0.03, 6))
-    # spanwise vein at 55 % chord
-    for ribs, out, s_end in ((inner_ribs, inner, S_BREAK_IN), (tip_ribs, tip, 4.95)):
-        pts = []
-        for k in range(24):
-            s = ribs[0][0] + (s_end - ribs[0][0]) * k / 23
-            pts.append(wpt(s + 0.04 * s / 5.3, LE(s) * 0.45 + TE(s) * 0.55, 0.004))
-        out.append(tube(pts, 0.0075, "brass", 6, name="vein"))
-    inner.append(spar(-0.02, S_BREAK_IN + 0.02, 0.054, 0.038))
-    tip.append(spar(S_BREAK_OUT - 0.02, S_TIP, 0.036, 0.008, 40))
-    for s, _ in inner_ribs[1:]:
-        inner.append(collar_at(s, 0.054 - 0.016 * s / S_BREAK_IN + 0.011))
-    for s, _ in tip_ribs[:-1]:
-        tip.append(collar_at(s, 0.036 - 0.028 * (s - S_BREAK_OUT) / (S_TIP - S_BREAK_OUT) + 0.01))
-    for s, _ in inner_ribs[1:-1] + tip_ribs[1:]:
-        r = 0.052 if s < S_BREAK_IN else 0.032 - 0.02 * (s - S_BREAK_OUT) / 2.5
-        (inner if s < S_BREAK_IN else tip).append(stud(wpt(s, LE(s), r * 0.92), (0, 0, 1), 0.014))
-    # pterostigma: a luminous cell behind the spar near the tip
+    inner = quilt(INNER_RIBS, 0.075)
+    tip = quilt(TIP_RIBS, 0.0)
+    tip += [covert(*spec) for spec in COVERTS]
+    hinge_inner, hinge_tip = build_hinge()
+    inner += hinge_inner
+    tip += hinge_tip
+    inner.append(spar(-0.02, S_HINGE - 0.1, 0.052, 0.04, 30))
+    tip.append(spar(S_HINGE + 0.1, S_TIP + 0.02, 0.034, 0.007, 44))
+    for s, _ in INNER_RIBS[1:-1]:
+        inner.append(collar_at(s, 0.052 - 0.012 * s / S_HINGE + 0.006))
+    for s, _ in TIP_RIBS[1:-1]:
+        tip.append(collar_at(s, 0.034 - 0.027 * (s - S_HINGE) / (S_TIP - S_HINGE) + 0.005))
+    for s, _ in INNER_RIBS[1:-1] + TIP_RIBS[1:-1]:
+        r = 0.05 if s < S_HINGE else 0.032 - 0.02 * (s - S_HINGE) / 2.6
+        (inner if s < S_HINGE else tip).append(stud(wpt(s, LE(s), lift(s) + upsweep(s) + r * 0.9), (0, 0, 1), 0.013))
+    # pterostigma: a luminous lens in the last tip bay, behind the spar
     cells = []
     for i in range(11):
         q = i / 10
-        s = 4.06 + 0.6 * q
+        s = 3.76 + 0.3 * q
         env = math.sin(PI * q) ** 0.6
-        c = LE(s) - 0.03 - 0.085 * env
-        wd = 0.06 * env + 0.004
-        cells.append([wpt(s, c + wd, 0.0), wpt(s, c, 0.022 * env + 0.008), wpt(s, c - wd, 0.0), wpt(s, c, -0.022 * env - 0.008)])
+        c = LE(s) - 0.05 - 0.07 * env
+        wd = 0.05 * env + 0.004
+        a = (LE(s) - c) / max(LE(s) - TE(s), 0.1)
+        base = surface(s, c, a) - wpt(s, c)
+        cells.append([wpt(s, c + wd, base.z), wpt(s, c, base.z + 0.016 * env + 0.006), wpt(s, c - wd, base.z), wpt(s, c, base.z - 0.016 * env - 0.006)])
     tip.append(cw.loft(cells, "crystal", name="pterostigma"))
-    # root: knuckle at the hinge and a bronze root bar along the hull side
+    # root: knuckle on the pivot and a bronze root bar along the hull side
     inner.append(ellipsoid((0.085, 0.085, 0.085), "brass", at=PIVOT, segments=16, rings=8))
     inner.append(tube(spline([PIVOT, wpt(0.02, LE(0.02) * 0.5, 0.01), wpt(0.0, LE(0.0))], 10), 0.036, "bronze", 10, name="root_bar"))
     glow = cw.ring(0.086, cw.circle(0.013, 6), "glow", 24, name="knuckle_glow")
     cw.place(glow, at=PIVOT)
     inner.append(glow)
-    # break hinge: a pin along the chord, raised above the membrane, carried by both halves
-    s_h = (S_BREAK_IN + S_BREAK_OUT) / 2
-    pin = [wpt(s_h, TE(s_h) - 0.03, HINGE_H), wpt(s_h, LE(s_h) + 0.03, HINGE_H)]
-    inner.append(tube(pin, 0.015, "brass", 10, up=(1, 0, 0), name="pin"))
-    for c in (0.08, 0.4, 0.72):
-        inner.append(tube([wpt(S_BREAK_IN, c, 0.0), wpt(s_h - 0.015, c + 0.02, HINGE_H)], 0.011, "brass", 6, up=(0, 1, 0), name="strut"))
-        tip.append(tube([wpt(S_BREAK_OUT, c + 0.16, 0.0), wpt(s_h + 0.015, c + 0.16, HINGE_H)], 0.011, "brass", 6, up=(0, 1, 0), name="strut"))
-        tip.append(tube([wpt(s_h, c + 0.1, HINGE_H), wpt(s_h, c + 0.22, HINGE_H)], 0.022, "bronze", 10, up=(1, 0, 0), name="barrel"))
-    return inner, tip, wpt(s_h, TE(s_h) - 0.03, HINGE_H), wpt(5.29, -0.06)
+    tip_pivot = wpt(S_HINGE, TE(S_HINGE) - 0.03, HINGE_H)
+    return inner, tip, tip_pivot, wpt(S_TIP + 0.02, LE(S_TIP + 0.02), upsweep(S_TIP))
+
+
+def collar_at(s, r):
+    pts = [wpt(x, LE(x), lift(x) + upsweep(x)) for x in (s - 0.015, s, s + 0.015)]
+    return tube(pts, r, "bronze", 12, name="spar_collar")
 
 
 # ---------------------------------------------------------------- vanes
@@ -653,16 +919,36 @@ def build_vane():
 
 # ---------------------------------------------------------------- assemble
 
-WING_KEYS = [(0.0, (48, 0, 92)), (0.14, (55, 0, 84)), (0.36, (76, 1, 30)), (0.46, (74, 2, 10)), (0.58, (62, 3, 0)), (0.70, (40, 4, -2)), (0.82, (14, 5, -3)), (0.92, (0, 7, -3)), (1.0, (0, 6, -3))]
-TIP_KEYS = [(0.0, (0, 178, 0)), (0.3, (0, 175, 0)), (0.46, (0, 150, 0)), (0.58, (0, 100, 0)), (0.70, (0, 52, 2)), (0.82, (0, 16, 4)), (0.92, (0, 4, 6)), (1.0, (0, 9, 6))]
+# Folded, each wing lies back along the gunwale like a resting swan's: span aft and
+# converging on the stern, chord sloping gently outboard, tip folded over it. Open,
+# the wing keeps a few degrees of incidence so its upper face shows from behind.
+WING_KEYS = [(0.0, (-12, 4, 100)), (0.12, (-8, 4, 95)), (0.3, (16, 5, 62)), (0.45, (30, 5, 32)), (0.58, (28, 5, 9)), (0.7, (18, 5, 0)), (0.82, (9, 5, -3)), (0.92, (5, 7, -3)), (1.0, (5, 6, -3))]
+TIP_KEYS = [(0.0, (0, 178, 0)), (0.3, (0, 176, 0)), (0.46, (0, 150, 0)), (0.58, (0, 100, 0)), (0.7, (0, 52, 2)), (0.82, (0, 16, 4)), (0.92, (0, 4, 6)), (1.0, (0, 9, 6))]
 VANE_KEYS = [(0.0, -6), (0.55, -4), (0.85, 34), (1.0, 30)]
+
+
+def clean_foil(obj):
+    """Foil is translucent film: replace baked occlusion with a calm per-cell tone."""
+    import numpy as np
+
+    data = obj.data
+    foil = {i for i, m in enumerate(data.materials) if m.name.split(".")[0] == "foil"}
+    verts = {v for p in data.polygons if p.material_index in foil for v in p.vertices}
+    attr = data.color_attributes["shade"]
+    colour = np.empty(len(data.vertices) * 4, dtype=np.float32)
+    attr.data.foreach_get("color", colour)
+    colour = colour.reshape(-1, 4)
+    for v in verts:
+        colour[v, 0] = 0.74 + 0.26 * colour[v, 2]
+    attr.data.foreach_set("color", colour.ravel())
+    data.update()
 
 
 def main():
     cw.reset(seed=11)
     hull = build_hull()
     rim = build_cockpit(hull)
-    hull_parts = [hull] + rim + build_dressing() + build_crook()
+    hull_parts = [hull] + rim + build_dressing() + build_stern() + build_seams() + build_belongings() + build_crook()
     hull = cw.join(hull_parts, "hull")
 
     pilgrim = cw.join(build_pilgrim(), "pilgrim", origin=(0, YP, 0.04))
@@ -685,6 +971,8 @@ def main():
 
     meshes = [hull, pilgrim, lantern, wing_l, wing_r, wingtip_l, wingtip_r, vane_l, vane_r]
     cw.finish(meshes, max_edge=0.3, ao_distance=0.9, ao_samples=64)
+    for wing in (wing_l, wing_r, wingtip_l, wingtip_r):
+        clean_foil(wing)
 
     cw.socket("lantern", gem_centre, parent=lantern)
     cw.socket("scarf", (0, YP - 0.16, 0.74), parent=pilgrim)
