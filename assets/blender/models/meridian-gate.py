@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bpy  # noqa: E402
 import cwlib as cw  # noqa: E402
+import tidescript  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 PI = math.pi
@@ -554,13 +555,13 @@ def gem(radius, angle, face_z, sign, size=1.0):
     return [bezel, stone]
 
 
-def glyph_panel(rc, angle, face_z, sign, width, mat, inlay):
+def glyph_panel(rc, angle, face_z, sign, width, mat, inlay, rng):
+    """A panel let into the ring's face, inlaid with a word of the tide-readers' script read round the ring."""
     parts = [cw.box((width, 4.6, 0.5), mat, at=(0, 0, 0.1), bevel_width=0.1, segments=1, name="panel")]
-    for _ in range(random.randint(3, 5)):
-        horizontal = random.random() < 0.5
-        size = (random.uniform(0.5, width * 0.6), 0.28, 0.14) if horizontal else (0.28, random.uniform(0.6, 2.6), 0.14)
-        at = (random.uniform(-width / 2 + 0.7, width / 2 - 0.7), random.uniform(-1.6, 1.6), 0.4)
-        parts.append(cw.box(size, inlay, at=at, name="glyph"))
+    size = min(1.3, (width - 1.0) / 1.5)
+    for u, mark in tidescript.line(rng, 3.8, 1.35 * size):
+        verts, faces = cw.glyph(mark, (-0.25 * size, -u, 0.35), (0, -1, 0), (1, 0, 0), (0, 0, 1), size, proud=0.06, sink=0.05)
+        parts.append(cw.mesh(verts, faces, inlay, "glyph"))
     for p in parts:
         on_ring(p, angle, rc, face_z, sign)
     return parts
@@ -595,6 +596,7 @@ def build_ring(key):
         cw.place(line, at=(0, 0, sign * floor), scale=(1, 1, sign))
         parts.append(line)
     panel_w = w - 2 * LIP - 1.0
+    rng = random.Random(f"script-{key}")
     if key == "outer":
         for sign in (1, -1):
             roll = cw.ring(rc - a + 0.3, cw.circle(0.36, 5), accent, 112, name="roll")
@@ -608,7 +610,7 @@ def build_ring(key):
                 if k % 5 == 2:
                     parts += gem(rc, ang, sign * floor, sign, 1.25)
                 else:
-                    parts += glyph_panel(rc, ang, sign * floor, sign, panel_w, "alabaster_dark", "brass")
+                    parts += glyph_panel(rc, ang, sign * floor, sign, panel_w, "alabaster_dark", "brass", rng)
     elif key == "mid":
         for sign in (1, -1):
             for k in range(12):
@@ -616,7 +618,7 @@ def build_ring(key):
                 if k % 3 == 0:
                     parts += gem(rc, ang, sign * floor, sign, 1.1)
                 else:
-                    parts += glyph_panel(rc, ang, sign * floor, sign, panel_w, "verdigris", "brass")
+                    parts += glyph_panel(rc, ang, sign * floor, sign, panel_w, "verdigris", "brass", rng)
         for i in range(120):
             tooth = cw.box((0.9, 1.15, d * 0.46), "brass", at=(rc + a + RIM + 0.35, 0, 0), taper=0.7, name="tooth")
             cw.place(tooth, rot=(0, 0, i * 3.0))
@@ -629,7 +631,7 @@ def build_ring(key):
                 if k % 2 == 0:
                     parts += gem(rc, ang, sign * floor, sign, 1.0)
                 else:
-                    parts += glyph_panel(rc, ang, sign * floor, sign, panel_w, "alabaster_dark", "brass")
+                    parts += glyph_panel(rc, ang, sign * floor, sign, panel_w, "alabaster_dark", "brass", rng)
     return parts
 
 

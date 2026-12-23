@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bpy  # noqa: E402
 import cwlib as cw  # noqa: E402
+import tidescript  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 PI = math.pi
@@ -222,23 +223,11 @@ def build_balustrade(x):
     return [wall, cap, finial]
 
 
-def glyph(kind, at, normal, scale=1.0):
-    """A shallow relief sign of the resonance script, carved on a riser."""
-    pieces = []
-    if kind == 0:
-        pieces.append(cw.ring(0.2 * scale, [(-0.03, -0.02), (0.03, -0.02), (0.03, 0.02), (-0.03, 0.02)], "alabaster", 12, name="glyph"))
-        pieces.append(cw.box((0.05 * scale, 0.62 * scale, 0.04), "alabaster", name="glyph"))
-    elif kind == 1:
-        for r in (0.12, 0.24):
-            pieces.append(cw.ring(r * scale, [(-0.025, -0.02), (0.025, -0.02), (0.025, 0.02), (-0.025, 0.02)], "alabaster", 8, arc=(0.0, PI), name="glyph"))
-        pieces.append(cw.box((0.07 * scale, 0.07 * scale, 0.04), "alabaster", at=(0, -0.14 * scale, 0), name="glyph"))
-    else:
-        for dx, dy in ((-0.16, -0.1), (0.16, -0.1), (0, 0.16)):
-            pieces.append(cw.box((0.08 * scale, 0.08 * scale, 0.04), "alabaster", at=(dx * scale, dy * scale, 0), name="glyph"))
-        pieces.append(cw.box((0.5 * scale, 0.045 * scale, 0.04), "alabaster", at=(0, -0.26 * scale, 0), name="glyph"))
-    for piece in pieces:
-        orient(piece, at, normal)
-    return pieces
+def glyph(sign, at, normal, scale=1.0):
+    """A sign of the tide-readers' script inlaid on a riser, its waterline a little below `at`."""
+    size = 0.38 * scale
+    verts, faces = cw.glyph(sign, (0, -0.25 * size, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), size, proud=0.025, sink=0.02)
+    return [orient(cw.mesh(verts, faces, "alabaster", "glyph"), at, normal)]
 
 
 def build_glyphs():
@@ -257,7 +246,7 @@ def build_glyphs():
                 continue
             for j, u in enumerate(offsets):
                 at = out * (apothem + 0.005) + along * u + V((0, 0, z))
-                parts += glyph((k + j + tier) % 3, at, out, 0.9)
+                parts += glyph((k * 5 + j * 3 + tier * 7) % len(tidescript.SIGNS), at, out, 0.9)
     return parts
 
 
