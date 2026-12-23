@@ -200,6 +200,9 @@ const membraneFragment = (beyond: string, motion: boolean, rich: boolean) => /* 
     vec3 mirror = vec3(0.003, 0.008, 0.009) + caught * (0.06 + 0.94 * fres);
     mirror += vec3(1.0, 0.56, 0.24) * exp(-r * r * 3.5) * (0.03 + 0.12 * breath * breath) * (0.5 + 0.5 * uLit);
     mirror += mix(vec3(0.8, 0.9, 0.95), caught, 0.5) * line * 0.9;
+    // Asleep it lies in the same mist as its ring. Lit, the other world shines through some of it.
+    mirror = throughAir(mirror, cameraPosition, vWorld);
+    open = mix(open, throughAir(open, cameraPosition, vWorld), 0.4);
 
     vec3 tickLight = vec3(1.0, 0.58, 0.24) * mark * (mix(0.3, 0.55, step(0.001, uOpen)) + 2.5 * flash) * (1.0 - iris);
     vec3 irisLight = vec3(1.0, 0.72, 0.36) * irisLine * (0.6 + 0.8 * fray) * 1.3;

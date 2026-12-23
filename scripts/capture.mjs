@@ -30,7 +30,7 @@ const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, has
 
 /** Each shot starts from a save and is flown to with real keys wherever motion matters. */
 const SHOTS = {
-  '01-title-live': { at: null, play: (page) => page.waitForTimeout(3500) },
+  '01-title-live': { at: null, play: (page) => page.waitForTimeout(9000) },
   '02-water-skim-wake': {
     awake: [true, true, false],
     at: { x: 60, z: 420, yaw: 0.35 },
