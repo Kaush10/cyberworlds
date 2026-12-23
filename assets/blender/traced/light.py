@@ -5,8 +5,9 @@ import math
 import bpy
 from mathutils import Vector
 
-# Towards the sun, Blender axes. The engine reads the same vector from markers.json.
-SUN = Vector((-0.90, -0.38, 0.14)).normalized()
+# Towards the sun, Blender axes (x east, y north, z up): low in the south-west, 7 degrees up, behind the lens
+# for anyone on the north side. The engine holds the same vector in materials.ts.
+SUN = Vector((-0.7018, -0.7018, 0.1219)).normalized()
 SUN_COLOR = (1.0, 0.86, 0.70)
 SUN_STRENGTH = 5.0
 

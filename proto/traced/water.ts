@@ -18,10 +18,17 @@ export interface Caster {
 }
 
 /**
- * The sea: dark slate-green, calm, an honest mirror. The ring's shadow on it is traced analytically per pixel
- * (band, piers, plinth, the lens as a faint dimming), so it is exact and never shimmers at any distance.
+ * The sea: calm, an honest mirror. Inside the basin it is 1,100 m deep and black; outside, 2 to 6 m of clear water
+ * over pale stone, with the seabed's ribs every 140 m showing through. The ring's shadow on it is traced
+ * analytically per pixel (the tilted rim, the feet, the lens as a faint dimming), so it is exact and never shimmers.
  */
-export function createWater(width: number, height: number, ring: { cy: number; r0: number; r1: number; half: number }, boxes: Caster[]): { mesh: Mesh; material: ShaderMaterial } {
+export function createWater(
+  width: number,
+  height: number,
+  ring: { cy: number; r0: number; r1: number; half: number; tilt: number },
+  basin: { x: number; y: number },
+  boxes: Caster[],
+): { mesh: Mesh; material: ShaderMaterial } {
   const target = new WebGLRenderTarget(width, height, { type: HalfFloatType, samples: 4 });
   const textureMatrix = new Matrix4();
   const material = new ShaderMaterial({
@@ -35,6 +42,8 @@ export function createWater(width: number, height: number, ring: { cy: number; r
         uCraft: { value: new Vector3() },
         uRing: { value: new Vector3(ring.cy, ring.r0, ring.r1) },
         uHalf: { value: ring.half },
+        uTilt: { value: ring.tilt },
+        uBasin: { value: new Vector3(basin.x - basin.y, basin.y, 0) },
         uBoxMin: { value: boxes.map((b) => b.min) },
         uBoxMax: { value: boxes.map((b) => b.max) },
       },
@@ -58,6 +67,8 @@ export function createWater(width: number, height: number, ring: { cy: number; r
         uniform vec3 uCraft;
         uniform vec3 uRing;
         uniform float uHalf;
+        uniform float uTilt;
+        uniform vec3 uBasin;
         #if NBOX > 0
         uniform vec3 uBoxMin[NBOX];
         uniform vec3 uBoxMax[NBOX];
@@ -84,9 +95,15 @@ export function createWater(width: number, height: number, ring: { cy: number; r
           float tn = max(max(lo.x, lo.y), lo.z), tf = min(min(hi.x, hi.y), hi.z);
           return (tf > max(tn, 0.0)) ? 0.0 : 1.0;
         }
+        // into the ring's own frame: undo the tilt about the axle (x) at sea level
+        vec3 untilt(vec3 p) {
+          float c = cos(uTilt), s = sin(uTilt);
+          return vec3(p.x, c * p.y + s * p.z, -s * p.y + c * p.z);
+        }
         float sunlight(vec3 p) {
           vec3 L = uSunDir;
-          float s = min(bandHit(p, L, -uHalf), bandHit(p, L, uHalf));
+          vec3 pr = untilt(p), Lr = untilt(L);
+          float s = min(bandHit(pr, Lr, -uHalf), bandHit(pr, Lr, uHalf));
           #if NBOX > 0
           for (int i = 0; i < NBOX; i++) s = min(s, boxHit(p, L, uBoxMin[i], uBoxMax[i]));
           #endif
@@ -126,7 +143,17 @@ export function createWater(width: number, height: number, ring: { cy: number; r
           float cosv = max(dot(n, v), 0.0);
           float F = clamp((0.02 + 0.98 * pow(1.0 - cosv, 5.0)) * 1.6 + 0.12, 0.0, 1.0);
           float sun = sunlight(vWorld);
-          vec3 body = vec3(0.010, 0.022, 0.020) + vec3(0.03, 0.06, 0.05) * sun * max(uSunDir.y, 0.0) * 2.0;
+          // what lies under the surface: black depth in the basin, pale stone and its ribs under the shallows
+          vec2 bq = vec2(max(abs(vWorld.x) - uBasin.x, 0.0), vWorld.z);
+          float bd = length(bq) - uBasin.y;
+          float depth = 4.0 + 2.0 * (noise(vWorld.xz * 0.004) - 0.5) * 2.0;
+          vec2 rib = abs(fract(vWorld.xz / 140.0 + 0.5) - 0.5) * 140.0;
+          float ribs = 1.0 - smoothstep(2.5, 3.5 + fwidth(rib.x) * 1.5, min(rib.x, rib.y));
+          vec3 stone = vec3(0.46, 0.45, 0.40) * (0.85 + 0.3 * noise(vWorld.xz * 0.05)) * (1.0 + 0.35 * ribs);
+          vec3 light = vec3(1.0, 0.86, 0.7) * 1.59 * max(uSunDir.y, 0.0) * sun + vec3(0.10, 0.14, 0.2);
+          vec3 shallow = stone * light * exp(-depth * vec3(0.32, 0.12, 0.16) * 1.6);
+          vec3 deep = vec3(0.004, 0.007, 0.008) + vec3(0.01, 0.02, 0.018) * sun * max(uSunDir.y, 0.0);
+          vec3 body = mix(deep, shallow, smoothstep(0.0, 24.0, bd));
           vec3 col = mix(body * uExposure, refl, F);
           vec3 r = reflect(-v, n);
           float glint = pow(max(dot(r, uSunDir), 0.0), 1200.0) * 40.0 + pow(max(dot(r, uSunDir), 0.0), 90.0) * 0.4;

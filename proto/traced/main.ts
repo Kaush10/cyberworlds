@@ -2,21 +2,25 @@ import {
   ACESFilmicToneMapping,
   AdditiveBlending,
   BackSide,
+  BoxGeometry,
   BufferGeometry,
   CircleGeometry,
+  ClampToEdgeWrapping,
+  CylinderGeometry,
   DoubleSide,
   Float32BufferAttribute,
   Group,
   HalfFloatType,
   InstancedBufferAttribute,
-  InstancedBufferGeometry,
   InstancedMesh,
+  LinearMipmapLinearFilter,
   type Material,
   Matrix4,
   Mesh,
   PerspectiveCamera,
   PlaneGeometry,
   Points,
+  Quaternion,
   Scene,
   ShaderMaterial,
   SphereGeometry,
@@ -27,8 +31,6 @@ import {
   Vector3,
   WebGLRenderer,
   WebGLRenderTarget,
-  ClampToEdgeWrapping,
-  LinearMipmapLinearFilter,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -39,17 +41,20 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { AIR, bakedMaterial, liveMaterial, NOISE, shared } from './materials';
 import { type Caster, createWater } from './water';
 
+/** What ring.py writes: the plan's numbers, the module copies and their atlas tiles, marks on the feet. */
 interface RingInfo {
   R: number;
+  rIn: number;
+  half: number;
   cz: number;
   step: number;
+  tilt: number;
   grid: number;
   inset: number;
   instances: { i: number; a: number; tile: [number, number] }[];
-  lampsPerModule: number;
-  lampR: number;
-  litArc: [number, number];
-  markers: { foot?: number[][]; lamp?: number[][] };
+  foot: { x: number; w: number; d: number; h: number };
+  basin: { x: number; y: number };
+  markers: { foot?: number[][]; lamp?: number[][]; ledge?: number[][] };
 }
 
 const BASE = `${import.meta.env.BASE_URL}traced/`;
@@ -61,7 +66,7 @@ renderer.outputColorSpace = SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 
 const scene = new Scene();
-const camera = new PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.5, 40000);
+const camera = new PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.5, 60000);
 
 const loadTex = (name: string): Promise<Texture> =>
   new TextureLoader().loadAsync(BASE + name).then((t) => {
@@ -73,7 +78,12 @@ const loadTex = (name: string): Promise<Texture> =>
     return t;
   });
 
-/** Clear air, a low hard sun in the west, deep slate overhead. */
+const rand = (seed: number) => {
+  let s = seed;
+  return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+};
+
+/** Clear air, a low hard sun in the south-west, deep slate overhead. */
 function sky(): Mesh {
   const m = new ShaderMaterial({
     side: BackSide,
@@ -94,8 +104,8 @@ function sky(): Mesh {
         vec3 d = normalize(vDir);
         float h = max(d.y, 0.0);
         float s = max(dot(d, uSunDir), 0.0);
-        vec3 zen = vec3(0.025, 0.05, 0.11);
-        vec3 hor = vec3(0.30, 0.36, 0.44) * 0.85;
+        vec3 zen = vec3(0.02, 0.04, 0.09);
+        vec3 hor = vec3(0.30, 0.36, 0.44) * 0.62;
         vec3 col = mix(hor, zen, pow(h, 0.45));
         col += vec3(0.95, 0.62, 0.35) * pow(s, 5.0) * 0.5 * exp(-h * 5.0);
         col += vec3(1.0, 0.8, 0.6) * pow(s, 60.0) * 0.6;
@@ -107,205 +117,304 @@ function sky(): Mesh {
       }
     `,
   });
-  const mesh = new Mesh(new SphereGeometry(30000, 48, 24), m);
+  const mesh = new Mesh(new SphereGeometry(50000, 48, 24), m);
   mesh.frustumCulled = false;
   mesh.renderOrder = -10;
   return mesh;
 }
 
 /**
- * The lens: thin glass sheets in a cradle grid, some fallen. Through it the far sky stands enormously enlarged: a field
- * of stars by daylight, with regions already dark. The stars sit at infinity, so they shift as a telescope's do.
+ * Glass of the lens: a blade 28 m deep in a 1.6 m black frame, 31.2 m in all. Through it the far sky stands enlarged: a black disc with a few
+ * stars left at its edge. Each blade sits at its own wrong angle, so its strip of the field is shifted and the strips
+ * do not join; each throws the low sun its own way. Per instance: (angle, seed, length).
  */
-function lens(R: number, cy: number): Mesh {
-  const m = new ShaderMaterial({
+function glassMaterial(cy: number, rIn: number): ShaderMaterial {
+  return new ShaderMaterial({
     side: DoubleSide,
     transparent: true,
-    depthWrite: false,
-    uniforms: { ...shared, uCy: { value: cy }, uR: { value: R } },
+    depthWrite: true,
+    uniforms: { ...shared, uCy: { value: cy }, uRin: { value: rIn } },
     vertexShader: /* glsl */ `
+      attribute vec3 aSlat;
       varying vec3 vWorld;
+      varying vec3 vNormal;
+      varying vec2 vUv;
+      varying vec3 vSlat;
       void main() {
-        vec4 w = modelMatrix * vec4(position, 1.0);
+        vUv = uv;
+        vSlat = aSlat;
+        mat4 m = modelMatrix * instanceMatrix;
+        vNormal = normalize(mat3(m) * normal);
+        vec4 w = m * vec4(position, 1.0);
         vWorld = w.xyz;
         gl_Position = projectionMatrix * viewMatrix * w;
       }
     `,
     fragmentShader: /* glsl */ `
       uniform float uCy;
-      uniform float uR;
+      uniform float uRin;
       uniform float uExposure;
-      uniform float uTime;
+      uniform vec3 uSunColor;
       varying vec3 vWorld;
+      varying vec3 vNormal;
+      varying vec2 vUv;
+      varying vec3 vSlat;
       ${AIR}
       ${NOISE}
       void main() {
-        vec2 q = vec2(vWorld.x, vWorld.y - uCy);
-        // a few great sheets, set on a slant in the cradle; the lowest have fallen into the sea
-        vec2 k = mat2(0.94, -0.34, 0.34, 0.94) * q;
-        vec2 panel = vec2(520.0, 300.0);
-        vec2 cell = floor(k / panel);
-        vec2 f = fract(k / panel);
-        float ph = hash(cell + 3.1);
-        float lowness = smoothstep(-0.35, -0.85, q.y / uR);
-        float edge = 0.08 * (noise(k * 0.02) - 0.5);
-        if (ph < 0.04 + 0.7 * lowness + edge) discard;
-        vec2 e = min(f, 1.0 - f) * panel;
-        float frame = 1.0 - smoothstep(1.5, 4.0, min(e.x, e.y));
         vec3 v = normalize(vWorld - cameraPosition);
-        // the enlarged sky: stars at infinity, magnified, a pale band across, whole regions already dark
-        vec2 sd = v.xy / max(abs(v.z), 0.05);
-        float band = exp(-pow((sd.y - 0.35 * sd.x - 0.25) / 0.16, 2.0));
-        float dying = smoothstep(0.42, 0.62, fbm(sd * 3.0 + 2.0));
-        vec3 field = vec3(0.006, 0.009, 0.018);
+        vec3 n = normalize(vNormal);
+        float ang = vSlat.x, seed = vSlat.y, len = vSlat.z;
+        vec2 e = vec2(min(vUv.x, 1.0 - vUv.x) * len, min(vUv.y, 1.0 - vUv.y) * 31.2);
+        float edge = min(e.x, e.y);
+        float frame = 1.0 - smoothstep(1.5, 1.6 + fwidth(edge), edge);
+        // the enlarged far field, shifted per blade by its wrong angle
+        vec2 sd = v.xy / max(abs(v.z), 0.08);
+        sd.y += ang * 2.6;
+        sd.x += (seed - 0.5) * 0.03;
+        float q = length(vec2(vWorld.x, vWorld.y - uCy)) / uRin;
+        float rim = smoothstep(0.72, 0.99, q) + 0.02;
+        vec3 field = vec3(0.004, 0.006, 0.008);
         for (int i = 0; i < 2; i++) {
-          float sc = i == 0 ? 220.0 : 520.0;
+          float sc = i == 0 ? 240.0 : 560.0;
           vec2 g = sd * sc;
           vec2 c = floor(g);
           float h = hash(c + float(i) * 17.0);
-          float star = step(0.93 - band * 0.06, h) * pow(hash(c + 7.0), 4.0);
-          star *= smoothstep(0.45, 0.0, length(fract(g) - 0.5));
-          field += vec3(0.85, 0.9, 1.0) * star * dying * (i == 0 ? 2.4 : 1.2);
+          float star = step(1.0 - 0.09 * rim, h) * pow(hash(c + 7.0), 3.0);
+          star *= smoothstep(0.42, 0.0, length(fract(g) - 0.5));
+          field += vec3(0.85, 0.92, 1.0) * star * (i == 0 ? 3.0 : 1.4);
         }
-        field += vec3(0.05, 0.055, 0.08) * band * fbm(sd * 14.0) * dying;
-        // each sheet sits a little off true, so the sky's reflection breaks at the seams
-        vec3 n = normalize(vec3((ph - 0.5) * 0.05, (hash(cell + 9.0) - 0.5) * 0.05, 1.0));
+        // the sun behind the glass: a green-white glow, and each blade's own flash
+        float fwd = pow(max(dot(v, uSunDir), 0.0), 8.0);
+        vec3 glow = vec3(0.16, 0.24, 0.19) * (0.03 + 0.35 * fwd) * (0.7 + 0.6 * seed);
+        float ca = cos(ang * 9.0), sa = sin(ang * 9.0);
+        vec3 s1 = vec3(uSunDir.x, uSunDir.y * ca - uSunDir.z * sa, uSunDir.y * sa + uSunDir.z * ca);
+        float cb = cos((seed - 0.5) * 2.2), sb = sin((seed - 0.5) * 2.2);
+        vec3 s2 = vec3(s1.x * cb + s1.z * sb, s1.y, -s1.x * sb + s1.z * cb);
+        float flash = pow(max(dot(v, s2), 0.0), 500.0) * 8.0;
+        vec3 col = field + glow + vec3(0.85, 1.0, 0.9) * flash;
         float F = pow(1.0 - abs(dot(n, v)), 5.0);
-        vec3 r = reflect(v, n * sign(-v.z));
-        float glint = pow(max(dot(r, uSunDir), 0.0), 600.0) * 6.0;
-        vec3 col = mix(field, airColour(r) * 0.55, F * 0.7 + 0.04) + vec3(1.0, 0.85, 0.7) * glint;
-        col = mix(col, vec3(0.02), frame * 0.85);
+        col = mix(col, airColour(reflect(v, n)) * 0.8, F * 0.7);
+        col = mix(col, vec3(0.008), frame);
         col *= uExposure;
         col = air(col, vWorld);
-        gl_FragColor = vec4(col, 0.97);
+        gl_FragColor = vec4(col, mix(0.93, 1.0, frame));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
   });
-  const mesh = new Mesh(new CircleGeometry(R, 160), m);
-  mesh.position.set(0, cy, 0);
-  mesh.renderOrder = 5;
-  return mesh;
 }
 
-/** One lamp on the rim for every year left. Most are dark; one short arc is lit. Small at any distance. */
-function rimLamps(info: RingInfo): Points {
-  const pos: number[] = [];
-  const lit: number[] = [];
-  for (const inst of info.instances) {
-    for (let k = 0; k < info.lampsPerModule; k++) {
-      const a = inst.a - info.step / 2 + (info.step * (k + 0.5)) / info.lampsPerModule;
-      const zc = info.cz + info.R * Math.sin(a);
-      if (zc < 260) continue;
-      pos.push(info.lampR * Math.cos(a), info.cz + info.lampR * Math.sin(a), 0);
-      lit.push(a > info.litArc[0] && a < info.litArc[1] ? 1 : 0);
+interface Lens {
+  slats: InstancedMesh;
+  mullions: InstancedMesh;
+  shoes: InstancedMesh;
+  count: number;
+}
+
+/**
+ * The lens: blades 300 x 28 m, one row every 32 m of height, in bays between vertical mullions every 300 m (the
+ * central spine 14 wide). The lower east is the wound: east of M+600 and below +700 the blades are gone and M+1200
+ * has snapped at +700. Built in the ring's own frame (lens plane z = 0).
+ */
+function lens(info: RingInfo, glass: ShaderMaterial, metal: Material): Lens {
+  const r = rand(11);
+  const clipR = info.rIn - 3;
+  const mullX = [-1200, -900, -600, -300, 0, 300, 600, 900, 1200];
+  const halfW = (x: number) => (x === 0 ? 7 : 3);
+  const slat: { x: number; y: number; len: number; ang: number; seed: number }[] = [];
+  const shoe: [number, number][] = [];
+  for (let y = 16; y < info.cz + clipR - 14; y += 32) {
+    const w = Math.sqrt(clipR * clipR - (y - info.cz) ** 2);
+    const cuts: [number, number][] = [[-w, 0]];
+    for (const m of mullX) if (Math.abs(m) < w - 10 && !(m === 1200 && y < 700)) cuts.push([m, halfW(m)]);
+    cuts.push([w, 0]);
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const a = cuts[k]![0] + cuts[k]![1];
+      const b = cuts[k + 1]![0] - cuts[k + 1]![1];
+      const len = b - a;
+      if (len < 30) continue;
+      const x = (a + b) / 2;
+      if (x > 600 && y < 700) continue; // the wound
+      slat.push({ x, y, len, ang: (r() - 0.5) * 0.16, seed: r() });
+      shoe.push([a + 2, y], [b - 2, y]);
     }
   }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-  g.setAttribute('aLit', new Float32BufferAttribute(lit, 1));
-  const m = new ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: AdditiveBlending,
-    uniforms: { ...shared, uScale: { value: 1 } },
-    vertexShader: /* glsl */ `
-      attribute float aLit;
-      uniform float uScale;
-      varying float vLit;
-      void main() {
-        vLit = aLit;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * mv;
-        gl_PointSize = aLit > 0.5 ? clamp(5.0 * uScale / -mv.z, 2.0, 18.0) * (uScale / 1000.0 * 0.0 + 1.0) : 0.0;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uExposure;
-      varying float vLit;
-      void main() {
-        float r = length(gl_PointCoord - 0.5) * 2.0;
-        float a = exp(-r * r * 5.0);
-        gl_FragColor = vec4(vec3(1.0, 0.78, 0.5) * a * 2.2 * uExposure, 1.0);
-      }
-    `,
+  const geo = new BoxGeometry(1, 31.2, 0.4);
+  const slats = new InstancedMesh(geo, glass, slat.length);
+  const attr = new Float32Array(slat.length * 3);
+  const m = new Matrix4();
+  const q = new Quaternion();
+  slat.forEach((s, i) => {
+    q.setFromAxisAngle(new Vector3(1, 0, 0), s.ang);
+    m.compose(new Vector3(s.x, s.y, 0), q, new Vector3(s.len, 1, 1));
+    slats.setMatrixAt(i, m);
+    attr.set([s.ang, s.seed, s.len], i * 3);
   });
-  const p = new Points(g, m);
-  p.frustumCulled = false;
-  p.renderOrder = 30;
-  return p;
+  slats.geometry.setAttribute('aSlat', new InstancedBufferAttribute(attr, 3));
+  slats.frustumCulled = false;
+  slats.renderOrder = 5;
+
+  const mull = mullX.map((x) => {
+    const h = Math.sqrt(info.rIn * info.rIn - x * x);
+    const top = info.cz + h;
+    const bottom = x === 1200 ? 700 : Math.max(-60, info.cz - h);
+    return { x, w: halfW(x) * 2, d: x === 0 ? 10 : 6, y0: bottom, y1: top };
+  });
+  const mullions = new InstancedMesh(new BoxGeometry(1, 1, 1), metal, mull.length);
+  mull.forEach((u, i) => {
+    m.compose(new Vector3(u.x, (u.y0 + u.y1) / 2, 0), new Quaternion(), new Vector3(u.w, u.y1 - u.y0, u.d));
+    mullions.setMatrixAt(i, m);
+  });
+  mullions.frustumCulled = false;
+
+  const shoes = new InstancedMesh(new BoxGeometry(4, 5, 6), metal, shoe.length);
+  shoe.forEach(([x, y], i) => {
+    m.makeTranslation(x, y, 0);
+    shoes.setMatrixAt(i, m);
+  });
+  shoes.frustumCulled = false;
+  return { slats, mullions, shoes, count: slat.length };
 }
 
-/** Cloud crossing the ring: a few long soft banks low over the sea, lit warm on the sun side, drifting. */
-function clouds(): Mesh {
-  const N = 14;
+/**
+ * The lamps: round glass 4 m across in a 5.2 m frame, every 14 m along the rim's north face, 10 m in from the outer
+ * edge. One for each year that was left. The count began at the west foot and ran over the crown; the last 23, over
+ * the east foot, are lit amber. In the ring's own frame.
+ */
+function lamps(info: RingInfo, metal: Material): { group: Group; lit: number; total: number } {
+  const r = info.R - 10;
+  const zFace = -info.half;
+  const aW = Math.PI - Math.asin((info.foot.h + 2 - info.cz) / r);
+  const aE = Math.asin((info.foot.h + 2 - info.cz) / r);
+  const step = 14 / r;
   const at: number[] = [];
-  const sz: number[] = [];
-  let s = 7;
-  const rnd = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
-  for (let i = 0; i < N; i++) {
-    at.push(-3000 + rnd() * 6000, 250 + rnd() * 1500, -1800 + rnd() * 5600);
-    sz.push(900 + rnd() * 1300, 110 + rnd() * 120, rnd());
-  }
-  const g = new InstancedBufferGeometry();
-  const base = new PlaneGeometry(1, 1);
-  g.index = base.index;
-  g.setAttribute('position', base.attributes.position!);
-  g.setAttribute('uv', base.attributes.uv!);
-  g.setAttribute('aAt', new InstancedBufferAttribute(new Float32Array(at), 3));
-  g.setAttribute('aSize', new InstancedBufferAttribute(new Float32Array(sz), 3));
-  g.instanceCount = N;
-  const m = new ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: { ...shared },
-    vertexShader: /* glsl */ `
-      attribute vec3 aAt;
-      attribute vec3 aSize;
-      uniform float uTime;
-      varying vec2 vUv;
-      varying float vSeed;
-      varying vec3 vWorld;
-      void main() {
-        vUv = uv;
-        vSeed = aSize.z;
-        vec3 c = aAt + vec3(uTime * 3.0, 0.0, uTime * 1.2);
-        vec3 right = normalize(vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]));
-        vec3 p = c + right * position.x * aSize.x + vec3(0.0, 1.0, 0.0) * position.y * aSize.y;
-        vWorld = p;
-        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uExposure;
-      uniform float uTime;
-      uniform vec3 uSunColor;
-      varying vec2 vUv;
-      varying float vSeed;
-      varying vec3 vWorld;
-      ${AIR}
-      ${NOISE}
-      void main() {
-        vec2 q = vUv - 0.5;
-        float shape = 1.0 - smoothstep(0.15, 0.5, length(q * vec2(1.0, 1.6)));
-        float n = fbm(vUv * vec2(9.0, 3.0) + vSeed * 10.0 + vec2(uTime * 0.004, 0.0));
-        float a = smoothstep(0.35, 0.75, n * shape * 1.5) * 0.75;
-        vec3 v = normalize(vWorld - cameraPosition);
-        float toward = pow(max(dot(v, uSunDir), 0.0), 4.0);
-        float top = smoothstep(0.3, 0.9, vUv.y);
-        vec3 col = vec3(0.42, 0.46, 0.52) * (0.55 + 0.45 * top) + uSunColor * (0.25 * top + toward * 0.6);
-        col *= uExposure * 0.75;
-        col = air(col, vWorld);
-        gl_FragColor = vec4(col, a);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }
-    `,
+  for (let a = aW; a > aE; a -= step) at.push(a);
+  const LIT = 23;
+  const group = new Group();
+  const frameGeo = new CylinderGeometry(2.6, 2.6, 1.4, 24, 1, true);
+  frameGeo.rotateX(Math.PI / 2);
+  const frames = new InstancedMesh(frameGeo, metal, at.length);
+  const glassGeo = new CircleGeometry(2.0, 20);
+  glassGeo.rotateY(Math.PI);
+  const lit = new Float32Array(at.length);
+  const glass = new InstancedMesh(
+    glassGeo,
+    new ShaderMaterial({
+      uniforms: { ...shared },
+      vertexShader: /* glsl */ `
+        attribute float aLit;
+        varying float vLit;
+        varying vec3 vWorld;
+        varying vec2 vUv;
+        void main() {
+          vLit = aLit;
+          vUv = uv;
+          vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
+          vWorld = w.xyz;
+          gl_Position = projectionMatrix * viewMatrix * w;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uExposure;
+        varying float vLit;
+        varying vec3 vWorld;
+        varying vec2 vUv;
+        ${AIR}
+        void main() {
+          float r = length(vUv - 0.5) * 2.0;
+          vec3 dark = vec3(0.02, 0.022, 0.02) + vec3(0.05) * pow(r, 3.0);
+          vec3 amber = vec3(1.0, 0.55, 0.18) * (5.0 - 2.5 * r * r);
+          vec3 col = mix(dark, amber, vLit) * uExposure;
+          col = air(col, vWorld);
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    }),
+    at.length,
+  );
+  const m = new Matrix4();
+  const q = new Quaternion();
+  const glow: number[] = [];
+  at.forEach((a, i) => {
+    const x = r * Math.cos(a);
+    const y = info.cz + r * Math.sin(a);
+    q.setFromAxisAngle(new Vector3(0, 0, 1), a);
+    m.compose(new Vector3(x, y, zFace - 0.2), q, new Vector3(1, 1, 1));
+    frames.setMatrixAt(i, m);
+    m.compose(new Vector3(x, y, zFace - 0.6), q, new Vector3(1, 1, 1));
+    glass.setMatrixAt(i, m);
+    const on = i >= at.length - LIT ? 1 : 0;
+    lit[i] = on;
+    if (on) glow.push(x, y, zFace - 1.5);
   });
-  const mesh = new Mesh(g, m);
+  glass.geometry.setAttribute('aLit', new InstancedBufferAttribute(lit, 1));
+  frames.frustumCulled = glass.frustumCulled = false;
+  // the lit ones keep a small glow at any distance, so the short arc reads from kilometres out
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(glow, 3));
+  const halo = new Points(
+    g,
+    new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      uniforms: { ...shared, uScale: { value: 1 } },
+      vertexShader: /* glsl */ `
+        uniform float uScale;
+        varying vec3 vWorld;
+        void main() {
+          vec4 w = modelMatrix * vec4(position, 1.0);
+          vWorld = w.xyz;
+          vec4 mv = viewMatrix * w;
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = clamp(9.0 * uScale / -mv.z, 4.0, 40.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uExposure;
+        varying vec3 vWorld;
+        ${AIR}
+        void main() {
+          float r = length(gl_PointCoord - 0.5) * 2.0;
+          float a = exp(-r * r * 6.0);
+          vec3 col = vec3(1.0, 0.55, 0.18) * a * 4.0 * uExposure * (0.3 + 0.7 * airPass(vWorld));
+          gl_FragColor = vec4(max(col, 0.0), 1.0);
+        }
+      `,
+    }),
+  );
+  halo.frustumCulled = false;
+  halo.renderOrder = 30;
+  group.add(frames, glass, halo);
+  return { group, lit: LIT, total: at.length };
+}
+
+/** The Shards: 34 fallen blade segments, 60 x 28, in the shallows north-east of the basin. Six stand on edge. */
+function shards(glass: ShaderMaterial): InstancedMesh {
+  const r = rand(5);
+  const N = 34;
+  const mesh = new InstancedMesh(new BoxGeometry(1, 31.2, 0.4), glass, N);
+  const attr = new Float32Array(N * 3);
+  const m = new Matrix4();
+  for (let i = 0; i < N; i++) {
+    const x = 250 + r() * 930;
+    const z = -(290 + r() * 350);
+    const yaw = r() * Math.PI;
+    const standing = i < 6;
+    const lean = standing ? (r() - 0.5) * 0.15 : r() < 0.3 ? 0.5 + r() * 0.5 : 1.45 + r() * 0.1;
+    const y = standing ? 13.5 : lean > 1.2 ? -0.6 : 14 * Math.cos(lean) - 3;
+    const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), lean));
+    m.compose(new Vector3(x, y, z), q, new Vector3(60, 1, 1));
+    mesh.setMatrixAt(i, m);
+    attr.set([(r() - 0.5) * 0.3, r(), 60], i * 3);
+  }
+  mesh.geometry.setAttribute('aSlat', new InstancedBufferAttribute(attr, 3));
   mesh.frustumCulled = false;
-  mesh.renderOrder = 20;
+  mesh.renderOrder = 5;
   return mesh;
 }
 
@@ -353,21 +462,21 @@ async function main(): Promise<void> {
     loadTex('lm-feet.webp'),
   ]);
   const ALBEDO: Record<string, [number, number, number]> = {
-    concrete: [0.38, 0.37, 0.35],
-    metal: [0.06, 0.06, 0.065],
-    glass: [0.05, 0.06, 0.065],
-    glow: [1.0, 0.72, 0.42],
+    concrete: [0.5, 0.48, 0.44],
+    stone: [0.46, 0.45, 0.41],
+    metal: [0.05, 0.05, 0.055],
+    glow: [1.0, 0.62, 0.25],
   };
   const opts = (name: string) => ({
     albedo: ALBEDO[name] ?? [1, 0, 1],
-    sheen: name === 'metal' ? 0.25 : name === 'glass' ? 1.5 : 0,
-    emissive: name === 'glow' ? 1.6 : 0,
-    age: name === 'concrete' ? 1 : 0,
+    sheen: name === 'metal' ? 0.25 : 0,
+    emissive: name === 'glow' ? 3.0 : 0,
   });
 
-  // The ring: one module, drawn once per material for all copies, each copy reading its own tile of the baked atlas.
+  // The ring rides one parent, tilted 4 degrees back about the axle at sea level, as the whole instrument will move.
   const ring = new Group();
-  const matrices: Matrix4[] = info.instances.map((inst) => new Matrix4().makeTranslation(0, info.cz, 0).multiply(new Matrix4().makeRotationZ(inst.a)));
+  ring.rotation.x = info.tilt;
+  const matrices = info.instances.map((inst) => new Matrix4().makeTranslation(0, info.cz, 0).multiply(new Matrix4().makeRotationZ(inst.a)));
   const tiles = new Float32Array(info.instances.flatMap((inst) => inst.tile));
   moduleGltf.scene.traverse((o) => {
     if (!(o instanceof Mesh)) return;
@@ -379,6 +488,12 @@ async function main(): Promise<void> {
     mesh.frustumCulled = false;
     ring.add(mesh);
   });
+  const blackMetal = liveMaterial([0.035, 0.035, 0.04], { sheen: 0.15 });
+  const glass = glassMaterial(info.cz, info.rIn);
+  const lensParts = lens(info, glass, blackMetal);
+  ring.add(lensParts.slats, lensParts.mullions, lensParts.shoes);
+  const lampSet = lamps(info, blackMetal);
+  ring.add(lampSet.group);
   scene.add(ring);
   feetGltf.scene.traverse((o) => {
     if (!(o instanceof Mesh)) return;
@@ -386,22 +501,18 @@ async function main(): Promise<void> {
     o.material = bakedMaterial(lmFeet, opts(name));
   });
   scene.add(feetGltf.scene);
+  scene.add(shards(glass));
   scene.add(sky());
-  scene.add(lens(info.R - 60, info.cz));
-  const lamps = rimLamps(info);
-  scene.add(lamps);
-  scene.add(clouds());
 
-  // what casts on the sea besides the band itself: the buttresses of the foot, as boxes
-  const casters: Caster[] = [];
-  for (let i = 84; i <= 96; i++) {
-    const a = i * info.step - info.step / 2 + 3 / info.R;
-    const x = 1500 * Math.cos(a);
-    casters.push({ min: new Vector3(x - 5, -40, 80), max: new Vector3(x + 5, 60, 118) });
-  }
+  // what casts on the sea besides the rim and lens: the two feet
+  const f = info.foot;
+  const casters: Caster[] = [-1, 1].map((sx) => ({
+    min: new Vector3(sx * f.x - f.w / 2, -6, -f.d / 2),
+    max: new Vector3(sx * f.x + f.w / 2, f.h, f.d / 2),
+  }));
   const size = new Vector2();
   renderer.getDrawingBufferSize(size);
-  const water = createWater(Math.floor(size.x * 0.5), Math.floor(size.y * 0.5), { cy: info.cz, r0: 1440, r1: 1568, half: 80 }, casters);
+  const water = createWater(Math.floor(size.x * 0.5), Math.floor(size.y * 0.5), { cy: info.cz, r0: info.rIn, r1: info.R, half: info.half, tilt: info.tilt }, info.basin, casters);
   scene.add(water.mesh);
 
   const v = voyager();
@@ -446,9 +557,10 @@ async function main(): Promise<void> {
   );
 
   // ---------------------------------------------------------------- the run
-  // the run: from far out on the open sea to the foot, then along the wall where the band stands in the water
-  const wall = { x0: -330, x1: 400, z: 172 };
-  const craft = { x: -650, z: 4900, yaw: Math.atan2(-90, 4380), speed: 0, yawRate: 0 };
+  // From 4 km north-north-west, low over the sea, to the Shards, along the basin lip to the east foot's ledge.
+  const slow: [number, number][] = [[600, -600], [900, -395], [1250, -230], [1460, -175]];
+  const craft = { x: -1500, z: -3700, yaw: 0, speed: 0, yawRate: 0 };
+  craft.yaw = Math.atan2(-(slow[0]![0] - craft.x), -(slow[0]![1] - craft.z));
   const keys = new Set<string>();
   addEventListener('keydown', (e) => keys.add(e.code));
   addEventListener('keyup', (e) => keys.delete(e.code));
@@ -457,15 +569,26 @@ async function main(): Promise<void> {
   const camLook = new Vector3();
   let time = 0;
   let first = true;
-  const toWall = () => Math.hypot(craft.x - Math.min(wall.x1, Math.max(wall.x0, craft.x)), craft.z - wall.z);
+  const toRoute = () => {
+    let best = Infinity;
+    for (let k = 0; k + 1 < slow.length; k++) {
+      const [ax, az] = slow[k]!;
+      const [bx, bz] = slow[k + 1]!;
+      const dx = bx - ax;
+      const dz = bz - az;
+      const t = Math.max(0, Math.min(1, ((craft.x - ax) * dx + (craft.z - az) * dz) / (dx * dx + dz * dz)));
+      best = Math.min(best, Math.hypot(craft.x - ax - dx * t, craft.z - az - dz * t));
+    }
+    return best;
+  };
 
   function step(dt: number): void {
     const fwd = keys.has('KeyW') ? 1 : 0;
     const back = keys.has('KeyS') ? 1 : 0;
     const turn = (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0);
-    // distance is a view, never a chore: open water lets the craft run fast, structure slows it to 12 m/s
-    const near = toWall();
-    const cruise = Math.min(300, Math.max(45, (near - 80) / 3.5));
+    // distance is a view, never a chore: open water lets the craft run fast, structure slows it
+    const near = toRoute();
+    const cruise = Math.min(300, Math.max(32, (near - 80) / 3.5));
     const target = fwd ? cruise : back ? -4 : 0;
     craft.speed += (target - craft.speed) * Math.min(1, dt);
     craft.yawRate += (turn * (0.75 - Math.min(craft.speed, 200) / 400) - craft.yawRate) * Math.min(1, dt * 5);
@@ -480,16 +603,12 @@ async function main(): Promise<void> {
     });
     v.core.position.y = 0.85 + Math.sin(time * 2.1) * 0.05;
     (water.material.uniforms.uCraft!.value as Vector3).set(craft.x, craft.yaw, craft.z);
-    const f = new Vector3(-Math.sin(craft.yaw), 0, -Math.cos(craft.yaw));
+    const fw = new Vector3(-Math.sin(craft.yaw), 0, -Math.cos(craft.yaw));
     const sp = Math.min(craft.speed, 300) / 300;
     const close = Math.max(0, 1 - near / 900);
     const far = Math.min(1, Math.max(0, (near - 1500) / 2500));
-    // far out the eye lifts to hold the whole ring; beside the wall it rises and stands off so the wall sweeps away
-    const right = new Vector3(-f.z, 0, f.x);
-    const wantPos = new Vector3(craft.x, 2.2 + sp * 1.5 + close * 7, craft.z)
-      .addScaledVector(f, -(6.5 + sp * 5 + close * 10))
-      .addScaledVector(right, close * 16);
-    const wantLook = new Vector3(craft.x, 3.0 + 5 * far + 10 * close, craft.z).addScaledVector(f, 30 + close * 70);
+    const wantPos = new Vector3(craft.x, 2.4 + sp * 2 + close * 4, craft.z).addScaledVector(fw, -(7 + sp * 6 + close * 6));
+    const wantLook = new Vector3(craft.x, 3.0 + 7 * far + 9 * close, craft.z).addScaledVector(fw, 30 + close * 40);
     if (first) {
       camPos.copy(wantPos);
       camLook.copy(wantLook);
@@ -513,7 +632,10 @@ async function main(): Promise<void> {
   let loopMs = 0;
   const frame = () => composer.render();
   let last = performance.now();
-  (lamps.material as ShaderMaterial).uniforms.uScale!.value = size.y * 0.5 / Math.tan((camera.fov * Math.PI) / 360);
+  const pxScale = (size.y * 0.5) / Math.tan((camera.fov * Math.PI) / 360);
+  lampSet.group.traverse((o) => {
+    if (o instanceof Points) (o.material as ShaderMaterial).uniforms.uScale!.value = pxScale;
+  });
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const dt = Math.min(0.05, (now - last) / 1000);
@@ -526,13 +648,20 @@ async function main(): Promise<void> {
 
   const view = {
     ready: true,
-    read: () => ({ ...craft, time, wall: toWall() }),
+    plan: { slats: lensParts.count, lamps: lampSet.total, lit: lampSet.lit },
+    read: () => ({ ...craft, time, route: toRoute() }),
     place(x: number, z: number, yaw: number) {
       Object.assign(craft, { x, z, yaw, speed: 0, yawRate: 0 });
       first = true;
     },
-    camera(pos: [number, number, number] | null, look?: [number, number, number]) {
+    camera(pos: [number, number, number] | null, look?: [number, number, number], fov = 52) {
       override = pos && look ? { pos: new Vector3(...pos), look: new Vector3(...look) } : null;
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+      if (override) {
+        camera.position.copy(override.pos);
+        camera.lookAt(override.look);
+      }
     },
     /** Steps the world at a fixed tick with keys held, for capture that does not depend on the machine's pace. */
     advance(seconds: number, held: string[] = []) {

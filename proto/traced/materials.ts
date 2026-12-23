@@ -1,7 +1,10 @@
 import { Color, DoubleSide, FrontSide, type IUniform, ShaderMaterial, type Texture, Vector3 } from 'three';
 
-/** Towards the sun, engine axes: Blender (-0.90, -0.38, 0.14) becomes (x, z, -y). A low hard sun in the west, raking the near face. */
-export const SUN_DIR = new Vector3(-0.9, 0.14, 0.38).normalize();
+/**
+ * Towards the sun, engine axes (x east, y up, z south): low in the south-west, 7 degrees up, behind the lens for
+ * anyone on the north side. Blender's (-0.70, -0.70, 0.12) in light.py, as (x, z, -y).
+ */
+export const SUN_DIR = new Vector3(-0.7018, 0.1219, 0.7018).normalize();
 export const SUN_COLOR = new Color(1.0, 0.86, 0.7);
 /** Lightmaps hold sqrt(E / RANGE); Cycles' sun of strength 5 gives E = 5 / pi at normal incidence. */
 export const RANGE = 2.0;
@@ -14,8 +17,8 @@ export const shared = {
 };
 
 /**
- * Air: clear, but at kilometres it piles up. Blue-grey away from the sun, warm towards it, thinning with height.
- * It is also what hides every change of detail.
+ * Air: clear near, but at kilometres it piles up: at 3 km along the sea most contrast is gone, which is what makes
+ * the far side of the ring read as kilometres. Blue-grey away from the sun, warm towards it, thinning with height.
  */
 export const AIR = /* glsl */ `
 uniform vec3 uSunDir;
@@ -23,18 +26,25 @@ vec3 airColour(vec3 dir) {
   float s = max(dot(dir, uSunDir), 0.0);
   vec3 cool = vec3(0.30, 0.36, 0.44);
   vec3 warm = vec3(0.95, 0.70, 0.45);
-  return mix(cool, warm, pow(s, 6.0) * 0.85) * 0.85;
+  return mix(cool, warm, pow(s, 6.0) * 0.85) * 0.62;
 }
 vec3 air(vec3 col, vec3 world) {
   vec3 d = world - cameraPosition;
   float dist = length(d);
   vec3 dir = d / max(dist, 1e-3);
   float h0 = max(cameraPosition.y, 0.0), h1 = max(world.y, 0.0);
-  float k = 1.0 / 900.0;
+  float k = 1.0 / 450.0;
   float dh = h1 - h0;
   float avg = abs(dh) < 1.0 ? exp(-h0 * k) : (exp(-h0 * k) - exp(-h1 * k)) / (dh * k);
-  float tau = dist * 0.00009 * avg;
+  float tau = dist * 0.00028 * avg;
   return mix(col, airColour(dir), 1.0 - exp(-tau));
+}
+/** What survives of a light through the same air: lamps dim with distance but are not painted over. */
+float airPass(vec3 world) {
+  vec3 d = world - cameraPosition;
+  float h0 = max(cameraPosition.y, 0.0), h1 = max(world.y, 0.0), k = 1.0 / 450.0, dh = h1 - h0;
+  float avg = abs(dh) < 1.0 ? exp(-h0 * k) : (exp(-h0 * k) - exp(-h1 * k)) / (dh * k);
+  return exp(-length(d) * 0.00028 * avg);
 }
 `;
 
@@ -54,12 +64,11 @@ export interface BakedOptions {
   sheen?: number;
   emissive?: number;
   tiled?: { grid: number; inset: number };
-  age?: number;
 }
 
 /**
- * Plain matter under traced light: a flat albedo (no texture) times the irradiance Cycles baked.
- * Age is procedural and gathers where water and time act: a tide band, streaks down the fall line, salt above the tide.
+ * Plain matter under traced light: a flat albedo (no texture) times the irradiance Cycles baked. Surfaces come later
+ * from the surface library and multiply in here.
  * `tiled` draws the ring's module once and looks up each copy's own tile of the atlas.
  */
 export function bakedMaterial(lightmap: Texture, opts: BakedOptions): ShaderMaterial {
@@ -72,7 +81,6 @@ export function bakedMaterial(lightmap: Texture, opts: BakedOptions): ShaderMate
       uAlbedo: { value: new Color(...opts.albedo) },
       uSheen: { value: opts.sheen ?? 0 },
       uEmit: { value: opts.emissive ?? 0 },
-      uAge: { value: opts.age ?? 0 },
       uGrid: { value: tiled?.grid ?? 1 },
       uInset: { value: tiled?.inset ?? 0 },
     },
@@ -82,20 +90,17 @@ export function bakedMaterial(lightmap: Texture, opts: BakedOptions): ShaderMate
       varying vec2 vLm;
       varying vec3 vWorld;
       varying vec3 vNormal;
-      varying float vSeed;
       #ifdef TILED
       attribute vec2 aTile;
       #endif
       void main() {
         vec2 lm = uv;
-        vSeed = 0.37;
         mat4 m = modelMatrix;
         #ifdef TILED
           m = modelMatrix * instanceMatrix;
           vec2 b = vec2(uv.x, 1.0 - uv.y) * (1.0 - 2.0 * uInset) + uInset + aTile;
           lm = b / uGrid;
           lm.y = 1.0 - lm.y;
-          vSeed = fract(sin(dot(aTile, vec2(12.9898, 78.233))) * 43758.5453);
         #endif
         vLm = lm;
         vNormal = normalize(mat3(m) * normal);
@@ -109,34 +114,16 @@ export function bakedMaterial(lightmap: Texture, opts: BakedOptions): ShaderMate
       uniform vec3 uAlbedo;
       uniform float uSheen;
       uniform float uEmit;
-      uniform float uAge;
       uniform float uExposure;
       uniform vec3 uSunColor;
       varying vec2 vLm;
       varying vec3 vWorld;
       varying vec3 vNormal;
-      varying float vSeed;
       ${AIR}
       ${LM}
-      ${NOISE}
       void main() {
         vec3 n = normalize(vNormal);
         vec3 alb = uAlbedo;
-        if (uAge > 0.0) {
-          alb *= 0.93 + 0.14 * vSeed; // modules recast later, a shade off
-          vec2 wall = abs(n.x) > abs(n.z) ? vWorld.zy : vWorld.xy;
-          float vertical = 1.0 - abs(n.y);
-          // runs of rain and rust down the fall line: broad, soft, and gone to an even tone with distance so they never crawl
-          float fine = exp(-length(cameraPosition - vWorld) / 1200.0);
-          float streak = fbm(vec2(wall.x * 0.11, wall.y * 0.004));
-          alb *= mix(1.0, 0.82 + 0.28 * streak, uAge * vertical * fine);
-          float y = vWorld.y;
-          float tide = smoothstep(10.0, 0.5, y) * (0.6 + 0.4 * fbm(wall * vec2(0.08, 0.7)));
-          alb *= 1.0 - 0.6 * tide * uAge;
-          float salt = smoothstep(16.0, 10.0, y) * smoothstep(6.0, 10.0, y) * fbm(wall * 0.3);
-          alb += vec3(0.09, 0.09, 0.085) * salt * uAge;
-          alb *= 0.88 + 0.24 * fbm(wall * 0.0035 + vSeed * 7.0);
-        }
         vec3 e = decodeLight(texture2D(uLight, vLm).rgb);
         vec3 col = alb * e * uExposure;
         if (uSheen > 0.0) {
@@ -166,8 +153,12 @@ export function liveMaterial(base: [number, number, number], opts: { emissive?: 
       varying vec3 vLocal;
       void main() {
         vLocal = position;
-        vNormal = normalize(mat3(modelMatrix) * normal);
-        vec4 world = modelMatrix * vec4(position, 1.0);
+        mat4 m = modelMatrix;
+        #ifdef USE_INSTANCING
+          m = modelMatrix * instanceMatrix;
+        #endif
+        vNormal = normalize(mat3(m) * normal);
+        vec4 world = m * vec4(position, 1.0);
         vWorld = world.xyz;
         gl_Position = projectionMatrix * viewMatrix * world;
       }

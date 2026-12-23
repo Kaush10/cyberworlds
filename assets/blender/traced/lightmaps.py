@@ -20,7 +20,7 @@ def blur(a, sigma):
     r = int(sigma * 2.5 + 0.5)
     x = np.arange(-r, r + 1)
     k = np.exp(-(x * x) / (2 * sigma * sigma))
-    k /= k.sum()
+    k = (k / k.sum()).astype(np.float32)
     out = a
     for axis in (0, 1):
         acc = np.zeros_like(out)
