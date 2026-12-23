@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SPEED } from '../src/sim/signal/reach';
 import { v3 } from '../src/sim/world/space';
+import { placeVoyager } from '../src/sim/world/body';
 import { createWorld, newState, step, STEP } from '../src/sim/world/step';
 import type { Story, WorldPlan, WorldState } from '../src/sim/world/types';
 import type { Hands } from '../src/sim/world/voyager';
@@ -37,17 +38,23 @@ function bench(): WorldPlan {
 }
 
 const quiet: Story<null> = { scene: () => null, step: () => undefined };
-const hands = (signal: boolean, aim?: { x: number; y: number; z: number }): Hands => ({ stick: { x: 0, y: 0 }, jump: false, signal, ...(aim ? { aim } : {}) });
+const hands = (signal: boolean, aim?: { x: number; y: number; z: number }): Hands => ({ steer: 0, throttle: 0, leap: false, signal, ...(aim ? { aim } : {}) });
+
+const SPOT = { beam: v3(0, 11.5, 0), air: v3(0, 60, 0), water: v3(0, 1.5, 600), void: v3(0, 5000, 0) };
 
 function setup(where: 'beam' | 'air' | 'water' | 'void') {
   const world = createWorld(bench(), quiet);
   const state = newState(world) as WorldState<null>;
-  const v = state.voyager;
-  if (where === 'beam') Object.assign(v, { mode: 'ground', at: v3(0, 11.5, 0), on: { part: 'beam', local: v3(0, 11.5, 0) } });
-  if (where === 'air') Object.assign(v, { mode: 'air', at: v3(0, 60, 0), vel: v3(0, 0, 0) });
-  if (where === 'water') Object.assign(v, { mode: 'skim', at: v3(0, 0.6, 600) });
-  if (where === 'void') Object.assign(v, { mode: 'seed', at: v3(0, 5000, 0) });
+  if (where === 'void') Object.assign(state.voyager, { mode: 'seed', at: SPOT.void });
+  else placeVoyager(state.voyager, SPOT[where], where === 'air' ? 'lift' : 'skim');
   return { world, state };
+}
+
+/** Holds the Voyager where the test put it: the signal is under test, not the flight. */
+function pin(state: WorldState<null>, where: 'beam' | 'air' | 'water' | 'void') {
+  const b = state.voyager.body;
+  if (where === 'void') return Object.assign(state.voyager, { at: SPOT.void });
+  Object.assign(b, { x: SPOT[where].x, y: SPOT[where].y, z: SPOT[where].z, vx: 0, vy: 0, vz: 0 });
 }
 
 /** Runs the bench, recording when each ear lit and when each answer was heard. */
@@ -58,10 +65,8 @@ function play(where: 'beam' | 'air' | 'water' | 'void', seconds: number, press: 
   const heard: string[] = [];
   while (state.time < seconds) {
     const t = state.time;
+    pin(state, where);
     step(world, state, press(t), STEP);
-    // Keep the Voyager where the test put it.
-    if (where === 'air' || where === 'void') Object.assign(state.voyager, { at: v3(0, where === 'air' ? 60 : 5000, 0), vel: v3() });
-    if (where === 'water') Object.assign(state.voyager, { at: v3(0, 0.6, 600), vel: v3() });
     for (const e of state.events) if (e.kind === 'lit' && !lit.has(e.ear)) lit.set(e.ear, t);
     for (const s of state.heard) {
       heard.push(s.kind);
@@ -76,7 +81,7 @@ const tap = (t: number) => hands(t < 0.05);
 describe('the signal', () => {
   it('runs through structure at 5000 m/s and stops dead at a break', () => {
     const { lit, answered } = play('beam', 14, tap);
-    expect(lit.get('far')).toBeCloseTo(Math.hypot(2000, 1.5) / SPEED.structure, 1);
+    expect(lit.get('far')).toBeCloseTo(2000 / SPEED.structure, 1);
     expect(lit.has('cut')).toBe(false);
     // Light is instant; the answer's sound comes back through the air.
     expect(answered.get('far')).toBeCloseTo(2000 / 5000 + 2000 / 340, 0);
@@ -92,7 +97,7 @@ describe('the signal', () => {
 
   it('travels the water at 1500 m/s to what stands in the sea', () => {
     const { lit } = play('water', 8, tap);
-    expect(lit.get('wet')).toBeCloseTo(900 / 1500, 1);
+    expect(lit.get('wet')).toBeCloseTo(Math.hypot(900, 1.5) / 1500, 1);
     expect(lit.has('open')).toBe(false);
     expect(lit.has('far')).toBe(false);
   });
@@ -126,9 +131,10 @@ describe('the signal', () => {
     for (let t = 0; t < 1; t += STEP) step(world, state, hands(true, v3(1, 0, 0)), STEP);
     const before = state.ears.get('far')!.held;
     expect(before).toBeGreaterThan(0.5);
-    Object.assign(state.voyager, { mode: 'air', at: v3(0, 300, 0) });
-    delete state.voyager.on;
-    for (let t = 0; t < 0.5; t += STEP) step(world, state, hands(true, v3(1, 0, 0)), STEP);
+    for (let t = 0; t < 0.5; t += STEP) {
+      Object.assign(state.voyager.body, { x: 0, y: 300, z: 0, vy: 0 });
+      step(world, state, hands(true, v3(1, 0, 0)), STEP);
+    }
     expect(state.ears.get('far')!.hearing).toBe(false);
     expect(state.ears.get('far')!.held).toBeLessThan(before);
   });

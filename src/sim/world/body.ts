@@ -1,0 +1,229 @@
+import type { Hit } from '../solids';
+import { FEELS } from '../tunings';
+import { newVoyager as newBody, RIDE, stepVoyager as stepBodyPhysics, TAP, type RailHit, type Tuning, type VoyagerEvent, type World as BodyWorld } from '../voyager';
+import type { Frame } from './frame';
+import { lineLength, lineNear, nearestOnLine } from './lines';
+import { apply, clamp, dist, POSE0, qConj, qMul, qRot, unapply, v3, type Pose, type Vec3 } from './space';
+import type { RunLine, WorldPlan, WorldState } from './types';
+import type { Hands, Mode, VoyagerState } from './voyager';
+
+/**
+ * Joins the Voyager's body to a world: answers its four questions (solid, floor, lift, rail) from the world's parts as they
+ * stand this instant, carries it with the part it rides, seats it, and drops it in from space as a seed.
+ */
+
+export const TUNING: Tuning = FEELS[1]!.tuning; // lively
+const VOID_ABOVE = 3500;
+const SEED_FALL = 60;
+const WINGS_AT = 1500;
+const SOLID_REACH = 40;
+
+export interface BodyCtx {
+  plan: WorldPlan;
+  frame: Frame;
+  lines: Map<string, RunLine>;
+  /** The state the questions are answered against; set before each step. */
+  state?: WorldState;
+  /** The line found nearest by the last rail question. */
+  nearest?: RunLine;
+}
+
+const poseOf = (state: WorldState, part: string): Pose => state.poses.get(part) ?? POSE0;
+
+/** The world as the body and the camera feel it. */
+export function bodyWorld(ctx: BodyCtx): BodyWorld {
+  return {
+    solid(x, y, z, out: Hit) {
+      const h = ctx.frame.nearest(v3(x, y, z), SOLID_REACH);
+      out.distance = h.t;
+      out.nx = h.normal.x;
+      out.ny = h.normal.y;
+      out.nz = h.normal.z;
+      return out;
+    },
+    floor(x, z, y) {
+      const hit = ctx.frame.floor(v3(x, y, z), 0.5, y + 20);
+      return hit && hit.point.y > 0.01 && hit.normal.y > 0.5 ? hit.point.y : 0;
+    },
+    lift() {
+      return 0;
+    },
+    rail(x, y, z, out: RailHit) {
+      out.distance = 1e9;
+      const state = ctx.state;
+      if (!state) return out;
+      const at = v3(x, y, z);
+      delete ctx.nearest;
+      for (const line of ctx.plan.lines) {
+        if (state.gone.has(line.part) || state.free.has(line.part)) continue;
+        const pose = poseOf(state, line.part);
+        const reach = line.width / 2 + 14;
+        if (!lineNear(line, pose, at, Math.min(reach, out.distance))) continue;
+        const n = nearestOnLine(line, pose, at);
+        if (n.gap >= out.distance) continue;
+        out.distance = n.gap;
+        out.tx = n.dir.x;
+        out.ty = n.dir.y;
+        out.tz = n.dir.z;
+        out.y = n.point.y;
+        out.px = n.point.x;
+        out.py = n.point.y;
+        out.pz = n.point.z;
+        out.pace = line.stop ? clamp((lineLength(line) - n.s) / 80, 0.1, 1) : 1;
+        out.inner = line.width / 2 + 1.5;
+        out.outer = reach;
+        ctx.nearest = line;
+      }
+      return out;
+    },
+  };
+}
+
+export function newVoyager(plan: WorldPlan): VoyagerState {
+  const { at, yaw, mode } = plan.start;
+  const body = newBody(at.x, at.z, yaw);
+  body.y = at.y;
+  return {
+    body,
+    at: { ...at },
+    vel: v3(),
+    yaw,
+    mode: mode === 'seed' ? 'seed' : mode === 'air' ? 'lift' : 'skim',
+    touch: { medium: at.y > VOID_ABOVE ? 'void' : mode === 'skim' ? 'water' : 'air' },
+    slit: 0.35,
+    signal: { pulse: false, carrier: null, held: 0, last: false },
+    since: 0,
+  };
+}
+
+/** Puts the body at a point, still: for a restored save or a test. */
+export function placeVoyager(v: VoyagerState, at: Vec3, mode: Exclude<Mode, 'seed' | 'seat'> = 'skim', yaw = v.yaw): void {
+  const b = newBody(at.x, at.z, yaw);
+  b.y = at.y;
+  b.mode = mode === 'run' ? 'skim' : mode;
+  v.body = b;
+  v.at = { ...at };
+  v.vel = v3();
+  v.yaw = yaw;
+  v.mode = b.mode;
+  delete v.on;
+  delete v.run;
+  delete v.seat;
+}
+
+
+export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: number): void {
+  const v = state.voyager;
+  const b = v.body;
+  ctx.state = state;
+  v.since += dt;
+  v.signal.pulse = false;
+  const before = v.mode;
+
+  if (v.mode === 'seed') {
+    // Falling in from space, closed. The plates open when the air is thick enough to hold them.
+    v.at = v3(v.at.x, v.at.y - SEED_FALL * dt, v.at.z);
+    v.vel = v3(0, -SEED_FALL, 0);
+    seedSignal(v, hands, dt);
+    v.touch = { medium: v.at.y > VOID_ABOVE ? 'void' : 'air' };
+    if (v.at.y <= WINGS_AT && state.story.act !== 'departed') {
+      Object.assign(b, { x: v.at.x, y: v.at.y, z: v.at.z, vx: -Math.sin(v.yaw) * 24, vy: -4, vz: -Math.cos(v.yaw) * 24, yaw: v.yaw, mode: 'lift', touching: 'air' });
+      b.glide.value = 1;
+      b.support = 0;
+      b.air = 5;
+      v.mode = 'lift';
+      v.since = 0;
+    }
+    return;
+  }
+
+  // Ride the part: whatever it rides moved since the last step, and takes the body with it.
+  if (v.on) {
+    const now = poseOf(state, v.on.part);
+    if (now !== v.on.pose) {
+      const there = apply(now, v.on.local);
+      b.x = there.x;
+      b.y = there.y;
+      b.z = there.z;
+      const turn = qMul(now.q, qConj(v.on.pose.q));
+      const vel = qRot(turn, v3(b.vx, b.vy, b.vz));
+      b.vx = vel.x;
+      b.vy = vel.y;
+      b.vz = vel.z;
+    }
+  }
+
+  const pressLeap = hands.leap && !b.last.leap;
+  const events: VoyagerEvent[] = [];
+  stepBodyPhysics(b, hands, bodyWorld(ctx), TUNING, dt, (e) => events.push(e));
+  for (const e of events) {
+    if (e.kind === 'pulse') v.signal.pulse = true;
+    if (e.kind === 'touch' || e.kind === 'plunge') state.events.push({ kind: 'landed', medium: b.touching });
+  }
+  v.signal.carrier = b.signal.carrier;
+
+  // The seat: slow, close, on the structure it belongs to, and it lies in it. A leap lets it go.
+  if (v.mode === 'seat') {
+    const seat = ctx.plan.seats.find((s) => s.id === v.seat)!;
+    const pose = poseOf(state, seat.part);
+    if (pressLeap && v.since > 1) {
+      const out = apply(pose, v3(seat.at.x, seat.at.y, seat.at.z - 8));
+      Object.assign(b, { x: out.x, y: out.y, z: out.z, vx: 0, vy: 0, vz: 0, yaw: seat.yaw + Math.PI, mode: 'skim' });
+      delete v.seat;
+    } else {
+      const at = apply(pose, seat.at);
+      Object.assign(b, { x: at.x, y: at.y, z: at.z, vx: 0, vy: 0, vz: 0, yaw: seat.yaw + yawOfPose(pose) });
+    }
+  } else if (b.mode !== 'run') {
+    for (const seat of ctx.plan.seats) {
+      const at = apply(poseOf(state, seat.part), seat.at);
+      if (dist(at, v3(b.x, b.y, b.z)) < 6 && Math.hypot(b.vx, b.vz) < 10 && b.touching === 'structure') {
+        v.seat = seat.id;
+        state.events.push({ kind: 'seat', seat: seat.id });
+        break;
+      }
+    }
+  }
+
+  // Mirror the body for the world.
+  v.at = v3(b.x, b.y, b.z);
+  v.vel = v3(b.vx, b.vy, b.vz);
+  v.yaw = b.yaw;
+  v.mode = v.seat ? 'seat' : b.mode;
+  if (v.mode !== before) v.since = 0;
+
+  // What it touches, and the part it rides.
+  const line = b.mode === 'run' ? ctx.nearest : undefined;
+  if (line) v.run = { line: line.id, part: line.part };
+  else delete v.run;
+  let part: string | undefined = line?.part;
+  if (!part) {
+    const under = ctx.frame.floor(v.at, 0.5, RIDE + 3);
+    if (under && under.normal.y > 0.5) part = under.part;
+  }
+  if (!part && b.touching === 'structure') {
+    const near = ctx.frame.nearest(v.at, 4);
+    if (near.part) part = near.part;
+  }
+  if (v.seat) part = ctx.plan.seats.find((s) => s.id === v.seat)!.part;
+  if (part) {
+    const pose = poseOf(state, part);
+    v.on = { part, local: unapply(pose, v.at), pose };
+  } else delete v.on;
+  const medium = v.at.y > VOID_ABOVE ? 'void' : b.touching;
+  v.touch = medium === 'structure' && part ? { medium, part } : medium === 'structure' ? { medium: 'air' } : { medium };
+}
+
+function yawOfPose(pose: Pose): number {
+  const f = qRot(pose.q, v3(0, 0, -1));
+  return Math.atan2(-f.x, -f.z);
+}
+
+/** Between worlds and while falling in, the body is closed: the signal still answers the hands. */
+function seedSignal(v: VoyagerState, hands: Hands, dt: number): void {
+  const s = v.signal;
+  if (hands.signal && !s.last) s.pulse = true;
+  s.last = hands.signal;
+  s.held = hands.signal ? s.held + dt : 0;
+  s.carrier = hands.signal && s.held >= TAP ? (v.at.y > VOID_ABOVE ? 'void' : 'air') : null;
+}

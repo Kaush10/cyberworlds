@@ -431,7 +431,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       if (state.time - (s.restart ?? 0) > 6 + 128 - 8) say(plan, state, 'view-back');
       const ready = state.said.has('view-back');
       const atCrown = v.mode === 'seat' || state.inside.has('crown') || state.inside.has('house');
-      if (s.departed === undefined && ready && hands.jump && atCrown) {
+      if (s.departed === undefined && ready && hands.leap && atCrown) {
         s.departed = state.time;
         s.departFrom = { ...v.at };
         say(plan, state, 'departing');
@@ -445,7 +445,6 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       const ahead = 10 * t + 6 * t * t;
       v.at = v3(s.departFrom!.x + BEAM_DIR.x * ahead, s.departFrom!.y + 8 + BEAM_DIR.y * ahead, s.departFrom!.z + BEAM_DIR.z * ahead);
       v.vel = v3(0, BEAM_DIR.y * (10 + 12 * t), BEAM_DIR.z * (10 + 12 * t));
-      v.plates = 0;
       if (t > 12 && beat(state, 'departed')) setAct(state, 'departed');
     }
   }
@@ -485,6 +484,7 @@ export function returnTo(plan: WorldPlan & { slats: SlatInfo[] }, state: WorldSt
   delete v.run;
   delete v.seat;
   state.inside.clear();
+  state.story.beats.delete('departed');
 }
 
 /** The world as the restart leaves it: tilted to 22 degrees, the lens set, nine slats gone, the beam on. */

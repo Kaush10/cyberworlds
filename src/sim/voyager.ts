@@ -42,7 +42,17 @@ export interface RailHit {
   /** Distance within which it carries fully, and beyond which not at all. */
   inner: number;
   outer: number;
+  /**
+   * The nearest point itself. A world that gives it lets the Voyager run lines at any angle: up a wall face, a groove,
+   * a mullion. Without it, a run follows the line's heading over the ground and keeps to its height.
+   */
+  px?: number;
+  py?: number;
+  pz?: number;
 }
+
+/** A line steeper than this, with its nearest point given, is run along its own tangent in three dimensions. */
+const STEEP = 0.35;
 
 /** The world as the Voyager feels it. */
 export interface World {
@@ -201,7 +211,8 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   const touchingWall = wallLike && hit.distance < 3;
   w.rail(v.x, v.y, v.z, rail);
   const heading = speed > 1 ? { x: v.vx / speed, z: v.vz / speed } : { x: fx, z: fz };
-  const railAlong = Math.abs(heading.x * rail.tx + heading.z * rail.tz) / (Math.hypot(rail.tx, rail.tz) || 1);
+  const steep = rail.px !== undefined && Math.abs(rail.ty) > STEEP;
+  const railAlong = steep ? 1 : Math.abs(heading.x * rail.tx + heading.z * rail.tz) / (Math.hypot(rail.tx, rail.tz) || 1);
   const onRail = 1 - smoothstep(rail.inner, rail.outer, rail.distance);
   // A wall face is a line too, when the hull runs close along it.
   const skid = wallLike && Math.abs(heading.x * v.wall.nx + heading.z * v.wall.nz) < 0.5 ? 1 - smoothstep(4, 9, hit.distance) : 0;
@@ -242,7 +253,7 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
         v.mode = 'lift';
         v.vy = Math.max(v.vy, 6);
         v.freed = 0;
-      } else if (line < 0.15 || speed < t.cruise * 0.55) {
+      } else if (line < 0.15 || (steep ? Math.hypot(v.vx, v.vy, v.vz) : speed) < t.cruise * 0.55) {
         v.mode = flying ? 'lift' : 'skim';
         v.freed = 0;
       }
@@ -288,7 +299,7 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   const pace = lerp(0.5, 1, smoothstep(0, 5, speed)) * Math.sqrt(clamp(t.cruise / Math.max(speed, t.cruise), 0.2, 1));
   let rate = -want * t.turn * pace * (folded ? 0.4 : v.support > 0.3 ? 1 : 0.85);
   // Running a line, the heading is drawn along it when the hands are still, so the run carries you round its bends.
-  if (onRail > 0.2 && engage > 0.2) {
+  if (onRail > 0.2 && engage > 0.2 && Math.hypot(rail.tx, rail.tz) > 0.3) {
     const sense = fx * rail.tx + fz * rail.tz >= 0 ? 1 : -1;
     const along = Math.atan2(-rail.tx * sense, -rail.tz * sense);
     rate += wrapAngle(along - v.yaw) * 1.6 * onRail * engage * (1 - Math.abs(want));
@@ -341,6 +352,7 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
     if (v.vy < floorMost) v.vy = damp(v.vy, floorMost, 18, dt);
   }
   v.vy = Math.max(v.vy, -60);
+  if (v.mode === 'run' && steep && onRail > 0.15) runSteep(v, t, onRail, dt);
 
   const wasAir = v.air;
   const wasUnder = submerged;
@@ -381,6 +393,30 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   v.ax = (v.vx - before.x) / dt;
   v.ay = (v.vy - before.y) / dt;
   v.az = (v.vz - before.z) / dt;
+}
+
+/**
+ * Up a wall, a groove or a mullion: it runs along the line's own tangent, the way it was going, or up if it met the line
+ * square. It gains going down and bleeds going up but never stalls, and is drawn in to the line across it.
+ */
+function runSteep(v: Voyager, t: Tuning, onRail: number, dt: number): void {
+  const along = v.vx * rail.tx + v.vy * rail.ty + v.vz * rail.tz;
+  const speed = Math.hypot(v.vx, v.vy, v.vz);
+  let sense = along >= 0 ? 1 : -1;
+  if (Math.abs(along) < 0.3 * speed) sense = rail.ty >= 0 ? 1 : -1;
+  const up = rail.ty * sense;
+  const slow = rail.pace < 1;
+  const aim = clamp(t.run * rail.pace - 25 * up, t.cruise * (slow ? 1 : 1.5), t.run * 1.15);
+  const pace = damp(Math.max(Math.abs(along), t.cruise), aim, 2, dt);
+  const ex = rail.px! - v.x;
+  const ey = rail.py! - v.y;
+  const ez = rail.pz! - v.z;
+  const off = ex * rail.tx + ey * rail.ty + ez * rail.tz;
+  const pull = 6 * onRail;
+  v.vx = rail.tx * sense * pace + (ex - rail.tx * off) * pull;
+  v.vy = rail.ty * sense * pace + (ey - rail.ty * off) * pull;
+  v.vz = rail.tz * sense * pace + (ez - rail.tz * off) * pull;
+  if (Math.hypot(rail.tx, rail.tz) > 0.3) v.yaw = Math.atan2(-rail.tx * sense, -rail.tz * sense);
 }
 
 /** A tap sends a pulse at once; held past TAP it becomes a carrier through what it touches, until let go or that changes. */

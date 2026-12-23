@@ -10,14 +10,12 @@ import { connected, earAt, holdRange, travel } from './reach';
  * answer is heard when its sound gets back through the air.
  */
 
-export const TAP = 0.25;
 /** A carrier that stops lets a loaded organ fall back at this share of the rate it was driven. */
 const RETURN = 0.5;
 /** Within this angle of the aim an ear counts as the one held into. */
 const AIM = 50 * (Math.PI / 180);
 
 export interface SignalMemory {
-  pressed: boolean;
   pressedAt: number;
   nextId: number;
   /** The ear the carrier is held into. */
@@ -26,7 +24,7 @@ export interface SignalMemory {
   reach?: { part: PartId; key: string; map: Map<PartId, number> };
 }
 
-export const signalMemory = (): SignalMemory => ({ pressed: false, pressedAt: 0, nextId: 1 });
+export const signalMemory = (): SignalMemory => ({ pressedAt: -1, nextId: 1 });
 
 export function earState(): EarState {
   return { lit: -Infinity, held: 0, latched: false, hearing: false };
@@ -91,30 +89,33 @@ export function stepSignal(plan: WorldPlan, frame: Frame, state: WorldState, mem
   const v = state.voyager;
   let carrier = state.waves.find((w) => w.carrier && w.ended === undefined);
 
-  // The button.
-  if (hands.signal && !mem.pressed) {
-    mem.pressed = true;
+  // The body's signal: a pulse is a wave front; a carrier keeps the wave going while it lasts.
+  const sig = v.signal;
+  if (sig.pulse) {
     mem.pressedAt = now;
+    if (carrier) carrier.ended = now;
+    carrier = undefined;
+    mem.bound = undefined;
     launch(plan, frame, state, mem, false);
-  } else if (hands.signal && mem.pressed && !carrier && now - mem.pressedAt >= TAP) {
+  }
+  if (sig.carrier && !carrier) {
     const last = state.waves[state.waves.length - 1];
-    if (last && last.born === mem.pressedAt && last.medium === v.touch.medium && last.medium !== 'void') {
+    if (last && last.born === mem.pressedAt && last.medium === sig.carrier && !last.carrier && last.medium !== 'void') {
       last.carrier = true;
       carrier = last;
       state.travelling.push({ kind: 'carrier', at: { ...v.at }, made: now });
-    }
-  } else if (!hands.signal && mem.pressed) {
-    mem.pressed = false;
-    if (carrier) carrier.ended = now;
+    } else if (sig.carrier !== 'void') carrier = launch(plan, frame, state, mem, true);
+  } else if (!sig.carrier && carrier) {
+    carrier.ended = now;
     carrier = undefined;
     mem.bound = undefined;
   }
 
-  // Leaving what it touched breaks the carrier; still held, a new one starts in the new medium.
-  if (carrier && (carrier.medium !== v.touch.medium || (carrier.medium === 'structure' && !reachFrom(plan, state, mem, v.touch.part)?.has(carrier.part!)))) {
+  // Through structure, a carrier lasts only while the part touched still joins the one it began on.
+  if (carrier && carrier.medium === 'structure' && (v.touch.medium !== 'structure' || !reachFrom(plan, state, mem, v.touch.part)?.has(carrier.part!))) {
     carrier.ended = now;
+    carrier = undefined;
     mem.bound = undefined;
-    carrier = v.touch.medium === 'void' ? undefined : launch(plan, frame, state, mem, true);
   }
 
   // Wave fronts arrive: ears light, and their answers set off home.

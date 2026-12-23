@@ -1,7 +1,7 @@
 import { earState, signalMemory, stepSignal, type SignalMemory } from '../signal/signal';
 import { SOUND } from '../signal/reach';
 import { Frame } from './frame';
-import { newVoyager, stepVoyager } from './mover';
+import { newVoyager, stepBody, type BodyCtx } from './body';
 import { add, apply, dist, POSE0, qAxis, qMul, scale, unapply, v3, type Vec3 } from './space';
 import type { Line, RunLine, Story, WorldPlan, WorldState } from './types';
 import type { Hands } from './voyager';
@@ -19,10 +19,13 @@ export interface World<S> {
   frame: Frame;
   lines: Map<string, RunLine>;
   signal: SignalMemory;
+  body: BodyCtx;
 }
 
 export function createWorld<S>(plan: WorldPlan, story: Story<S>): World<S> {
-  return { plan, story, frame: new Frame(plan), lines: new Map(plan.lines.map((l) => [l.id, l])), signal: signalMemory() };
+  const frame = new Frame(plan);
+  const lines = new Map(plan.lines.map((l) => [l.id, l]));
+  return { plan, story, frame, lines, signal: signalMemory(), body: { plan, frame, lines } };
 }
 
 export function newState<S>(world: World<S>): WorldState<S> {
@@ -80,7 +83,8 @@ export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt 
   state.poses = frame.poses(state.angles, state.free, state.poses);
   frame.refresh(state.poses, state.gone);
 
-  stepVoyager({ plan, frame, story: story as Story<unknown>, lines: world.lines }, state as WorldState, hands, dt);
+  stepBody(world.body, state as WorldState, hands, dt);
+  blocked(world, state as WorldState);
   stepSignal(plan, frame, state as WorldState, world.signal, hands, story as Story<unknown>, dt);
 
   // Places.
@@ -124,6 +128,21 @@ export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt 
   state.story.since += dt;
   state.time += dt;
   return state;
+}
+
+/** Something across the line it runs: the story's shove knocks it off into the air. */
+function blocked<S>(world: World<S>, state: WorldState): void {
+  const v = state.voyager;
+  if (!v.run) return;
+  const shove = world.story.blocks?.(world.plan, state as WorldState<S>, v.run.line, v.at);
+  if (!shove) return;
+  const b = v.body;
+  Object.assign(b, { vx: shove.x, vy: shove.y, vz: shove.z, mode: 'lift', freed: 0 });
+  b.x += shove.x * 0.2;
+  b.z += shove.z * 0.2;
+  b.engage.value = 0;
+  v.mode = 'lift';
+  delete v.run;
 }
 
 /** Where a point of a part stands in the world now. */

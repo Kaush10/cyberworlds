@@ -1,3 +1,4 @@
+import { placeVoyager } from '../../sim/world/body';
 import { capture, type WorldSave } from '../../sim/world/save';
 import { createWorld, newState, type World } from '../../sim/world/step';
 import { apply, v3 } from '../../sim/world/space';
@@ -30,12 +31,11 @@ export function restoreMeridian(world: MeridianWorld, save: WorldSave, journeyNo
   const plan = world.plan as MeridianPlan & { slats: SlatInfo[] };
   const beats = new Set(save.beats);
   const v = state.voyager;
-  const place = (x: number, y: number, z: number, mode: 'ground' | 'skim', part?: string) => {
-    v.at = v3(x, y, z);
-    v.mode = mode;
-    v.vel = v3();
-    if (part) v.on = { part, local: v3(x, y, z) };
-    v.touch = mode === 'skim' ? { medium: 'water' } : { medium: 'structure', part: part! };
+  const place = (x: number, y: number, z: number, part?: string) => {
+    state.poses = world.frame.poses(state.angles, state.free, state.poses);
+    const local = v3(x, y, z);
+    const at = part ? apply(state.poses.get(part)!, local) : local;
+    placeVoyager(v, at, part ? 'skim' : 'skim');
   };
   if (beats.has('departed')) {
     returnTo(plan, state, Math.floor(Math.max(0, journeyNow - save.journey) / YEAR));
@@ -47,20 +47,16 @@ export function restoreMeridian(world: MeridianWorld, save: WorldSave, journeyNo
     afterRestart(plan, state);
     state.story.act = 'after';
     state.poses = world.frame.poses(state.angles, state.free, state.poses);
-    place(70, 2001.6, -20, 'ground', 'ring');
-  } else if (beats.has('seat') || beats.has('crown')) place(70, 2001.6, -20, 'ground', 'ring');
-  else if (beats.has('wound') || beats.has('bays')) place(1370, STATION_TOP + 1.5, -20, 'ground', 'ring');
-  else if (beats.has('foot-top')) place(1430, 111.5, -100, 'ground', 'foot-e');
-  else if (beats.has('descendants') || beats.has('drive-broke')) place(1420, 3.5, -141, 'ground', 'foot-e');
-  else if (beats.has('shards')) place(600, 0.6, -330, 'skim');
+    place(70, 2001.6, -20, 'ring');
+  } else if (beats.has('seat') || beats.has('crown')) place(70, 2001.6, -20, 'ring');
+  else if (beats.has('wound') || beats.has('bays')) place(1370, STATION_TOP + 1.5, -20, 'ring');
+  else if (beats.has('foot-top')) place(1430, 111.5, -100, 'foot-e');
+  else if (beats.has('descendants') || beats.has('drive-broke')) place(1420, 3.5, -141, 'foot-e');
+  else if (beats.has('shards')) place(600, 1.5, -330);
   if (beats.has('drive-broke')) {
     state.scene.driveLocked = true;
     state.gone.add(TORN);
   }
-  // Places on the ring are written in its own space; put the Voyager where that point stands now.
-  state.poses = world.frame.poses(state.angles, state.free, state.poses);
-  const pose = v.on && state.poses.get(v.on.part);
-  if (v.on && pose) v.at = apply(pose, v.on.local);
   for (const id of save.latches) {
     const ear = state.ears.get(id);
     if (ear) ear.latched = true;

@@ -156,6 +156,37 @@ export class Frame {
     return hits.sort((a, b) => b.t - a.t);
   }
 
+  /** Signed distance to the nearest box within `reach`, its outward normal and part; distance is `reach` if none is nearer. */
+  nearest(at: Vec3, reach: number): Hit {
+    let best: Hit = { t: reach, normal: v3(0, 1, 0), part: '', point: at };
+    this.near(at.x - reach, at.z - reach, at.x + reach, at.z + reach, (box) => {
+      if (box.radius < 0) return;
+      const dx = at.x - box.wat.x;
+      const dy = at.y - box.wat.y;
+      const dz = at.z - box.wat.z;
+      const limit = Math.min(best.t, reach) + box.radius;
+      if (dx * dx + dy * dy + dz * dz > limit * limit) return;
+      const local = qRot(qConj(box.wq), v3(dx, dy, dz));
+      const qx = Math.abs(local.x) - box.half.x;
+      const qy = Math.abs(local.y) - box.half.y;
+      const qz = Math.abs(local.z) - box.half.z;
+      let d: number;
+      let n: Vec3;
+      if (qx > 0 || qy > 0 || qz > 0) {
+        const ox = Math.max(qx, 0) * Math.sign(local.x);
+        const oy = Math.max(qy, 0) * Math.sign(local.y);
+        const oz = Math.max(qz, 0) * Math.sign(local.z);
+        d = Math.hypot(ox, oy, oz);
+        n = v3(ox / d, oy / d, oz / d);
+      } else {
+        d = Math.max(qx, qy, qz);
+        n = qx >= qy && qx >= qz ? v3(Math.sign(local.x) || 1, 0, 0) : qy >= qz ? v3(0, Math.sign(local.y) || 1, 0) : v3(0, 0, Math.sign(local.z) || 1);
+      }
+      if (d < best.t) best = { t: d, normal: qRot(box.wq, n), part: box.part, point: at };
+    });
+    return best;
+  }
+
   /** First box a segment from a to b meets. */
   ray(a: Vec3, b: Vec3, skip?: (part: PartId) => boolean): Hit | undefined {
     const d = sub(b, a);

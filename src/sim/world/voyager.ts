@@ -1,12 +1,14 @@
+import type { Hands as BodyHands, Voyager } from '../voyager';
+import type { Pose, Vec3 } from './space';
 import type { Medium, PartId } from './types';
-import type { Vec3 } from './space';
 
 /**
- * The seam between the world and whatever moves the Voyager. The world reads only this; a mover writes it.
- * `mover.ts` is a plain one so the world can be played now; the movement work replaces it behind this type.
+ * The seam between a world and the Voyager's body (`src/sim/voyager.ts`). The body moves; the world reads this:
+ * where it is, how it moves, what it touches and what its signal did this step.
  */
 
-export type Mode = 'seed' | 'skim' | 'air' | 'ground' | 'run' | 'seat';
+/** The body's four ways of moving, and two the world adds: falling in as a seed, and lying in a seat made for it. */
+export type Mode = 'seed' | 'skim' | 'lift' | 'fold' | 'run' | 'seat';
 
 export interface Touch {
   medium: Medium;
@@ -14,38 +16,30 @@ export interface Touch {
 }
 
 export interface VoyagerState {
+  /** The body itself: springs, cushion, glide and run. The picture reads its pose from here. */
+  body: Voyager;
   at: Vec3;
   vel: Vec3;
-  /** Heading, radians about y; 0 faces north (-z), positive turns toward west... no: positive turns left, toward west. */
+  /** 0 faces north (-z), positive turns left. */
   yaw: number;
   mode: Mode;
-  /** Plates closed round the core in the air: it drops. */
-  folded: boolean;
-  /** Carried by a part: its place in that part's space. */
-  on?: { part: PartId; local: Vec3 };
-  run?: { line: string; s: number; dir: 1 | -1; speed: number };
-  seat?: string;
   touch: Touch;
-  /** 0 a closed seed .. 1 wings full open. For the picture. */
-  plates: number;
+  /** The part it rides and where on it, so it moves with that part. */
+  on?: { part: PartId; local: Vec3; pose: Pose };
+  /** The line it runs, while running. */
+  run?: { line: string; part: PartId };
+  seat?: string;
   /** The warm slit of light, 0..1, brighter while it speaks. */
   slit: number;
-  /** Seconds since it last left a line, so it does not snap straight back. */
-  offLine: number;
+  /** What the signal did this step: a pulse sent, the medium a carrier runs through. */
+  signal: { pulse: boolean; carrier: Medium | null; held: number; last: boolean };
   /** Seconds in the present mode. */
   since: number;
 }
 
-/** What the player's hands ask for this instant. The only input the world takes. */
-export interface Hands {
-  /** x: -1 left .. 1 right. y: -1 back .. 1 forward (in the air: forward dives). */
-  stick: { x: number; y: number };
-  /** Leap off water, a surface or a line; in the air, held: fold and drop. */
-  jump: boolean;
-  /** Tap for a pulse, hold for a carrier. */
-  signal: boolean;
-  /** Where the player looks, a unit vector in the world. A carrier goes to the ear it is held into. */
+/** What the player's hands ask for: the body's hands, and where the player looks, so a carrier goes to the ear it is held into. */
+export interface Hands extends BodyHands {
   aim?: Vec3;
 }
 
-export const NO_HANDS: Hands = Object.freeze({ stick: Object.freeze({ x: 0, y: 0 }), jump: false, signal: false }) as Hands;
+export const NO_HANDS: Hands = Object.freeze({ steer: 0, throttle: 0, leap: false, signal: false });
