@@ -171,5 +171,5 @@ if lean == bay.LEAN:
     bpy.ops.export_scene.gltf(filepath=str(WORK / "standin.glb"), use_selection=True, export_format="GLB", export_texcoords=False,
                               export_normals=True, export_materials="EXPORT", export_yup=True)
     # engine axes: x east, y up, z south
-    (WORK / "lamps.json").write_text(json.dumps([[round(p[0], 2), round(p[2], 2), round(-p[1], 2), r, int(on)] for p, r, on in the_bay.lamps]))
+    (WORK / "lamps.json").write_text(json.dumps([[round(p[0], 2), round(p[2], 2), round(-p[1], 2), round(h, 2), r] for p, h, r, on in the_bay.lamps]))
     print("wrote", WORK / "bay.glb", len(the_bay.lamps), "lamps")

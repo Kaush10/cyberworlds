@@ -93,9 +93,9 @@ def materials(lean, clay=False):
         look.weathered_stone(M("paving"), (.15, .14, .125), (.3, .28, .25), plate=(3.4, 3.4), wet_floor=True, seam=False)
         look.weathered_stone(M("seat"), (.2, .18, .15), (.36, .33, .28), plate=(9, 9), seam=False)
         look.weathered_stone(M("craft"), (.08, .07, .06), (.2, .18, .15), plate=(3, .6), seam=False)
-        look.iron(M("iron"))
+        look.iron(M("iron"), worn=(.93, .76))
         look.iron(M("mullion"))
-        look.iron(M("leaf"), (.05, .04, .032))
+        look.iron(M("leaf"), (.05, .04, .032), worn=(.93, .76))
         look.weathered_stone(M("hollow"), (.05, .05, .047), (.1, .1, .092), plate=(9, 5), arc=arc)
     look.plain(M("dark"), (.004, .004, .004), .9)
     look.plain(M("slit"), (1, .6, .3), .5, emit=((1, .5, .18), 60))
@@ -195,7 +195,8 @@ def lamps(scene, the_bay):
     bm.free()
     me.materials.append(bpy.data.materials.get("lamp") or bpy.data.materials.new("lamp"))
     out = []
-    for p, r, on in the_bay.lamps:
+    for foot, h, r, on in the_bay.lamps:
+        p = (foot[0], foot[1], foot[2] + h)
         o = bpy.data.objects.new("lamp", me)
         o.location = p
         o.scale = (r,) * 3
@@ -218,7 +219,9 @@ def stage(lean=bay.LEAN, clay=False, haze=HAZE, sea_plane=True, sky_strength=SKY
     scene = bpy.context.scene
     b = bay.build()
     for name, (V, F) in b.groups.items():
-        face_out(mesh_object(scene, name, V, F, smooth=name in ("seat", "craft")).data)
+        me = mesh_object(scene, name, V, F, smooth=True).data
+        face_out(me)
+        me.set_sharp_from_angle(angle=math.radians(32))
     for name, (V, F) in bay.ring(lean).groups.items():
         mesh_object(scene, name, V, F, smooth=name == "rim")
     if sea_plane:

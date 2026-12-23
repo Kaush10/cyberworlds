@@ -61,6 +61,8 @@ def smooth_front(t):
 
 FINS = [float(u) for u in np.arange(U0 + 30, U1 - 20, 62.0)]
 
+PIPES = [(UC - 25, UC + 89, -4.0, 10.4, 1.1), (UC - 212, UC - 128, -4.0, 9.9, .7), (UC - 520, UC - 430, -4.0, 10.4, 1.1)]  # u from, to, v, z, radius
+
 
 class Bay:
     def __init__(self):
@@ -198,31 +200,66 @@ class Bay:
             self.emit("wall", V, [(0, 1, 3, 2), (0, 2, 6, 4), (4, 5, 1, 0), (2, 3, 7, 6)])
 
     # ------------------------------------------------ where people live
+    def turned(self, name, at, axes, profile, n=20):
+        """A round thing: (radius, height) steps about an axis. at: (u, v, z); axes: two across, one along, in (u, v, z)."""
+        x, y, w = axes
+        rings = []
+        for r, h in profile:
+            ring = []
+            for k in range(n):
+                c, s = r * math.cos(math.tau * k / n), r * math.sin(math.tau * k / n)
+                d = [x[i] * c + y[i] * s + w[i] * h for i in range(3)]
+                ring.append(P(ang(at[0] + d[0]), at[1] + d[1], at[2] + d[2]))
+            rings.append(ring)
+        self.loft(name, rings)
+
     def door(self, u, v, z, w, hh, lit):
-        """Wider than tall, with three round holes."""
-        n = 36
-        ring_o, ring_i, ring_d = [], [], []
-        for k in range(n):
-            a = math.tau * k / n
-            c, s = math.cos(a), math.sin(a)
-            x, y = math.copysign(abs(c) ** .55, c), math.copysign(abs(s) ** .55, s)
-            ring_o.append(P(ang(u + x * w * .58), v + .2, z + hh * .5 + y * hh * .6))
-            ring_i.append(P(ang(u + x * w * .5), v + .9, z + hh * .5 + y * hh * .5))
-            ring_d.append(P(ang(u + x * w * .5), v - .5, z + hh * .5 + y * hh * .5))
-        self.loft("iron", [ring_o, ring_i, ring_d], caps=False)
-        self.emit("leaf", ring_d, [tuple(range(n))])
+        """Wider than tall, for a body lying across its stilts: a thick iron lip, a leaf that rolls aside along a track,
+        and three deep holes to take the stilts' tips."""
+        n = 64
+
+        def oval(sx, sz, dv):
+            out = []
+            for k in range(n):
+                a = math.tau * k / n
+                c, s = math.cos(a), math.sin(a)
+                x, y = math.copysign(abs(c) ** .55, c), math.copysign(abs(s) ** .55, s)
+                out.append(P(ang(u + x * w * sx), v + dv, z + hh * .5 + y * hh * sz))
+            return out
+
+        self.loft("iron", [oval(.58, .6, -.6), oval(.58, .6, .1), oval(.565, .58, .32), oval(.53, .535, .9), oval(.505, .505, .9), oval(.5, .5, .75), oval(.5, .5, -.5)], caps=False)
+        leaf = [oval(.5, .5, -.5), oval(.46, .455, -.42), oval(.45, .44, -.42), oval(.44, .43, -.34)]
+        self.loft("leaf", leaf, caps=False)
+        self.emit("leaf", leaf[-1], [tuple(range(n))])
         for dx, dz in ((0, .22), (-.11, -.05), (.11, -.05)):
-            c = [P(ang(u + dx * w + math.cos(math.tau * k / 14) * hh * .075), v - .35, z + hh * (.5 + dz) + math.sin(math.tau * k / 14) * hh * .075) for k in range(14)]
-            self.emit("dark", c, [tuple(range(14))])
+            r, at = hh * .075, (u + dx * w, v - .34, z + hh * (.5 + dz))
+            self.turned("iron", at, ((1, 0, 0), (0, 0, 1), (0, 1, 0)), [(r * 1.45, 0), (r * 1.38, .09), (r * 1.08, .13), (r, .1), (r * .97, .02)], 18)
+            c = [P(ang(at[0] + math.cos(math.tau * k / 18) * r * .98), at[1] + .03, at[2] + math.sin(math.tau * k / 18) * r * .98) for k in range(18)]
+            self.emit("dark", c, [tuple(range(18))])
+        self.box("iron", u + w * .35, v + 1.1, z - .3, w * 1.9, .3, .12)  # the track it rolls on
         if lit:
-            self.box("slit", u + w * .36, v - .1, z + hh * .3, .22, .3, hh * .4)
+            self.box("slit", u + w * .47, v - .1, z + hh * .27, .16, .3, hh * .46)
 
     def lamp(self, u, v, z, h=2.6, r=.34, on=True):
-        self.box("iron", u, v, z, .16, .16, h)
-        self.lamps.append((P(ang(u), v, z + h + r * .7), r, on))
+        """Glass in a round frame on a post. The engine draws and raises them; the bake needs only their light."""
+        self.lamps.append((P(ang(u), v, z), h + r * .7, r, on))
+
+    def free(self, k, u, half):
+        """The place nearest u on ledge k with `half` metres clear on both sides, or None: not in a rib's foot, a ramp, a
+        pipe or another door."""
+        for step in range(29):
+            for s in (step, -step):
+                if all(u + s + half < a or u + s - half > b for a, b in self.taken[k]):
+                    return u + s
+        return None
 
     def homes(self):
         rng = self.rng
+        self.taken = [[(f - r, f + r) for f in FINS] for r in (19, 16, 14)]
+        for i, (a, b) in enumerate(zip(FINS[:-1], FINS[1:])):
+            if i % 2 == 0:
+                self.taken[i // 2 % 2].append(((a + b) / 2 - 13, (a + b) / 2 + 13))
+        self.taken[1] += [(p[0] - 2, p[1] + 2) for p in PIPES]
         for u in FINS:
             lit = rng.random() < .55
             self.door(u - 1, 7.4, QUAY + .3, 11, 5.4, lit or abs(u - UC) < 140)
@@ -236,54 +273,109 @@ class Bay:
                     continue
                 for _ in range(rng.choice((0, 1, 1, 2))):
                     u = rng.uniform(a + 14, b - 14)
-                    self.door(u, v + 2.0, z0 + .2, rng.uniform(4.6, 7), 3.0, rng.random() < .5)
-                    for _ in range(rng.choice((1, 2, 2, 3))):
-                        self.lamp(u + rng.uniform(-7, 7), v + 4.2 if k else 9, z0, 2.0, .28)
+                    w, lit, knot = rng.uniform(4.6, 7), rng.random() < .5, [rng.uniform(-7, 7) for _ in range(rng.choice((1, 2, 2, 3)))]
+                    u = self.free(k, u, w * .6 + .5)
+                    if u is None:
+                        continue
+                    self.taken[k].append((u - w * .6, u + w * .6))
+                    self.door(u, v + 2.0, z0 + .2, w, 3.0, lit)
+                    for du in knot:
+                        self.lamp(u + du, v + 4.2 if k else 9, z0, 2.0, .28)
                 for _ in range(rng.choice((0, 1, 2))):
                     self.lamp(rng.uniform(a + 8, b - 8), v + .2, z1, 1.6, .26)
         for u in np.arange(U0, UC + 40, 47):
             if rng.random() < .5:
                 self.lamp(u, 13, QUAY, 3.2, .34)
 
+    def pipe(self, u0, u1, v, z, r, saddles=12.0):
+        """Along a ledge, on iron saddles, with a collar at each joint; its ends turn down into the stone."""
+        us = np.arange(u0, u1 + .1, 3.0)
+        rings = [[P(ang(u), v + r * math.cos(q), z + r * math.sin(q)) for q in np.linspace(0, math.tau, 21)[:-1]] for u in us]
+        self.loft("iron", rings)
+        for u in np.arange(u0 + 1.5, u1, saddles / 2):
+            self.turned("iron", (u, v, z), ((0, 1, 0), (0, 0, 1), (1, 0, 0)), [(r, -.22), (r * 1.17, -.2), (r * 1.17, .2), (r, .22)])
+        for u in np.arange(u0 + 4, u1, saddles):
+            self.box("iron", u, v, z - r * 1.55, 1.0, r * 1.7, r * 1.1)
+            self.turned("iron", (u, v, z), ((0, 1, 0), (0, 0, 1), (1, 0, 0)), [(r, -.42), (r * 1.1, -.4), (r * 1.1, .4), (r, .42)])
+        for u in (u0, u1 - (u1 - u0) % 3.0):
+            self.turned("iron", (u, v, z - r * 1.6), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), [(r * 1.25, 0), (r * 1.25, r * 2.75), (r * .9, r * 3.0)])
+
     def landing(self):
-        """The pipe along the second ledge, bollards, moored craft, seats."""
-        ring = [[P(ang(u), -4.0 + 1.1 * math.cos(q), 10.6 + 1.1 * math.sin(q)) for q in np.linspace(0, math.tau, 17)[:-1]] for u in np.arange(UC - 25, UC + 90, 3)]
-        self.loft("iron", ring)
-        for u in np.arange(UC - 24, UC + 60, 12):
-            self.box("iron", u, -4, 9.2, .8, 3.0, 3.0)
+        """Pipes along the second ledge where people live, bollards, moored craft, seats."""
+        for args in PIPES:
+            self.pipe(*args)
+        self.pipe(UC - 25, UC + 89, -2.2, 9.2, .32, 9.0)
         for args in ((UC - 47, 48, 17, .1), (UC - 118, 34, 14, -.2), (UC - 140, 30, 12, .3), (UC - 215, 34, 15, .1), (UC - 420, 150, 20, .6)):
             self.craft(*args)
-        for du, dv in ((-26, 57), (-22, 40), (-13, 60)):
-            self.box("iron", UC + du, dv, QUAY, .9, .9, 1.0)
-            self.box("iron", UC + du, dv, QUAY + 1.0, 1.4, 1.4, .35)
-        self.seat(UC - 8, 30)
-        self.seat(UC - 34, 24)
+        for du, dv in ((-17, 52), (-22, 40), (-13, 60)):
+            self.turned("iron", (UC + du, dv, QUAY), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), [(.75, 0), (.72, .12), (.46, .2), (.44, .95), (.68, 1.02), (.74, 1.1), (.74, 1.28), (.66, 1.35)])
+        self.line((UC - 17, 52, QUAY + .8), (UC - 39.2, 48.9, .95), 1.1)
+        self.line((UC - 22, 40, QUAY + .8), (UC - 40.5, 47.6, .95), 1.5)
+        for du, v in ((-8, 30), (-21, 25), (34, 23), (41, 24), (48, 23.4), (55, 24), (37, 37), (44, 38), (51, 37.4), (33, 50), (40, 51), (47, 50.4)):
+            assert v + 3 < self.quay_v(UC + du), "a seat over the water"
+            self.seat(UC + du, v)
+
+    def line(self, a, b, sag, r=.055):
+        """A mooring line hanging between two points."""
+        rings = []
+        for j in range(17):
+            t = j / 16
+            c = [a[i] + (b[i] - a[i]) * t for i in range(3)]
+            c[2] -= sag * 4 * t * (1 - t)
+            rings.append([P(ang(c[0] + r * math.cos(q) * .7), c[1] + r * math.cos(q) * .7, c[2] + r * math.sin(q)) for q in np.linspace(0, math.tau, 7)[:-1]])
+        self.loft("iron", rings)
 
     def craft(self, u, v, L, yaw, z=.25):
-        r = []
-        for j in range(25):
-            t = j / 24 * 2 - 1
-            w = .115 * L * (1 - t * t) ** .8 + .02
-            h = .05 * L * (1 - t * t) ** .7 + .02
-            c = []
-            for q in np.linspace(0, math.tau, 13)[:-1]:
-                du, dv = t * L / 2, w * math.cos(q)
-                du, dv = du * math.cos(yaw) - dv * math.sin(yaw), du * math.sin(yaw) + dv * math.cos(yaw)
-                c.append(P(ang(u + du), v + dv, z + h * math.sin(q) * (1 if math.sin(q) < 0 else .55) + .03 * L * t * t))
-            r.append(c)
-        self.loft("craft", r)
+        """A long low hull drawn to a raked point at both ends, with a lipped well a body can lie in."""
+        c0, s0 = math.cos(yaw), math.sin(yaw)
 
-    def seat(self, u, v):
-        """A low shell to lie on, on many thin legs."""
-        r = []
-        for j in range(21):
-            t = j / 20 * 2 - 1
-            w = 1.35 * (1 - t * t) ** .5 + .01
-            r.append([P(ang(u + t * 2.9), v + w * math.cos(q), QUAY + 1.45 + .42 * (1 - t * t) ** .5 * math.sin(q)) for q in np.linspace(0, math.tau, 17)[:-1]])
-        self.loft("seat", r)
-        for j in range(5):
-            for s in (-1, 1):
-                self.box("iron", u - 1.9 + j * .95, v + s * .6, QUAY, .12, .12, 1.3)
+        def pt(x, y, h):
+            return P(ang(u + x * c0 - y * s0), v + x * s0 + y * c0, z + h)
+
+        def half(t):
+            return .115 * L * max(1 - abs(t) ** 2.3, 0) ** .95 + .03
+
+        def deck(t):
+            return .034 * L * max(1 - t * t, 0) ** .7 + .034 * L * abs(t) ** 3
+
+        hull = []
+        for j in range(49):
+            t = math.sin((j / 48 - .5) * math.pi)
+            w, dk, keel = half(t), deck(t), .05 * L * max(1 - t * t, 0) ** .6 + .02
+            rake = 1 - .1 * abs(t) ** 3  # the stem leans out over the water
+            sec = [(w * .985, dk - .16, 1), (w, dk - .1, 1), (w, dk, 1), (w * .95, dk + .05, 1), (w * .5, dk + .12, 1), (0, dk + .15, 1), (-w * .5, dk + .12, 1), (-w * .95, dk + .05, 1), (-w, dk, 1), (-w, dk - .1, 1), (-w * .985, dk - .16, 1),
+                   (-w * .8, dk * .35 - .1, rake + (1 - rake) * .4), (-w * .58, -keel * .5, rake), (-w * .3, -keel * .9, rake), (0, -keel, rake), (w * .3, -keel * .9, rake), (w * .58, -keel * .5, rake), (w * .8, dk * .35 - .1, rake + (1 - rake) * .4)]
+            hull.append([pt(t * L / 2 * k, y, h) for y, h, k in sec])
+        self.loft("craft", hull)
+        well = []
+        for sx, up in ((1.0, .02), (1.0, .4), (.98, .45), (.92, .45), (.9, .4), (.87, .17)):
+            well.append([pt(math.cos(math.tau * k / 40) * L * .17 * sx, math.sin(math.tau * k / 40) * L * .068 * sx, deck(0) + up) for k in range(40)])
+        self.loft("iron", well, caps=False)
+        self.emit("dark", well[-1], [tuple(range(40))])
+        for t in (-.7, .7):  # a post at each end for the line
+            x = t * L / 2
+            self.loft("iron", [[pt(x + r * math.cos(q), r * math.sin(q), deck(t) + h) for q in np.linspace(0, math.tau, 13)[:-1]] for r, h in ((.11, 0), (.1, .5), (.17, .52), (.17, .6))])
+
+    def seat(self, u, v, L=5.0, W=2.2, rise=22.0):
+        """A wedge of worn stone, tilted, with a hollow the shape of a body. The lens aims at the southern sky, so the
+        head lies to the sea at the high end and the foot towards the wall."""
+        n, tilt = 48, math.tan(math.radians(rise))
+
+        def edge(k, inset=0.0):
+            a = math.tau * k / n
+            c, s = math.cos(a), math.sin(a)
+            return math.copysign(abs(c) ** .5, c) * (W * .5 - inset), math.copysign(abs(s) ** .5, s) * (L * .5 - inset)
+
+        def top(y):
+            return .34 + (y + L / 2) * tilt
+
+        rings = [[(*edge(k), -.05) for k in range(n)]]
+        for inset, down in ((0, .16), (.015, .08), (.05, .025), (.11, 0)):  # a worn round edge
+            rings.append([(x, y, top(y) - down) for x, y in (edge(k, inset) for k in range(n))])
+        for q in (.96, .9, .8, .66, .5, .3, .06):  # the hollow
+            dip = .5 * (1 - (q / .98) ** 2) ** .75
+            rings.append([(x, y, top(y) - dip) for x, y in ((math.cos(math.tau * k / n) * (W * .5 - .2) * q, math.sin(math.tau * k / n) * (L * .5 - .3) * q) for k in range(n))])
+        self.loft("seat", [[P(ang(u + x), v + y, QUAY + .1 + z) for x, y, z in r] for r in rings])
 
 
 def build():

@@ -254,7 +254,8 @@ def weathered_stone(mat, base_lo, base_hi, plate=(7.6, 3.8), wet_floor=False, de
         g.put(out.inputs["Surface"], e)
 
 
-def iron(mat, base=(0.028, 0.025, 0.022)):
+def iron(mat, base=(0.028, 0.025, 0.022), worn=(0.99, 0.9)):
+    """`worn`: how far the bevelled normal must turn (cosines) to show a pale edge; wide it for smooth-shaded curves."""
     mat.use_nodes = True
     g = G(mat.node_tree)
     geo = g.n("ShaderNodeNewGeometry")
@@ -264,7 +265,7 @@ def iron(mat, base=(0.028, 0.025, 0.022)):
     blotch = g.range(g.noise(P, 0.7, 4, 0.6), 0.4, 0.7)
     bev = g.n("ShaderNodeBevel", 0.03)
     bev.samples = 6
-    edge = g.range(g.vmath("DOT_PRODUCT", bev.outputs[0], geo.outputs["Normal"]).outputs["Value"], 0.99, 0.9)
+    edge = g.range(g.vmath("DOT_PRODUCT", bev.outputs[0], geo.outputs["Normal"]).outputs["Value"], *worn)
     col = g.mix(g.math("MULTIPLY", g.math("MAXIMUM", rust, g.math("MULTIPLY", blotch, 0.5)), 0.8), base, (0.09, 0.045, 0.02))
     col = g.mix(g.math("MULTIPLY", edge, 0.6), col, (0.16, 0.15, 0.13))
     rough = g.mixf(rust, 0.42, 0.8)
@@ -277,77 +278,6 @@ def plain(mat, col, rough, emit=None, metal=0.0):
     mat.use_nodes = True
     g = G(mat.node_tree)
     principled(g, col, rough, emit=emit, metal=metal)
-
-
-def water(mat):
-    """Black mirror water: very dark, very smooth, a long low swell and fine chop to draw the lamps out in streaks."""
-    mat.use_nodes = True
-    g = G(mat.node_tree)
-    geo = g.n("ShaderNodeNewGeometry")
-    P = geo.outputs["Position"]
-    s1 = g.n("ShaderNodeMapping", P, None, None, (0.5, 1.6, 1.0)).outputs[0]
-    w1 = g.noise(s1, 0.9, 4, 0.55)
-    w2 = g.noise(P, 4.5, 3, 0.5)
-    h = g.math("ADD", w1, g.math("MULTIPLY", w2, 0.25))
-    bump = g.set(g.n("ShaderNodeBump"), Strength=0.32, Distance=0.12, Height=h)
-    b = principled(g, (0.006, 0.022, 0.018), 0.05, bump, spec=0.42)
-    b.inputs["IOR"].default_value = 1.33
-
-
-def volume_steam(mat):
-    mat.use_nodes = True
-    g = G(mat.node_tree)
-    tc = g.n("ShaderNodeTexCoord")
-    gen = g.xyz(tc.outputs["Generated"])
-    # thin at the mouth, spreading and fading with height; drifting west with the evening air
-    hgt = gen.outputs[2]
-    r = g.vmath("LENGTH", g.combine(g.math("SUBTRACT", gen.outputs[0], 0.5), g.math("SUBTRACT", gen.outputs[1], 0.5), 0.0)).outputs["Value"]
-    radius = g.math("ADD", 0.08, g.math("MULTIPLY", hgt, 0.4))
-    core = g.range(g.math("DIVIDE", r, radius), 1.0, 0.2)
-    turb = g.range(g.noise(tc.outputs["Object"], 0.7, 5, 0.65), 0.35, 0.75)
-    fade = g.math("MULTIPLY", g.range(hgt, 1.0, 0.25), g.range(hgt, 0.0, 0.03))
-    dens = g.math("MULTIPLY", g.math("MULTIPLY", core, turb), g.math("MULTIPLY", fade, 2.2))
-    v = g.n("ShaderNodeVolumePrincipled")
-    g.set(v, Color=(0.7, 0.7, 0.7), Density=g.math("MULTIPLY", dens, 0.5), Anisotropy=0.3)
-    out = g.n("ShaderNodeOutputMaterial")
-    g.put(out.inputs["Volume"], v)
-
-
-def sky(scene, exposure=0.42):
-    """An evening sky over the sea: the sun low in the south-west behind the cradle, peach at the horizon, a deck of
-    torn cloud lit pink from below on the sun's side, slate-violet away from it."""
-    w = bpy.data.worlds.new("evening")
-    scene.world = w
-    w.use_nodes = True
-    g = G(w.node_tree)
-    tc = g.n("ShaderNodeTexCoord")
-    D = tc.outputs["Generated"]
-    d = g.xyz(D)
-    skyt = g.nt.nodes.new("ShaderNodeTexSky")
-    skyt.sky_type = "MULTIPLE_SCATTERING"
-    sun = SUN
-    skyt.sun_elevation = math.asin(sun.z)
-    skyt.sun_rotation = math.atan2(sun.x, -sun.y)
-    skyt.sun_disc = False
-    skyt.air_density = 1.4
-    skyt.aerosol_density = 3.0
-    base = g.n("ShaderNodeVectorMath", skyt.outputs[0], (1.15, 0.92, 0.84), operation="MULTIPLY").outputs[0]
-    # cloud deck: directions projected onto a plane 2 km up
-    dz = g.math("MAXIMUM", d.outputs[2], 0.015)
-    uvc = g.combine(g.math("DIVIDE", d.outputs[0], dz), g.math("DIVIDE", d.outputs[1], dz), 0.0)
-    cl = g.noise(g.n("ShaderNodeMapping", uvc, None, None, (1.0, 2.2, 1.0)).outputs[0], 0.55, 8, 0.62)
-    cl2 = g.noise(uvc, 2.4, 4, 0.6)
-    cover = g.range(g.math("ADD", cl, g.math("MULTIPLY", cl2, 0.3)), 0.5, 0.68)
-    horizon = g.math("MULTIPLY", g.range(d.outputs[2], 0.0, 0.05), g.range(d.outputs[2], 0.55, 0.25))
-    cover = g.math("MULTIPLY", cover, horizon)
-    sundot = g.vmath("DOT_PRODUCT", D, tuple(sun)).outputs["Value"]
-    warm = g.range(sundot, -0.2, 0.95)
-    lit = g.mix(warm, (0.055, 0.045, 0.055), (1.6, 0.7, 0.4))
-    under = g.mix(g.range(cl2, 0.3, 0.75), lit, g.mix(warm, (0.05, 0.045, 0.06), (0.32, 0.22, 0.24)))
-    col = g.mix(cover, base, under)
-    bg = g.n("ShaderNodeBackground", col, exposure)
-    out = g.n("ShaderNodeOutputWorld")
-    g.put(out.inputs["Surface"], bg)
 
 
 def haze(scene, density=0.00012, top=500.0):
@@ -387,49 +317,3 @@ def sun_lamp(scene, strength=5.0):
     scene.collection.objects.link(ob)
     ob.rotation_mode = "QUATERNION"
     ob.rotation_quaternion = SUN.to_track_quat("Z", "Y")
-
-
-def lens_glass(mat):
-    """Green-black glass holding the enlarged far sky: a few stars, mostly at its edge, a faint band of them."""
-    mat.use_nodes = True
-    g = G(mat.node_tree)
-    tc = g.n("ShaderNodeTexCoord")
-    P = tc.outputs["Object"]
-    vor = g.nt.nodes.new("ShaderNodeTexVoronoi")
-    g.put(vor.inputs["Vector"], P)
-    g.put(vor.inputs["Scale"], 0.045)
-    star = g.range(vor.outputs["Distance"], 0.07, 0.0)
-    band = g.range(g.noise(g.n("ShaderNodeMapping", P, None, (0, 0, 0.6), (0.6, 1.0, 2.5)).outputs[0], 0.0015, 4, 0.6), 0.5, 0.7)
-    em = g.math("MULTIPLY", star, g.math("ADD", 0.15, band))
-    # thin glass, green: the sky comes through it tinted, so the harbour under it lives in green dusk
-    b = principled(g, (0.035, 0.11, 0.075), 0.06, emit=((1.0, 0.85, 0.6), g.math("MULTIPLY", em, 40.0)))
-    b.inputs["Specular IOR Level"].default_value = 0.5
-    b.inputs["Transmission Weight"].default_value = 0.7
-    b.inputs["Thin Wall"].default_value = True
-
-
-STONE_LO, STONE_HI = (0.24, 0.235, 0.22), (0.56, 0.55, 0.51)
-
-
-def materials():
-    M = bpy.data.materials
-    get = lambda n: M.get(n) or M.new(n)
-    weathered_stone(get("wall"), STONE_LO, STONE_HI)
-    weathered_stone(get("paving"), (0.16, 0.15, 0.13), (0.3, 0.28, 0.24), plate=(2.4, 2.4), wet_floor=True, seam=False)
-    weathered_stone(get("seat"), (0.1, 0.095, 0.08), (0.24, 0.22, 0.18), plate=(9.0, 9.0), seam=False)
-    # the ring's own cradle and rim in the same stone, so the seam between them does not show
-    weathered_stone(get("stone"), STONE_LO, STONE_HI)
-    weathered_stone(get("concrete"), STONE_LO, STONE_HI, plate=(14.0, 6.0))
-    iron(get("metal"))
-    iron(get("leaf"), (0.018, 0.016, 0.014))
-    plain(get("salt"), (0.5, 0.49, 0.45), 0.9)
-    plain(get("glass_lit"), (1.0, 0.6, 0.3), 0.15, emit=((1.0, 0.45, 0.14), 6.0))
-    plain(get("glow"), (1.0, 0.6, 0.3), 0.15, emit=((1.0, 0.52, 0.2), 28.0))
-    plain(get("glass_dark"), (0.015, 0.014, 0.012), 0.08)
-    plain(get("slit"), (1.0, 0.6, 0.3), 0.5, emit=((1.0, 0.55, 0.25), 40.0))
-    plain(get("standin"), (0.3, 0.29, 0.27), 0.55)
-    plain(get("rope"), (0.045, 0.035, 0.025), 0.9)
-    weathered_stone(get("craft"), (0.1, 0.09, 0.075), (0.26, 0.24, 0.2), plate=(2.0, 0.5), seam=False)
-    water(get("sea"))
-    water(get("shallows"))
-    volume_steam(get("steam"))

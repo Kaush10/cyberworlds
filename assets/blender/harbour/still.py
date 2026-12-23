@@ -20,7 +20,7 @@ import stage  # noqa: E402
 A = dict(a.split("=", 1) for a in sys.argv[sys.argv.index("--") + 1:])
 P, ang, UC, QUAY = bay.P, bay.ang, bay.UC, bay.QUAY
 VIEWS = {
-    "quay": (P(ang(UC + 26), 28.85, QUAY + 2.29), (-.997, -.061, .2), 80),
+    "quay": (P(ang(UC + 29.64), 26.16, QUAY + 2.54), (-.9985, -.035, .176), 74.5),
     "water": (P(ang(UC - 60), 230, 2.2), (-1, -.12, .22), 72),
     "wide": (P(ang(UC + 40), 620, 60), (-.86, -.5, .1), 70),
     "arrive": ((900, 900, 9), (-.35, -.94, .3), 84),
