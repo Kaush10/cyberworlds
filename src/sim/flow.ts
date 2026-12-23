@@ -106,7 +106,7 @@ export class Flow {
     for (const t of this.thermals) {
       if (!isOpen(t.opens)) continue;
       const away = Math.hypot(p.x - t.x, p.z - t.z);
-      const strength = (1 - smoothstep(t.radius * 0.5, t.radius, away)) * (1 - smoothstep(t.top - 18, t.top, p.y));
+      const strength = (1 - smoothstep(t.radius * 0.6, t.radius, away)) * (1 - smoothstep(t.top - 18, t.top, p.y));
       if (strength > out.liftStrength) {
         out.liftStrength = strength;
         out.lift = t.lift * strength;
