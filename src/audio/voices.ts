@@ -116,7 +116,7 @@ export function hasRoom(rig: Rig, reserve = 0): boolean {
 }
 
 /** Disconnects a voice's nodes once its last source stops, and keeps the voice count honest. */
-function retire(rig: Rig, sources: AudioScheduledSourceNode[], nodes: AudioNode[], end: number): void {
+export function retire(rig: Rig, sources: AudioScheduledSourceNode[], nodes: AudioNode[], end: number): void {
   rig.voices.active++;
   sources.forEach((s) => s.stop(end));
   sources[0]!.onended = () => {
@@ -125,7 +125,7 @@ function retire(rig: Rig, sources: AudioScheduledSourceNode[], nodes: AudioNode[
   };
 }
 
-function panner(rig: Rig, pan: number): StereoPannerNode {
+export function panner(rig: Rig, pan: number): StereoPannerNode {
   return new StereoPannerNode(rig.ctx, { pan: Math.max(-1, Math.min(1, pan)) });
 }
 
