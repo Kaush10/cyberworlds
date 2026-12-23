@@ -1,5 +1,6 @@
 import type { RealmDefinition } from '../realms/types';
-import { clamp, damp, lerp, lerpAngle, smoothstep, spring, stepSpring, wrapAngle, type Vec3 } from './math';
+import { clamp, damp, lerp, lerpAngle, smoothstep, spring, stepSpring, vec, wrapAngle, type Vec3 } from './math';
+import { clearSide, glideFrom, NEAREST_SIDE, standOff } from './sightline';
 import { newHit, type Solids } from './solids';
 import type { GatePhase, RelayPhase } from './world';
 
@@ -70,11 +71,11 @@ const LEAP = {
   rise: 10,
   distances: [75, 85, 95, 105, 120, 140, 165, 195, 230],
   bearings: [0.3, -0.3, 0.1, -0.1, 0.5, -0.5, 0.75, -0.75, 1, -1],
+  /** Radians from the craft, as the eye sees them, that one frame can hold both. */
+  frame: 0.5,
   /** How far from the middle of what is rising it keeps. */
   berth: 190,
   approach: { least: 4.8, most: 5.2 },
-  /** Seconds of the craft's present speed it will still cover before the leap. */
-  glide: 3,
   /** Seconds before it breaks the surface that the camera starts to turn. */
   notice: 2,
   ways: [
@@ -203,6 +204,9 @@ function pointAt(path: Path, s: number, lateral: number, out: Vec3): Vec3 {
   out.z = a.z + (b.z - a.z) * t - ((b.x - a.x) / len) * lateral;
   return out;
 }
+
+const inFrame = (eye: Flat, craft: Flat, x: number, z: number): boolean =>
+  Math.abs(wrapAngle(Math.atan2(x - eye.x, z - eye.z) - Math.atan2(craft.x - eye.x, craft.z - eye.z))) < LEAP.frame;
 
 /** The realm's tide ray, if it has the crossing such a creature keeps company along. */
 export function tideRayFor(realm: RealmDefinition, solids: Solids, state: Pick<RaySense, 'relays' | 'gate'>): TideRay | null {
@@ -465,15 +469,14 @@ export class TideRay implements RayPose {
 
   private wakeUp(moving: RaySense['craft'], emit: (e: RayEvent) => void): void {
     // The leap is planned round where the craft will have glided to by then.
-    const craft = { x: moving.x + moving.vx * LEAP.glide, y: moving.y, z: moving.z + moving.vz * LEAP.glide };
+    const craft = glideFrom(moving, moving);
     const ux = craft.x - this.reveal.x;
     const uz = craft.z - this.reveal.z;
     const u = Math.max(Math.hypot(ux, uz), 1);
     const toCraft = { x: ux / u, z: uz / u };
     const left = { x: uz / u, z: -ux / u };
     const sunny = left.x * this.sunX + left.z * this.sunZ >= 0 ? 1 : -1;
-    // The camera's eye stands this far behind the craft.
-    const eye = { x: craft.x + toCraft.x * 17, y: 3, z: craft.z + toCraft.z * 17 };
+    const eye = standOff(craft, this.reveal, clearSide(craft, this.reveal, NEAREST_SIDE, this.solids), vec());
     const { exit, dx, dz } = this.stage(craft, toCraft, left, sunny, eye) ??
       this.stage(craft, toCraft, left, sunny, null) ?? {
         // Failing all else it comes up over its own den, where the water is known to be open.
@@ -513,7 +516,7 @@ export class TideRay implements RayPose {
           const dx = (toCraft.x * back + left.x * over * across) / d;
           const dz = (toCraft.z * back + left.z * over * across) / d;
           if (!this.openWater(exit.x + dx * range, exit.z + dz * range)) continue;
-          if (eye && !arc.every((a) => this.inSight(eye, exit.x + dx * a.along, a.y, exit.z + dz * a.along))) continue;
+          if (eye && !arc.every((a) => inFrame(eye, craft, exit.x + dx * a.along, exit.z + dz * a.along) && this.inSight(eye, exit.x + dx * a.along, a.y, exit.z + dz * a.along))) continue;
           return { exit, dx, dz };
         }
       }
@@ -525,13 +528,13 @@ export class TideRay implements RayPose {
     return this.realm.ground(at.x, at.z) < RAY_CRUISE_Y - KEEL - 3 && this.stone(at.x, at.z, RAY_CRUISE_Y) > STONE_CLEAR + 10;
   }
 
-  /** Whether nothing solid stands between an eye and a point. */
+  /** Whether an eye sees a creature this size whole at a point, with nothing solid in front of it. */
   private inSight(eye: Vec3, x: number, y: number, z: number): boolean {
     const d = Math.hypot(x - eye.x, z - eye.z);
     // The camera tucks in past whatever stands right beside it, so only what stands further out can hide the view.
     for (let k = 20; k < d; k += 5) {
       const t = k / d;
-      if (this.solids.nearest(lerp(eye.x, x, t), lerp(eye.y, y, t), lerp(eye.z, z, t), 10, this.hit).distance < 3) return false;
+      if (this.solids.nearest(lerp(eye.x, x, t), lerp(eye.y, y, t), lerp(eye.z, z, t), 20, this.hit).distance < 9) return false;
     }
     return true;
   }
@@ -556,12 +559,12 @@ export class TideRay implements RayPose {
     let y: number;
     let z: number;
     if (t < l.run) {
-      // A quadratic curve walked at w = u², so it leaves the den from rest and reaches the exit at the leap's speed.
-      const w = clamp(t / l.run, 0, 1) ** 2;
-      const bx = l.exit.x - (l.dx * vh * l.run) / 4;
-      const bz = l.exit.z - (l.dz * vh * l.run) / 4;
-      x = (1 - w) * (1 - w) * l.den.x + 2 * (1 - w) * w * bx + w * w * l.exit.x;
-      z = (1 - w) * (1 - w) * l.den.z + 2 * (1 - w) * w * bz + w * w * l.exit.z;
+      // A quintic from rest at the den to the exit at the leap's own velocity, with nothing left to jolt it at either end.
+      const u = clamp(t / l.run, 0, 1);
+      const far = u ** 3 * (10 - 15 * u + 6 * u * u);
+      const lead = u ** 3 * (-4 + 7 * u - 3 * u * u) * l.run * vh;
+      x = lerp(l.den.x, l.exit.x, far) + lead * l.dx;
+      z = lerp(l.den.z, l.exit.z, far) + lead * l.dz;
       // Ease down off its resting depth, then accelerate steadily to the leap's vertical speed at the surface.
       const accel = (l.rise * l.rise) / (2 * LEAP.rise);
       const kick = l.run - l.rise / accel;

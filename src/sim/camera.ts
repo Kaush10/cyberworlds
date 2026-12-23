@@ -3,6 +3,7 @@ import type { Craft } from './craft';
 import type { FlowSample } from './flow';
 import type { Phase } from './game';
 import { clamp, lerp, lerpAngle, smoothstep, spring, stepAngleSpring, stepSpring, vec, wrapAngle, type Spring, type Vec3 } from './math';
+import { CAMERA_RADIUS, clearSide, glideFrom, NEAREST_SIDE, REVEAL_REACH, REVEAL_RISE, sees } from './sightline';
 import { newHit, type Hit, type Solids } from './solids';
 
 /** What the renderer needs. Everything here is safe to interpolate. */
@@ -73,7 +74,6 @@ const RELEASE = { turn: 4, zoom: 30 };
 /** Steps between checks that the subject is still in sight. */
 const SIGHT_EVERY = 12;
 
-const CAMERA_RADIUS = 1.3;
 const WATER_CLEARANCE = 1.1;
 /** How far above the floor the camera starts to be held off it. */
 const FLOOR_SOFTNESS = 0.6;
@@ -476,7 +476,7 @@ export class Director {
   /** Half the shot's vertical field of view, radians, eased so the lens never pumps. */
   private lens = spring(0.5);
   /** Which way round the skiff the shot stands, chosen for a clear sight of the subject. */
-  private readonly sight = { turn: 0.42, side: spring(0.42), hidden: 0, tick: 0, eye: vec(), at: vec() };
+  private readonly sight = { turn: NEAREST_SIDE, side: spring(0.42), hidden: 0, tick: 0, at: vec(), stance: vec() };
   private cue: Focus | null = null;
   /** The focus being framed, kept while the shot lets go after it has run out. */
   private framing: Focus | null = null;
@@ -674,6 +674,7 @@ export class Director {
     const at = this.sight.at;
     between(focus.hold ?? focus.at, focus.at, t, anchor, at);
     if (this.carry.from) between(this.carry.from, at, smootherstep(age / DRIFT_SECONDS), anchor, at);
+    Object.assign(this.sight.stance, at);
     const { weight, at: seen } = this.glance;
     if (focus.passing) Object.assign(seen, { x: focus.passing.x, y: Math.max(focus.passing.y, 4), z: focus.passing.z });
     stepSpring(weight, focus.passing ? 0.85 : 0, 1.7, dt);
@@ -686,7 +687,7 @@ export class Director {
     this.orbit.velocity = 0;
     this.lens = spring((this.view.fov * RAD) / 2);
     this.reach = spring(Math.hypot(this.view.position.x - anchor.x, this.view.position.z - anchor.z));
-    this.sight.turn = 0.42;
+    this.sight.turn = NEAREST_SIDE;
     this.sight.side = spring(0.42);
     this.sight.hidden = 0;
     this.glance.weight = spring(0);
@@ -696,16 +697,19 @@ export class Director {
     const t = this.beat(focus, anchor, dt);
     const at = this.sight.at;
     const { x: sx, y: sy, z: sz } = at;
-    const away = Math.max(Math.hypot(sx - anchor.x, sz - anchor.z), 1);
+    // Whatever passes by draws the gaze but not the eye, which has chosen its ground for the subject.
+    const { stance } = this.sight;
+    const away = Math.max(Math.hypot(stance.x - anchor.x, stance.z - anchor.z), 1);
 
     // Stand on the far side of the skiff from the subject, a little off the line so both read, and on whichever side
     // has a clear sight of it.
-    stepSpring(this.reach, lerp(clamp(50 - away, 11, 28), 20, t), 1.2, dt);
+    stepSpring(this.reach, lerp(clamp(50 - away, 11, 28), REVEAL_REACH, t), 1.2, dt);
     const reach = this.reach.value;
-    const y = anchor.y + lerp(-1.1, 0.6, t);
-    if (++this.sight.tick % SIGHT_EVERY === 0) this.lookAround(anchor, reach, y, at, solids, SIGHT_EVERY * dt);
-    stepSpring(this.sight.side, this.sight.turn * lerp(1, 0.62, t), 1.3, dt);
-    const behind = Math.atan2(anchor.x - sx, anchor.z - sz) + this.sight.side.value;
+    const y = anchor.y + lerp(-1.1, REVEAL_RISE, t);
+    if (++this.sight.tick % SIGHT_EVERY === 0) this.lookAround(glideFrom(anchor, craft), focus.at, solids, SIGHT_EVERY * dt);
+    const turn = this.sight.turn;
+    stepSpring(this.sight.side, Math.sign(turn) * Math.max(Math.abs(turn), lerp(0.42, 0, t)), 1.3, dt);
+    const behind = Math.atan2(anchor.x - stance.x, anchor.z - stance.z) + this.sight.side.value;
     stepAngleSpring(this.orbit, lerpAngle(craft.yaw, behind, smoothstep(12, 45, away)), steady ? 1.2 : 1.9, dt);
     const x = anchor.x + Math.sin(this.orbit.value) * reach;
     const z = anchor.z + Math.cos(this.orbit.value) * reach;
@@ -740,28 +744,16 @@ export class Director {
     aimView(this.shot, x, y, z, heading, elevation, (half * 2) / RAD);
   }
 
-  /** Swings to the other side of the skiff, or further round, once stone has hidden the subject for a moment. */
-  private lookAround(anchor: Vec3, reach: number, y: number, subject: Vec3, solids: Solids, dt: number): void {
+  /**
+   * Swings to the other side of the skiff, or further round, once stone would hide the subject. `anchor` is where the
+   * skiff will be when the subject is revealed, so a relay's own pillar is already out of the way by then.
+   */
+  private lookAround(anchor: Vec3, subject: Vec3, solids: Solids, dt: number): void {
     const sight = this.sight;
-    sight.hidden = this.sees(sight.turn, anchor, reach, y, subject, solids) ? 0 : sight.hidden + dt;
+    sight.hidden = sees(anchor, subject, sight.turn, solids) ? 0 : sight.hidden + dt;
     if (sight.hidden < 0.3) return;
     sight.hidden = 0;
-    for (const turn of [-sight.turn, sight.turn * 2.4, -sight.turn * 2.4]) {
-      if (!this.sees(turn, anchor, reach, y, subject, solids)) continue;
-      sight.turn = turn;
-      return;
-    }
-  }
-
-  private sees(turn: number, anchor: Vec3, reach: number, y: number, subject: Vec3, solids: Solids): boolean {
-    const bearing = Math.atan2(anchor.x - subject.x, anchor.z - subject.z) + turn;
-    const eye = this.sight.eye;
-    eye.x = anchor.x + Math.sin(bearing) * reach;
-    eye.y = y;
-    eye.z = anchor.z + Math.cos(bearing) * reach;
-    // March from the eye and stop short of the subject, whose own stone would otherwise always block the view.
-    const length = Math.hypot(subject.x - eye.x, subject.y - eye.y, subject.z - eye.z);
-    return solids.clearFraction(eye, subject, 0.6) * length > length - 12;
+    sight.turn = clearSide(anchor, subject, sight.turn, solids);
   }
 
   /**

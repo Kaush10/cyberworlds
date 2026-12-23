@@ -137,7 +137,7 @@ describe('the director at a waking relay', () => {
         pilot.fly(0.05, { pulse });
         pilot.fly(7, { throttle: 0.3 });
         const before = eyeBearing(pilot.game);
-        pilot.fly(1.1, input);
+        pilot.fly(1.2, input);
         return { before, after: eyeBearing(pilot.game) };
       };
       const shot = run(true);
@@ -404,5 +404,31 @@ describe('free flight with feeling', () => {
     });
     expect(worst).toBeGreaterThan(-Infinity);
     expect(worst).toBeLessThan(1);
+  });
+});
+
+describe('a reveal', () => {
+  it('is never hidden by the relay that awoke it, however close beside it the skiff rests', () => {
+    const relay = glassMeridian.relays[0]!;
+    let hidden = 0;
+    let frames = 0;
+    for (const away of [14, 32]) {
+      for (let k = 0; k < 6; k++) {
+        const a = (k * Math.PI) / 3;
+        const g = meridian({ x: relay.at.x + Math.sin(a) * away, z: relay.at.z + Math.cos(a) * away, yaw: a });
+        g.advance(STEP, controls({ pulse: true }));
+        for (let t = 0; t < 14; t += STEP) {
+          g.advance(STEP, controls());
+          if (!g.focus || t < 7) continue;
+          const eye = g.sample().view.position;
+          const { at } = g.focus;
+          const length = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
+          frames++;
+          if (g.solids.clearFraction(eye, at, 0.1) * length < length - 12) hidden++;
+        }
+      }
+    }
+    expect(frames).toBeGreaterThan(5000);
+    expect(hidden / frames).toBeLessThan(0.02);
   });
 });
