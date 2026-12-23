@@ -19,6 +19,8 @@ export interface Situation {
   panel: Panel;
   /** Ground speed of the craft in metres per second. A released look is kept while the craft is at rest. */
   speed: number;
+  /** A pulse sent now would reach something that is waiting for it. */
+  canWake: boolean;
 }
 
 export interface Input {

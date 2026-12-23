@@ -27,13 +27,13 @@ const arc = (r: number, from: number, to: number): string => {
 /** Engraved instruments: a limb with a graduated scale and a glyph in the hub. */
 const GLYPHS = {
   // A sun clearing the horizon, the graduations on the upper quadrant.
-  rise: `<circle class="limb" r="29"/><path class="scale" d="${ticks(25.5, 29, 10, -70, 70)}${ticks(22.5, 29, 70, -70, 70)}"/>
+  rise: `<circle class="halo" r="29"/><circle class="limb" r="29"/><path class="scale" d="${ticks(25.5, 29, 10, -70, 70)}${ticks(22.5, 29, 70, -70, 70)}"/>
     <path class="mark" d="M-12 6H12M-6.5 6A6.5 6.5 0 0 1 6.5 6M-4.5 -6.5L0 -11L4.5 -6.5"/>`,
   // The same sun setting, scale on the lower quadrant.
   dive: `<circle class="limb" r="29"/><path class="scale" d="${ticks(25.5, 29, 10, 110, 250)}${ticks(22.5, 29, 70, 110, 250)}"/>
     <path class="mark" d="M-12 -6H12M-6.5 -6A6.5 6.5 0 0 0 6.5 -6M-4.5 6.5L0 11L4.5 6.5"/>`,
   // A rete of resonance rings round a lit centre.
-  pulse: `<circle class="limb" r="33"/><path class="scale" d="${ticks(30, 33, 15)}${ticks(27, 33, 90)}"/>
+  pulse: `<circle class="halo" r="33"/><circle class="limb" r="33"/><path class="scale" d="${ticks(30, 33, 15)}${ticks(27, 33, 90)}"/>
     <circle class="mark" r="6.5"/><circle class="dot" r="1.7"/>
     <path class="mark" d="${arc(12.5, 40, 140)}${arc(12.5, 220, 320)}"/>
     <path class="mark faint" d="${arc(18.5, 55, 125)}${arc(18.5, 235, 305)}"/>`,
@@ -89,6 +89,12 @@ function hold(button: HTMLButtonElement, heard: () => void, onPress?: () => void
 
 export type DeckShow = 'none' | 'flight' | 'menu';
 
+/** Which instruments are asking for a thumb: rise until the pilot has first left the water, pulse whenever one would be answered. */
+export interface DeckCue {
+  rise: boolean;
+  pulse: boolean;
+}
+
 /** The on-screen instruments for touch: a floating thumb stick, rise, dive and pulse, and a menu glyph. */
 export class TouchDeck {
   readonly root = document.createElement('div');
@@ -99,6 +105,7 @@ export class TouchDeck {
   private readonly rise;
   private readonly dive;
   private readonly pulse;
+  private readonly keys: Record<keyof DeckCue, HTMLButtonElement>;
 
   constructor(command: (c: Command) => void, heard: (device: Device, deliberate: boolean) => void) {
     const touched = () => heard('touch', true);
@@ -125,6 +132,7 @@ export class TouchDeck {
     this.dive = hold(dive, touched);
     this.pulse = hold(pulse, touched, () => command('pulse'));
     hold(menu, touched, () => command('menu'));
+    this.keys = { rise, pulse };
     this.root.append(this.rest, this.live, rise, dive, pulse, menu);
     document.body.append(this.root);
   }
@@ -141,6 +149,13 @@ export class TouchDeck {
     if (this.root.dataset.show === what) return;
     this.root.dataset.show = what;
     if (what !== 'flight') this.release();
+  }
+
+  /** An instrument that is asking breathes a gold ring, the way the pulse key does on a keyboard. */
+  cue(cue: DeckCue): void {
+    for (const key of ['rise', 'pulse'] as const) {
+      if (this.keys[key].hasAttribute('data-cue') !== cue[key]) this.keys[key].toggleAttribute('data-cue', cue[key]);
+    }
   }
 
   /** Draws the floating stick where the thumb holds it, or puts it back at rest. */

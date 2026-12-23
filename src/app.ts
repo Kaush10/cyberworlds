@@ -255,7 +255,7 @@ export class App {
     if (devicePixelRatio !== this.ratio) this.resize();
 
     game.steady = this.stillness.matches;
-    this.input.situate({ phase: game.phase, panel: this.panel, speed: Math.hypot(game.craft.vx, game.craft.vz) });
+    this.input.situate({ phase: game.phase, panel: this.panel, speed: Math.hypot(game.craft.vx, game.craft.vz), canWake: this.canWake });
     const controls = this.input.read(dt);
     const running = this.panel === 'none';
     let events: readonly GameEvent[] = [];

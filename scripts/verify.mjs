@@ -238,19 +238,76 @@ const panels = () =>
 const phone = () =>
   leg(
     'phone',
-    { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true } },
+    { context: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true } },
     async (page, _, context) => {
       await page.getByRole('button', { name: /begin journey/i }).tap();
       await page.waitForFunction(() => window.__cyberworlds.read().phase === 'playing', null, { timeout: 8000 });
       const start = await read(page);
       const touch = await context.newCDPSession(page);
       const send = (type, points) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points });
-      await send('touchStart', [{ x: 90, y: 660 }]);
-      await send('touchMove', [{ x: 90, y: 600 }]);
+      const centre = (selector) =>
+        page.evaluate((s) => {
+          const r = document.querySelector(s).getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        }, selector);
+      const tapAt = async ({ x, y }, id = 9) => {
+        await send('touchStart', [{ x, y, id }]);
+        await page.waitForTimeout(60);
+        await send('touchEnd', []);
+      };
+      await send('touchStart', [{ x: 90, y: 660, id: 1 }]);
+      await send('touchMove', [{ x: 90, y: 600, id: 1 }]);
       await page.waitForTimeout(3000);
-      await send('touchEnd', []);
       const moved = await read(page);
       check('phone: a thumb flies the skiff', Math.hypot(moved.craft.x - start.craft.x, moved.craft.z - start.craft.z) > 30);
+
+      // Held upright, the chase camera keeps the skiff in the middle, so no instrument may sit where it sails.
+      const covering = await page.evaluate(() =>
+        [...document.querySelectorAll('.deck-key, .deck-stick.rest')]
+          .filter((n) => {
+            const r = n.querySelector('.limb').getBoundingClientRect();
+            return r.right > innerWidth * 0.32 && r.left < innerWidth * 0.68;
+          })
+          .map((n) => n.getAttribute('aria-label') ?? 'resting stick'),
+      );
+      check('phone: the instruments leave the skiff clear between the thumbs', covering.length === 0, covering.join(', '));
+
+      // The left thumb keeps steering while the right one holds rise.
+      const rise = await centre('.deck-key.rise');
+      await send('touchStart', [{ x: 90, y: 600, id: 1 }, { x: rise.x, y: rise.y, id: 2 }]);
+      await page.waitForTimeout(2200);
+      const climbed = await read(page);
+      await send('touchEnd', []);
+      check('phone: two thumbs steer and climb at once', climbed.craft.height > 8 && climbed.speed > 10, `${climbed.craft.height.toFixed(0)} m up at ${climbed.speed.toFixed(0)} m/s`);
+
+      // Beside a sleeping relay the pulse instrument asks for a thumb, and one tap wakes it.
+      await page.evaluate(() => window.__cyberworlds.place({ x: -372, y: 0.4, z: 258, yaw: 0.86, vx: 0, vz: 0 }));
+      await page.waitForTimeout(400);
+      const asking = await page.evaluate(() => document.querySelector('.deck-key.pulse').hasAttribute('data-cue'));
+      await tapAt(await centre('.deck-key.pulse'));
+      const woke = await page
+        .waitForFunction(() => window.__cyberworlds.read().relays[0].phase !== 'dormant', null, { timeout: 4000 })
+        .then(() => true, () => false);
+      check('phone: the pulse instrument asks beside a relay, and a tap wakes it', asking && woke, `asked ${asking}, woke ${woke}`);
+
+      // Photo Mode by hand: one finger orbits, two pinch the camera in, the shutter saves a picture.
+      await page.locator('.deck-menu').tap();
+      await page.getByRole('button', { name: 'Photo' }).tap();
+      await page.waitForFunction(() => window.__cyberworlds.read().panel === 'photo', null, { timeout: 3000 });
+      const rig = () => page.evaluate(() => ({ ...window.__cyberworlds.app.photo }));
+      const framed = await rig();
+      await send('touchStart', [{ x: 120, y: 360, id: 3 }]);
+      for (let i = 1; i <= 8; i++) await send('touchMove', [{ x: 120 + i * 20, y: 360, id: 3 }]);
+      await send('touchEnd', []);
+      await send('touchStart', [{ x: 170, y: 400, id: 4 }, { x: 220, y: 400, id: 5 }]);
+      for (let i = 1; i <= 8; i++) await send('touchMove', [{ x: 170 - i * 10, y: 400, id: 4 }, { x: 220 + i * 10, y: 400, id: 5 }]);
+      await send('touchEnd', []);
+      await page.waitForTimeout(500);
+      const posed = await rig();
+      check('photo by touch: a drag orbits and a pinch moves in', Math.abs(posed.yaw - framed.yaw) > 0.3 && posed.distance < framed.distance * 0.8, `yaw ${(posed.yaw - framed.yaw).toFixed(2)}, distance ${framed.distance.toFixed(0)} to ${posed.distance.toFixed(0)} m`);
+      const [download] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.getByRole('button', { name: 'Take photograph' }).tap()]);
+      check('photo by touch: the shutter saves a real PNG', (await stat(await download.path())).size > 80000);
+      await page.getByRole('button', { name: /leave/i }).tap();
 
       // Held either way, every panel must fit or scroll to each of its controls, and never show a keycap to a finger.
       await page.locator('.deck-menu').tap();
@@ -269,13 +326,18 @@ const phone = () =>
               const r = c.getBoundingClientRect();
               return r.top < -1 || r.left < -1 || r.bottom > innerHeight + 1 || r.right > innerWidth + 1;
             });
+            const small = [...open.querySelectorAll('button, label')].filter((c) => {
+              const r = c.getBoundingClientRect();
+              return r.width > 0 && (r.width < 43.5 || r.height < 43.5);
+            });
             open.querySelector('.scroller').scrollTop = 0;
-            return caps || lost.length ? `${caps} keycaps, out of reach: ${lost.map((b) => b.textContent || b.getAttribute('aria-label')).join(', ')}` : '';
+            const names = (list) => list.map((b) => b.textContent || b.getAttribute('aria-label')).join(', ');
+            return [caps && `${caps} keycaps`, lost.length && `out of reach: ${names(lost)}`, small.length && `under 44 px: ${names(small)}`].filter(Boolean).join('; ');
           });
           if (fault) faults.push(`${panel} at ${size.width}x${size.height}: ${fault}`);
         }
       }
-      check('phone: panels fit or scroll to every control, with no keycaps', faults.length === 0, faults.slice(0, 2).join(' | '));
+      check('phone: panels fit or scroll to every control, each a thumb wide, with no keycaps', faults.length === 0, faults.slice(0, 2).join(' | '));
     },
   );
 
