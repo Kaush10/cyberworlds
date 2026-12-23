@@ -171,6 +171,21 @@ describe('solids', () => {
     expect(checked).toBeGreaterThan(150);
   });
 
+  it('always name a way out, even from the very middle of a shape', () => {
+    const shapes: Solid[] = [
+      { kind: 'capsule', a: [0, -9, 0], b: [0, 9, 0], r: 2 },
+      { kind: 'capsule', a: [0, -9, 0], b: [0, 9, 0], r: 2, rb: 1.9 },
+      { kind: 'capsule', a: [0, 0, 0], b: [0, 0, 0], r: 2 },
+      { kind: 'ring', c: [-5, 0, 0], n: [0, 1, 0], R: 5, r: 1 },
+      { kind: 'ring', c: [-5, 0, 0], n: [0, 1, 0], R: 5, r: 1, h: 1 },
+      { kind: 'box', c: [0, 0, 0], h: [2, 2, 2], yaw: 0 },
+    ];
+    for (const shape of shapes) {
+      const hit = new Solids([[shape]]).nearest(0, 0, 0, 100, newHit());
+      expect(Math.hypot(hit.nx, hit.ny, hit.nz), JSON.stringify(shape)).toBeCloseTo(1, 3);
+    }
+  });
+
   it('feel a capsule whose ends meet as the sphere it is', () => {
     const sphere = new Solids([[{ kind: 'capsule', a: [0, 0, 0], b: [0, 0, 0], r: 2 }]]);
     const hit = sphere.nearest(5, 0, 0, 100, newHit());

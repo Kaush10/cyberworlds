@@ -511,6 +511,8 @@ export class Solids {
       const g = gap(t, x, y, z);
       if (g <= reach && g <= out.distance) visit(t, x, y, z, reach, out);
     }
+    // On the axis of a shape every way out is as near, and so none is named: a hair to one side, one is.
+    if (out.distance < FAR && Math.hypot(out.nx, out.ny, out.nz) < 0.5) return this.nearest(x + 6e-5, y + 3e-5, z + 7e-5, reach, out);
     return out;
   }
 
