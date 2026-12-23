@@ -129,7 +129,8 @@ function wisps(kit: AirKit): Mesh {
         float sleeping = 1.0 - smoothstep(0.1, 0.8, uAwaken);
         // The card always faces the eye, so its middle is what comes near: gone well before it could cut across the lens.
         float near = length(toCam) - reach * above;
-        vAlpha = (0.12 + 0.88 * sleeping) * smoothstep(20.0, 60.0, near) * (1.0 - smoothstep(BOX * 0.3, BOX * 0.5, length(toCam.xz)));
+        // The warm haze of a waking sea is too thin to see looking down through it, where it would stain the blue.
+        vAlpha = mix(0.12 * (1.0 - above), 1.0, sleeping) * smoothstep(20.0, 60.0, near) * (1.0 - smoothstep(BOX * 0.3, BOX * 0.5, length(toCam.xz)));
         vec3 view = (p - cameraPosition) / max(dist, 1e-3);
         vec3 tint = mix(vec3(0.86, 0.93, 0.98), vec3(1.0, 0.88, 0.72), uAwaken);
         vColor = throughAir(tint * airLight(view, 0.4) * 1.05, cameraPosition, p);
