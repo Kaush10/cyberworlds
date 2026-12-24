@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, MathUtils, Matrix4, Mesh, PlaneGeometry, Quaternion, type ShaderMaterial, Sphere, Vector3 } from 'three';
+import { BoxGeometry, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, MathUtils, Matrix4, Mesh, PlaneGeometry, Quaternion, type ShaderMaterial, Box3, Vector3 } from 'three';
 import { type Shared, stoneMaterial } from '../../render/matter';
 import type { Scenery } from '../../render/pipeline';
 import { CURB, HALF, type Lake, LAKES, LEVEL, RAINS, waterOf } from './panes';
@@ -332,7 +332,7 @@ export class Lakes {
     this.floors = LAKES.map((l) => {
       const y = waterOf(l);
       const mid = (l.x0 + l.x1) / 2;
-      return { lake: l, floor: { y, reach: new Sphere(new Vector3(mid, y, -(l.s * Math.sin(LEAN_NOW) - l.n * Math.cos(LEAN_NOW))), 260) } };
+      return { lake: l, floor: { y, over: new Box3().expandByPoint(new Vector3(mid, y, -(l.s * Math.sin(LEAN_NOW) - l.n * Math.cos(LEAN_NOW)))), near: 260 } };
     });
   }
 
@@ -440,7 +440,7 @@ export class Lakes {
     for (const { lake, floor } of this.floors) {
       const up = p.y - floor.y;
       if (up < -1 || p.x < lake.x0 - 10 || p.x > lake.x1 + 10) continue;
-      const off = Math.max(Math.abs(p.z - floor.reach.center.z) - HALF, 0) + up;
+      const off = Math.max(Math.abs(p.z - floor.over.min.z) - HALF, 0) + up;
       if (off < least) [least, best] = [off, floor];
     }
     this.lakeY.value = best?.y ?? -1;

@@ -164,8 +164,8 @@ const PHASES: Phase[] = [
       return off > 260 ? { ...p.steerTo(v3(520, 0, -330), 0), throttle: 0 } : p.steerTo(RIB_FOOT, 1);
     },
   },
-  // Set down short of it, it goes out over the water and comes at the rib square.
-  { name: 'back to the landing', run: (p) => (p.v.run ? 'next' : p.walk([OFF_LANDING], 'back', 0.9, 14)) },
+  // Set down before it, it goes straight on; else out over the water, to come at the rib square.
+  { name: 'back to the landing', run: (p) => (p.v.run || (p.memo.back === undefined && p.flat(RIB_FOOT) > 40 && p.facing(RIB_FOOT) < 0.6) ? 'next' : p.walk([OFF_LANDING], 'back', 0.9, 14)) },
   { name: 'face the rib', run: (p) => (p.v.run || p.facing(RIB_FOOT) < 0.04 ? 'next' : p.steerTo(RIB_FOOT, 0.1)) },
   {
     name: 'up the rib',

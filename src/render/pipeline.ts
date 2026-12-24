@@ -25,6 +25,7 @@ import {
   WebGLRenderTarget,
   type Object3D,
   PerspectiveCamera,
+  type Box3,
   type Sphere,
   type Texture,
   type WebGLRenderer,
@@ -695,8 +696,8 @@ export interface Scenery {
   mirrorBelow?: number;
   /** The basin: half length of its straight sides, radius, z of its middle; and the depth of the shallow sea. */
   basin: readonly [number, number, number, number];
-  /** A wet floor, the height it lies at and the ground it covers: from near it, it gets a mirror of its own. */
-  floor?: { y: number; reach: Sphere };
+  /** A wet floor, the height it lies at, the ground it covers, and from how near (in metres) it gets a mirror of its own. */
+  floor?: { y: number; over: Box3; near: number };
   /** Water that something standing in it keeps from the wind: middle, half its size, and the share of the chop it loses. */
   calm?: { x: number; z: number; half: readonly [number, number]; share: number };
   /** How far the eye opens where it stands, 1 for the hour's own exposure. */
@@ -744,7 +745,7 @@ export class Pipeline {
   private refl!: WebGLRenderTarget;
   private talls: WebGLRenderTarget[] = [];
   private floor!: WebGLRenderTarget;
-  private floorTall!: WebGLRenderTarget;
+  private floorTalls: WebGLRenderTarget[] = [];
   private floorCam = new PerspectiveCamera();
   private vol!: WebGLRenderTarget;
   private hdr!: WebGLRenderTarget;
@@ -929,7 +930,7 @@ export class Pipeline {
     this.width = Math.max(1, Math.round(width * this.quality.scale));
     this.height = Math.max(1, Math.round(height * this.quality.scale));
     this.seaEye = this.floorEye = null;
-    for (const t of [this.main, this.refl, this.floor, this.floorTall, this.vol, this.hdr, ...this.talls, ...this.downs, ...this.ups]) t?.dispose();
+    for (const t of [this.main, this.refl, this.floor, this.vol, this.hdr, ...this.floorTalls, ...this.talls, ...this.downs, ...this.ups]) t?.dispose();
     const hf = { type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false } as const;
     this.main = new WebGLRenderTarget(this.width, this.height, { ...hf, samples: this.quality.msaa, depthBuffer: true });
     this.main.depthTexture = new DepthTexture(this.width, this.height, FloatType);
@@ -940,7 +941,7 @@ export class Pipeline {
     const fw = Math.round(this.width * this.quality.floor);
     const fh = Math.round(this.height * this.quality.floor * FLOOR_VIEW);
     this.floor = new WebGLRenderTarget(fw, fh, { ...hf, depthBuffer: true });
-    this.floorTall = new WebGLRenderTarget(fw, Math.ceil(fh / 4), { ...hf, depthBuffer: false });
+    this.floorTalls = [4, 16].map((k) => new WebGLRenderTarget(fw, Math.ceil(fh / k), { ...hf, depthBuffer: false }));
     this.vol = new WebGLRenderTarget(Math.round(this.width * this.quality.volume), Math.round(this.height * this.quality.volume), { ...hf, depthBuffer: false });
     this.hdr = new WebGLRenderTarget(this.width, this.height, { ...hf, depthBuffer: false });
     this.downs = [];
@@ -1170,7 +1171,7 @@ export class Pipeline {
     this.timers.end();
 
     const floor = this.scenery?.floor;
-    s.uFloorOn!.value = floor && camera.position.y > floor.y ? 1 - MathUtils.smoothstep(floor.reach.center.distanceTo(camera.position), floor.reach.radius, floor.reach.radius * 1.5) : 0;
+    s.uFloorOn!.value = floor && camera.position.y > floor.y ? 1 - MathUtils.smoothstep(floor.over.distanceToPoint(camera.position), floor.near, floor.near * 1.5) : 0;
     const floorOn = floor && s.uFloorOn!.value > 0;
     const turns = this.quality.turns && floorOn;
     const drawSea = !turns || this.floorLast || !near(this.seaEye, camera);
@@ -1207,10 +1208,11 @@ export class Pipeline {
       r.setRenderTarget(this.floor);
       r.clear(true, true, false);
       r.render(this.scene, f);
-      this.smear(this.floor, this.floorTall);
+      this.smear(this.floor, this.floorTalls[0]!);
+      this.smear(this.floorTalls[0]!, this.floorTalls[1]!);
       this.floorEye = camera.matrixWorld.clone();
       s.uFloor!.value = this.floor.texture;
-      s.uFloorTall!.value = this.floorTall.texture;
+      s.uFloorTall!.value = this.floorTalls[1]!.texture;
     }
     this.flip(null);
     this.timers.end();

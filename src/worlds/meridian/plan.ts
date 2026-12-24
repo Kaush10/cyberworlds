@@ -4,7 +4,6 @@ import type { Ear, Link, Part, Place, RunLine, Solid, WorldPlan } from '../../si
 import { curved } from '../../sim/world/path';
 import { BAY, bayPoint, baySolids, beamEnd, LANDING_X, QUAY, ribLines, RIBS, ROUTE_RIB, uOfX, type Way } from './bay';
 import { DeepDive } from './dive';
-import { type Standing, standingSolids } from './harbour';
 import { EAR, FOLD, HOUSE, houseSolids, inHouse, poolSolid, SEAT, wayIn, wayToSeat } from './house';
 import { BAYS, bayAngle, HALF, type Lake, LAKES, LEVEL, onLake, RAINS, type Shard, SHARDS, shoreOf, waterOf } from './panes';
 import { innerHalf, MULLIONS, onRing, RING, ringOf, rowAt, TEAR, tearEnd, TILT_NOW } from './ring';
@@ -149,7 +148,7 @@ function lakeSolids(l: Lake, middle: Vec3): Solid[] {
   return [box(add(middle, v3(0, -0.25, 0)), v3(l.x1 - l.x0, 0.5, HALF * 2), 'lake'), box(at, v3(l.x1 - l.x0, 0.4, HALF + shore), 'lake', level), ...brims];
 }
 
-export function buildMeridian(standing: readonly Standing[] = []): WorldPlan & { slats: SlatInfo[] } {
+export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   const parts: Part[] = [];
   const links: Link[] = [];
   const lines: RunLine[] = [];
@@ -317,11 +316,6 @@ export function buildMeridian(standing: readonly Standing[] = []): WorldPlan & {
   parts.push({ id: 'drive', solids: [box(v3(DRIVE_AT.x, 7, DRIVE_AT.z), v3(18, 22, 18), 'pinion-house', v3(0, 45 * DEG, 0))] });
   links.push({ a: 'drive', b: 'bay', metres: 40 });
   ears.push({ id: 'drive', part: 'drive', at: PINION_EYE, job: 'drive', hold: 60, wet: true, tone: 110 });
-  // What stands on the quay.
-  if (standing.length > 0) {
-    parts.push({ id: 'quayside', solids: standingSolids(standing) });
-    links.push({ a: 'quayside', b: 'bay', metres: 2 });
-  }
   // A walkway of salvaged plate laid across the bearing gap; the restart tears it.
   parts.push({ id: 'walkway', parent: 'cradle-e', solids: [box(v3(1400, 12, -30), v3(30, 1.5, 6), 'walkway')] });
 
@@ -399,9 +393,9 @@ export const WINDS: Wind[] = [
     [2620, 58, 1755, 40, 420], [2380, 70, 1180, 60, 420], [2140, 90, 620, 66, 420], [2010, 110, 60, 66, 330], [1890, 120, -420, 62, 300], [1560, 110, -640, 58, 300], [1180, 90, -600, 52, 280], [820, 60, -520, 42, 240], [560, 20, -470, 24, 200], [420, 4, -450, 10, 150],
   ]),
 ];
-/** The swell the fallen blade raises: from where it falls, past the drive, along the whole bay, and in onto the landing. */
+/** The swell the fallen blade raises: from where it falls, past the drive, along the whole bay, and in toward the landing, before the one rib that leads up. */
 export const SWELL = {
-  points: curved([v3(150, 0, -500), v3(290, 0, -436), v3(400, 0, -392), ...[-440, -340, -230, -120, -10].map((u) => bayPoint(u, 104, 0)), bayPoint(80, 116, 0), v3(1090, 0, -312), v3(1138, 0, -342), v3(1178, 0, -352), v3(1210, 0, -343), v3(1233, 0, -322), ...[85, 55, 22].map((v) => bayPoint(RIBS[ROUTE_RIB]! - 14, v, 0))], 4),
+  points: curved([v3(150, 0, -500), v3(290, 0, -436), v3(400, 0, -392), ...[-440, -340, -230, -120, -10].map((u) => bayPoint(u, 104, 0)), bayPoint(80, 116, 0), v3(1090, 0, -312), v3(1138, 0, -342), v3(1178, 0, -352), v3(1210, 0, -343), v3(1233, 0, -322), ...[104, 86, 68].map((v) => bayPoint(RIBS[ROUTE_RIB]! - 6, v, 0))], 4),
   speed: 50,
   height: 6,
   reach: 80,

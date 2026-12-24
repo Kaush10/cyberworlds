@@ -52,6 +52,8 @@ const HANDS_BACK = 90;
 /** Seconds the hand's own look is kept on a ride, and its reach, radians. */
 const HAND_HOLDS = 1.5;
 const CLEAR = 1.4;
+/** 1/s: how fast it gives way to what stands too near it. */
+const YIELDS = 7;
 /** 1/s: how slowly a view the story holds is taken up and given back. */
 const STAGES = 0.9;
 /** What the Voyager heeds draws the eye round it: radians at most across and up, how fast (1/s), and the pace at which it lets be. */
@@ -74,6 +76,7 @@ export class WorldEye {
   private fwd = v3(0, 0, -1);
   private gaze = v3(0, 0, -1);
   private eye = v3();
+  private push = v3();
   private hand = { yaw: 0, pitch: 0, idle: 9 };
   private readonly hit = newHit();
   private readonly over = new Mix();
@@ -208,10 +211,12 @@ export class WorldEye {
     const carried = add(this.eye, scale(v.vel, dt));
     this.eye = add(carried, scale(sub(add(at, held.from), carried), 1 - Math.exp(-MOVES * dt)));
     world.solid(this.eye.x, this.eye.y, this.eye.z, this.hit);
-    if (this.hit.distance < CLEAR) this.eye = add(this.eye, scale(v3(this.hit.nx, this.hit.ny, this.hit.nz), CLEAR - this.hit.distance));
+    // Stone and glass push it aside, but as a hand would: a blade it goes through does not throw it.
+    const off = this.hit.distance < CLEAR ? scale(v3(this.hit.nx, this.hit.ny, this.hit.nz), CLEAR - this.hit.distance) : v3();
+    this.push = add(this.push, scale(sub(off, this.push), 1 - Math.exp(-YIELDS * dt)));
 
     stepSpring(this.quick, ride ? clamp(ride.quick / 22, 0, 1) : 0, 2, dt);
-    this.place(at, kept(held.gaze, sub(at, this.eye), (KEEPS * held.fov * Math.PI) / 360), held.up, held.fov + 7 * this.quick.value);
+    this.place(at, kept(held.gaze, sub(at, add(this.eye, this.push)), (KEEPS * held.fov * Math.PI) / 360), held.up, held.fov + 7 * this.quick.value);
   }
 
   /** The hand looks about, within the frame a ride or the story holds, and lets it go again. */
@@ -265,7 +270,7 @@ export class WorldEye {
     const right = norm(cross(gaze, up));
     const seen = qRot(qAxis(up, this.hand.yaw), qRot(qAxis(right, this.hand.pitch), gaze));
     const chase: Hold = { from: sub(f.position, at), gaze: norm(sub(f.look, f.position)), up: v3(0, 1, 0), fov: f.fov };
-    const v = this.back.of(chase, { from: sub(this.eye, at), gaze: norm(seen), up, fov }, w);
+    const v = this.back.of(chase, { from: sub(add(this.eye, this.push), at), gaze: norm(seen), up, fov }, w);
     this.view.position = add(at, v.from);
     this.view.look = add(this.view.position, scale(v.gaze, 60));
     this.view.up = v.up;
