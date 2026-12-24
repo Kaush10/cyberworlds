@@ -9,7 +9,7 @@ import type { MeridianState, MeridianWorld } from '../../src/worlds/meridian/wor
 
 const WIDE = 16;
 const TALL = 9;
-const RAYS = WIDE * TALL;
+export const RAYS = WIDE * TALL;
 const ASPECT = 16 / 9;
 const FAR = 9000;
 /** Stone nearer than this fills the frame with nothing but itself. */
@@ -61,7 +61,7 @@ export function watched(world: MeridianWorld, state: MeridianState, hands: (s: M
   const feel = FEELS[1]!;
   const eye = new WorldEye(state, feel.framing, feel.tuning.cruise, feel.tuning.run);
   const body = bodyWorld(world.body);
-  let next = every;
+  let next = state.time + every;
   for (;;) {
     step(world, state, hands(state, eye), STEP);
     eye.step(state, world.lines, body, { yaw: 0, pitch: 0 }, STEP);

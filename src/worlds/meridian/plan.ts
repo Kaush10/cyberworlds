@@ -1,4 +1,4 @@
-import { add, cross, DEG, eulerOf, rng, scale, v3, type Vec3 } from '../../sim/world/space';
+import { add, cross, DEG, eulerOf, rng, scale, smooth, v3, type Vec3 } from '../../sim/world/space';
 import type { Wind } from '../../sim/world/airs';
 import type { Ear, Link, Part, Place, RunLine, Solid, WorldPlan } from '../../sim/world/types';
 import { curved } from '../../sim/world/path';
@@ -230,12 +230,13 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   parts.push({ id: 'landing', parent: 'ring', pivot: { at: landingLake, axis: v3(1, 0, 0) }, angle: LEVEL + LANDING_LAKE.slope, solids: lakeSolids(LANDING_LAKE, landingLake) });
   links.push({ a: 'ring', b: 'landing', metres: 4 });
   ears.push({ id: 'landing', part: 'landing', at: landingLake, job: 'still', tone: 440 });
-  // It comes to rest there. West of it the water runs out over the broken end, and a way swoops down into the street of
+  // It carves round on the still water and comes to rest with the sunset before it. West of it the water runs out over the broken end, and a way swoops down into the street of
   // glass between the two sheets that stand true to each other, along it, and out over a lake of the stair.
-  const still = (x: number, up = 1.6) => overLake(LANDING_LAKE, x, 7, up);
-  lines.push({ id: 'still', part: 'ring', points: [still(1296), still(1372)], width: 10, stop: true });
+  const still = (x: number, up = 1.6, north = 7) => overLake(LANDING_LAKE, x, north, up);
+  const hook = Array.from({ length: 9 }, (_, i) => still(1350 + 7.5 * Math.sin(i * 22.5 * DEG), 1.6, -0.5 + 7.5 * Math.cos(i * 22.5 * DEG)));
+  lines.push({ id: 'still', part: 'ring', points: [still(1296), still(1325), ...hook, still(1342, 1.6, -7.6), still(1330, 1.6, -5)], width: 10, stop: true });
   const first = lakeOf(530, 800);
-  const street = curved([still(1332), still(1300), still(1274, 2.2), v3(1246, 606, 14.5), v3(1227, 584, 16.5), v3(1209, 561, 14), v3(1190, 549, 11), v3(1160, STREET.s, STREET.n), v3(1080, STREET.s, STREET.n), v3(1000, STREET.s, STREET.n), v3(940, STREET.s, STREET.n), v3(905, STREET.s - 2, 8), overLake(first, 874, 2, 7.5), overLake(first, 846, 1, 3), overLake(first, 820, 0), overLake(first, 788, 0)], 4);
+  const street = curved([still(1322, 1.6, -3), still(1300, 1.6, 2), still(1274, 2.2), v3(1246, 606, 14.5), v3(1227, 584, 16.5), v3(1209, 561, 14), v3(1190, 549, 11), v3(1160, STREET.s, STREET.n), v3(1080, STREET.s, STREET.n), v3(1000, STREET.s, STREET.n), v3(940, STREET.s, STREET.n), v3(905, STREET.s - 2, 8), overLake(first, 874, 2, 7.5), overLake(first, 846, 1, 3), overLake(first, 820, 0), overLake(first, 788, 0)], 4);
   lines.push({ id: 'street', part: 'ring', points: street, faces: street.map(() => UP), width: 6, stop: true });
 
   // The threads of rain, each a way up from one lake to the next: up the falling water, over the curb, and in.
@@ -269,14 +270,18 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   }
   const from = Math.asin(900 / 1460) / DEG;
   const edge = v3(900, mTop + 1, 46);
-  const onArc = (deg: number) => v3(1460 * Math.sin(deg * DEG), RING.centreY + 1460 * Math.cos(deg * DEG), 63.5);
+  const off = 13.5;
+  // Along the rim it goes up onto the ridge, with the lens falling away on one hand and the sea under the sunset on the other.
+  const onArc = (deg: number) => {
+    const r = 1460 + 38 * smooth((from - 4 - deg) / 6) * smooth((deg - off) / 6);
+    return v3(r * Math.sin(deg * DEG), RING.centreY + r * Math.cos(deg * DEG), 63.5);
+  };
   const onto = onArc(from - 3);
   rim.push(...bezier(edge, v3(900, mTop + 1, 98), v3(onto.x + 28, onto.y - 20, 74), onto, 12));
   while (faces.length < rim.length) {
     const t = (faces.length - 14) / (rim.length - 15);
     faces.push(norm3(v3(0, -(1 - t) + levelUp.y * t, 0.35 * Math.sin(Math.PI * t) + levelUp.z * t)));
   }
-  const off = 13.5;
   for (let deg = from - 4; deg > off; deg -= 1) rim.push(onArc(deg));
   // Off the crown, over the rim's edge, through the house's round door and down onto the still water inside.
   rim.push(...smoothed(wayIn(onArc(off))));
@@ -304,6 +309,8 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   ];
   const tail: Way[] = swoop.map(([p, up]) => ({ at: onRing(p.x, p.y, p.z), up: norm3(onRing(up.x, up.y, up.z)), sway: 0, hub: 0 }));
   const ribs = ribLines('bay', ROUTE_RIB, tail);
+  // Over the tear it is seen against the stair of lakes, and the sunset past them.
+  ribs[ROUTE_RIB]!.beyond = onRing(760, 562, 0);
   lines.push(...ribs);
   parts.push({ id: 'bay', solids: bay });
   links.push({ a: 'bay', b: 'ring', metres: 20 });

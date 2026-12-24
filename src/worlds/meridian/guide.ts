@@ -34,6 +34,11 @@ export const newGuide = (): Guide => ({ id: '', best: Infinity, lost: 0, pull: 0
 const PATIENCE = 8;
 const CALLS = 4;
 const NEARER = 4;
+/** Metres off its nearest from which coming back counts as coming nearer. */
+const AWAY = 30;
+/** Metres from which the next organ glows at the Voyager, and from which it breathes. */
+const GLOWS = 170;
+const CLOSE = 50;
 /** On the first still water nothing is asked for this long. */
 const PEACE = 14;
 
@@ -53,10 +58,14 @@ export function next(plan: WorldPlan, state: WorldState): Next | undefined {
   if (state.inside.has('house')) return { id: 'seat', at: apply(state.poses.get('governor') ?? POSE0, plan.seats[0]!.at) };
   if (!beats.has('shards') && !beats.has('descendants')) {
     // Through the tear, or round by the rim, to the light on the water.
-    const through = v.at.z < TEAR_MIDDLE.z + 40 || v.at.x < 200;
+    const through = v.at.z < TEAR_MIDDLE.z + 40 || v.at.x < 200 || (v.at.y < 100 && v.at.z < -200);
     return through ? { id: 'water', at: v3(260, 4, -500) } : { id: 'tear', at: TEAR_MIDDLE };
   }
-  if (!beats.has('drive-broke')) return (state.angles.get('ramp') ?? 0) < TILTED && v.at.y < 60 ? ear('ramp') : ear('drive');
+  if (!beats.has('drive-broke')) {
+    // The shard in its shoe throws the sun on the drive; whoever is at the drive already needs no telling.
+    const [ramp, drive] = [ear('ramp'), ear('drive')];
+    return (state.angles.get('ramp') ?? 0) < TILTED && v.at.y < 60 && dist(v.at, ramp.at) < dist(v.at, drive.at) ? ramp : drive;
+  }
   if (v.at.y < 60 || !beats.has('wound')) {
     const u = RIBS[ROUTE_RIB]!;
     const off = dist(v.at, bayPoint(u, 24, 6));
@@ -88,10 +97,15 @@ export function asks(plan: WorldPlan, state: WorldState, touched: ReadonlySet<st
   const open: Record<string, boolean> = {
     ramp: !state.story.beats.has('drive-broke') && (state.angles.get('ramp') ?? 0) < TILTED,
     drive: !state.story.beats.has('drive-broke'),
-    restart: here,
+    // The governor's glass glows at whoever comes into the room, and breathes once they are in the seat.
+    restart: here || state.inside.has('house'),
     send: here,
   };
-  return open[ear.job] && (here ? touched.has(id) || state.heed !== undefined || ear.seat !== undefined : touched.has(id)) ? (here ? 1 : 0.45) : 0;
+  if (!open[ear.job]) return 0;
+  // The next one glows at whoever comes near it, and breathes once it has been touched or shown, or stands close by.
+  const near = dist(state.voyager.at, earAt(state, ear));
+  if (here && (touched.has(id) || state.heed !== undefined || ear.seat !== undefined || near < CLOSE)) return 1;
+  return touched.has(id) || ear.job === 'restart' || (here && near < GLOWS) ? 0.45 : 0;
 }
 
 /** One step of it: counts how long the player has come no nearer, and lets the Voyager say so. */
@@ -111,7 +125,7 @@ export function guide(plan: WorldPlan, state: WorldState, g: Guide, dt: number):
     g.lost = 0;
   } else g.lost += dt;
   // Gone far off, it may be come back to: that is getting nearer too.
-  if (d > g.best + 60) g.best = d;
+  if (d > g.best + AWAY) g.best = d;
   const calls = g.lost > PATIENCE;
   g.pull = clamp(g.pull + (calls ? dt / 1.5 : -dt / 2.5), 0, 1);
   state.heed = g.pull > 0 ? { at: to.at, pull: g.pull } : undefined;

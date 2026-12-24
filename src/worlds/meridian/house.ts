@@ -58,15 +58,18 @@ export function houseSolids(): Solid[] {
   const top = DOOR.y + DOOR.r;
   const foot = DOOR.y - DOOR.r;
   return [
-    box(v3(0, -mid, 0), v3(2 * x, wall, 2 * z), 'house-floor'),
-    box(v3(0, y + mid, 0), v3(2 * x, wall, 2 * z), 'house-roof'),
-    box(v3(0, y / 2, -z - mid), v3(2 * x, y, wall), 'house-wall'),
-    box(v3(0, y / 2, z + mid), v3(2 * x, y, wall), 'house-wall'),
+    // Floor and roof reach out over the walls: a corner left open lets a fast body through.
+    box(v3(0, -mid, 0), v3(2 * (x + wall), wall, 2 * (z + wall)), 'house-floor'),
+    box(v3(0, y + mid, 0), v3(2 * (x + wall), wall, 2 * (z + wall)), 'house-roof'),
+    box(v3(0, y / 2, -z - mid), v3(2 * (x + wall), y, wall), 'house-wall'),
+    box(v3(0, y / 2, z + mid), v3(2 * (x + wall), y, wall), 'house-wall'),
     box(v3(-x - mid, y / 2, 0), v3(wall, y, 2 * z), 'house-wall'),
     box(v3(x + mid, foot / 2, 0), v3(wall, foot, 2 * z), 'house-wall'),
     box(v3(x + mid, (top + y) / 2, 0), v3(wall, y - top, 2 * z), 'house-wall'),
     box(v3(x + mid, DOOR.y, (DOOR.z + DOOR.r + z) / 2), v3(wall, 2 * DOOR.r, z - DOOR.z - DOOR.r), 'house-wall'),
     box(v3(x + mid, DOOR.y, (DOOR.z - DOOR.r - z) / 2), v3(wall, 2 * DOOR.r, z + DOOR.z - DOOR.r), 'house-wall'),
+    // The north wall leans enough to be climbed; under the roof the corner is filled, or the two would squeeze a body out.
+    box(v3(0, y, -z), v3(2 * x, 10, 10), 'house-wall', v3(45 * DEG, 0, 0)),
     box(v3(0, 6, -5.6), v3(2.2, 12, 2), 'house-stalk'),
     box(v3(0, SEAT.y - 0.4, SEAT.z - 0.2), v3(2.4, 0.8, 5), 'house-seat', v3(-24 * DEG, 0, 0)),
   ];
@@ -110,5 +113,5 @@ export function wayToSeat(): RunLine {
     }),
     [inHouse(0, SEAT.y + 0.9, stalk), v3(0, 0, -1)],
   ];
-  return { id: 'to-the-seat', part: 'governor', points: path.map(([p]) => p), faces: path.map(([, f]) => f), width: 5, stop: true };
+  return { id: 'to-the-seat', part: 'governor', points: path.map(([p]) => p), faces: path.map(([, f]) => f), width: 5, stop: true, gentle: true };
 }
