@@ -23,6 +23,8 @@ const LODS = [{ to: 25, n: 44, k: 28 }, { to: 70, n: 24, k: 16 }, { to: 150, n: 
 const BAND = 0.7
 /** the same fire as the harbour's lamps: the light at a metre, the glass, and the spark it is from far off */
 const LIGHT = new Color(1.9, 1.08, 0.4), GLASS = new Color(5.5, 2.9, 1.0), SPARK = new Color(60, 33, 11)
+/** How wide the glow round a lamp is from far off, metres: on any day, and once every one of them stands upright under the raised ring. */
+const GLOW = { day: 0.42, all: 2.6 }
 
 /** How full the body is at u, -1 to 1 along it. */
 const full = (u: number) => Math.max(1 - Math.abs(u) ** 2.3, 0) ** 0.62 * (1 - 0.12 * u)
@@ -30,6 +32,33 @@ const full = (u: number) => Math.max(1 - Math.abs(u) ** 2.3, 0) ** 0.62 * (1 - 0
 const shell = (u: number, q: number, off = 0) => {
   const f = full(u), y = Math.sin(q)
   return new Vector3(u * BODY.half, (BODY.deep * f + off) * y * (y > 0 ? 1 : 0.8), (BODY.wide * f + off) * Math.cos(q))
+}
+
+/** The same, read off a table: it is asked for thousands of times a frame. */
+const FULL = Float64Array.from({ length: 402 }, (_, i) => full(Math.min(1, i / 200 - 1)))
+const fullAt = (u: number) => {
+  const i = (clamp(u, -1, 1) + 1) * 200, k = Math.floor(i)
+  return FULL[k]! + (FULL[k + 1]! - FULL[k]!) * (i - k)
+}
+
+/** Below 1 inside the shell, above it outside; its slope there is the way out. */
+const within = (p: Vector3) => {
+  const f = Math.max(fullAt(p.x / BODY.half), 1e-3)
+  return Math.hypot(p.y / (BODY.deep * f * (p.y > 0 ? 1 : 0.8)), p.z / (BODY.wide * f))
+}
+/** How far along from a, outside, to b, inside, the shell is met, halving the way `times`. Leaves the way out of it there in `out`. */
+function meet(a: Vector3, b: Vector3, out: Vector3, times: number): number {
+  let lo = 0, hi = 1
+  for (let i = 0; i < times; i++) {
+    const t = (lo + hi) / 2
+    if (Math.abs(p3.lerpVectors(a, b, t).x) < BODY.half && within(p3) < 1) hi = t
+    else lo = t
+  }
+  p3.lerpVectors(a, b, hi)
+  const at = within(p3)
+  const slope = (['x', 'y', 'z'] as const).map((k) => within(q3.copy(p3).setComponent('xyz'.indexOf(k), p3[k] + 0.01)) - at)
+  out.set(slope[0]!, slope[1]!, slope[2]!).normalize()
+  return hi
 }
 
 /** Fixed differences that make each one itself: the shell's banding and tone, its age (past 1.5 the keeper's, a leg bound up), its mends. */
@@ -40,7 +69,7 @@ function individual(id: number): Look {
   return { seed: r(1), old: r(2), tone: r(5), mends: id % 11 === 3 ? 1 : 0, breath: 5.2 + 2.2 * r(3), phase: r(4) * 10 }
 }
 
-const m4 = new Matrix4(), q4 = new Quaternion(), s3 = new Vector3(), up1 = new Vector3(0, 1, 0)
+const m4 = new Matrix4(), q4 = new Quaternion(), s3 = new Vector3(), up1 = new Vector3(0, 1, 0), p3 = new Vector3(), q3 = new Vector3()
 
 /** Things drawn many times over, each with what makes it itself. */
 interface Part { mesh: InstancedMesh; look: InstancedBufferAttribute }
@@ -49,6 +78,7 @@ export class PeoplePicture {
   readonly group = new Group()
   /** each body's pose this frame, by id */
   private bodies = new Map<number, Matrix4>()
+  private pose = new Object3D()
   private lamps: Lamp[] = []
   private shown = true
   private meshes: InstancedMesh[] = []
@@ -95,7 +125,7 @@ export class PeoplePicture {
     this.coils = add(new InstancedMesh(new TorusGeometry(0.27, 0.036, 6, 24).rotateX(Math.PI / 2), strap, CARRIED.coils.length * 3))
     this.tools = add(new InstancedMesh(new CylinderGeometry(0.018, 0.028, 1, 6).translate(0, -0.5, 0), iron, CARRIED.tools.length * 6))
     this.line = add(new InstancedMesh(new CylinderGeometry(0.014, 0.014, 1, 5).translate(0, 0.5, 0), strap, 14))
-    this.sparks = lampPoints(shared, new Array<number>(max * 3).fill(0), 0.42, SPARK)
+    this.sparks = lampPoints(shared, new Array<number>(max * 3).fill(0), GLOW.day, SPARK)
     this.group.add(this.sparks)
   }
 
@@ -113,6 +143,8 @@ export class PeoplePicture {
     for (const p of [...this.lods, ...Object.values(this.legs)]) p.look.needsUpdate = true
     // From far off the glow round a lamp is all there is to see, and the body never quite hides it.
     const at = this.sparks.geometry.getAttribute('position'), lit = this.sparks.geometry.getAttribute('lit')
+    const up = clamp((Math.min(...state.beings.map((b) => b.tilt)) - 1.05) / 0.3, 0, 1)
+    ;(this.sparks.material as ShaderMaterial).uniforms.uSize!.value = GLOW.day + (GLOW.all - GLOW.day) * up * up * (3 - 2 * up)
     this.lamps.forEach((l, i) => {
       const away = l.at.distanceTo(eye), p = l.at.clone().lerp(eye, (0.15 + 1.3 * clamp((away - 60) / 190, 0, 1)) / away)
       at.setXYZ(i, p.x, p.y, p.z)
@@ -171,7 +203,7 @@ export class PeoplePicture {
     const stand = floor + sc * (b.base + BODY.half * steep + BODY.deep * 0.6 + w.dip)
     const y = stand + (floor + sc * 1.16 - stand) * sunk
     const fwd = sc * (hang(b.tilt) - 0.1 * w.fore), lat = sc * 0.2 * w.side
-    const o = new Object3D()
+    const o = this.pose
     o.position.set(b.x + fwd * c - lat * s, y, b.z + fwd * s + lat * c)
     o.rotation.set(0.14 * w.side, -b.heading - w.yaw, tilt, 'YXZ')
     o.scale.setScalar(sc)
@@ -196,7 +228,7 @@ export class PeoplePicture {
     if (drawn >= 1) return
     let toes = this.toes.get(b.id)
     if (!toes) this.toes.set(b.id, (toes = [0, 1, 2].map(() => b.heading)))
-    const along = new Vector3(1, 0, 0).transformDirection(body), across = new Vector3(0, 0, 1).transformDirection(body)
+    const inside = body.clone().invert(), along = new Vector3(1, 0, 0).transformDirection(body), across = new Vector3(0, 0, 1).transformDirection(body)
     for (let k = 0; k < 3; k++) {
       const f = b.feet[k]!, up = b.lie === 0 ? Math.sin(Math.PI * Math.min(1, b.lift[k]!)) : 0
       const foot = new Vector3(f.x, bayGround(f.x, f.z) + 0.3 * sc * up, f.z)
@@ -204,15 +236,23 @@ export class PeoplePicture {
       const ahead = ((f.x - o.position.x) * c + (f.z - o.position.z) * s) / sc / (BODY.half * Math.max(0.42, Math.cos(tilt)))
       const u = k === 0 ? clamp(ahead * 0.66, -0.5, 0.5) : clamp(ahead * 0.3, -0.2, 0.2)
       const round = k === 0 ? -Math.PI / 2 : k === 1 ? -2.2 : -0.94
-      const hip = shell(u, round, -0.09).applyMatrix4(body), face = new Vector3(-u * 0.3, Math.sin(round), Math.cos(round) * 0.7).transformDirection(body)
+      const hip = shell(u, round, -0.12).applyMatrix4(body), face = new Vector3()
       foot.lerp(hip, drawn)
       // No two of its legs are the same: each its own girth and bow, the middle two bowed outward, the third along the body.
       const seed = frac(look.seed * 7.7 + k * 0.381), bow = 0.03 + 0.035 * frac(seed * 5.3)
       const out = k === 0 ? along.clone().multiplyScalar(u < 0 ? -1 : 1) : across.clone().multiplyScalar(k === 1 ? -1 : 1)
-      const len = hip.distanceTo(foot) + 0.12 * sc
+      const len = hip.distanceTo(foot) + 0.2 * sc
       this.set(this.legs.shaft, limb(m4, foot, hip, out, sc, len), seed, look.old, look.tone, bow)
-      const thick = sc * clamp(girth(len / sc) / 0.1, 0.8, 1.15)
-      this.set(this.legs.root, limb(m4, foot, hip, face, thick, thick, hip), seed, look.old, look.tone, 0)
+      // The folds lie where it comes out of the shell, wherever along it that is now, on the shaft as it bows there.
+      const t = meet(foot.clone().applyMatrix4(inside), hip.clone().applyMatrix4(inside), face, lod ? 6 : 9), at = new Vector3().lerpVectors(foot, hip, t)
+      const part = (t * foot.distanceTo(hip)) / len
+      at.addScaledVector(q3.setFromMatrixColumn(m4, 0), (bow * len * 4 * part * (1 - part)) / sc)
+      at.addScaledVector(q3.setFromMatrixColumn(m4, 2), (bow * len * 0.5 * (frac(seed * 9.1) - 0.5) * Math.sin(2 * Math.PI * part)) / sc)
+      const thick = sc * clamp(girth((part * len) / sc) / 0.1, 0.8, 1.15)
+      // They lie as steep on it as the shell does there.
+      const down = -face.transformDirection(body).dot(q3.copy(hip).sub(foot).normalize())
+      const slant = Math.min(1.5, Math.sqrt(Math.max(0, 1 - down * down)) / Math.max(down, 0.05))
+      this.set(this.legs.root, limb(m4, foot, hip, face, thick, thick, at, slant), seed, look.old, look.tone, 0)
       // The foot stands flat, and leans up into the shaft; in the air it hangs.
       const turn = -toes[k]! - (k === 0 ? 0.2 : k === 1 ? -0.35 : 0.5), wide = sc * (1 - drawn) * (0.88 + 0.24 * frac(seed * 5.3))
       const rise = hip.sub(foot).normalize().addScaledVector(out, 4 * bow)
@@ -228,7 +268,7 @@ export class PeoplePicture {
 }
 
 /** The shell's surface between rings i = 0..n at u(i), k points round, stood off by `off` metres. */
-function tube(n: number, u: (i: number) => number, k: number, off: (i: number) => number) {
+export function tube(n: number, u: (i: number) => number, k: number, off: (i: number) => number) {
   const p: number[] = [], uv: number[] = [], index: number[] = []
   for (let i = 0; i <= n; i++) for (let j = 0; j < k; j++) {
     p.push(...shell(u(i), (j / k) * Math.PI * 2, off(i)).toArray())
@@ -236,7 +276,7 @@ function tube(n: number, u: (i: number) => number, k: number, off: (i: number) =
   }
   for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) {
     const a = i * k + j, b = i * k + ((j + 1) % k)
-    index.push(a, b, a + k, b, b + k, a + k)
+    index.push(a, a + k, b, b, a + k, b + k)
   }
   const g = new BufferGeometry()
   g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3))

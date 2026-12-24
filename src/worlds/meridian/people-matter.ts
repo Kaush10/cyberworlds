@@ -198,7 +198,7 @@ void main() {
   float fine = drawn(noise2(vec2(y * 90.0 + 3.0 * noise2(way * 2.0 + seed * 9.0), dot(way, vec2(1.2, 0.9)) + seed * 3.0)), fwidth(y) * 90.0);
   float lip = smoothstep(0.1, 0.19, length(vObj.xz) + max(0.0, y) * 0.3);
   // Up under the shell it is the shell again, banded as that is.
-  float under = smoothstep(-0.03, 0.12, y);
+  float under = smoothstep(-0.14, 0.02, y);
   float strip = fract(y * 3.0 + sway(way * 0.8 + seed * 7.0) * 1.6);
   vec3 shell = 0.6 * mix(base * 0.5, mix(base, PALE, 0.55), smoothstep(0.0, 0.12, strip) * smoothstep(1.0, 0.8, strip) * 0.6);
   col = mix(mix(base * 0.35, base * 0.8 + 0.02, lip), shell, under) * (0.6 + 0.6 * fine);

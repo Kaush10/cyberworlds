@@ -47,26 +47,25 @@ export function foot(): BufferGeometry {
   })))))
 }
 
-/** Round the shaft where it goes in, y up along it from the shell's surface: three folds that lap over one another below,
- * and above them a low ridge that sinks away as the shaft runs on under the shell. x is out of the shell. */
+/** Round the shaft where it goes in, y up along it, 0 where the shell is met: the shell's skin drawn out down the leg in
+ * lapped folds, tight on the horn at its lip, wide where it leaves the body, and its upper rim buried there. */
 export function root(): BufferGeometry {
   const rows = [
-    [0.05, -0.21], [0.096, -0.228], [0.115, -0.204], [0.106, -0.152], [0.132, -0.16], [0.143, -0.128], [0.132, -0.074], [0.156, -0.08],
-    [0.165, -0.04], [0.163, 0.01], [0.158, 0.07], [0.146, 0.14], [0.126, 0.21], [0.096, 0.28], [0.052, 0.33], [0.004, 0.35],
+    [0.06, -0.33], [0.103, -0.352], [0.117, -0.33], [0.114, -0.27], [0.126, -0.278], [0.14, -0.25], [0.138, -0.185], [0.153, -0.194],
+    [0.166, -0.16], [0.167, -0.1], [0.18, -0.106], [0.195, -0.07], [0.21, -0.01], [0.228, 0.06], [0.225, 0.12], [0.16, 0.18], [0.07, 0.2], [0.004, 0.205],
   ]
   return solid([loft(rows.map(([r, y], i) => ring(20, (a) => {
-    const fold = i < 9 ? 1 : 0.35, under = Math.min(1, Math.max(0, (y! - 0.01) / 0.3))
-    const w = r! * (1 + fold * (0.07 * Math.sin(2 * a + i * 1.1) + 0.05 * Math.sin(5 * a + i * 2.3)))
-    return new Vector3(Math.cos(a) * w * (1 - 0.6 * under) - 0.17 * under, y! + fold * 0.018 * Math.sin(3 * a + i * 0.9), Math.sin(a) * w)
+    const w = r! * (1 + 0.06 * Math.sin(2 * a + i * 0.7) + 0.035 * Math.sin(5 * a + i * 1.3))
+    return new Vector3(Math.cos(a) * w, y! + 0.02 * Math.sin(3 * a + i * 0.5) + 1.3 * Math.max(0, w - 0.13) ** 1.5, Math.sin(a) * w) // the shell curves away from it
   })))])
 }
 
 const x = new Vector3(), y = new Vector3(), z = new Vector3()
-/** A leg's frame, from `from` to `to`, its bow turned toward `out`: x the way it bows, y along it. Scaled by size across (by
- * `flat` of it the way it bows), and along by `long`. */
-export function limb(m: Matrix4, from: Vector3, to: Vector3, out: Vector3, size: number, long: number, at = from, flat = 1): Matrix4 {
+/** A leg's frame, from `from` to `to`, its bow turned toward `out`: x the way it bows, y along it. Scaled by `size` across and
+ * by `long` along; `slant` tips what lies across it, so much up for each metre out. */
+export function limb(m: Matrix4, from: Vector3, to: Vector3, out: Vector3, size: number, long: number, at = from, slant = 0): Matrix4 {
   y.copy(to).sub(from).normalize()
   x.copy(out).addScaledVector(y, -out.dot(y)).normalize()
   z.crossVectors(x, y)
-  return m.makeBasis(x.multiplyScalar(size * flat), y.multiplyScalar(long), z.multiplyScalar(size)).setPosition(at)
+  return m.makeBasis(x.addScaledVector(y, slant).multiplyScalar(size), y.multiplyScalar(long), z.multiplyScalar(size)).setPosition(at)
 }
