@@ -105,7 +105,7 @@ KITS = {p["name"]: p for p in json.loads((OUT / "kit.json").read_text())["parts"
 # What each kind gives off as the bake sees it: a plain box as big as the part, whose faces also hold the part's light.
 GIVES = {"block": ("low", 4), "tear": ("dead", 4), "span": ("dark", 2), "trim": ("rust", 2)}
 SHRINK = {"block": np.array((.9, .92, .9)), "tear": np.array((.7, 1, 1))}
-put = [(n, m, 0) for n, m in env["PLACE"] if not n.startswith(("craft", "boat", "person"))] + [(n, m, 1 + k) for k, e in enumerate((env, env2)) for n, m in e["PLACE"] if n.startswith("person")]
+put = [(n, m, 0) for n, m in env["PLACE"] if not n.startswith(("craft", "boat", "person"))] + [(n, m, 1 + k) for k, e in enumerate((env, env2)) for n, m in e["PLACE"] if n.startswith("person")] + [(n, m, 2) for n, m in env2["PLACE"] if n == "street_way"]
 kinds = sorted({n for n, _, _ in put}); KM = np.array([np.array(m) for _, m, _ in put]); kn = np.array([GIVES.get(n.split("_")[0], (0, 0))[1] for n, _, _ in put]); kt = np.zeros((len(put), 2), np.int64)
 for k in (4, 2): q = kn == k; kt[q] = tiles(kn[q] * 6, kn[q])
 shelf["y"] += shelf["h"]; shelf["x"] = shelf["h"] = 0

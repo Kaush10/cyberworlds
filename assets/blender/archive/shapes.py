@@ -42,8 +42,35 @@ def run(src, views, after=False):
             if isinstance(node, ast.FunctionDef) and node.name in swap: env[node.name] = swap[node.name](env[node.name])
     env["exec"] = lambda text: play(text, "near4")
     play(code[: code.index(SCENE)], "world4")
+    sh.part = "streets"
+    for i, (x, out) in enumerate(((907, 1), (1600, -1), (-897, -1), (-1440, 1))): street(env, x, out, np.random.default_rng(40 + i))
     sys.argv = argv
     return env, sh
+
+
+def street(env, x, out, dice):
+    """The one thing added to the design: what breaks a kilometre of homes at its largest sizes. Towers that stand out of the
+    wall, ducts as thick as a house, writing on blades that reach into the street, and yards hung out over it. `x` is the
+    wall's face, `out` the way the street lies."""
+    boxes, tube, drum, bar = (env[k] for k in ("boxes", "tube", "drum", "bar")); at = lambda d, y, z: (x + out * d, y, z)
+    for y, h, deep in zip((-2560, -2800, -3090, -3330, -3610), dice.uniform(170, 500, 5), dice.uniform(28, 74, 5)):
+        w = dice.uniform(46, 104)
+        boxes("cliff", at(deep / 2 - 12, y, -40), (deep + 24, w, h + 40)); boxes("dark", at(deep / 2 - 12, y, h), (deep + 32, w + 8, 5)); boxes("cliff", at(deep / 2 - 18, y + w * .12, h + 5), (deep, w * .55, dice.uniform(18, 60)))
+        for s in (-1, 1): boxes("dark", at(deep / 2 - 8, y + s * (w / 2 + 7), -40), (deep + 6, 9, h * dice.uniform(.6, 1) + 40))
+    for y, r, top in ((-2690, 17, 440), (-2728, 8, 520), (-3215, 13, 350)):
+        d = r + 5
+        tube("rust", [at(d, y, -40), at(d, y, top * .5), at(d, y, top), at(d - r * .5, y, top + r * 1.1), at(-r * 2, y, top + r * 1.6)], r, 20)
+        for z in np.arange(30, top, 62): drum("dark", at(d, y, z), (0, 0, 1), r + 2.4, 7, 20)
+    z = dice.uniform(230, 290); tube("rust", [at(17, -2690, z), at(17, -2990, z - 14), at(17, -3215, z)], 9, 14)
+    for y, z, w, h, name in ((-2915, dice.uniform(130, 190), 58, 170, "amber"), (-3480, dice.uniform(150, 220), 44, 130, "tealsign")):
+        boxes(name, at(16 + w / 2, y, z), (w, 3, h)); boxes("dark", at(16 + w / 2, y, z - 5), (w + 7, 6, 5)); boxes("dark", at(16 + w / 2, y, z + h), (w + 7, 6, 5))
+        for q in (.06, .94): bar("rust", at(-6, y, z + h * q), at(20 + w, y, z + h * q), 6)
+    for y, z, w in ((-2620, dice.uniform(150, 230), 120), (-3400, dice.uniform(190, 250), 150)):
+        boxes("rust", at(56, y, z), (70, w, 9)); boxes("dark", at(56, y, z - 6), (50, w * .8, 6)); boxes("lampw", at(56, y, z - 7.5), (30, w * .5, 1.2))
+        n = 9; boxes("cliff", [at(30 + 52 * a, y + w * b, z + 9) for a, b in zip(dice.uniform(0, 1, n), np.linspace(-.42, .42, n))], np.stack([dice.uniform(12, 26, n), dice.uniform(11, 19, n), dice.uniform(12, 40, n)], -1))
+        for s in (-1, 1):
+            bar("rust", at(-8, y + s * w * .4, z + 118), at(94, y + s * w * .4, z + 112), 8)
+            for d in (26, 86): bar("dark", at(d, y + s * w * .4, z + 113), at(d, y + s * w * .4, z + 6), 1.8)
 
 
 def listen(env, sh):

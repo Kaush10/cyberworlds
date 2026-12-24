@@ -1,4 +1,4 @@
-import { type Color, Color as Paint, Group, Mesh, type Object3D, Sphere, Vector2, Vector3, Vector4 } from 'three';
+import { type Color, Color as Paint, Group, Mesh, type PerspectiveCamera, type Object3D, Sphere, Vector2, Vector3, Vector4 } from 'three';
 import { type AirSettings, airFor, type RGB } from '../../render/hours';
 import type { Shared } from '../../render/matter';
 import type { Scenery } from '../../render/pipeline';
@@ -6,7 +6,7 @@ import { shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
 import { ARCHIVE_AIR, PLACES, type Place } from './hours';
-import { Kit } from './kit';
+import { Kit, MIRRORED } from './kit';
 import { lampBoxes, lanes, traffic } from './lights';
 import { cloud3D, MATTERS, ROUND, surfaces } from './matter';
 import { breaker, ropes } from './organs';
@@ -102,10 +102,10 @@ export class ArchiveStage {
     private readonly kit: Kit,
   ) {
     // One canal and one flood: no basin, and nobody up on the wall can read the mirror in the water.
-    this.scenery = { group, bounds: new Sphere(new Vector3(0, 400, 0), 7000), basin: [0, 1e9, 0, 26], mirrorBelow: 130 };
+    this.scenery = { group, bounds: new Sphere(new Vector3(0, 400, 0), 7000), basin: [0, 1e9, 0, 26], mirrorBelow: MIRRORED, mirrors: (on) => kit.mirrored(on), rough: true };
   }
 
-  static async load(shared: Shared): Promise<ArchiveStage> {
+  static async load(shared: Shared, plain: boolean): Promise<ArchiveStage> {
     const [world, voyager] = await Promise.all([loadWorld(), Voyager.load(shared)]);
     const own: Own = {
       uLive: { value: 1 },
@@ -136,7 +136,7 @@ export class ArchiveStage {
     };
     // The shapes name their matter by number in their own list; the kit's come after them.
     const names = [...world.info.matter, ...MATTERS.filter((m) => !world.info.matter.includes(m))];
-    const matter = surfaces(shared, own, names, world.info.atlas, world.light);
+    const matter = surfaces(shared, own, names, world.info.atlas, world.light, plain);
     for (const b of world.boxes) {
       const mesh = new Mesh(b.geometry, b.group === 'lift' ? matter.lifts : matter.boxes);
       if (b.group === 'lift') mesh.frustumCulled = false;
@@ -155,7 +155,7 @@ export class ArchiveStage {
     const flown = lanes(world.info);
     const lamps = { uNearAt: { value: [] as Vector4[] }, uNearHue: { value: [] as Vector3[] } };
     // The people's thin limbs and the wall's split plates show both sides; a house never does.
-    const kit = new Kit(world.kit, world.info, flown, names, (part, box) => matter.kit(part, box, lamps, !part.name.startsWith('block')));
+    const kit = new Kit(world.kit, world.info, flown, names, (part, box) => matter.kit(part, box, lamps, { double: !part.name.startsWith('block'), lives: /^(person|craft|boat)/.test(part.name) }), shared.uPxPerRad as { value: number });
     lamps.uNearAt.value = kit.lampAt;
     lamps.uNearHue.value = kit.lampHue;
     group.add(kit.object, traffic(shared, flown), steam(shared, own, world.info));
@@ -171,7 +171,8 @@ export class ArchiveStage {
   }
 
   /** Puts the picture at the state. The structure never moves here, so its shadow never needs drawing again. */
-  update(state: StageState, eye: Vector3): boolean {
+  update(state: StageState, camera: PerspectiveCamera): boolean {
+    const eye = camera.position;
     const { own, parts, info } = this;
     const { time, after, voyager: v } = state;
 
@@ -234,7 +235,7 @@ export class ArchiveStage {
     for (const n of parts.near) n.object.visible = n.at.distanceTo(own3) - n.r < NEAR_SEEN;
     this.sea.update(time, own3, city);
     own.uGuest.value.copy(o.position).setY(o.position.y + this.lift);
-    this.kit.update(own3, time, after);
+    this.kit.update(camera, own3, time, after);
     return false;
   }
 }

@@ -84,10 +84,11 @@ export interface World {
 
 
 /** The six faces of a box, four corners each: which face, and where on it. */
+/** Three faces, the most an eye can see of a box; the shader picks which. */
 function corners(): { corner: BufferAttribute; index: BufferAttribute } {
   const at: number[] = [];
   const index: number[] = [];
-  for (let f = 0; f < 6; f++) {
+  for (let f = 0; f < 3; f++) {
     at.push(f, 0, 0, f, 1, 0, f, 1, 1, f, 0, 1);
     index.push(...[0, 1, 2, 0, 2, 3].map((k) => k + f * 4));
   }

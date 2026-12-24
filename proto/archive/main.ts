@@ -18,7 +18,7 @@ const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.autoClear = false;
 const pipeline = new Pipeline(renderer, quality);
-const stage = await ArchiveStage.load(pipeline.shared);
+const stage = await ArchiveStage.load(pipeline.shared, params.get('q') === 'medium');
 const camera = new PerspectiveCamera(52, innerWidth / innerHeight, 0.15, 120000);
 
 type Point = readonly [number, number, number];
@@ -126,7 +126,7 @@ let craft = HIDDEN;
 function frame(dt: number) {
   time += dt;
   if (auto) walk(dt);
-  stage.update({ time, after, voyager: craft }, camera.position);
+  stage.update({ time, after, voyager: craft }, camera);
   pipeline.turn(CALM.sky, stage.city, 1 - 0.7 * stage.city);
   look();
   stage.voyager.light(renderer, pipeline.scene);

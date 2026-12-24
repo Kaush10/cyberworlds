@@ -28,7 +28,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.autoClear = false;
 // Nothing here throws a sun's shadow, so the passes that march it are kept at next to nothing.
 const pipeline = new Pipeline(renderer, { ...QUALITY[params.get('q') === 'medium' ? 'medium' : 'high'], shaftSteps: 0, volume: 0.02, shadowMap: 16 });
-const stage = await ArchiveStage.load(pipeline.shared);
+const stage = await ArchiveStage.load(pipeline.shared, params.get('q') === 'medium');
 const CALM = airFor(ARCHIVE_AIR, 'after', null);
 pipeline.setWorld(airFor(ARCHIVE_AIR, 'storm', null), stage.scenery);
 
@@ -141,7 +141,7 @@ function draw(dt: number) {
   const see = eye.view;
   // The picture keeps its water at zero and lifts the city; the rules lift it once. Both are read from the flood of the storm.
   camera.position.set(see.position.x, see.position.y - scene.risen + stage.lift, see.position.z);
-  stage.update({ time: scene.clock, after: scene.after, organs: organs(), voyager: { x: at.x, y: at.y - scene.risen, z: at.z, heading: turn.y, pitch: turn.x, bank: turn.z, pose: fromShell(shell.pose) } }, camera.position);
+  stage.update({ time: scene.clock, after: scene.after, organs: organs(), voyager: { x: at.x, y: at.y - scene.risen, z: at.z, heading: turn.y, pitch: turn.x, bank: turn.z, pose: fromShell(shell.pose) } }, camera);
   camera.position.y = see.position.y - scene.risen + stage.lift;
   camera.up.set(see.up.x, see.up.y, see.up.z);
   camera.lookAt(see.look.x, see.look.y - scene.risen + stage.lift, see.look.z);
