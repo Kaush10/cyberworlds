@@ -1,4 +1,4 @@
-import { add, DEG, scale, v3, type Vec3 } from '../../sim/world/space';
+import { add, DEG, v3, type Vec3 } from '../../sim/world/space';
 import type { RunLine, Solid } from '../../sim/world/types';
 import { onRing, ringOf, TILT_NOW } from './ring';
 
@@ -95,20 +95,20 @@ export const LANDING = overPool(21, -3);
 /** The way in, from the rim's flank: up over its edge, through the round door and down onto the water. In ring space. */
 export function wayIn(from: Vec3): Vec3[] {
   const door = inHouse(HOUSE.x + 1.5, DOOR.y, DOOR.z);
-  return [from, v3(from.x - 40, from.y + 34, 66), v3(from.x - 78, 2016, 44), v3(120, 2017, 8), v3(86, 2012.5, -10), v3(62, door.y, door.z), door, inHouse(38, DOOR.y - 0.6, DOOR.z - 1.6), overPool(31, -2.6, 2), LANDING];
+  return [from, v3(from.x - 34, from.y + 13, 65.5), v3(from.x - 64, from.y + 44, 68), v3(from.x - 96, 2018, 48), v3(120, 2017, 8), v3(86, 2012.5, -10), v3(62, door.y, door.z), door, inHouse(38, DOOR.y - 0.6, DOOR.z - 1.6), overPool(31, -2.6, 2), LANDING];
 }
 
-/** From the still water straight up to the seat: over the bare floor and up the stalk. Nothing stands in the way. */
+/** From the still water straight up to the seat: over the bare floor and, in one wide bend, up the stalk. */
 export function wayToSeat(): RunLine {
-  const off = 1.7;
+  const [off, bend, stalk] = [2.8, 6, -9.5];
   const path: [Vec3, Vec3][] = [
     [overPool(0, -9), ringOf(v3(0, 1, 0))],
-    [overPool(0, 2), ringOf(v3(0, 1, 0))],
-    [inHouse(0, off + 1.1, -13.5), v3(0, 1, -0.2)],
-    [inHouse(0, off + 2, -10.6), v3(0, 0.8, -0.6)],
-    [inHouse(0, off + 4.6, -8.9), v3(0, 0.3, -1)],
-    [inHouse(0, 10, -8.4), v3(0, 0, -1)],
-    [inHouse(0, SEAT.y + 0.9, SEAT.z - 1.6), v3(0, 0.4, -1)],
+    [overPool(0, -2), ringOf(v3(0, 1, 0))],
+    ...[-2, 0, 15, 30, 45, 60, 75, 90].map((deg): [Vec3, Vec3] => {
+      const a = Math.max(deg, 0) * DEG;
+      return [inHouse(0, off + bend * (1 - Math.cos(a)), stalk - bend + bend * Math.sin(a) + Math.min(deg, 0)), v3(0, Math.cos(a), -Math.sin(a))];
+    }),
+    [inHouse(0, SEAT.y + 0.9, stalk), v3(0, 0, -1)],
   ];
-  return { id: 'to-the-seat', part: 'governor', points: path.map(([p]) => p), faces: path.map(([, f]) => scale(f, 1 / Math.hypot(f.x, f.y, f.z))), width: 5, stop: true };
+  return { id: 'to-the-seat', part: 'governor', points: path.map(([p]) => p), faces: path.map(([, f]) => f), width: 5, stop: true };
 }
