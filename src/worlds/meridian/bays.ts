@@ -194,10 +194,12 @@ export class Bays {
 
   private image(voyager: Voyager, own: Record<string, IUniform>): MeshPhysicalMaterial {
     const from = voyager.near.material as MeshPhysicalMaterial;
+    // As it is now: later the pipeline adds its own step to every material, this one too.
+    const build = from.onBeforeCompile;
     const m = from.clone();
     m.transparent = true;
     m.onBeforeCompile = (shader, renderer) => {
-      from.onBeforeCompile(shader, renderer);
+      build.call(from, shader, renderer);
       Object.assign(shader.uniforms, own);
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vImage;').replace('#include <project_vertex>', '#include <project_vertex>\nvImage = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       shader.fragmentShader = shader.fragmentShader

@@ -27,7 +27,7 @@ float nearby(vec3 c) {
   float over = smoothstep(-3.0, 5.0, e.z);
   vec3 q = max(abs(e - vec3(1050.0, 546.0, 0.0)) - vec3(150.0, 64.0, 15.0), 0.0);
   float street = 1.0 - smoothstep(14.0, 30.0, length(q));
-  return max(over, street) * (1.0 - smoothstep(700.0, 820.0, distance(cameraPosition, c))) * uStill;
+  return max(over, street) * (1.0 - smoothstep(775.0, 790.0, distance(cameraPosition, c))) * uStill;
 }
 `;
 const DITHER = /* glsl */ `
@@ -54,13 +54,13 @@ float cloudy(vec2 p, float px) {
 float starsOf(vec2 uv, mat2 toPx, float area, float foot, float scale, float r, float seed) {
   vec2 g = uv * scale + seed * vec2(7.3, 3.1);
   vec2 c = floor(g);
-  float b = pow(hash12(c + seed * 31.0), 9.0);
+  float b = pow(hash12(c + seed * 31.0), 16.0);
   vec2 d = (fract(g) - 0.5 - (hash22(c + seed * 17.0) - 0.5) * (1.0 - 2.2 * r)) / scale;
   float rad = r / scale;
   float q = min(length(d) / rad, length(toPx * d) / 0.9);
   float disc = 3.1416 * rad * rad;
   float one = max(1.0 - q, 0.0) * disc / max(disc, 2.5 * area);
-  return mix(b * one, 0.105 * r * r, smoothstep(0.35, 0.9, foot * scale));
+  return mix(b * one, 0.0616 * r * r, smoothstep(0.35, 0.9, foot * scale));
 }
 /** k: how bright, its stars and its dust. river: where it runs across the pane, its half width, its turn. cell: the size of everything. */
 vec3 starfield(vec2 uv, vec2 par, vec2 k, vec3 river, float cell) {
@@ -73,9 +73,9 @@ vec3 starfield(vec2 uv, vec2 par, vec2 k, vec3 river, float cell) {
   float across = dot(deep, vec2(sin(river.z), -cos(river.z))) + (cloudy(deep * 0.06 / cell, foot * 0.06 / cell) - 0.5) * 3.2 * river.y;
   float run = pow(max(1.0 - abs(across - river.x) / river.y, 0.0), 1.6);
   float dust = smoothstep(0.4, 0.74, cloudy(deep * 0.16 / cell + 21.0, foot * 0.16 / cell));
-  float st = 60.0 * starsOf(uv + par * 1.0, toPx, area, foot, 0.33 / cell, 0.055, 3.0)
-    + 8.0 * starsOf(uv + par * 2.2, toPx, area, foot, 0.9 / cell, 0.1, 9.0)
-    + run * 8.0 * starsOf(uv + par * 4.0, toPx, area, foot, 2.4 / cell, 0.2, 5.0);
+  float st = 48.0 * starsOf(uv + par * 1.0, toPx, area, foot, 0.33 / cell, 0.055, 3.0)
+    + 5.0 * starsOf(uv + par * 2.2, toPx, area, foot, 0.9 / cell, 0.1, 9.0)
+    + run * 7.0 * starsOf(uv + par * 4.0, toPx, area, foot, 2.4 / cell, 0.2, 5.0);
   float body = mix(0.006, 0.022, smoothstep(0.3, 0.7, cloudy(uv * 0.06 / cell + 40.0, foot * 0.06 / cell)));
   return mix(vec3(0.75, 0.95, 0.85), vec3(1.0, 0.72, 0.42), run) * (st * k.x + run * dust * k.y) + vec3(0.45, 1.0, 0.92) * body;
 }
@@ -201,7 +201,7 @@ void main() {
   vec3 v = normalize(vP - vec3(cameraPosition.x, uReflect > 0.5 ? 2.0 * uPlane - cameraPosition.y : cameraPosition.y, cameraPosition.z));
   vec3 vr = uRingInv * v;
   float close = (1.0 - smoothstep(320.0, 640.0, distance(cameraPosition, vP))) * smoothstep(0.0, 8.0, (uRingInv * cameraPosition).z);
-  if (close <= 0.0 || vr.z >= 0.0) return;
+  if (close <= 0.0 || (vr.z >= 0.0 && abs(vFace.z) > 0.5)) return;
   float on = min(vUv.y, 1.0 - vUv.y) * 32.0;
   vec3 col = abs(vFace.z) > 0.5 ? lensSky(uRingInv * vP, vr.xy / max(-vr.z, 0.12)) : vec3(0.1, 0.3, 0.24) * skyAt(vP, vec3(0.0, 1.0, 0.0));
   vec3 n = normalize(vN);

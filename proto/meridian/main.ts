@@ -114,9 +114,15 @@ function onRib(y: number, off: number, beside = 0): Vector3 {
   return bay(RIB.x + beside, v * RIB.head + 7 * Math.max(0, 1 - t / 0.08) ** 2 + off, y);
 }
 
-/** The film, second by second: low over the water, past the quay, and up the first rib. The eye, what it looks at, and
- * the Voyager it follows. */
-const FILM: { t: number; eye: Vector3; look: Vector3; craft: Vector3 }[] = [
+/** A film, second by second: the eye, what it looks at, and the Voyager it follows. */
+interface Key {
+  t: number;
+  eye: Vector3;
+  look: Vector3;
+  craft: Vector3;
+}
+/** Low over the water, past the quay, and up the first rib. */
+const CLIMB: Key[] = [
   { t: 0, eye: bay(1440, 220, 2), look: bay(1150, 140, 48), craft: bay(1420, 209, 1.45) },
   { t: 3, eye: bay(1374, 140, 1.9), look: bay(1100, 100, 46), craft: bay(1352, 130, 1.45) },
   { t: 5.5, eye: bay(1316, 86, 2.8), look: bay(1090, 50, 42), craft: bay(1299, 80, 1.45) },
@@ -126,6 +132,23 @@ const FILM: { t: number; eye: Vector3; look: Vector3; craft: Vector3 }[] = [
   { t: 13, eye: onRib(97, 10, 11), look: onRib(108, 3, -12), craft: onRib(102, 2) },
   { t: 15.2, eye: onRib(163, 10, 15), look: onRib(137, 5, -26), craft: onRib(152, 2) },
 ];
+/** Up under the dark glass, over the torn edge and down onto the highest lake, then west along it to rest. */
+const OVER: Key[] = [
+  { t: 0, eye: at(1105, 835, 262), look: at(960, 640, 420), craft: at(1080, 800, 270) },
+  { t: 3, eye: at(1030, 722, 322), look: at(880, 560, 440), craft: at(1010, 690, 330) },
+  { t: 6, eye: at(945, 606, 388), look: at(790, 490, 440), craft: at(925, 575, 395) },
+  { t: 8, eye: at(868, 548, 418), look: at(740, 470, 420), craft: at(850, 525, 420) },
+  { t: 9.2, eye: at(822, 514, 431), look: at(690, 455, 390), craft: at(800, 496, 424) },
+  { t: 10.5, eye: at(777, 481, 414), look: at(655, 447, 376), craft: at(745, 468, 401) },
+  { t: 12, eye: at(713, 455, 392), look: at(600, 446, 376), craft: at(690, 449, 383.6) },
+  { t: 13.4, eye: at(650, 449, 393), look: at(540, 447, 379), craft: at(628, 448, 386.5) },
+  { t: 14.1, eye: at(624, 445, 402), look: at(510, 447, 383), craft: at(600, 448, 395) },
+  { t: 15.2, eye: at(580, 446, 395), look: at(460, 448, 382), craft: at(560, 447, 384) },
+  { t: 17, eye: at(500, 449, 387), look: at(390, 449, 384), craft: at(482, 446.5, 383) },
+  { t: 18.6, eye: at(448, 449, 388), look: at(350, 449, 383), craft: at(430, 446.5, 383) },
+  { t: 20.4, eye: at(436, 455, 399), look: at(340, 436, 373), craft: at(414, 446.5, 383) },
+];
+let FILM = CLIMB;
 /** A smooth path through keys that stand at their own times. */
 function along(key: 'eye' | 'look' | 'craft', t: number): Vector3 {
   const i = Math.min(Math.max(FILM.findIndex((k) => k.t > t), 1), FILM.length - 1) - 1;
@@ -143,6 +166,10 @@ let film: number | null = null;
 function filmed(t: number): Placed {
   const at = along('craft', t);
   const v = along('craft', t + 0.05).sub(along('craft', t - 0.05));
+  if (FILM === OVER) {
+    const w = MathUtils.smoothstep(t, 15, 16.2);
+    return { at, heading: Math.atan2(-v.x, -v.z), pitch: Math.atan2(v.y, Math.hypot(v.x, v.z)) * (1 - w), bank: 0.2 * (1 - w) * Math.sin(t * 0.8), pose: pose({ water: w, flight: 1 - w }) };
+  }
   const land = bay(RIB.x, 0, 0).sub(bay(RIB.x, 10, 0)).normalize();
   const climb = MathUtils.smoothstep(t, 7.6, 10.2);
   const dir = new Vector3(v.x, 0, v.z).normalize().lerp(land, climb);
@@ -276,8 +303,9 @@ window.meridian = {
     camera.updateMatrixWorld();
     camera.position.add(new Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(metres));
   },
-  /** Starts the film t seconds in; null goes back to the chase camera. */
-  film(t: number | null) {
+  /** Starts a film t seconds in, up the rib or over the torn edge; null goes back to the chase camera. */
+  film(t: number | null, over = false) {
+    FILM = over ? OVER : CLIMB;
     view = null;
     film = t;
   },

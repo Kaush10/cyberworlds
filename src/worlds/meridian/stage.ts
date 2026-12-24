@@ -298,7 +298,7 @@ export class MeridianStage {
       // Among the fallen panes the sea lies nearly still.
       calm: { x: 700, z: -780, half: [620, 320], share: 0.72 },
       // Up on the lens, away from the sunset and the lamps, the eye opens to the stars in the glass.
-      opens: (eye) => 1 + 0.65 * this.lakes.nearness(eye),
+      opens: (eye) => 1 + 0.85 * this.lakes.nearness(eye),
     };
   }
 
@@ -404,7 +404,8 @@ export class MeridianStage {
     this.life.update(state.time);
     this.harbour.setTime(state.time);
     this.sun.target.position.copy(o.position);
-    const under = this.cover(o.position);
+    // Up at the tear the panes lie level or stand on edge, and hide little of the sky.
+    const under = this.cover(o.position) * (1 - 0.8 * this.lakes.nearness(o.position));
     this.sky.color.copy(this.shared.uAmb!.value as Color).multiplyScalar(1 - 0.8 * under).add(this.warm.copy(this.shared.uSunCol!.value as Color).multiplyScalar(0.12 * under));
     this.sun.position.copy(this.shared.uSunDir!.value as Vector3).multiplyScalar(100).add(o.position);
     this.scenery.floor = this.lakes.floorUnder(o.position) ?? QUAY;
