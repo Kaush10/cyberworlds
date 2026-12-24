@@ -87,7 +87,7 @@ const VIEWS: Record<string, View> = {
   // The people: a pair greeting on the landing 5 m off, those on the landing 20 m off, some on the quay 60 m off.
   near5: { eye: land(17.6, 50.8, 1.7), look: toward(land(17.6, 50.8, 1.7), land(14.4, 46, 2.6)), fov: 82 },
   feet: { eye: land(12.6, 55.2, 1.1), look: toward(land(12.6, 55.2, 1.1), land(9, 57.6, 1.15)), fov: 60 },
-  keeper: { eye: land(79, 14.2, 2), look: toward(land(79, 14.2, 2), land(87, 11.4, 2.5)), fov: 62 },
+  keeper: { eye: land(81.3, 14.1, 0.9), look: toward(land(81.3, 14.1, 0.9), land(86.3, 11.5, 1.75)), fov: 62 },
   near20: { eye: land(37, 44, 2.6), look: toward(land(37, 44, 2.6), land(16, 49.5, 3.6)), fov: 62 },
   near60: { eye: land(24, 108, 3.4), look: toward(land(24, 108, 3.4), land(12, 48, 7)), fov: 54 },
   visit: { eye: land(37, 41, 4.4), look: toward(land(37, 41, 4.4), land(8, 54, 6.2)), fov: 74 },
