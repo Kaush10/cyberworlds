@@ -61,7 +61,7 @@ def lightmap(lean):
     enc = np.sqrt(np.clip(np.concatenate([sky, y[..., None]], -1) / RANGE, 0, 1))
     img = Image.fromarray((enc * 255 + np.random.uniform(0, 1, enc.shape)).clip(0, 255).astype(np.uint8), "RGBA")
     path = OUT / f"lm-{lean}.webp"
-    img.save(path, quality=86, method=4, alpha_quality=85, exact=True)
+    img.save(path, quality=81, method=6, alpha_quality=85, exact=True)
     print(f"lm-{lean}", f"{path.stat().st_size / 1e6:.2f} MB", "sun tint", tint,
           "sky p50/p95:", np.percentile(sky[cover].mean(1), [50, 95]).round(3), "sun p95:", np.percentile(y[cover], 95).round(3))
     return tint
@@ -79,7 +79,7 @@ def albedo():
     srgb = np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * np.power(rgb, 1 / 2.4) - 0.055)
     out = np.concatenate([srgb, np.clip(v[..., 3:], 0, 1)], -1)
     img = Image.fromarray((out * 255 + .5).astype(np.uint8), "RGBA")
-    img.save(OUT / "albedo.webp", quality=80, method=4, alpha_quality=70, exact=True)
+    img.save(OUT / "albedo.webp", quality=78, method=6, alpha_quality=70, exact=True)
     print("albedo", f"{(OUT / 'albedo.webp').stat().st_size / 1e6:.2f} MB")
 
 
@@ -90,18 +90,22 @@ def grain():
 
 
 def tracks():
-    """The ways worn into the quay: how far each point lies from the nearest, 0 to 3 m. Along the bay, then 0 to 64 m out."""
+    """The ways worn into the quay: how far each point lies from the nearest, 0 to 3 m. Along the bay, then 0 to 64 m out.
+    Where two ways meet, their distances run together softly over a third of a metre, so no groove turns a corner."""
     at = json.loads((WORK / "points.json").read_text())
     W, H, (u0, u1) = 4096, 512, at["span"]
     u, v = np.meshgrid(u0 + (u1 - u0) * (np.arange(W) + .5) / W, 64 * (np.arange(H) + .5) / H)
-    far = np.full((H, W), 3.0, np.float32)
+    near = np.zeros((H, W), np.float32)
     for way in at["tracks"]:
+        far = np.full((H, W), 9.0, np.float32)
         for (a, b), (c, d) in zip(way[:-1], way[1:]):
             i0, i1 = (int((x - u0) / (u1 - u0) * W) for x in (min(a, c) - 3, max(a, c) + 3))
             box = np.s_[:, max(i0, 0):i1 + 1]
             x, y, L = u[box] - a, v[box] - b, (c - a) ** 2 + (d - b) ** 2
             t = np.clip((x * (c - a) + y * (d - b)) / L, 0, 1)
             far[box] = np.minimum(far[box], np.hypot(x - t * (c - a), y - t * (d - b)))
+        near += np.exp(-far / .33)
+    far = np.clip(-.33 * np.log(np.maximum(near, 1e-9)), 0, 3)
     Image.fromarray((far / 3 * 255 + .5).astype(np.uint8), "L").save(OUT / "tracks.webp", lossless=True, method=6)
     print("tracks", f"{(OUT / 'tracks.webp').stat().st_size / 1e6:.2f} MB")
 

@@ -73,6 +73,7 @@ class Bay:
         self.rods = []
         self.wear = {}  # group: {vertex: (x, y)}, read by the engine's shaders; what x and y mean is the group's own
         self.tracks = []  # where people walk: lines of (u, v) on the quay
+        self.stands = {}  # what a body can run into, by kind: boxes (u, v, z of the middle of the foot, yaw, half width, depth, height)
         self.rng = random.Random(5)
 
     def emit(self, name, V, F, wear=None):
@@ -83,11 +84,12 @@ class Bay:
         v.extend(V)
         f.extend(tuple(i + n for i in q) for q in F)
 
-    def loft(self, name, rings, caps=True, wear=None):
-        m = len(rings[0])
+    def loft(self, name, rings, caps=True, wear=None, loop=False):
+        """A skin over rings of points; loop: the last ring runs on into the first, as round a hoop."""
+        m, n = len(rings[0]), len(rings)
         V = [p for r in rings for p in r]
-        F = [(i * m + k, i * m + (k + 1) % m, (i + 1) * m + (k + 1) % m, (i + 1) * m + k) for i in range(len(rings) - 1) for k in range(m)]
-        if caps:
+        F = [(i * m + k, i * m + (k + 1) % m, (i + 1) % n * m + (k + 1) % m, (i + 1) % n * m + k) for i in range(n if loop else n - 1) for k in range(m)]
+        if caps and not loop:
             F += [tuple(range(m - 1, -1, -1)), tuple((len(rings) - 1) * m + k for k in range(m))]
         self.emit(name, V, F, wear)
 
@@ -98,6 +100,9 @@ class Bay:
                 du, dv = du * math.cos(yaw) - dv * math.sin(yaw), du * math.sin(yaw) + dv * math.cos(yaw)
                 c.append(P(ang(u + du), v + dv, z + dz))
         self.emit(name, c, [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
+
+    def stand(self, kind, u, v, z, yaw, half, depth, high):
+        self.stands.setdefault(kind, []).append((u, v, z, yaw, half, depth, high))
 
     # ------------------------------------------------ ribs
     def rib(self, u0):
@@ -114,12 +119,13 @@ class Bay:
             wb, ch = w * .72, 1.6
             rings.append([P(ang(u0 - w + ch), vf, z), P(ang(u0 + w - ch), vf, z), P(ang(u0 + w), vf - ch, z),
                           P(ang(u0 + wb), vb, z), P(ang(u0 - wb), vb, z), P(ang(u0 - w), vf - ch, z)])
+        # its end leans on up the glass and draws in, so that the stone shoulders the clamp from both sides
+        for go, slim in ((3, .5), (6.5, 1.6), (7.5, 2.8)):
+            out, up = go * math.sin(math.radians(LEAN)), go * math.cos(math.radians(LEAN))
+            rings.append([P(ang(u0 + x), v + out, z + up) for x, v in ((slim + ch - w, vf - slim), (w - ch - slim, vf - slim), (w - slim, vf - ch - slim), (wb - slim, vb + slim / 2), (slim - wb, vb + slim / 2), (slim - w, vf - ch - slim))])
         self.loft("wall", rings)
-        # the head: an iron collar round the rib's top and two heavy cheeks that clamp the roof beam between them
         vt = h * .26
-        self.box("iron", u0, vt - 4, h - 15, 25, 15, 8)
-        for k in (-1, 1):
-            self.box("iron", u0 + k * 5.6, vt + 1.5, h - 16, 7.6, 14, 20)
+        self.clamp(u0, vt, h)
         for t in np.arange(.14, .97, .07):  # clamps over the face's edges; its middle 10 m stay smooth, to run up
             z = 1 + (h - 1) * t
             half = 11.75 - 3 * t
@@ -127,8 +133,44 @@ class Bay:
                 self.box("wall", u0 + s * (half + 5) / 2, h * smooth_front(t) - .7, z, half - 5, 2.0, .9)
         self.roof_beam(u0, vt, h)
 
+    def clamp(self, u, vt, h):
+        """What holds the roof beam: two jaws like long horns, grown out of the rib's underside, that stand up on either
+        side of it, and a pin as thick as a body through both, on which it lies. Nothing closes over it: the ring's
+        weight holds it, and when the ring rises it lifts out."""
+        sn, cs = math.sin(math.radians(LEAN)), math.cos(math.radians(LEAN))
+        at = lambda x, s, y: P(ang(u + x), vt - 2 + sn * s + cs * y, h + cs * s - sn * y)  # across, up the beam, out from the glass
+        back = [(16.5, -3.6), (13.2, -3.4), (9, -2.6), (3, -1.6), (-6, -.6), (-16, .4), (-27, 1.1)]
+        belly = [(-27, 1.7), (-21, 3.6), (-15, 6.4), (-9.5, 8.9), (-4.5, 10.3), (.5, 10.2), (5, 8.7), (9, 6.2), (12.5, 3.1), (15.3, -.4), (17, -2.8)]
+        edge = [Vector(q) for q in back + belly]
+        edge = [q for a, b in zip(edge, edge[1:] + edge[:1]) for q in (a * .8 + b * .2, a * .2 + b * .8)]  # no corners
+        pin, n = (-1.6, 6.9), len(edge)
+        mid = Vector((-3, 3.5))
+
+        def inset(d):
+            out = []
+            for i, q in enumerate(edge):
+                t = (edge[(i + 1) % n] - edge[i - 1]).normalized()
+                nrm = Vector((-t.y, t.x))
+                out.append(q + nrm * (d if nrm.dot(mid - q) > 0 else -d))
+            return out
+
+        for k in (-1, 1):
+            steps = [(1.45, .35, .8), (1.8, 0, 1), (5.2, 0, .8), (5.9, .5, 1), (5.9, 1.1, .8), (5.1, 1.35, .3), (5.1, 2.0, .6)]  # across, in from the edge, polish
+            rings, wear = [], []
+            for x, d, shine in steps:
+                rings.append([at(k * x, *q) for q in inset(d)])
+                # the tips are rubbed bright by the beam, the belly by weather
+                wear += [(0, shine * (.72 if q.x > 8 else .6 if q.y > 6 else .45)) for q in edge]
+            self.loft("leaf", rings, wear=wear)
+        turn = ((0, sn, cs), (0, cs, -sn), (1, 0, 0))
+        at_pin = (u, vt - 2 + sn * pin[0] + cs * pin[1], h + cs * pin[0] - sn * pin[1])
+        for k in (-1, 1):  # a boss on each jaw, and the pin's end standing out of it, worn to a shallow bowl
+            self.turned("iron", at_pin, turn, [(3.3, 4.6 * k), (3.3, 6.2 * k), (2.9, 6.6 * k), (2.2, 6.7 * k)], 22)
+            self.turned("leaf", at_pin, turn, [(1.95, 6.0 * k), (1.95, 8.1 * k), (1.7, 8.4 * k), (1.35, 8.3 * k), (.5, 8.1 * k), (.05, 8.08 * k)], 22, wear=[.1, .5, .8, .6, .3, .2])
+        self.turned("iron", at_pin, turn, [(2.3, -1.9), (2.3, 1.9)], 20)
+
     def roof_beam(self, u, vt, h):
-        """From between the head's cheeks out under the glass, ending broken. It hangs in them, and turns with the ring
+        """From between the clamp's jaws out under the glass, ending broken. It hangs in them, and turns with the ring
         so that it always lies along the glass: `rods` holds the points they turn about."""
         sn, cs = math.sin(math.radians(LEAN)), math.cos(math.radians(LEAN))
         a = ang(u)
@@ -206,8 +248,9 @@ class Bay:
             self.emit("wall", V, [(0, 1, 3, 2), (0, 2, 6, 4), (4, 5, 1, 0), (2, 3, 7, 6)])
 
     # ------------------------------------------------ where people live
-    def turned(self, name, at, axes, profile, n=20):
-        """A round thing: (radius, height) steps about an axis. at: (u, v, z); axes: two across, one along, in (u, v, z)."""
+    def turned(self, name, at, axes, profile, n=20, wear=None, caps=True, loop=False):
+        """A round thing: (radius, height) steps about an axis. at: (u, v, z); axes: two across, one along, in (u, v, z).
+        wear: how polished each step is."""
         x, y, w = axes
         rings = []
         for r, h in profile:
@@ -217,14 +260,16 @@ class Bay:
                 d = [x[i] * c + y[i] * s + w[i] * h for i in range(3)]
                 ring.append(P(ang(at[0] + d[0]), at[1] + d[1], at[2] + d[2]))
             rings.append(ring)
-        self.loft(name, rings)
+        self.loft(name, rings, caps, wear and [(0, w) for w in wear for _ in range(n)], loop)
 
     def door(self, u, v, z, w, hh, lit, side, deep, back):
         """A mouth in a spur of stone, wider than tall, its jambs leaning as the ring and the people lean. Far in hangs a
-        heavy iron plate that rolls aside; three stilts push it, and have worn three long gouges in it.
+        heavy iron plate that rolls aside; stilts push it, and have worn long gouges in it, no two doors alike.
         side: which way it leans, -1 or 1; deep: from the spur's face to the plate; back: (depth at the foot, depth at the
         top, metres wider, metres higher) where the spur runs into the wall."""
         lean, top = hh * .4, w * .43
+        lo, hi = sorted((side * (-w / 2 - 1.5), side * (lean + top + 1.7)))
+        self.stand("door", u + (lo + hi) / 2, v + .5 - (deep + 5) / 2, z - .3, 0, (hi - lo) / 2, deep + 5, hh + 1.1)
 
         def put(x, y, d):
             return P(ang(u + side * x), v + d, z + y)
@@ -253,9 +298,12 @@ class Bay:
         jamb = lambda y, d: (-w / 2 + slope * y + d, y)
         plate = [jamb(-.05, gap), (w / 2 + .3, -.05), (lean + top + .5, hh * 1.2), jamb(hh * 1.2, gap)]
         k, holes, m = .35 + .65 * hh / 5, [], 15
-        for cx, cy, half, r in ((-.16, .2, .25, .2), (.13, .43, .19, .17), (.05, .7, .14, .15)):
+        own = random.Random(round(u * 10))  # where this household's stilts have pushed, and for how many years
+        used = [(own.uniform(-.17, .1), cy + own.uniform(-.045, .045), own.choice((.07, .12, .17, .22, .26)), own.uniform(.12, .22), own.uniform(-.12, .3), own.uniform(.35, 1))
+                for cy in sorted(own.sample((.2, .43, .67), own.choice((1, 2, 2, 2, 3))))]
+        for cx, cy, half, r, slope, deep_in in used:
             cx, half, r = cx * w + lean * cy, half * w, r * k
-            line = [(cx + half * t, cy * hh + half * (.17 * t - .1 * t * t)) for t in np.linspace(-1, 1, m)]
+            line = [(cx + half * t, cy * hh + half * (slope * t - .1 * t * t) + .03 * k * math.sin(5 * t + 9 * cx)) for t in np.linspace(-1, 1, m)]
             rings, wear = [], []
             for q, d, worn in ((1.4, 0, 0), (1.18, .03, .7), (1.0, .015, 1), (.84, -.07, .9), (.6, -.16, .5), (.32, -.2, .2), (.08, -.21, .1)):
                 loop = []
@@ -264,11 +312,11 @@ class Bay:
                     L = math.hypot(xb - xa, yb - ya)
                     tx, ty = (xb - xa) / L, (yb - ya) / L
                     t = i / (m - 1)
-                    f = (.4 + .6 * math.sin(math.pi * t ** .6)) * (1.25 - .7 * t)  # pushed hard at one end, running out at the other
+                    f = (.4 + .6 * math.sin(math.pi * t ** .6)) * (1.25 - .7 * t) * (1 + .22 * math.sin(7 * t + 20 * cy + sg))  # pushed hard at one end, running out at the other
                     e = q * r * .6 * (-1 if i == 0 else 1 if i == m - 1 else 0)
                     loop.append((line[i][0] - ty * sg * q * r * f + tx * e, line[i][1] + tx * sg * q * r * f + ty * e))
-                rings.append([put(x, y, -deep + d * k) for x, y in loop])
-                wear += [(0, worn)] * len(loop)
+                rings.append([put(x, y, -deep + d * k * deep_in) for x, y in loop])
+                wear += [(0, worn * (.35 + .65 * deep_in) * (1.1 - .6 * abs(i / m - .5 - .3 * math.sin(9 * cy)))) for i in [*range(m), *range(m - 1, -1, -1)]]
                 if q == 1.4:
                     holes.append(loop)
             self.loft("leaf", rings, caps=False, wear=wear)
@@ -345,16 +393,15 @@ class Bay:
             self.turned("iron", (u, v, z - r * 1.6), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), [(r * 1.25, 0), (r * 1.25, r * 2.75), (r * .9, r * 3.0)])
 
     def landing(self):
-        """Pipes along the second ledge where people live, bollards, moored craft, seats."""
+        """Pipes along the second ledge where people live, moored craft, seats."""
         for args in PIPES:
             self.pipe(*args)
         self.pipe(UC - 25, UC + 89, -2.2, 9.2, .32, 9.0)
         for args in ((UC - 47, 48, 17, .1), (UC - 118, 34, 14, -.2), (UC - 140, 30, 12, .3), (UC - 215, 34, 15, .1), (UC - 420, 150, 20, .6)):
             self.craft(*args)
-        for du, dv in ((-17, 52), (-22, 40), (-13, 60)):
-            self.turned("iron", (UC + du, dv, QUAY), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), [(.75, 0), (.72, .12), (.46, .2), (.44, .95), (.68, 1.02), (.74, 1.1), (.74, 1.28), (.66, 1.35)])
-        self.line((UC - 17, 52, QUAY + .8), (UC - 39.2, 48.9, .95), 1.1)
-        self.line((UC - 22, 40, QUAY + .8), (UC - 40.5, 47.6, .95), 1.5)
+        self.moored((UC - 17, 52), (UC - 39.2, 48.9), 1.1)
+        self.moored((UC - 22, 40), (UC - 40.5, 47.6), 1.5)
+        self.rest(UC - 13, 60, -.9, 2.2, .15)  # nobody has come in here for a long time
         for du, v in ((-8, 30), (-21, 25), (34, 23), (41, 24), (48, 23.4), (55, 24), (37, 37), (44, 38), (51, 37.4), (33, 50), (40, 51), (47, 50.4)):
             assert v + 3 < self.quay_v(UC + du), "a seat over the water"
             self.seat(UC + du, v)
@@ -372,49 +419,102 @@ class Bay:
             wear += [(run % 64 / 64, 0)] * 7
         self.loft("rope", rings, wear=wear)
 
-    def coil(self, u, v, z, R=.85, turns=5, tail=(1.8, .4)):
-        """A line laid down in a coil, not quite round, its end trailing off."""
+    def ringlet(self, u, v, z, yaw, R=.36, tip=.35, r=.055):
+        """The iron ring at a line's end, wide enough for a stilt's foot, lying tipped toward yaw."""
+        c, s, a, b = math.cos(yaw), math.sin(yaw), math.cos(tip), math.sin(tip)
+        x, y, w = (c * a, s * a, -b), (-s, c, 0), (c * b, s * b, a)
+        rings = []
+        for q in np.linspace(0, math.tau, 19)[:-1]:
+            o = [x[i] * math.cos(q) + y[i] * math.sin(q) for i in range(3)]
+            rings.append([P(ang(u + d[0]), v + d[1], z + d[2]) for d in ([o[i] * (R + r * math.cos(p)) + w[i] * r * math.sin(p) for i in range(3)] for p in np.linspace(0, math.tau, 7)[:-1])])
+        self.loft("leaf", rings, wear=[(0, .75)] * 6 * 18, loop=True)
+
+    def rest(self, u, v, yaw, L=2.4, r=.1, rise=55.0, z=QUAY + .1, hole=True):
+        """A spare stilt set leaning in a worn hole, a cup at its top. You set your foot in the cup, and what you carry
+        slides off your stilt on to this one. yaw: which way it leans. Returns its foot's place and its direction."""
+        c, s, a = math.cos(yaw), math.sin(yaw), math.radians(rise)
+        w = (c * math.cos(a), s * math.cos(a), math.sin(a))
+        axes = ((-s, c, 0), (-c * math.sin(a), -s * math.sin(a), math.cos(a)), w)
+        self.turned("leaf", (u, v, z), axes, [(r, -.3), (r, .1), (r * .92, L * .5), (r, L - .26), (r * 1.25, L - .24), (r * 1.4, L - .1), (r * 1.75, L - .02), (r * 1.6, L), (r * 1.0, L - .08), (.01, L - .1)], 12,
+                    wear=[.2, .5, .6, .7, .7, .9, 1, 1, .6, .4])
+        if hole:
+            up = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+            for k, du in enumerate((0, 1.05)):  # an iron lip round it, and round the hole beside it, empty now
+                x, y = u - s * du, v + c * du
+                self.turned("leaf", (x, y, z), up, [(r + .24, -.05), (r + .2, .035), (r + .1, .05), (r + .05, -.05)], 18, wear=[.1, .5, .9, .3], loop=True)
+                if k:
+                    self.emit("dark", [P(ang(x + (r + .07) * math.cos(q)), y + (r + .07) * math.sin(q), z + .008) for q in np.linspace(0, math.tau, 17)[:-1]], [tuple(range(16))])
+        return (u, v, z), w
+
+    def held(self, u, v, z, to, tip=.3):
+        """A line's ring slipped over a rest that leans away from the pull, which keeps it down at the rest's foot.
+        to: the way the line runs off. Returns where the line starts."""
+        self.ringlet(u + .16 * math.cos(to), v + .16 * math.sin(to), z, to, .34, tip)
+        return u + .52 * math.cos(to), v + .52 * math.sin(to), z - .08
+
+    def post(self, u, v, to, L=2.3, r=.16):
+        """A rest set in the quay to hold a line that runs off toward `to`. Returns where the line starts."""
+        self.rest(u, v, to + math.pi, L, r, 58)
+        self.stand("rest", u - .5 * math.cos(to), v - .5 * math.sin(to), QUAY, to, .9, .8, 2.0)
+        return self.held(u, v, QUAY + .28, to)
+
+    def moored(self, quay, boat, sag):
+        """A line from the quay to the small rest at a hull's end."""
+        out = math.atan2(boat[1] - quay[1], boat[0] - quay[0])
+        self.line(self.post(*quay, out), self.held(*boat, .95, out + math.pi), sag)
+
+    def coil(self, u, v, z, R=1.2, turns=4, tail=(1.8, .4)):
+        """A line laid down round three planted feet: three-cornered, as wide as a stance. It ends in its ring."""
         rng, pts = self.rng, []
-        ph, n = rng.uniform(0, math.tau), int(turns * 22)
+        ph, n = rng.uniform(0, math.tau), int(turns * 30)
         for i in range(n):
-            q, lay = ph + math.tau * i / 22, i / 22
-            r = R * (1 - .13 * (lay % 2.5) + .05 * math.sin(q * 1.37 + ph))
-            pts.append((u + r * math.cos(q) + .05 * math.sin(lay * 2), v + r * math.sin(q) * .93, z + .08 + .12 * (lay // 2.5) + .02 * math.sin(q * 3)))
+            q, lay = ph + math.tau * i / 30, i / 30
+            r = R * (1 + .17 * math.cos(3 * (q - ph)) - .1 * (lay % 2) + .03 * math.sin(q * 1.37 + ph))
+            pts.append((u + r * math.cos(q), v + r * math.sin(q), z + .08 + .12 * (lay // 2) + .015 * math.sin(q * 3)))
         a = pts[-1]
         for i in range(1, 9):
             t = i / 8
             pts.append((a[0] + tail[0] * t, a[1] + tail[1] * t + .35 * math.sin(t * 5), z + .08 + (a[2] - z - .08) * max(1 - 3 * t, 0)))
         self.rope(pts)
+        end = math.atan2(tail[1], tail[0])
+        self.ringlet(pts[-1][0] + .34 * math.cos(end), pts[-1][1] + .34 * math.sin(end), z + .07, end, .34, .05)
 
-    def cask(self, u, v, z, yaw, L=2.9, r=.47):
-        """A seed-shaped vessel, banded like the people's own shells, lying down."""
+    def vessel(self, at, axis, R):
+        """What they keep things in: a lens-shaped shell with a hole through it for a stilt, its rim and its eye worn bright.
+        at: its middle, (u, v, z); axis: the way its hole runs."""
+        w = Vector(axis).normalized()
+        x = (w.cross(Vector((0, 0, 1))) if abs(w.z) < .95 else Vector((1, 0, 0))).normalized()
+        axes, k = (tuple(x), tuple(w.cross(x)), tuple(w)), R / .8
+        half = [(.98, .045), (.9, .1), (.72, .2), (.5, .285), (.33, .31), (.24, .28)]
+        self.turned("seat", at, axes, [(q * R, y * k) for q, y in half] + [(q * R, -y * k) for q, y in half[::-1]], 22, loop=True)
+        self.turned("leaf", at, axes, [(q * R, y * k) for q, y in ((.93, .085), (1.0, .06), (1.03, 0), (1.0, -.06), (.93, -.085))], 22, wear=[.4, .7, .8, .7, .4], loop=True)
+        for e in (-1, 1):
+            self.turned("leaf", at, axes, [(q * R, y * k * e) for q, y in ((.38, .3), (.33, .335), (.27, .33), (.235, .26))], 16, wear=[.3, .7, .7, .5], loop=True)
+
+    def stores(self, u, v, yaw, counts, gap=2.1, z=QUAY + .1):
+        """Vessels strung on leaning rests that stand in a row across yaw, the way they lean; the lowest sits on the stone."""
+        own, a = random.Random(round(u * 10)), math.radians(43)
         c, s = math.cos(yaw), math.sin(yaw)
-        prof = [(max(r * (1 - abs(t) ** 2.4) ** .75, .05), t * L / 2) for t in np.linspace(-1, 1, 15)]
-        for t in (-.42, .05, .5):
-            q = r * (1 - abs(t) ** 2.4) ** .75
-            self.turned("iron", (u, v, z + r), ((-s, c, 0), (0, 0, 1), (c, s, 0)), [(q * .97, t * L / 2 - .09), (q * 1.07, t * L / 2 - .07), (q * 1.07, t * L / 2 + .07), (q * .97, t * L / 2 + .09)], 16)
-        self.turned("leaf", (u, v, z + r), ((-s, c, 0), (0, 0, 1), (c, s, 0)), prof, 16)
-
-    def casks(self, u, v, z, yaw, n):
-        """Up to three side by side, the rest on top in the hollows between."""
-        c, s, low = -math.sin(yaw), math.cos(yaw), min(n, 3)
-        for t in (-.7, .7):  # two baulks to keep them off the wet
-            self.box("iron", u + math.cos(yaw) * t, v + math.sin(yaw) * t, z - .1, .2, low * .98 + .5, .22, yaw)
-        for i in range(n):
-            k, up = (i - (low - 1) / 2, 0) if i < low else (i - low - (low - 2) / 2, .8)
-            self.cask(u + c * k * .98 + math.cos(yaw) * self.rng.uniform(-.2, .2), v + s * k * .98, z + up, yaw + self.rng.uniform(-.05, .05))
+        for i, n in enumerate(counts):
+            k = (i - (len(counts) - 1) / 2) * gap + own.uniform(-.2, .2)
+            foot, w = self.rest(u - s * k, v + c * k, yaw + own.uniform(-.06, .06), 2.8, .1, 43, z, hole=False)
+            R = own.uniform(.78, .95)
+            d = R / math.tan(a) + .05
+            for _ in range(n):
+                self.vessel([foot[j] + w[j] * d for j in range(3)], w, R)
+                last, R = R, R * own.uniform(.72, .96)
+                d += .31 / .8 * (last + R) + .03
+        self.stand("store", u + .8 * c, v + .8 * s, z, yaw + math.pi / 2, len(counts) * gap / 2, 2.6, 2.2)
 
     def net(self, u, v, z, yaw, W=7.0, H=2.7):
-        """Hung to dry between leaning stilts, its foot heaped on the stone. Wear: place in the mesh, in units of 16 m."""
+        """Hung to dry on leaning rests, its foot heaped on the stone. Wear: place in the mesh, in units of 16 m."""
         c, s, m, n = math.cos(yaw), math.sin(yaw), 29, 11
-        lean = .55  # the stilts lean as people do
+        lean = .55
         at = lambda x, y, h: P(ang(u + x * c - y * s), v + x * s + y * c, z + h)
         for x in (-W / 2, .1 * W, W / 2):
-            b, t = Vector(at(x - .5, -.9, 0)), Vector(at(x + .35, H * lean, H + .5))
-            d = (t - b).normalized()
-            e = d.cross(Vector((0, 0, 1))).normalized()
-            f = e.cross(d)
-            self.loft("iron", [[tuple(q + e * r * math.cos(a) + f * r * math.sin(a)) for a in np.linspace(0, math.tau, 11)[:-1]] for q, r in ((b, .11), (b + d * .12, .06), (t, .05))])
+            # the rests lean on past the net's head, which hangs from them by its rings
+            self.rest(u + (x - .1) * c + .75 * s, v + (x - .1) * s - .75 * c, yaw + math.pi / 2, (H + .35) / math.sin(math.radians(62)), .075, 62, z, hole=False)
+        self.stand("net", u, v, z, yaw, W / 2, 2.6, H + .3)
         V, wear = [], []
         for j in range(n):
             q = j / (n - 1)
@@ -429,7 +529,7 @@ class Bay:
         self.emit("net", V, [(j * m + i, j * m + i + 1, (j + 1) * m + i + 1, (j + 1) * m + i) for j in range(n - 1) for i in range(m - 1)], wear)
 
     def slats(self, u, v, z, n):
-        """Broken slats of the ring's glass, brought in by boat and stood on edge against a frame, leaning."""
+        """Broken slats of the ring's glass, brought in by boat and stood on edge, leaning."""
         rng = self.rng
         for i in range(n):
             L, h, y, t = rng.uniform(4.5, 7.5), rng.uniform(1.5, 2.3), v + i * .38, .62
@@ -437,9 +537,9 @@ class Bay:
             cut = rng.uniform(-.9, .9)
             quad = [(x - L / 2, 0), (x + L / 2, 0), (x + L / 2 - .6 + cut, h), (x - L / 2 + rng.uniform(0, .7), h * rng.uniform(.75, 1))]
             self.loft("shard", [[P(ang(a), y + d - b * t, z + .12 + b) for a, b in quad] for d in (0, .13)])
-        for dx in (-1.9, 1.7):
-            self.box("iron", u + dx, v + n * .19 - .4, z, .22, n * .38 + 1.6, .14)
-            self.loft("iron", [[P(ang(u + dx + a), v + y0 + b, z + h) for a, b in ((-.08, -.08), (.08, -.08), (.08, .08), (-.08, .08))] for y0, h in ((-.15, 0), (-1.45, 2.1))])
+        for dx in (-1.9, 1.7):  # against two rests that lean the same way
+            self.rest(u + dx, v - .15, -math.pi / 2, 2.6, .1, 57, z, hole=False)
+        self.stand("slats", u, v + n * .19 - .5, z, 0, 3.6, n * .38 + 2, 2.4)
 
     def weed(self):
         """What hangs from the quay's edge at the waterline: one strip, cut into strands by the engine."""
@@ -449,27 +549,53 @@ class Bay:
 
     def work(self):
         """What a working day leaves lying about, and the ways worn between."""
-        for du, v, turns in ((-15.2, 53.6, 6), (-20.2, 42.3, 5), (-11.4, 61.2 - 2.6, 4), (11, 21, 5), (-90, 38, 6), (-187, 33, 5), (-334, 39, 6), (-498, 34, 4)):
+        for du, v, turns in ((-19.6, 43.6, 4), (-11.4, 57.2, 3), (-90, 38, 4)):
             self.coil(UC + du, v, QUAY + .1, tail=(self.rng.uniform(-2.4, 2.4), self.rng.uniform(-1.6, .3)))
-        for du, v, yaw, n in ((-10.5, 40, .5, 5), (-1.5, 13.6, .1, 3), (31, 13.6, -.1, 2), (-84, 33, 1.2, 3), (-196, 30, .3, 5), (-324, 36, .9, 3), (-62, 12.6, .05, 3), (-148, 12.4, -.1, 2)):
-            self.casks(UC + du, v, QUAY + (.17 if v > 16 else .08), yaw, n)
-        for du, v, yaw in ((-14, 19.5, .12), (-97, 27, 1.35), (-336, 28, 1.2), (52, 55.5, .1)):
+        self.stores(UC - 9.5, 40.5, -1.75, (3, 0, 2, 3))
+        self.stores(UC - 324, 36, -1.2, (1, 2))
+        for du, v, yaw in ((-14, 19.5, .12), (-97, 27, 1.35)):
             self.net(UC + du, v, QUAY + .1, yaw)
-        for du, v, n in ((44, 11.8, 5), (-190, 13.2, 6)):
-            self.slats(UC + du, v, QUAY + .05, n)
+        self.slats(UC + 44, 11.8, QUAY + .05, 5)
+        for du, v in ((-95, 37), (-186, 33)):  # at the heads of the next two piers
+            self.rest(UC + du, v, -math.pi / 2, 2.2, .15)
+
+        # Three places on the long quay where someone was at work and stopped; nothing between them.
+        # Stores on their way in from a boat: some strung, one rolled off by itself, one laid down half way.
+        self.stores(UC - 66, 7.6, -math.pi / 2, (3, 2, 0))
+        self.vessel((UC - 59.6, 9.2, QUAY + .3), (.12, .1, 1), .84)
+        self.vessel((UC - 56.8, 13.9, QUAY + .73), (.75, .6, .22), .8)
+        # Slats of the ring being cut up: a stack, one lying on two vessels, its pieces set down in a row.
+        self.slats(UC - 141, 8.2, QUAY + .05, 6)
+        for du in (-132.6, -128.8):
+            self.vessel((UC + du, 9.6, QUAY + .32), (0, 0, 1), .86)
+        flat = lambda du, v, z, L, w, cut: self.loft("shard", [[P(ang(UC + du + a), v + b, z + d) for a, b in ((-L / 2, -w / 2), (L / 2 - cut, -w / 2), (L / 2, w / 2), (-L / 2 + cut * .4, w / 2))] for d in (0, .13)])
+        flat(-130.6, 9.6, QUAY + .68, 6.4, 1.9, .9)
+        for i, (L, w, cut) in enumerate(((1.7, .5, .2), (1.2, .9, .7), (1.5, .4, 0), (.7, .8, .5))):
+            flat(-133.4 + i * 1.85, 12.9 + .2 * math.sin(i * 2.3), QUAY + .06, L, w, cut)
+        self.stand("slats", UC - 130.6, 9.6, QUAY, 0, 3.4, 2.2, .9)
+        # A line being laid, stretched between two rests thirty metres apart; the rest of it still lies where it was fed from.
+        self.line(self.post(UC - 277, 9.5, 0, 2, .12), self.post(UC - 247, 9.5, math.pi, 2, .12), .1)
+        self.coil(UC - 243.2, 11.6, QUAY + .02, turns=6, tail=(-3.2, -1.3))
         self.weed()
         self.turned("wall", (LEAK, .9, QUAY - .1), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), [(1.7, 0), (1.45, .13), (1.0, .2), (.6, .29), (.25, .38), (.05, .4)], 18)  # what it has laid down
         wander = lambda u: 12.6 + .7 * math.sin(u / 23) + .4 * math.sin(u / 9.1)
-        self.tracks.append([(float(u), wander(u)) for u in np.arange(U0 + 4, U1 - 4, 4)])
-        for u in FINS:
-            self.tracks.append([(u - 1, 8.4), (u - .4, 10.2), (u + 3.5, wander(u + 6)), (u + 9, wander(u + 9))])
-            self.tracks.append([(u - 1, 8.4), (u - 1.8, 10.4), (u - 6, wander(u - 7)), (u - 11, wander(u - 11))])
-        for way in ([(-34, 12.3), (-24, 17), (-19, 27), (-19.5, 38)], [(-19.5, 38), (-15.6, 45), (-14.8, 51.5)], [(-19, 27), (-8, 34), (4, 36), (22, 33), (34, 30), (52, 29)],
-                    [(4, 36), (14, 43), (33, 44.5), (54, 44)], [(8, 12.6), (4, 22), (4, 36)], [(4, 36), (-2, 48), (-11, 56)], [(-92, 12.6), (-91, 24), (-92, 38)], [(-190, 12.6), (-191, 22), (-190, 34)],
-                    [(-330, 12.6), (-331, 26), (-330, 40)], [(-500, 12.6), (-501, 24), (-500, 34)]):
-            q = [(UC + a, b) for a, b in way]
-            self.tracks.append([tuple(np.mean([np.array(q[max(i, 0)]) * (1 - t) + np.array(q[min(i + 1, len(q) - 1)]) * t for t in (t0 - .25, t0, t0 + .25)], 0)) if 0 < i + t0 < len(q) - 1 else q[i]
-                                for i in range(len(q) - 1) for t0 in (0, .2, .4, .6, .8)] + [q[-1]])
+
+        def way(*at):
+            """One line walked for years: corners cut four times over."""
+            q = [np.array(p, float) for p in at]
+            for _ in range(4):
+                q = [q[0], *(a * (1 - t) + b * t for a, b in zip(q[:-1], q[1:]) for t in (.25, .75)), q[-1]]
+            self.tracks.append([(round(float(a), 2), round(float(b), 2)) for a, b in q])
+
+        way(*((u, wander(u)) for u in np.arange(U0 + 4, U1 - 4, 8)))
+        for u in FINS:  # out of each door and away, joining the long way as slowly as people turn
+            for e in (-1, 1):
+                way((u - 1, 8.4), (u - 1 + .4 * e, 11.0), (u + 5 * e, wander(u + 5 * e) - .5), (u + 15 * e, wander(u + 15 * e)), (u + 24 * e, wander(u + 24 * e)))
+        wall = lambda du, e: ((du + 20 * e, wander(UC + du + 20 * e)), (du + 6 * e, wander(UC + du + 6 * e)))
+        for line in ([*wall(-34, -1), (-27, 16), (-22, 27), (-19.5, 38), (-15.6, 45), (-14.8, 51.5)], [(-22, 24), (-19, 31), (-8, 34), (6, 34.5), (20, 33.5), (34, 30), (52, 29)],
+                     [(-8, 34), (4, 35.5), (15, 42.5), (33, 44.5), (54, 44)], [*wall(8, 1), (5, 19), (3, 29), (-1, 43), (-6, 51), (-11, 56)], [*wall(-91, 1), (-91, 22), (-92, 38)],
+                     [*wall(-190, -1), (-191, 21), (-190, 34)], [*wall(-331, 1), (-331, 23), (-330, 40)], [*wall(-501, -1), (-501, 22), (-500, 34)]):
+            way(*((UC + a, b) for a, b in line))
 
     def line(self, a, b, sag):
         """A mooring line hanging between two points."""
@@ -502,14 +628,15 @@ class Bay:
             well.append([pt(math.cos(math.tau * k / 40) * L * .17 * sx, math.sin(math.tau * k / 40) * L * .068 * sx, deck(0) + up) for k in range(40)])
         self.loft("iron", well, caps=False)
         self.emit("dark", well[-1], [tuple(range(40))])
-        for t in (-.7, .7):  # a post at each end for the line
-            x = t * L / 2
-            self.loft("iron", [[pt(x + r * math.cos(q), r * math.sin(q), deck(t) + h) for q in np.linspace(0, math.tau, 13)[:-1]] for r, h in ((.11, 0), (.1, .5), (.17, .52), (.17, .6))])
+        for t in (-.7, .7):  # a rest at each end for the line's ring, leaning in from the pull
+            du, dv = t * L / 2 * c0, t * L / 2 * s0
+            self.rest(u + du, v + dv, yaw + (math.pi if t > 0 else 0), .85, .07, 60, z + deck(t), hole=False)
 
     def seat(self, u, v, L=5.0, W=2.2, rise=22.0):
         """A wedge of worn stone, tilted, with a hollow the shape of a body. The lens aims at the southern sky, so the
         head lies to the sea at the high end and the foot towards the wall."""
         n, tilt = 48, math.tan(math.radians(rise))
+        self.stand("seat", u, v, QUAY, 0, W / 2, L, .34 + L * tilt)
 
         def edge(k, inset=0.0):
             a = math.tau * k / n
