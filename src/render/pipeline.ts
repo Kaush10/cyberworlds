@@ -554,7 +554,7 @@ export class Pipeline {
   private refl!: WebGLRenderTarget;
   private talls: WebGLRenderTarget[] = [];
   private floor!: WebGLRenderTarget;
-  private floorTall!: WebGLRenderTarget;
+  private floorTalls: WebGLRenderTarget[] = [];
   private floorCam = new PerspectiveCamera();
   private vol!: WebGLRenderTarget;
   private hdr!: WebGLRenderTarget;
@@ -710,7 +710,7 @@ export class Pipeline {
   setSize(width: number, height: number) {
     this.width = Math.max(1, Math.round(width * this.quality.scale));
     this.height = Math.max(1, Math.round(height * this.quality.scale));
-    for (const t of [this.main, this.refl, this.floor, this.floorTall, this.vol, this.hdr, ...this.talls, ...this.downs, ...this.ups]) t?.dispose();
+    for (const t of [this.main, this.refl, this.floor, this.vol, this.hdr, ...this.floorTalls, ...this.talls, ...this.downs, ...this.ups]) t?.dispose();
     const hf = { type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false } as const;
     this.main = new WebGLRenderTarget(this.width, this.height, { ...hf, samples: this.quality.msaa, depthBuffer: true });
     this.main.depthTexture = new DepthTexture(this.width, this.height, FloatType);
@@ -721,7 +721,7 @@ export class Pipeline {
     const fw = Math.round(this.width * this.quality.floor);
     const fh = Math.round(this.height * this.quality.floor * FLOOR_VIEW);
     this.floor = new WebGLRenderTarget(fw, fh, { ...hf, depthBuffer: true });
-    this.floorTall = new WebGLRenderTarget(fw, Math.ceil(fh / 4), { ...hf, depthBuffer: false });
+    this.floorTalls = [4, 16].map((k) => new WebGLRenderTarget(fw, Math.ceil(fh / k), { ...hf, depthBuffer: false }));
     this.vol = new WebGLRenderTarget(Math.round(this.width * this.quality.volume), Math.round(this.height * this.quality.volume), { ...hf, depthBuffer: false });
     this.hdr = new WebGLRenderTarget(this.width, this.height, { ...hf, depthBuffer: false });
     this.downs = [];
@@ -879,9 +879,10 @@ export class Pipeline {
       r.setRenderTarget(this.floor);
       r.clear(true, true, false);
       r.render(this.scene, f);
-      this.smear(this.floor, this.floorTall);
+      this.smear(this.floor, this.floorTalls[0]!);
+      this.smear(this.floorTalls[0]!, this.floorTalls[1]!);
       s.uFloor!.value = this.floor.texture;
-      s.uFloorTall!.value = this.floorTall.texture;
+      s.uFloorTall!.value = this.floorTalls[1]!.texture;
     }
     this.flip(null);
     this.timers.end();
