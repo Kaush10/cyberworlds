@@ -1,6 +1,6 @@
 """The wall of the pit under the harbour: one rib's root, the hollow beside it, and the hall that leads to it under the
-quay, 62 m of wall that the engine repeats along the harbour. Its stone and light are traced into one map, with its
-neighbours standing beside it.
+quay, 62 m of wall that the engine repeats along the harbour. The light that falls on it is traced into one map, with its
+neighbours standing beside it; what it is made of is drawn by the engine, and each face says here which stone it is.
 
 blender --background --factory-startup --python-exit-code 1 --python assets/blender/places/deep.py -- 2048 256
 Writes tmp/places/deep.glb and deep.npy, read by pack.py. x runs along the wall from the root's middle, y north, z up
@@ -27,7 +27,6 @@ STEP = 62.0          # from rib to rib
 HALF = 11.5          # half a root's breadth
 ROOF, LIP = -10.0, -12.0
 BACK = 175.0         # how far north the hall runs, to the quay's edge
-UP = 2000.0          # the stone's stains know the sea's height: they are looked up far above it
 r_ = random.Random(7)
 
 scene = bpy.context.scene
@@ -112,17 +111,16 @@ def build():
 build()
 look.light.gpu(scene, samples)
 scene.cycles.max_bounces = 5
-stone = {"cliff": ((0.07, 0.075, 0.068), (0.19, 0.19, 0.165), (16, 7)), "wall": ((0.10, 0.10, 0.09), (0.27, 0.265, 0.235), (12, 6)), "root": ((0.12, 0.12, 0.105), (0.31, 0.30, 0.27), (13, 9))}
+# how pale each is, for the light it throws on; stone.ts and deep.ts draw it so. The number goes with the face, as its red
+STONE = {"iron": (0.0, (0.07, 0.065, 0.055)), "cliff": (0.33, (0.125, 0.125, 0.11)), "wall": (0.66, (0.18, 0.178, 0.158)), "root": (1.0, (0.21, 0.205, 0.182))}
 for name, (V, F) in groups.items():
     me = bpy.data.meshes.new(name)
     me.from_pydata(V, [], F)
     mat = bpy.data.materials.new(name)
-    if name in stone:
-        lo, hi, plate = stone[name]
-        look.weathered_stone(mat, lo, hi, plate=plate, seam=False)
-    else:
-        look.plain(mat, (0.07, 0.065, 0.055), 0.7)
+    kind, colour = STONE[name]
+    look.plain(mat, colour, 0.7)
     me.materials.append(mat)
+    me.attributes.new("Color", "BYTE_COLOR", "CORNER").data.foreach_set("color_srgb", [kind, kind, kind, 1.0] * len(me.loops))
     o = bpy.data.objects.new(name, me)
     scene.collection.objects.link(o)
     o.select_set(True)
@@ -147,10 +145,9 @@ bpy.ops.object.mode_set(mode="EDIT")
 bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method="FRACTION", margin=3.0 / size)
 bpy.ops.object.mode_set(mode="OBJECT")
 
-target.location = (0, 0, UP)
 for k in (-4, -3, -2, -1, 1, 2, 3, 4):
     o = bpy.data.objects.new("beside", target.data)
-    o.location = (k * STEP, 0, UP)
+    o.location = (k * STEP, 0, 0)
     scene.collection.objects.link(o)
 
 
@@ -169,12 +166,12 @@ d.angle = math.radians(14)
 o.rotation_quaternion = Vector((-0.51, 0.53, 0.67)).to_track_quat("Z", "Y")
 o, d = add("AREA", 1.6e7, (0.30, 0.95, 0.78))
 d.shape, d.size, d.size_y = "RECTANGLE", 1900, 420
-o.location = (0, -420, UP - 3)
+o.location = (0, -420, -3)
 o.rotation_quaternion = Vector((0, 0.55, -0.8)).to_track_quat("-Z", "Y")
 # and a little from the shallows north of the quay, in at the hall's far end
 o, d = add("AREA", 0.9e5, (0.36, 0.95, 0.80))
 d.shape, d.size, d.size_y = "RECTANGLE", 700, 90
-o.location = (0, BACK + 60, UP - 2)
+o.location = (0, BACK + 60, -2)
 o.rotation_quaternion = Vector((0, -0.5, -0.8)).to_track_quat("-Z", "Y")
 w = bpy.data.worlds.new("deep")
 scene.world = w
@@ -193,12 +190,11 @@ for o in scene.objects:
 bpy.context.view_layer.objects.active = target
 scene.render.bake.margin = 4
 scene.render.bake.margin_type = "EXTEND"
-bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT", "COLOR"}, use_clear=True)
+bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, use_clear=True)
 px = np.empty(size * size * 4, dtype=np.float32)
 img.pixels.foreach_get(px)
 np.save(WORK / "deep.npy", px.reshape(size, size, 4))
-target.location = (0, 0, 0)
 for i in range(len(target.data.materials)):
     target.data.materials[i] = None
-bpy.ops.export_scene.gltf(filepath=str(WORK / "deep.glb"), use_selection=True, export_yup=True, export_materials="NONE", export_apply=True)
+bpy.ops.export_scene.gltf(filepath=str(WORK / "deep.glb"), use_selection=True, export_yup=True, export_materials="NONE", export_apply=True, export_vertex_color="ACTIVE")
 print("wall", len(target.data.polygons), "faces")

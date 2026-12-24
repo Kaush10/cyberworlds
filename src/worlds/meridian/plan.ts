@@ -5,7 +5,7 @@ import { curved } from '../../sim/world/path';
 import { BAY, bayPoint, baySolids, beamEnd, LANDING_X, QUAY, ribLines, RIBS, ROUTE_RIB, uOfX, type Way } from './bay';
 import { DeepDive } from './dive';
 import { STANDING, standingSolids } from './harbour';
-import { EAR, FOLD, HOUSE, houseSolids, inHouse, poolSolid, SEAT, wayIn, wayToSeat } from './house';
+import { FOLD, GLASS, HOUSE, houseSolids, inHouse, LEANT, poolSolid, wayIn, wayToSeat } from './house';
 import { BAYS, bayAngle, HALF, type Lake, LAKES, LEVEL, onLake, RAINS, type Shard, SHARDS, shoreOf, waterOf } from './panes';
 import { innerHalf, MULLIONS, onRing, RING, ringOf, rowAt, TEAR, tearEnd, TILT_NOW } from './ring';
 
@@ -46,9 +46,9 @@ export const TEAR_MIDDLE = v3(690, 446, -548);
 export const JAM = { row: 1426, rest: 25 * DEG, open: 90 * DEG } as const;
 /** The ring's slats as the restart sets them: in the plane of the lens, one sheet. */
 export const SET_ANGLE = 90 * DEG;
-/** The lean-board seat on the wheel's axis, and the governor's glass eye before it. */
-export const SEAT_AT = inHouse(SEAT.x, SEAT.y + 0.9, SEAT.z - 1);
-export const EYE_AT = inHouse(EAR.x, EAR.y, EAR.z);
+/** Where one leans in the governor's stone, and the glass in the floor it leaned over, which listens. */
+export const SEAT_AT = inHouse(LEANT.x, LEANT.y, LEANT.z);
+export const EYE_AT = inHouse(GLASS.x, 0.3, GLASS.z);
 /** The drive's stump of stone in the water off the bay's west end, and its ear on the side that looks at the sunset. */
 export const DRIVE_AT = v3(404, 0, -352);
 export const PINION_EYE = v3(394, 9, -362);
@@ -284,7 +284,7 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
     faces.push(norm3(v3(0, -(1 - t) + levelUp.y * t, 0.35 * Math.sin(Math.PI * t) + levelUp.z * t)));
   }
   for (let deg = from - 4; deg > off; deg -= 1) rim.push(onArc(deg));
-  // Off the crown, over the rim's edge, through the house's round door and down onto the still water inside.
+  // Off the crown, over the rim's edge, round behind the house, in by its door out of the sunset, and down onto the still water.
   rim.push(...smoothed(wayIn(onArc(off))));
   while (faces.length < rim.length) faces.push(levelUp);
   lines.push({ id: 'rim', part: 'ring', points: rim, faces, width: 4, stop: true, sight: ringOf(scale(SUNWARD, 9000)) });

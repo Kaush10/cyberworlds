@@ -18,7 +18,7 @@ import { LEAN_AFTER, MULLIONS, onRing, RING, ringOf, TILT_NOW } from './ring';
 export const ROOTS = Array.from({ length: 15 }, (_, i) => 470 + 62 * i);
 export const HALL = { half: 19.5, roof: -10, mouth: 12 } as const;
 /** East of these halls the ring's own rim comes down through the water: nothing hangs there and no current runs. */
-const HALLS = 12;
+export const HALLS = 12;
 /** How deep a line may hang and stay clear of the rim when the ring stands up again. */
 const clearTo = (x: number): number => (Math.sqrt(RING.inner ** 2 - x * x) - RING.centreY) * Math.cos(LEAN_AFTER) - 45;
 /** The lines of a hollow hang from two beams, this far out from the wall's lip. */
@@ -254,15 +254,18 @@ export class DiveEye {
     }
     const loose = v.dive?.way === 'loose';
     this.back += ((loose ? 23 : 12.5) - this.back) * Math.min(1, 0.5 * dt);
-    const yaw = v.yaw + this.look.yaw;
+    // Going under off the quay it turns to the mouth of the hall at once, before the Voyager has come about.
+    const mouth = v.dive?.way === 'in' ? smoothstep(-170, -195, v.at.z) : 0;
+    const to = sub(hallWay(v.dive?.hall ?? 0, -150), v.at);
+    const yaw = v.yaw + wrap(Math.atan2(-to.x, -to.z) - v.yaw) * mouth + this.look.yaw;
     const flat = v3(-Math.sin(yaw), 0, -Math.cos(yaw));
     // Loose, it looks a little toward the wall and its lines, level, so that they run away down the frame.
     const wall = loose && this.look.idle > 2 ? 0.1 * Math.sign(-flat.x) : 0;
     const want = add(scale(flat, -this.back), v3(0, loose ? 4.5 : 2.6, loose ? 2.5 : 0));
-    this.at = add(this.at, scale(sub(want, this.at), 1 - Math.exp(-(diving ? 3.2 : 1.5) * dt)));
+    this.at = add(this.at, scale(sub(want, this.at), 1 - Math.exp(-(diving ? 3.2 + 2 * mouth : 1.5) * dt)));
     const pitch = this.look.pitch + (loose ? 0 : clamp(v.vel.y / 60, -0.3, 0.3));
     const way = norm(v3(Math.cos(wall) * flat.x + Math.sin(wall) * flat.z, Math.tan(clamp(pitch, -1.2, 1.2)), Math.cos(wall) * flat.z - Math.sin(wall) * flat.x));
-    this.gaze = norm(add(this.gaze, scale(sub(way, this.gaze), 1 - Math.exp(-2.6 * dt))));
+    this.gaze = norm(add(this.gaze, scale(sub(way, this.gaze), 1 - Math.exp(-(2.6 + 3 * mouth) * dt))));
     const w = clamp(this.under.value, 0, 1);
     const position = add(v.at, this.at);
     const place = lerpV(above.position, position, w);

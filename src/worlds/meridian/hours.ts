@@ -1,4 +1,4 @@
-import { type AirSettings, type Plume, SMOKE } from '../../render/hours';
+import { type AirSettings, airFor, between, type Plume, SMOKE } from '../../render/hours';
 
 const deg = Math.PI / 180;
 
@@ -45,6 +45,17 @@ export const MERIDIAN_AIR: AirSettings = {
     ],
   },
   hours: {
+    // The same evening with the glass off it: the cloud that hung dark behind the lens stands open, pale and very wide, and
+    // the wet stone and the sea take its colour. The sun keeps its place.
+    risen: {
+      sun: { color: [2.0, 1.62, 1.22] },
+      ambient: [0.80, 0.76, 0.82],
+      ground: [0.12, 0.115, 0.12],
+      haze: { extinction: [1.3e-4, 1.3e-4, 1.33e-4], height: 260, albedo: [0.96, 0.93, 0.93], g: 0.5 },
+      sky: { file: 'sky/w1-dusk.jpg', sunU: 0.6049, below: 2, gain: 2.05, tint: [1.0, 0.95, 0.97], grey: 0.22 },
+      water: { scatter: [0.006, 0.0085, 0.009] },
+      grade: { exposure: 0.84, contrast: 0.45, saturation: 0.82, shadows: [1.04, 1.0, 0.92], highlights: [1.02, 1.0, 0.98], bloom: 0.1, vignette: 0.24, bright: 1.0 },
+    },
     // Grey weather off the sea (sky/w1-overcast.jpg): no sun, the lens dark as a storm, the lit lamps the warmest thing.
     overcast: {
       sun: { elevation: 30 * deg, color: [0.45, 0.42, 0.38], hidden: true },
@@ -58,3 +69,13 @@ export const MERIDIAN_AIR: AirSettings = {
   },
   grade: { exposure: 0.8, contrast: 0.42, saturation: 0.85, shadows: [1.05, 1.0, 0.88], highlights: [1.07, 1.0, 0.9], bloom: 0.06, vignette: 0.32 },
 };
+
+const RISEN = airFor(MERIDIAN_AIR, 'risen', null);
+/** The lean at which the evening begins to come in under the glass, and the one at which it is all there, degrees. */
+const [OPENS, OPEN] = [49.5, 30];
+
+/** The dusk as the ring lets it in: `lean` in degrees, 50 as it was found. */
+export function airAtLean(lean: number): AirSettings {
+  const t = Math.min(Math.max((OPENS - lean) / (OPENS - OPEN), 0), 1);
+  return t === 0 ? MERIDIAN_AIR : between(MERIDIAN_AIR, RISEN, t * t * (3 - 2 * t));
+}

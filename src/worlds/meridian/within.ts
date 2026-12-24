@@ -2,7 +2,7 @@ import { AdditiveBlending, CylinderGeometry, DoubleSide, Mesh, type Object3D, ty
 import type { Shared } from '../../render/matter';
 import type { Place } from '../../render/pipeline';
 import type { Eye } from '../../sim/world/eye';
-import { add, scale, type Vec3 } from '../../sim/world/space';
+import { add, lerpV, scale, type Vec3 } from '../../sim/world/space';
 import { House } from './crown';
 import { Deep, UNDER } from './deep';
 import { DiveEye } from './dive';
@@ -49,9 +49,18 @@ export class Within {
     return new Within(stage, house, deep);
   }
 
-  /** The eye under water, or the one above as it is. */
+  /** The eye under water, or the one above as it is; once the Voyager is well in the governor's house, never left outside it. */
   look(state: MeridianState, above: Eye, glance: { yaw: number; pitch: number }, dt: number): Eye {
-    return this.eyeBelow.step(state, above, glance, dt);
+    const { at, run } = state.voyager;
+    const tilt = state.angles.get('ring') ?? 0;
+    if (state.shot || run?.line === 'rim' || !House.holds(at, tilt) || House.holds(above.position, tilt)) return this.eyeBelow.step(state, above, glance, dt);
+    let [within, out] = [0, 1];
+    for (let i = 0; i < 8; i++) {
+      const mid = (within + out) / 2;
+      if (House.holds(lerpV(at, above.position, mid), tilt)) within = mid;
+      else out = mid;
+    }
+    return { ...above, position: lerpV(at, above.position, within * 0.96) };
   }
 
   /** The place to draw instead of the world, set as it is now, if the camera is in one. `aim` is the way a held signal goes. */
@@ -60,7 +69,7 @@ export class Within {
     const governor = p.ears.find((e) => e.id === 'governor');
     if (House.holds(camera.position, p.tilt)) {
       this.enter(this.house.place.root);
-      this.house.update({ time: p.time, tilt: p.tilt, wheel: state.scene.wheel, ear: governor ? Math.max(governor.lit, governor.hearing ? 0.8 + 0.2 * Math.sin(p.time * 9) : 0, governor.asks * (0.35 - 0.25 * Math.cos(p.time * 1.9)), governor.latched ? 0.7 : 0) : 0, voyager: p.voyager.at });
+      this.house.update({ time: p.time, tilt: p.tilt, ear: governor ? Math.max(governor.lit, governor.hearing ? 0.8 + 0.2 * Math.sin(p.time * 9) : 0, governor.asks * (0.35 - 0.25 * Math.cos(p.time * 1.9)), governor.latched ? 0.7 : 0) : 0});
       this.speak(p, governor?.hearing ? governor.at : add(p.voyager.at, scale(aim, 90)));
       return this.house.place;
     }
@@ -72,6 +81,7 @@ export class Within {
       this.speak(p, add(p.voyager.at, scale(aim, 90)));
       return this.deep.place;
     }
+    this.house.turn(p.tilt);
     this.enter(this.stage.scenery.group);
     return null;
   }

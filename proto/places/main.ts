@@ -4,7 +4,7 @@ import { Pipeline } from '../../src/render/pipeline';
 import { pose } from '../../src/voyager/pose';
 import { House } from '../../src/worlds/meridian/crown';
 import { Deep, UNDER } from '../../src/worlds/meridian/deep';
-import { MERIDIAN_AIR } from '../../src/worlds/meridian/hours';
+import { airAtLean, MERIDIAN_AIR } from '../../src/worlds/meridian/hours';
 import { MeridianStage } from '../../src/worlds/meridian/stage';
 
 /**
@@ -27,7 +27,7 @@ renderer.setSize(innerWidth, innerHeight, false);
 pipeline.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
 
 type V = [number, number, number];
-const at = { time: 40, lean: 50, curtain: undefined as number | undefined, voyager: [1212, 1.4, -322] as V, heading: 1.2, wheel: 0, ear: 0 };
+const at = { time: 40, lean: 50, curtain: undefined as number | undefined, voyager: [1212, 1.4, -322] as V, heading: 1.2, ear: 0 };
 const REST = pose({ rest: 1 }, { slit: { pitch: -0.2, light: 0.7 } });
 
 let litBy: Scene | undefined;
@@ -41,7 +41,12 @@ function light(scene: Scene) {
 function draw(dt: number) {
   at.time += dt;
   const [x, y, z] = at.voyager;
-  if (stage.update({ time: at.time, lean: at.lean, voyager: { x, y, z, heading: at.heading, pitch: 0, bank: 0, pose: REST }, ears: [], curtain: at.curtain })) pipeline.reshadow();
+  if (stage.update({ time: at.time, lean: at.lean, voyager: { x, y, z, heading: at.heading, pitch: 0, bank: 0, pose: REST }, ears: [], curtain: at.curtain })) {
+    const now = airAtLean(at.lean);
+    stage.setHour(now);
+    pipeline.relight(now);
+    pipeline.reshadow();
+  }
   const tilt = (-at.lean * Math.PI) / 180;
   const inside = House.holds(camera.position, tilt);
   const under = camera.position.y < UNDER;
@@ -53,7 +58,7 @@ function draw(dt: number) {
     return;
   }
   if (inside) {
-    house.update({ time: at.time, tilt, wheel: at.wheel, ear: at.ear, voyager: { x, y, z } });
+    house.update({ time: at.time, tilt, ear: at.ear });
     light(pipeline.sceneOf(house.place));
     pipeline.renderPlace(house.place, camera, at.time);
     return;

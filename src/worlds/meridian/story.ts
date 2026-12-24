@@ -10,7 +10,7 @@ import type { Hands } from '../../sim/world/voyager';
 import { bayPoint, LANDING_X, QUAY, RIB_NOTES, ribHead, RIBS, uOfX } from './bay';
 import { type Descendants, haveTurned, meeting, newDescendants, stepDescendants } from './descendants';
 import { asks, guide, type Guide, newGuide } from './guide';
-import { CROWN_LAMP, inHouse } from './house';
+import { CROWN_LAMP, HOUSE, inHouse } from './house';
 import { LAKES } from './panes';
 import { DRIVE_AT, JAM, lampAt, LAMP_COUNT, LEAN_AFTER, LIT_NOW, SET_ANGLE, SWELL, TILT_AFTER, TILT_NOW, type SlatInfo } from './plan';
 
@@ -128,15 +128,15 @@ const TELLING: { from: number; keys: Key[]; carried?: true }[] = [
   { from: 24, keys: [key(24, QUAY_EYE, v3(QUAY_EYE.x - 100, 34, QUAY_EYE.z - 34), 86), key(41, v3(QUAY_EYE.x - 4, QUAY_EYE.y + 1, QUAY_EYE.z), v3(QUAY_EYE.x - 100, 46, QUAY_EYE.z - 44), 88)] },
   { from: 40, keys: [key(40, v3(2330, 30, 1680), v3(-60, 777, -900), 40), key(56, v3(2270, 32, 1625), v3(-30, 800, -870), 41), key(72, v3(2200, 36, 1560), v3(0, 850, -800), 43)] },
   // In the ring's own axes, as it carries them.
-  { from: 71, carried: true, keys: [key(71, inHouse(-36, 12, 1), inHouse(-4, 13.5, -13), 48), key(80, inHouse(-34, 12, 1), inHouse(-4, 13, -11), 46)] },
+  { from: 71, carried: true, keys: [key(71, inHouse(18.5, 14, -11), inHouse(-9, 8, -7), 56), key(80, inHouse(17, 14.5, -9), inHouse(-8, 8, -7), 54)] },
   { from: 79, keys: [key(79, v3(QUAY_EYE.x - 6, QUAY_EYE.y, QUAY_EYE.z + 2), v3(QUAY_EYE.x - 100, 56, QUAY_EYE.z - 52), 88), key(90, v3(QUAY_EYE.x - 12, QUAY_EYE.y + 2, QUAY_EYE.z), v3(QUAY_EYE.x - 100, 66, QUAY_EYE.z - 60), 88)] },
   { from: 89, keys: [key(89, v3(1560, 60, -1340), v3(0, 720, -40), 78), key(109, v3(1400, 74, -1400), v3(0, 820, -40), 78)] },
   { from: 108, keys: [key(108, v3(1600, 12, -470), v3(1400, 125, -60), 66), key(127, v3(1545, 14, -400), v3(1398, 165, -60), 64)] },
 ];
-/** Coming in by the round door, seen from inside: how far off the room's middle that begins. */
-const ENTERS = { from: inHouse(-4, 15, -4), to: inHouse(30, 9.5, -15), fov: 54, east: 54 };
-/** The way up to the seat, seen across the room, from over the old rain: seconds it stays after. */
-const CLIMBS = { from: inHouse(-30, 15, 3), to: inHouse(1, 10, -11), fov: 62, stays: 3 };
+/** Coming in out of the evening by the west end, seen from inside; it begins this far before the door, metres. */
+const ENTERS = { from: inHouse(19, 16, -17.5), to: inHouse(-12, 7.5, -4), fov: 51, before: 14 };
+/** The way up to the stone, seen across the room, from over the old rain: seconds it stays after. */
+const CLIMBS = { from: inHouse(-2, 16, -25), to: inHouse(-7, 8, 0), fov: 46, stays: 3 };
 const TELLS = TELLING.map(({ from, keys, carried }) => ({ from, carried, track: track(keys) }));
 /** Seconds of the restart at which the telling is over and the eye is the player's again. */
 export const TOLD = 126;
@@ -575,10 +575,13 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
     return { ...shot, position: lerpV(shot.position, beyond, gone), gaze: norm(lerpV(shot.gaze, way, gone)) };
   }
 
-  /** In by the door, and up the stalk to the seat. */
+  /** In by the door, and up the stone to the seat. */
   function climbs(state: WorldState<MeridianScene>): Shot | undefined {
     const v = state.voyager;
-    if (v.run?.line === 'rim' && v.at.x < ENTERS.east) return inside(state, ENTERS, TELLS.length + 2);
+    if (v.run?.line === 'rim') {
+      const { x, z } = unapply(ringPose(state), v.at);
+      return Math.abs(x - HOUSE.mid) < HOUSE.x + ENTERS.before && Math.abs(z) < HOUSE.z ? inside(state, ENTERS, TELLS.length + 2) : undefined;
+    }
     if (v.run?.line === 'to-the-seat') state.scene.climbed = state.time;
     if (state.time - (state.scene.climbed ?? -Infinity) > CLIMBS.stays) return undefined;
     return inside(state, CLIMBS, TELLS.length + 1);

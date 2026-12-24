@@ -128,7 +128,8 @@ export function guide(plan: WorldPlan, state: WorldState, g: Guide, dt: number):
   // Gone far off, it may be come back to: that is getting nearer too.
   if (d > g.best + AWAY) g.best = d;
   const calls = g.lost > PATIENCE;
-  g.pull = clamp(g.pull + (calls ? dt / 1.5 : -dt / 2.5), 0, 1);
+  // Within the house there is one thing to look at, and it is looked at from the door.
+  g.pull = clamp(g.pull + (calls || to.id === 'seat' ? dt / 1.5 : -dt / 2.5), 0, 1);
   state.heed = g.pull > 0 ? { at: to.at, pull: g.pull } : undefined;
   if (calls && state.time - g.called > CALLS) {
     g.called = state.time;
