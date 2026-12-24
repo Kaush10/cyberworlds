@@ -215,5 +215,5 @@ const PHASES: Phase[] = [
       return { ...idle(), signal: true, aim: p.aimAt(p.on('governor', EYE_AT)) };
     },
   },
-  { name: 'depart', run: (p) => (p.state.story.beats.has('departed') ? 'next' : { ...idle(), leap: p.press() }) },
+  { name: 'depart', run: (p) => (p.state.story.beats.has('departed') ? 'next' : p.since < 42 ? idle() : { ...idle(), leap: p.press() }) },
 ];

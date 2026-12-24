@@ -27,10 +27,6 @@ export interface Solid {
   rot?: Vec3;
   /** What it is in the world: 'rim', 'rib', 'beam', 'quay'. A name, not a look: the picture decides how it looks. */
   is?: string;
-  /** Kept for the first grey stage; World I no longer sets it. */
-  ghost?: boolean;
-  /** Kept for the first grey stage; World I no longer sets it. */
-  look?: string;
 }
 
 export interface Part {
@@ -61,6 +57,8 @@ export interface RunLine {
   stop?: boolean;
   /** At each point, the way out from the stone the line is laid on. A line that has it is a ride: the hands carve it. */
   up?: Vec3[];
+  /** At each point of a line that climbs or turns over an edge, the way the eye should hold up. The hands do not carve it. */
+  faces?: Vec3[];
   /** At each point of a ride, how far the hands may swing the Voyager to either side, metres. */
   sway?: number[];
   /** At each point of a ride, one over the metres to what it swings round: 0 on a face, more under a beam. */
@@ -217,8 +215,17 @@ export interface WorldState<Scene = unknown> {
   /** Places the Voyager is inside. */
   inside: Set<string>;
   events: WorldEvent[];
+  /** Where the story asks to be watched from now, if it does. The hands and the signal are as they were. */
+  shot?: Shot | undefined;
   /** What the world's own story keeps for its picture: lamps, people, beams. */
   scene: Scene;
+}
+
+/** A view the story holds while something greater than the Voyager happens. */
+export interface Shot {
+  position: Vec3;
+  gaze: Vec3;
+  fov: number;
 }
 
 /** What happens in one world. Pure: reads events, writes state. */

@@ -102,7 +102,7 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   const ears: Ear[] = [];
   const random = rng(1931);
   const jag = rng(11);
-  const near90 = () => SET_ANGLE + (random() + random() + random() - 1.5) * 8 * DEG;
+  const near90 = () => SET_ANGLE + (random() + random() + random() - 1.5) * 5 * DEG;
 
   // The ring: rim in 4 degree segments, mullions (standing proud of the glass on the sky side), and the spine.
   const ring: Solid[] = [];
@@ -196,21 +196,33 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   // Up mullion M+900 on its sky side, from the key blade's frame to its top, through the open tear.
   const mTop = RING.centreY + Math.sqrt(RING.inner ** 2 - 900 ** 2) - 6;
   const turnUp = Array.from({ length: 10 }, (_, i) => v3(900 + TURN * (1 - Math.sin(i * 10 * DEG)), keyRail.y + TURN * (1 - Math.cos(i * 10 * DEG)), 3.5 + (4 * i) / 9));
-  lines.push({ id: 'm900', part: 'ring', points: [v3(1000, keyRail.y, keyRail.z), v3(950, keyRail.y, keyRail.z), ...turnUp, v3(900, mTop - 50, 7.5)], width: 2 });
+  const climb = [v3(1000, keyRail.y, keyRail.z), v3(950, keyRail.y, keyRail.z), ...turnUp, v3(900, mTop - 50, 7.5)];
+  lines.push({ id: 'm900', part: 'ring', points: climb, faces: climb.map(() => v3(0, 0, 1)), width: 2 });
   // The rim: up the inner face, over onto the sky face, along it to the crown, and in along the gimbal's axis.
   // It starts under the end of M+900's line, so the climb is handed on to it, and turns up the face and over its edge wide.
   const rim: Vec3[] = [v3(900, mTop - 90, 7.5)];
-  for (let a = 0; a <= 90; a += 7.5) rim.push(v3(900, mTop + 1 - TURN + TURN * Math.sin(a * DEG), 7.5 + TURN - TURN * Math.cos(a * DEG)));
+  // The eye's floor turns with it: the mullion, the rim's inner face, then level along the crown.
+  const faces: Vec3[] = [v3(0, 0, 1)];
+  const levelUp = ringOf(v3(0, 1, 0));
+  for (let a = 0; a <= 90; a += 7.5) {
+    rim.push(v3(900, mTop + 1 - TURN + TURN * Math.sin(a * DEG), 7.5 + TURN - TURN * Math.cos(a * DEG)));
+    faces.push(v3(0, -Math.sin(a * DEG), Math.cos(a * DEG)));
+  }
   const from = Math.asin(900 / 1460) / DEG;
   const edge = v3(900, mTop + 1, 46);
   const onArc = (deg: number) => v3(1460 * Math.sin(deg * DEG), RING.centreY + 1460 * Math.cos(deg * DEG), 63.5);
   const onto = onArc(from - 3);
   rim.push(...bezier(edge, v3(900, mTop + 1, 98), v3(onto.x + 28, onto.y - 20, 74), onto, 12));
+  while (faces.length < rim.length) {
+    const t = (faces.length - 14) / (rim.length - 15);
+    faces.push(norm3(v3(0, -(1 - t) + levelUp.y * t, 0.35 * Math.sin(Math.PI * t) + levelUp.z * t)));
+  }
   const off = 11.5;
   for (let deg = from - 4; deg > off; deg -= 1) rim.push(onArc(deg));
   // Off the crown and up beside the house's arm, level with its floor by the time it is over it.
   rim.push(...bezier(onArc(off), v3(onArc(off).x - 98, onArc(off).y + 19.5, 63.5), v3(160, GIMBAL.y, GIMBAL.z), v3(112, GIMBAL.y, GIMBAL.z), 14), v3(18, GIMBAL.y, GIMBAL.z));
-  lines.push({ id: 'rim', part: 'ring', points: rim, width: 4, stop: true });
+  while (faces.length < rim.length) faces.push(levelUp);
+  lines.push({ id: 'rim', part: 'ring', points: rim, faces, width: 4, stop: true });
 
   // The bay of ribs, and the way up the route's rib: over, along its beam, then up through the tear onto the station.
   const bay = baySolids();

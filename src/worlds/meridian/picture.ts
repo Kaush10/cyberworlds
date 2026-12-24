@@ -3,6 +3,7 @@ import { QUICK } from '../../sim/world/ride';
 import { apply, POSE0, type Pose, type Vec3 } from '../../sim/world/space';
 import type { Medium, Sound } from '../../sim/world/types';
 import { lampAt, LAMP_COUNT } from './plan';
+import { keeperAt, type Person } from './story';
 import type { MeridianState, MeridianWorld } from './world';
 
 /**
@@ -36,6 +37,11 @@ export interface MeridianPicture {
   ears: { id: string; at: Vec3; lit: number; hearing: boolean; latched: boolean }[];
   /** Wave fronts: a sphere growing at the medium's speed until it ends, for air and water; a pulse along structure. */
   waves: { origin: Vec3; medium: Medium; radius: number; carrier: boolean; age: number }[];
+  /** How far each blade has come to lie true with the rest: 0 every one at its own wrong angle, 1 one sheet. */
+  lensSet: number;
+  people: readonly Person[];
+  /** The one that cleans the lit lamps, and how brightly its own light answers a signal. */
+  keeper: { at: Vec3; blink: number };
   /** The line on screen, if one shows. */
   words?: string;
   /** Sounds that reached the Voyager this step. */
@@ -68,6 +74,9 @@ export function picture(world: MeridianWorld, state: MeridianState): MeridianPic
     waves: state.waves
       .filter((w) => state.time - w.born < WAVE_SHOWN || (w.carrier && w.ended === undefined))
       .map((w) => ({ origin: w.origin, medium: w.medium, radius: (state.time - w.born) * SPEED[w.medium], carrier: w.carrier && w.ended === undefined, age: state.time - w.born })),
+    lensSet: s.lensSet,
+    people: s.people,
+    keeper: { at: apply(ring, keeperAt(s.keeper.theta)), blink: Math.max(0, 1 - (state.time - s.keeper.blink) / 2) },
     ...(state.words ? { words: state.words.line.text } : {}),
     heard: state.heard,
     crown: { lamp: s.crownLamp, beam: s.beam },

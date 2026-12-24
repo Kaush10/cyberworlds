@@ -85,8 +85,9 @@ export function rideAt(line: RunLine, pose: Pose | undefined, s: number): { up: 
   const seg = p.lengths[i]! - p.lengths[i - 1]!;
   const t = seg > 0 ? (c - p.lengths[i - 1]!) / seg : 0;
   const mix = (list: number[] | undefined) => (list ? list[i - 1]! + (list[i]! - list[i - 1]!) * t : 0);
-  const a = line.up?.[i - 1] ?? v3(0, 1, 0);
-  const b = line.up?.[i] ?? a;
+  const ups = line.up ?? line.faces;
+  const a = ups?.[i - 1] ?? v3(0, 1, 0);
+  const b = ups?.[i] ?? a;
   const up = norm(v3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t));
   return { up: pose ? qRot(pose.q, up) : up, sway: mix(line.sway), hub: mix(line.hub) };
 }

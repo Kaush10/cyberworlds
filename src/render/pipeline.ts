@@ -74,6 +74,8 @@ uniform float uPx;
 varying vec3 vDir;
 void main() {
   vec3 d = normalize(vDir);
+  // Under the horizon is the sea's: left black here, so all the scene holds there is lights in the air before it.
+  if (uReflect < 0.5 && cameraPosition.y > 0.0 && d.y * -5e5 > cameraPosition.y) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
   vec3 col, T, I;
   if (uReflect > 0.5) {
     vec3 up = vec3(d.x, abs(d.y), d.z);
@@ -348,7 +350,7 @@ void main() {
   vec2 dy = dFdy(W.xz);
   if (tW < tScene && tW < 5e5) {
     float foot = tW * uPx / max(-dir.y, 0.015);
-    col = water(W, dx, dy, dir, tW, foot);
+    col = water(W, dx, dy, dir, tW, foot) + (isOpen(z) ? col : vec3(0.0));
   }
   vec2 o = uVolTexel * 0.5;
   vec3 loss = 0.25 * (texture(uVol, vUv + vec2(-o.x, -o.y)) + texture(uVol, vUv + vec2(o.x, -o.y)) + texture(uVol, vUv + vec2(-o.x, o.y)) + texture(uVol, vUv + vec2(o.x, o.y))).rgb;

@@ -147,7 +147,7 @@ const casts = (o: Object3D) => {
 };
 
 /** A blade snapped short: unit length along x, its far end a jagged line. Its UVs run like a whole blade's. */
-function brokenBlade(): BufferGeometry {
+export function brokenBlade(): BufferGeometry {
   const r = rand(31);
   const geo = new BoxGeometry(1, 32, 0.4, 1, 12, 1);
   const pos = geo.getAttribute('position');
@@ -217,6 +217,7 @@ function lens(info: RingInfo, glass: Material, metal: Material): Group {
   shoe.forEach(([x, y], i) => shoes.setMatrixAt(i, m.makeTranslation(x, y, 0)));
   const group = new Group().add(blades(new BoxGeometry(1, 32, 0.4), whole), blades(brokenBlade(), broken), casts(mullions), shoes);
   for (const o of group.children) o.frustumCulled = false;
+  group.name = 'lens';
   return group;
 }
 
@@ -254,7 +255,9 @@ function rimLamps(info: RingInfo, shared: Shared, metal: Material): Group {
   glass.geometry.setAttribute('aSlat', new InstancedBufferAttribute(lit, 3));
   const halo = lampPoints(shared, glow, 7, LAMP);
   for (const o of [frames, glass]) o.frustumCulled = false;
-  return new Group().add(frames, glass, halo);
+  const lamps = new Group().add(frames, glass, halo);
+  lamps.name = 'rim-lamps';
+  return lamps;
 }
 
 /**

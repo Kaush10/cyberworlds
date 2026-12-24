@@ -54,7 +54,6 @@ export class Frame {
     this.parents = this.order.map((p) => (p.parent ? this.order.findIndex((q) => q.id === p.parent) : -1));
     for (const part of plan.parts)
       for (const solid of part.solids) {
-        if (solid.ghost) continue;
         const half = v3(solid.size.x / 2, solid.size.y / 2, solid.size.z / 2);
         const box: Box = { part: part.id, solid, q: solid.rot ? qEuler(solid.rot) : { x: 0, y: 0, z: 0, w: 1 }, at: solid.at, half, wq: { x: 0, y: 0, z: 0, w: 1 }, wat: solid.at, radius: Math.hypot(half.x, half.y, half.z), stamp: 0 };
         const own = this.byPart.get(part.id);
