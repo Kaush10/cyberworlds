@@ -36,12 +36,12 @@ export function currents(rig: Rig, destination: AudioNode) {
 
   return {
     ready,
-    move(speed: number, height: number, skimming: boolean, airborne: boolean) {
+    move(speed: number, height: number, skimming: boolean, airborne: boolean, cover = 0) {
       const now = ctx.currentTime;
       const fast = Math.min(speed / 80, 1);
       const high = Math.min(1, Math.max(0, height / 240));
-      follow(air.frequency, 700 + fast * 1120 + high * 900, now, 0.38);
-      follow(wind.gain, fast * (airborne ? 0.48 + 0.14 * high : 0.12), now, 0.34);
+      follow(air.frequency, 700 + (fast * 1120 + high * 900) * (1 - cover), now, 0.38);
+      follow(wind.gain, fast * (1 - 0.9 * cover) * (airborne ? 0.48 + 0.14 * high : 0.12), now, 0.34);
       follow(spray.gain, skimming ? 0.17 + 0.62 * Math.sqrt(fast) : 0, now, skimming ? 0.16 : 0.55);
     },
     strike(level: number) {

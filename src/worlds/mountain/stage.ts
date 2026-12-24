@@ -71,7 +71,7 @@ export class MountainStage {
     });
     const group = new Group();
     const u = skins.uniforms;
-    const water = lake(shared, grain);
+    const water = lake(shared, grain, u);
     group.add(skins.group, water, jackMeshes(shared, rock.info.jacks, u), lampPoints(shared, town, rock.info.jacks, u), fallsMesh(shared, rock.info.falls, u), voyager.object, shellSea(shared));
     return new MountainStage(group, voyager, rock, skins, water);
   }

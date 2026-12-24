@@ -14,6 +14,7 @@ uniform float uSunDraw;
 uniform vec3 uHazeDir;     // where the light the haze scatters comes from, and how much: the sun's own, unless a world hides its sun
 uniform vec3 uHazeSun;
 uniform vec3 uGlint;       // what that light lays on the water as a broad path of glitter; none unless a world hides its sun
+uniform float uSunPath;
 uniform float uShafts;     // how much of that light the structure's shadow takes out of the air; below 0 the air is dark and the sun lights this much of it where it reaches
 uniform vec3 uAmb;
 uniform vec3 uGround;

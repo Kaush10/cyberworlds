@@ -39,6 +39,8 @@ export interface Rock {
 
 /** Metres from the lake up to the cut, which is the slit's floor. */
 export const FLOOR = 202;
+/** The radial seams are worn smooth where the climbs come up from the water. */
+export const SEAMS = 20;
 /** The gap is a straight line: it grows this much a metre west of where the mountain touches down today. */
 export const SLOPE = 0.0345;
 export const TOUCH = 1420;
@@ -64,11 +66,58 @@ export function unpackRock(info: RockInfo, bytes: ArrayBuffer): Rock {
   const [, , , nx, ny] = info.grid;
   const n = nx * ny;
   const all = new Uint16Array(bytes);
-  return {
-    info,
-    top: untold(all.subarray(0, n), nx, ny, info.steps[0], info.bases[0], info.none),
-    stump: untold(all.subarray(n, 2 * n), nx, ny, info.steps[1], info.bases[1], info.none),
-  };
+  const top = untold(all.subarray(0, n), nx, ny, info.steps[0], info.bases[0], info.none);
+  const stump = untold(all.subarray(n, 2 * n), nx, ny, info.steps[1], info.bases[1], info.none);
+  // Cut the terraces into the shared height field. Leave the cut and the jack seats untouched.
+  const [west, south, spacing] = info.grid;
+  for (let i = 0; i < n; i++) {
+    const height = FLOOR + stump[i]!;
+    if (height > -13 && height < 196) {
+      const x = west + (i % nx) * spacing, z = south + Math.floor(i / nx) * spacing;
+      const a = Math.atan2(z, x + 50);
+      const fault = 21 * Math.sin(19 * a) + 13 * Math.cos(41 * a) + 9 * Math.sin(125 * a);
+      const rib = Math.max(0, Math.cos(166 * a + 0.012 * height + Math.sin(39 * a))) ** 5;
+      const seam = Math.abs(Math.sin(a * SEAMS / 2));
+      const taper = Math.min(1, Math.max(0, (seam - 0.24) / 0.23), (height + 13) / 45, (196 - height) / 56);
+      const course = (height + fault + 6 * Math.sin(x * 0.024 + z * 0.017)) / 29;
+      const shelf = (Math.floor(course) + 0.5 + 0.25 * (course - Math.floor(course))) * 29;
+      stump[i] = Math.min(-1, stump[i]! + taper * (shelf - height + 41 * rib) * 0.86);
+    }
+  }
+  // Outside the cut, seams throw out fans of fallen prisms. Trace each fan back
+  // to the actual shore so the shelves work on the narrow northern side too.
+  const [cx, cy] = info.centre;
+  const falls = info.falls.map(f => f.pts[f.pts.length - 1]!);
+  for (let i = 0; i < SEAMS * 3; i++) {
+    const a = (i + 0.5) * Math.PI * 2 / (SEAMS * 3);
+    const x = Math.cos(a), y = Math.sin(a);
+    const across = (u: number, v: number) => (u - cx) * y - (v - cy) * x;
+    if (falls.some(p => Math.abs(across(p[0]!, p[1]!)) < 112 && p[0]! * x + p[1]! * y > 0)) continue;
+    const col = (r: number) => Math.round((cx + r * x - west) / spacing);
+    const row = (r: number) => Math.round((cy + r * y - south) / spacing);
+    let r = 1500;
+    while (col(r) > 0 && col(r) < nx && row(r) > 0 && row(r) < ny && !(stump[row(r) * nx + col(r)]! < 16 - FLOOR)) r += spacing;
+    const reach = 99 + 85 * Math.cos(5 * a + 0.6) ** 2;
+    const height = 63 + 120 * Math.sin(13 * a) ** 2;
+    const span = Math.ceil((reach + 63) / spacing);
+    const u = col(r), v = row(r);
+    for (let j = Math.max(1, v - span); j < Math.min(ny - 1, v + span); j++) {
+      for (let k = Math.max(1, u - span); k < Math.min(nx - 1, u + span); k++) {
+        const index = j * nx + k;
+        const px = west + k * spacing, py = south + j * spacing;
+        const d = (px - cx) * x + (py - cy) * y - r, s = across(px, py);
+        if (d < -64 || d > reach || Math.abs(s) > 59 || stump[index]! > -8) continue;
+        const f = Math.abs(s - d * 0.11);
+        const face = Math.max(f / 52, (d + f * 0.55) / reach, -d / 65);
+        const ledge = 18 * Math.floor((1 - face) * 4.1);
+        const shard = height * (1 - Math.max(Math.abs(d - reach * 0.28 + s * 0.6) / 62, f / 27));
+        const salt = Math.max(ledge, shard) - 4;
+        const edge = Math.min(1, Math.min(k, nx - 1 - k, j, ny - 1 - j) / 9);
+        stump[index] = Math.max(stump[index]!, (salt + 14) * edge - 14 - FLOOR);
+      }
+    }
+  }
+  return { info, top, stump };
 }
 
 /** A height of the grid at a place, between its four nearest points: NaN if any of them has none. */

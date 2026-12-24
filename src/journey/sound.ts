@@ -2,7 +2,8 @@ import { type Air, createAir } from '../audio/air';
 import { arrangeBar, arrangeCodaBar, type Ensemble } from '../audio/arrange';
 import { createBed } from '../audio/bed';
 import { type Body, createBody, type Going } from '../audio/body';
-import { createMaster, OPEN } from '../audio/master';
+import { coast } from '../audio/coast';
+import { createMaster, LEVEL, OPEN } from '../audio/master';
 import { currents } from '../audio/recordings';
 import { createScheduler } from '../audio/scheduler';
 import { createBand } from '../audio/stems';
@@ -35,6 +36,8 @@ const ALL: Ensemble = { water: true, resonance: true, sky: true, finale: false }
 const CARRIES = 420;
 /** Under water nothing above this gets to the ears, Hz. */
 const UNDER = 700;
+/** Line trims in dB, measured across the six-second run in scripts/listen.mjs. */
+const LINE: Record<string, number> = { meridian: 0, canopy: 3, zenith: 1.3, archive: -4.4, mountain: 1.2, helios: 0, continuum: 4.4 };
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
@@ -94,6 +97,11 @@ export class Sound {
     const { state, world } = realm;
     const out = new GainNode(ctx);
     out.connect(master.foley.dry);
+    const coastOut = new GainNode(ctx);
+    coastOut.connect(master.foley.dry);
+    const shore = coast(realm, coastOut, master.foley.send);
+    const running = LEVEL * 10 ** (LINE[world.plan.id]! / 20);
+    let listening = false;
     const own = realm.voice?.(ctx, out);
     if (own?.scored) out.connect(new GainNode(ctx, { gain: 0.22 })).connect(master.foley.send);
     follow(master.colour, 2300 + 3500 * air.wind + 1500 * air.fine, ctx.currentTime, 1.5);
@@ -103,6 +111,7 @@ export class Sound {
     let fell = 0;
     let gone = false;
     return {
+      ready: Promise.all([shore.ready, own?.ready]),
       step: () => {
         const now = ctx.currentTime;
         const v = state.voyager;
@@ -110,6 +119,7 @@ export class Sound {
         for (const s of state.heard) if (hasRoom(this.rig, 8)) sounds(this.rig, master.foley.dry, now, { kind: s.kind, pitch: s.pitch, gain: (s.gain ?? 1) / (1 + dist(s.at, v.at) / CARRIES), pan: side(v, s.at) }, this.rng);
         for (const e of state.events) {
           if (e.kind === 'signal' && !e.carrier) {
+            shore.signal();
             this.currents.strike(0.48);
             this.body.speaks(degreeHz(song, 21), now);
           } else if (e.kind === 'latched') this.currents.strike(0.76);
@@ -117,6 +127,7 @@ export class Sound {
           else if (e.kind === 'lit' && hasRoom(this.rig, 24)) {
             const ear = ears.get(e.ear)!;
             const at = apply(state.poses.get(ear.part) ?? POSE0, ear.at);
+            shore.lit(side(v, at));
             glass(this.rig, master.foley.dry, now, ear.tone ?? degreeHz(song, 21), 0.036 / (1 + dist(at, v.at) / CARRIES), { attack: 0.014, bright: 0.28, decay: 0.78, pan: side(v, at) });
           }
         }
@@ -129,9 +140,16 @@ export class Sound {
         this.body.tune(degreeHz(song, 14), now);
         const speed = Math.hypot(v.vel.x, v.vel.y, v.vel.z);
         const on = under ? 'under' : v.mode === 'run' ? 'line' : v.mode !== 'skim' ? 'air' : v.touch.medium === 'water' ? 'water' : 'ground';
-        this.currents.move(speed, v.at.y - (world.plan.waterline ?? 0), on === 'water', on === 'air');
+        const cover = shore.frame(speed, on === 'water');
+        this.currents.move(speed, v.at.y - (world.plan.waterline ?? 0), on === 'water', on === 'air', cover);
+        const quiet = world.plan.id === 'continuum' && story.act === 'answer';
+        if (listening !== quiet) {
+          this.music(quiet ? 0.24 : 1);
+          listening = quiet;
+        }
+        follow(master.travel, on === 'line' ? running : LEVEL, now, 0.32);
         this.body.goes({ speed, on, calls: v.signal.carrier ? 1 : 0 }, now);
-        this.air(air, now);
+        this.air(cover ? { ...air, wind: air.wind * (1 - cover) } : air, now);
         follow(master.tone, under ? UNDER : OPEN, now, 0.12);
         this.band.soar = v.body.glide.value;
         this.band.breathless = v.mode === 'fold';
@@ -143,9 +161,11 @@ export class Sound {
         smooth(out.gain, 0, now, 0.8);
       },
       stop: () => {
+        smooth(coastOut.gain, 0, ctx.currentTime, 0.4);
+        follow(master.travel, LEVEL, ctx.currentTime, 0.32);
         smooth(out.gain, 0, ctx.currentTime, 0.4);
         follow(master.tone, OPEN, ctx.currentTime, 0.3);
-        setTimeout(() => (own?.stop(), out.disconnect()), 3000);
+        setTimeout(() => (own?.stop(), out.disconnect(), coastOut.disconnect()), 3000);
       },
     };
   }

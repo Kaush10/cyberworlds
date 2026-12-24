@@ -10,16 +10,16 @@ import { createZenith, restoreZenith, saveZenith, zenithState, type ZenithWorld 
 import { leaned } from './motion';
 import { bareTop, LOT, STOP } from './plan';
 import { ZenithStage } from './stage';
-import type { ZenithState } from './story';
+import { next, type ZenithState } from './story';
 
 const DUSK = airFor(ZENITH_AIR, 'dusk', null);
 
 /** World III to be played, from its beginning or where a save left it. */
 export const open: OpenRealm<Zenith> = async (renderer, fineness, saved) => {
   // Nothing here throws a live shadow, so the passes that march it are kept at next to nothing.
-  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, volume: 0.02, shadowMap: 16 });
+  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, volume: 0.02, shadowMap: 16, turns: true, wakeCells: 64, reflection: 0.25, sea: { mirror: 7, shade: 2 } });
   const world = createZenith();
-  const stage = await ZenithStage.load(renderer, pipeline.shared, { share: 0.5, steps: fineness === 'medium' ? 40 : 72 }, world.plan.listening);
+  const stage = await ZenithStage.load(renderer, pipeline.shared, { share: fineness === 'medium' ? 0.5 : 0.29, steps: fineness === 'medium' ? 40 : 56 }, world.plan.listening);
   const state = saved ? restoreZenith(world, saved) : zenithState(world);
   step(world, state, NO_HANDS, STEP);
   pipeline.setWorld(airFor(ZENITH_AIR, 'sunset', null), stage.scenery);
@@ -61,7 +61,7 @@ export class Zenith implements Realm {
     const { stage, pipeline } = this;
     const { voyager: v, scene, time, gone } = this.state;
     see(camera, eye);
-    stage.update({ time, after: scene.after, lot: gone.has(LOT) ? 'gone' : (scene.lot ?? -99), leans: leaned(scene.balance), lit: this.lit(), voyager: { ...v.at, ...turnOf(v.lie), pose } }, camera.position);
+    stage.update({ time, focus: next(this.world.plan, this.state)?.at ?? eye.look, after: scene.after, lot: gone.has(LOT) ? 'gone' : (scene.lot ?? -99), leans: leaned(scene.balance), lit: this.lit(), voyager: { ...v.at, ...turnOf(v.lie), pose } }, camera.position);
     pipeline.turn(DUSK.sky, stage.dusk, 1);
     stage.voyager.light(pipeline.renderer, pipeline.scene);
     pipeline.render(camera, time, dt, { x: v.at.x, z: v.at.z, heading: Math.atan2(v.lie.fwd.z, v.lie.fwd.x), onWater: false, halfLength: 2.5 });

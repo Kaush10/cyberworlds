@@ -342,6 +342,15 @@ void main() {
     // Salt dries white wherever water has stood on a ledge.
     float salt = part(n.y, 0.82, 0.97) * part(g2.r * 0.6 + g1.g * 0.6, 0.64, 0.82);
     c = mix(c, vec3(0.5, 0.49, 0.54), salt * 0.6);
+#if WHICH == 1
+    float course = p.y + g1.g * 11.0 + g2.r * 2.0;
+    float strata = smoothstep(0.12, 0.8, sin(course * 0.217)) * (0.32 + 0.42 * g1.b);
+    float facet = pow(max(0.0, dot(n, normalize(vec3(-0.55, 0.42, 0.71)))), 8.0);
+    c = mix(c, vec3(0.28, 0.23, 0.36), strata * 0.56);
+    c += vec3(0.41, 0.62, 0.77) * facet * smoothstep(0.37, 0.64, g1.r);
+    c = mix(vec3(0.026, 0.023, 0.058), c, smoothstep(1.0, 16.0, p.y));
+    c += vec3(0.54, 0.48, 0.59) * (1.0 - smoothstep(0.2, 2.4, abs(p.y - 3.0 - g2.b * 2.4)));
+#endif
   }
   if (dot(n, v) < 0.0 && uReflect < 0.5) n = normalize(n - v * dot(n, v) * 1.05);
 
@@ -465,6 +474,7 @@ export class Skins {
     const stump = heights(rock.stump, nx, ny);
     this.uniforms = {
       uGrid: { value: new Vector4(x0, y0, dx, 0) },
+      uShore: { value: stump },
       uCells: { value: { x: nx, y: ny } },
       uDrop: { value: 0 },
       uGrain: { value: grain },

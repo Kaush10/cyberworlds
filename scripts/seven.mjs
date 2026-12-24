@@ -6,15 +6,20 @@ import { webkit } from 'playwright';
 import { launch, watch } from './browser.mjs';
 
 const engine = process.argv[2] ?? 'chromium';
-const folder = process.argv[3] ?? 'tmp/seven/' + engine;
+const profile = process.argv.includes('--profile');
+const auto = process.argv.includes('--auto');
+const ultra = process.argv.includes('--4k');
+const angles = process.argv.includes('--angles') || (engine === 'chromium' && !auto && !ultra);
+const viewport = ultra ? { width: 1920, height: 1080 } : { width: 960, height: 600 };
+const folder = process.argv.slice(3).find(s => !s.startsWith('--')) ?? 'tmp/seven/' + engine;
 await mkdir(folder, { recursive: true });
 const pilots = await build({ logLevel: 'error', build: { write: false, lib: { entry: 'scripts/pilots.mjs', name: 'Pilots', formats: ['iife'] } } });
 const server = await preview({ logLevel: 'error', preview: { port: 0 } });
 const problems = [], records = [];
-let browser, controls;
+let browser, controls = {};
 try {
   browser = engine === 'webkit' ? await webkit.launch({ headless: true }) : await launch();
-  const page = await browser.newPage({ viewport: { width: 960, height: 600 }, deviceScaleFactor: 2 });
+  const page = await browser.newPage({ viewport, deviceScaleFactor: 2 });
   await watch(page, problems);
   page.on('console', (m) => {
     if (m.type() === 'warning' && /GL_INVALID|GL_ERROR|WebGL: INVALID|shader error/i.test(m.text()) && !problems.includes(m.text())) {
@@ -25,7 +30,7 @@ try {
   });
   page.on('pageerror', e => console.error(e.message, e.stack?.slice(0, 380)));
   await page.addInitScript({ content: (Array.isArray(pilots) ? pilots[0] : pilots).output[0].code });
-  await page.addInitScript(() => !localStorage.getItem('cyberworlds.quality') && localStorage.setItem('cyberworlds.quality', 'High'));
+  if (!auto) await page.addInitScript(() => !localStorage.getItem('cyberworlds.quality') && localStorage.setItem('cyberworlds.quality', 'High'));
   const url = 'http://localhost:' + server.httpServer.address().port + '/cyberworlds/?probe';
   await page.goto(url);
   await page.waitForFunction(() => window.journey);
@@ -89,7 +94,7 @@ try {
       });
       await page.screenshot({ path: folder + '/' + (world + 1) + '-' + label + '.jpg', type: 'jpeg', quality: 94 });
       const wide = ['arrival', 'arrival', 'vista', 'arrival', 'arrival', 'vista', 'flyover'][world];
-      if (label === wide) {
+      if (!ultra && label === wide) {
         await page.setViewportSize({ width: 960, height: 405 });
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         await page.screenshot({ path: folder + '/' + (world + 1) + '-wide.jpg', quality: 94, style: '.keys,.said { visibility: hidden }' });
@@ -104,17 +109,55 @@ try {
       }, label);
     };
     const pace = async () => {
-      await page.evaluate(() => {
+      await page.evaluate(profile => {
+        const { timers } = window.current.play.realm.pipeline;
+        if (profile) timers.reset();
+        timers.enabled = profile;
         window.rec.frames = [];
         window.rec.mode = 'pace';
-      });
+      }, profile);
       await page.waitForFunction(() => window.rec.frames.length >= 74, null, { timeout: 60000 });
       return page.evaluate(() => {
         const ms = window.rec.frames.slice(10, 74).sort((a, b) => a - b);
-        return { frames: ms.length, median: ms[32], p95: ms[60] };
+        const { timers } = window.current.play.realm.pipeline;
+        timers.enabled = false;
+        const gpu = {};
+        for (const [name, values] of Object.entries(timers.samples)) {
+          const times = values.slice(10).sort((a, b) => a - b);
+          if (times.length) gpu[name] = +times[Math.floor(times.length / 2)].toFixed(2);
+        }
+        const ratio = window.current.renderer.getPixelRatio();
+        return { frames: ms.length, ratio, median: ms[32], p95: ms[60], ...(Object.keys(gpu).length && { gpu }) };
       });
     };
     await snap('arrival');
+    if (angles) {
+      // Orbit the launch point while the pilot waits.
+      const views = {};
+      for (const [name, yaw] of [['low', 0], ['turn', 1.18], ['reverse', Math.PI]]) {
+        views[name] = await page.evaluate(async yaw => {
+          const { play, renderer, world } = window.current;
+          const { state, world: { plan } } = play.realm;
+          const { at, lie } = state.voyager;
+          const a = Math.atan2(lie.fwd.z, lie.fwd.x) + yaw;
+          const position = { ...at, y: yaw ? at.y + 7 : (plan.waterline ?? 0) + 2 };
+          if (!yaw && world === 6) {
+            position.x += 9 * Math.cos(a);
+            position.z += 9 * Math.sin(a);
+          }
+          const look = { x: at.x + 100 * Math.cos(a), y: position.y + 12, z: at.z + 100 * Math.sin(a) };
+          const draw = play.draw.bind(play);
+          play.draw = dt => draw(dt, () => ({ position, look, up: { x: 0, y: 1, z: 0 }, fov: 70 }));
+          for (let k = 0; k < 5; k++) await new Promise(requestAnimationFrame);
+          const error = renderer.getContext().getError();
+          if (error) window.rec.errors.push(error);
+          return { position, look, triangles: renderer.info.render.triangles };
+        }, yaw);
+        await page.screenshot({ path: folder + '/' + (world + 1) + '-' + name + '.jpg', quality: 94, style: '.keys,.said { visibility: hidden }' });
+        await page.evaluate(() => { delete window.current.play.draw; });
+      }
+      console.log('views', JSON.stringify(views));
+    }
     console.log(world + 1, 'arrival', problems.length);
     const timing = { arrival: await pace() };
     await page.evaluate(() => window.rec.mode = 'run');
@@ -129,6 +172,7 @@ try {
       console.log(JSON.stringify(report));
       if (report.mode === 'stuck') throw new Error('Pilot stopped at ' + report.phase);
       if (report.mode === 'done') {
+        console.log('timing', JSON.stringify(timing));
         records.push({ ...report, timing });
         if (!report.fullMix || !report.latched.length || report.errors.length || report.flags.length !== (world === 6 ? 6 : 4) || report.peak >= 2500000) problems.push(report);
         break;
@@ -143,7 +187,7 @@ try {
   if (Object.values(saved).filter(s => s.act === 'departed').length !== 7) problems.push('Incomplete save');
   await page.evaluate(() => window.restoreLive());
   const { checkControls } = await import('./controls.mjs');
-  controls = await checkControls(page, folder);
+  if (!auto && !ultra) controls = await checkControls(page, folder);
   const fallback = await browser.newPage();
   await watch(fallback, problems);
   await fallback.addInitScript(() => {

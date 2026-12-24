@@ -37,10 +37,12 @@ export class Score implements Voice {
     }));
     if (this.stopped) return;
     const start = ctx.currentTime + 0.06;
+    const amber = new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 320, gain: 1.6 });
+    amber.connect(this.out);
     for (const { id, stem, buffer } of tracks) {
       if (!buffer) continue;
       const gain = new GainNode(ctx, { gain: 0 });
-      gain.connect(this.out);
+      gain.connect(amber);
       this.sources.push(loop(ctx, gain, buffer, start, m.pad / m.sampleRate, stem.loopSamples / m.sampleRate));
       this.stems.set(id, gain);
     }

@@ -53,7 +53,8 @@ float clearOfBall(vec3 p) {
 /** The light of a blow as it comes to a place so many metres off: it runs out over the stone, slow enough to be seen going. */
 float blow(float off) {
   float f = fract(uBeat - off / 330.0);
-  return 0.4 + 7.0 * exp(-f * 7.0) * smoothstep(0.0, 0.05, f) * uWork * (1.0 + min(off, 100.0) / 40.0) * (1.0 - smoothstep(180.0, 330.0, off));
+  float warn = smoothstep(0.49, 0.8, fract(uBeat)) * uWork;
+  return 0.4 + 1.65 * warn + 7.0 * exp(-f * 7.0) * smoothstep(0.0, 0.05, f) * uWork * (1.0 + min(off, 100.0) / 40.0) * (1.0 - smoothstep(180.0, 330.0, off));
 }
 
 /** The lamps of the bowl hang on the hammers' line: each blow draws them down, and the dip runs out through the steel. */
@@ -88,6 +89,7 @@ void addLight(inout Lit o, vec3 n, vec3 v, float a2, vec3 L, vec3 c) {
 float sheltered(vec3 p) {
   float r = length(p.xz);
   float in_ = smoothstep(2131.0, 2140.0, r) * step(r, 2152.0) * step(371.0, p.y) * step(p.y, 400.0);
+  if (in_ == 0.0) return 1.0;
   float a = atan(p.x, -p.z);
   return 1.0 - 0.7 * in_ * step(-2.60, a) * step(a, -2.04);
 }
@@ -140,11 +142,16 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
   // their people stand on a deck, which keeps it from them.
   float low = (1.0 - smoothstep(25.0, 110.0, p.y)) * (0.5 - 0.6 * n.y);
   if (low > 0.0 && uSeamK > 0.0 && dot(p.xz, p.xz) < 1.7e6) {
-    vec2 q = (p.xz + p.y * vec2(0.8, 0.6)) * 0.11;
-    q += 0.9 * vec2(noise2(q * 0.7 + uTime * 0.21), noise2(q * 0.7 + 7.3 - uTime * 0.17));
-    float a = 1.0 - abs(2.0 * noise2(q + uTime * 0.13) - 1.0), c = 1.0 - abs(2.0 * noise2(q * 1.31 - uTime * 0.16 + 3.1) - 1.0);
-    float net = pow(a, 7.0) + pow(c, 7.0);
-    o.e += vec3(0.93, 0.97, 1.0) * low * uWork * mix(1.0, 0.45 + 2.6 * net, 1.0 - smoothstep(120.0, 420.0, distance(p, cameraPosition)));
+    float reach = 1.0 - smoothstep(120.0, 420.0, distance(p, cameraPosition));
+    float sheen = 1.0;
+    if (reach > 0.0) {
+      vec2 q = (p.xz + p.y * vec2(0.8, 0.6)) * 0.11;
+      q += 0.9 * vec2(noise2(q * 0.7 + uTime * 0.21), noise2(q * 0.7 + 7.3 - uTime * 0.17));
+      float a = 1.0 - abs(2.0 * noise2(q + uTime * 0.13) - 1.0), c = 1.0 - abs(2.0 * noise2(q * 1.31 - uTime * 0.16 + 3.1) - 1.0);
+      float net = pow(a, 7.0) + pow(c, 7.0);
+      sheen = mix(1.0, 0.45 + 2.6 * net, reach);
+    }
+    o.e += vec3(0.93, 0.97, 1.0) * low * uWork * sheen;
   }
 #endif
   // What the melt throws up at the ball, the bridges and the jaws over it.
@@ -374,7 +381,10 @@ const vec3 SORT[12] = vec3[12](${LOOKS.map((l) => v3(l[4])).join(', ')});
 /** Share of a pixel, w wide about x, that lies inside a..b. */
 float cover(float x, float w, float a, float b) { return clamp(min(b, x + w * 0.5) - max(a, x - w * 0.5), 0.0, w) / w; }
 /** A repeating noise that fades to its mean before it is finer than a pixel. */
-float grain(vec2 q, float foot) { return mix(noise2(q), 0.5, smoothstep(0.35, 1.1, foot)); }
+float grain(vec2 q, float foot) {
+  if (foot >= 1.1) return 0.5;
+  return mix(noise2(q), 0.5, smoothstep(0.35, 1.1, foot));
+}
 
 /** How near a place in old clay is to a crack, 0 to 1: the web between scattered cells, w wide. */
 float crackAt(vec3 q, float w) {
@@ -441,7 +451,7 @@ void main() {
       float t = clamp(0.75 * (1.0 - d / 125.0) + (n - 0.5) * 1.8, 0.0, 1.0);
       c = mix(vec3(1.0, 0.22, 0.05), vec3(1.0, 0.74, 0.45), t) * pow(t, 1.8) * 26.0 * mix(0.03 * smoothstep(0.3, 1.0, uWindows), 1.0, uWork) + 0.01;
     }
-    if (${is('hot')} || ${is('pour')}) c *= mix(0.02, 1.0, uWork);
+    if (${is('hot')} || ${is('pour')}) c *= mix(0.02, 0.55 + 2.4 * smoothstep(0.51, 0.9, fract(uBeat)) + 3.0 * exp(-fract(uBeat) * 12.0), uWork);
     // A billet set up for a light goes out with the lamps.
     if (${is('ember')}) c *= uWindows;
     // Scale cools on a billet in flakes.

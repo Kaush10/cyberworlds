@@ -14,8 +14,10 @@ interface Master {
   tone: AudioParam;
   colour: AudioParam;
   volume: AudioParam;
+  travel: AudioParam;
 }
 
+export const LEVEL = 0.7;
 /** A low-pass here passes everything that matters. */
 export const OPEN = 20000;
 
@@ -26,7 +28,7 @@ export const OPEN = 20000;
  */
 export function createMaster(ctx: BaseAudioContext, destination: AudioNode, seed: number): Master {
   // A minute anywhere stands near -20 LUFS, measured by scripts/listen.mjs, and leaves room for what is loud.
-  const sum = new GainNode(ctx, { gain: 0.7 });
+  const sum = new GainNode(ctx, { gain: LEVEL });
   const reverb = createReverb(ctx, seed);
   reverb.output.connect(sum);
   const group = (destination: AudioNode): Group => {
@@ -45,7 +47,7 @@ export function createMaster(ctx: BaseAudioContext, destination: AudioNode, seed
   const ceiling = new WaveShaperNode(ctx, { curve: ceilingCurve() });
   const volume = ctx.createGain();
   sum.connect(highpass).connect(lowpass).connect(limiter).connect(ceiling).connect(volume).connect(destination);
-  return { music, colour: colour.frequency, foley: group(sum), tone: lowpass.frequency, volume: volume.gain };
+  return { music, travel: sum.gain, colour: colour.frequency, foley: group(sum), tone: lowpass.frequency, volume: volume.gain };
 }
 
 function ceilingCurve(): Float32Array<ArrayBuffer> {

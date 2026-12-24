@@ -95,7 +95,7 @@ void main() {
 const CHILD = 1;
 const ELDER = 2;
 export const CARRIES = 4;
-const FEEDS = 8;
+export const FEEDS = 8;
 const WADES = 16;
 const WALKS = 32;
 

@@ -6,6 +6,8 @@ import { WEATHER } from './ground';
 import { SPAN } from './people';
 import type { Shape } from './shape';
 
+export type Raft = { mooring?: Vector3; at: [number, number, number, number]; size: number; seed: number; kind: number; fire: { now: number } | null };
+
 type Level = 0 | 1 | 2;
 
 const REED = 0;
@@ -266,9 +268,9 @@ export class Rafts {
   /** Of each kind, its three levels. */
   private readonly shapes: InstancedBufferGeometry[][];
   private readonly ropes: Mesh;
-  private list: { at: [number, number, number, number]; size: number; seed: number; kind: number; fire: { now: number } | null }[] = [];
+  private list: Raft[] = [];
 
-  constructor(realm: Realm, private readonly shape: Shape, private readonly fires: readonly { x: number; y: number; z: number; now: number }[]) {
+  constructor(realm: Realm, private readonly shape: Shape, private readonly fires: readonly { x: number; y: number; z: number; now: number }[], private readonly shore: readonly Raft[]) {
     const material = new ShaderMaterial({ uniforms: realm, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide });
     const shade = new ShaderMaterial({ uniforms: realm, vertexShader: VERT, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', side: DoubleSide });
     this.shapes = [0, 1, 2, 3, 4, 5].map((kind) =>
@@ -299,9 +301,15 @@ export class Rafts {
       const fire = this.fires.find((f) => (f.x - x) ** 2 + (f.z + y) ** 2 < 9 && Math.abs(f.y - z) < 2) ?? null;
       return { at: [x, z, -y, yaw], size: R / 6, seed, kind, fire };
     });
+    if (scene === 0) this.list.push(...this.shore);
     this.ropes.geometry.dispose();
     const cords: (readonly [Vector3, Vector3, number, number])[] = [...extra];
     this.list.forEach((p, i) => {
+      if (p.mooring) {
+        const centre = new Vector3(p.at[0], p.at[1] + 0.6, p.at[2]);
+        const from = centre.addScaledVector(p.mooring.clone().sub(centre).normalize(), p.size * 6);
+        cords.push([from, p.mooring, 0.27, 0.11]);
+      }
       const near = this.list.map((q, j) => ({ q, j, d: Math.hypot(q.at[0] - p.at[0], q.at[2] - p.at[2]) })).filter((n) => n.j > i && n.d < 30).sort((m, n) => m.d - n.d).slice(0, 3);
       for (const { q, d } of near) {
         const u = new Vector3(q.at[0] - p.at[0], 0, q.at[2] - p.at[2]).divideScalar(d);

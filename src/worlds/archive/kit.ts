@@ -16,10 +16,10 @@ const CORNER = 20;
 
 /** Metres to the far shape, to nothing at all, and to the shape for a mile off where there is one, in a frame as fine as `FINE`; a coarser one changes sooner. */
 const SEEN: Record<string, readonly [far: number, gone: number, speck?: number]> = {
-  block: [500, Infinity, 2500],
+  block: [465, Infinity, 2070],
   street: [500, Infinity],
   span: [350, Infinity],
-  tear: [1300, Infinity, 2600],
+  tear: [1060, Infinity, 2270],
   trim: [80, 380],
   person: [52, 800],
   craft: [270, 1050],
@@ -106,11 +106,11 @@ export class Kit {
   private readonly drawn = new Map<string, Drawn>();
   private readonly still: { row: Float32Array; at: [number, number, number]; near: string; far?: string; speck?: string; reach: readonly [number, number, number?]; hour: Placed['hour'] }[] = [];
   private readonly fleet;
-  private readonly sorted = { x: Infinity, y: 0, z: 0, after: false, way: new Vector3(), scale: 1 };
+  private readonly sorted = { x: Infinity, y: 0, z: 0, after: false, way: new Vector3(), up: new Vector3(), angle: 0, scale: 1 };
   /** The share of the kit's distances that this frame's own fineness can show. */
   private scale = 1;
-  /** What the eye sees: where from, which way, and half the angle of the cone round its whole frame. */
-  private readonly sight = { eye: new Vector3(), way: new Vector3(), half: 0 };
+  /** Four side planes, in camera space. The city fills a much wider arc than the frame. */
+  private readonly sight = { eye: new Vector3(), way: new Vector3(), up: new Vector3(), right: new Vector3(), h: 0, v: 0 };
 
   constructor(files: KitFiles, private readonly info: WorldInfo, private readonly lanes: Lanes, matters: readonly string[], matter: KitMatter, private readonly pxPerRad: { value: number }) {
     const { places } = files;
@@ -181,13 +181,17 @@ export class Kit {
     sight.eye.copy(eye);
     camera.getWorldDirection(sight.way);
     const up = Math.tan((camera.fov * Math.PI) / 360);
-    sight.half = Math.atan(Math.hypot(up, up * camera.aspect));
+    sight.up.setFromMatrixColumn(camera.matrixWorld, 1);
+    sight.right.setFromMatrixColumn(camera.matrixWorld, 0);
+    sight.v = Math.atan(up);
+    sight.h = Math.atan(up * camera.aspect);
     const moved = Math.hypot(eye.x - sorted.x, eye.y - sorted.y, eye.z - sorted.z);
     const late = after > 0.5;
     this.scale = Math.min(1, Math.max(COARSE, this.pxPerRad.value / FINE));
-    if (moved > SORTS || late !== sorted.after || Math.abs(this.scale - sorted.scale) > 0.05 || sorted.way.angleTo(sight.way) > TURNS) {
-      Object.assign(sorted, { x: eye.x, y: eye.y, z: eye.z, after: late, scale: this.scale });
+    if (moved > SORTS || late !== sorted.after || Math.abs(this.scale - sorted.scale) > 0.05 || sorted.way.angleTo(sight.way) > TURNS || sorted.up.angleTo(sight.up) > TURNS || Math.abs(sorted.angle - sight.h) > 0.04) {
+      Object.assign(sorted, { x: eye.x, y: eye.y, z: eye.z, after: late, angle: sight.h, scale: this.scale });
       sorted.way.copy(sight.way);
+      sorted.up.copy(sight.up);
       this.sort(eye, late);
       if (moved > SORTS) this.light(eye);
     }
@@ -196,12 +200,20 @@ export class Kit {
 
   /** Whether something of that radius there can be in the frame, or in the water under it. */
   private seen(x: number, y: number, z: number, radius: number, d: number, spare: number): boolean {
-    if (d < radius * 1.5) return true;
-    const { eye, way, half } = this.sight;
-    const reach = Math.cos(Math.min(half + spare + Math.asin(Math.min(1, radius / d)), Math.PI)) * d;
-    const flat = (x - eye.x) * way.x + (z - eye.z) * way.z;
-    if (flat + (y - eye.y) * way.y > reach) return true;
-    return eye.y < MIRRORED && flat + (-y - eye.y) * way.y > Math.cos(Math.min(half + spare + Math.asin(Math.min(1, radius / d)), Math.PI)) * Math.hypot(x - eye.x, y + eye.y, z - eye.z);
+    const { eye, way, right, up, h, v } = this.sight;
+    // Leave room for the eye to move and turn until the next sort.
+    const r = radius + (spare ? SORTS : 0);
+    if (d < r) return true;
+    const dx = x - eye.x, dz = z - eye.z;
+    const flat = dx * way.x + dz * way.z;
+    const inFrame = (dy: number) => {
+      const depth = flat + dy * way.y;
+      const side = dx * right.x + dy * right.y + dz * right.z;
+      if (Math.abs(side) * Math.cos(h + spare) > depth * Math.sin(h + spare) + r) return false;
+      const rise = dx * up.x + dy * up.y + dz * up.z;
+      return Math.abs(rise) * Math.cos(v + spare) <= depth * Math.sin(v + spare) + r;
+    };
+    return inFrame(y - eye.y) || (eye.y < MIRRORED + SORTS && inFrame(-y - eye.y));
   }
 
   /** The water is too rough to show anybody, or what hangs on a wall, or the torn ends a mile off, and shows the rest in its far shape. */

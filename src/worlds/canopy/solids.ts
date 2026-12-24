@@ -1,6 +1,6 @@
 import { clamp, norm, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
 import type { Shape } from '../../sim/world/types';
-import { type GreatTree, groundAt, type Land, type Ring, onWoven } from './land';
+import { type Bough, type GreatTree, groundAt, type Land, type Ring, onWoven } from './land';
 
 /**
  * What a body meets in World II: the crater's ground, the roof of crowns and its woven floor, the great trunks and their
@@ -149,8 +149,8 @@ interface Limb {
 }
 
 /** A great tree's boughs, each a chain of tapering pieces from its fork to the crown it holds up. */
-export function boughShape(t: GreatTree): Shape {
-  const limbs: Limb[] = t.boughs.map((b) => {
+export function boughShape(boughs: readonly Bough[]): Shape {
+  const limbs: Limb[] = boughs.map((b) => {
     const points = b.points.map(([x, y, z]) => v3(x, y, z));
     const n = points.length - 1;
     const radii = points.map((_, k) => b.radius[0] + (b.radius[1] - b.radius[0]) * Math.pow(k / n, 0.8));

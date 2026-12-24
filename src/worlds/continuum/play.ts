@@ -7,7 +7,7 @@ import { createWorld, newState, say, type World } from '../../sim/world/step';
 import type { WorldPlan, WorldState } from '../../sim/world/types';
 import type { Hands } from '../../sim/world/voyager';
 import { ENDING } from './ending';
-import { BASIN } from './weir';
+import { BASIN, SPITS } from './weir';
 
 const WATER = BASIN + RIDE;
 const PERCH = v3(-1400.9, 6.36, -7947.13);
@@ -33,7 +33,19 @@ interface Sanctuary {
 const plan: WorldPlan = {
   id: 'continuum', waterline: BASIN, start: { at: START, yaw: 0.64, mode: 'skim', pace: 10 },
   bound: { at: v3(785, 0, -6830), radius: 470 },
-  parts: [{ id: 'basin', solids: [] }], links: [], lines: [], seats: [], places: [], sun: UP,
+  parts: [{
+    id: 'basin',
+    solids: SPITS.flatMap(([x, z, r, h, turn]) => {
+      const rot = v3(0, -turn, 0);
+      const ledge = v3(x, BASIN, z);
+      const ridge = v3(x - 0.18 * r * Math.cos(turn), BASIN + h * 0.38, z - 0.18 * r * Math.sin(turn));
+      return [
+        { at: ledge, size: v3(1.8 * r, 3.3, 0.72 * r), rot },
+        { at: ledge, size: v3(1.25 * r, 3.3, 1.22 * r), rot },
+        { at: ridge, size: v3(0.57 * r, h * 0.76, 0.4 * r), rot },
+      ];
+    }),
+  }], links: [], lines: [], seats: [], places: [], sun: UP,
   ears: CALLS.map((at, i) => ({ at, id: ['shore', 'hearth', 'home'][i]!, job: 'answer', part: 'basin', wet: true, latchSeconds: 2 + i, hold: 55 })),
   words: [
     { id: 'arrive', text: 'Below the sea, a sanctuary. Three lamps wait for a call.' },

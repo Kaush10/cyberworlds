@@ -1,7 +1,7 @@
 import type { Wind } from '../../sim/world/airs';
 import { add, clamp, dist, dot, norm, scale, sub, v3, type Vec3 } from '../../sim/world/space';
 import type { Ear, Line, Part, Place, RunLine, Shape, WorldPlan } from '../../sim/world/types';
-import { FLOOR, gapAt, type Rock } from './rock';
+import { FLOOR, gapAt, type Rock, SEAMS } from './rock';
 import { drumShape, mountainShape, soleAt, stumpShape } from './solids';
 
 /**
@@ -274,7 +274,7 @@ export function buildMountain(rock: Rock): MountainPlan {
     const p = f.pts[f.pts.findIndex((q) => q[3]! < 1)]!;
     return Math.atan2(p[1]! - MIDDLE.y, p[0]! - MIDDLE.x);
   });
-  const bearings = Array.from({ length: 20 }, (_, k) => Math.PI - (k * Math.PI * 2) / 20).filter((t) => lips.every((l) => Math.abs(Math.atan2(Math.sin(t - l), Math.cos(t - l))) > 0.1) && gapAt(MIDDLE.x + Math.cos(t) * 2000, 0) > 12);
+  const bearings = Array.from({ length: SEAMS }, (_, k) => Math.PI - (k * Math.PI * 2) / SEAMS).filter((t) => lips.every((l) => Math.abs(Math.atan2(Math.sin(t - l), Math.cos(t - l))) > 0.1) && gapAt(MIDDLE.x + Math.cos(t) * 2000, 0) > 12);
   const crown = nearestDrum(rock, -1120, 50);
   // Threads up the drums of the western half, where the roof is high enough to be worth climbing to.
   const threaded = jacks.map((_, k) => k).filter((k) => gapAt(jacks[k]![0], 0) > 60 && (k === crown || k % 3 === 0));

@@ -77,7 +77,7 @@ function watched(state: ZenithState, hands: Hands): Shot | undefined {
 }
 
 /** The one next thing, or the nearest of the wind that goes there. */
-function next(of: ZenithPlan, state: ZenithState): Next | undefined {
+export function next(of: ZenithPlan, state: ZenithState): Next | undefined {
   const { scene: s, story: { act, beats }, voyager: { at } } = state;
   if (state.shot || !beats.has('city') || windAt(of.winds, at, state.lulled)) return undefined;
   const wind = (id: string): Next => ({ id, at: windPath(of.winds.find((w) => w.id === id)!).nearest(at).point });

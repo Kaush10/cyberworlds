@@ -16,6 +16,7 @@ import { Plan } from './plan';
 import { Rafts } from './rafts';
 import { Shape } from './shape';
 import { Heavens } from './sky';
+import { shore } from './shore';
 import { stone } from './stone';
 import { Sparks } from './sparks';
 import { Water } from './water';
@@ -68,6 +69,7 @@ export class ContinuumStage {
     private readonly rafts: Rafts,
     private readonly plan: Plan,
     private readonly wreck: Mesh,
+    private readonly coast: Mesh,
     private readonly folk: Readonly<Record<SceneName, readonly Person[]>>,
     private readonly hearths: Readonly<Record<SceneName, readonly Hearth[]>>,
     private readonly renderer: WebGLRenderer,
@@ -82,23 +84,27 @@ export class ContinuumStage {
     const names = ['island', 'near', 'arc0', 'arc1'] as const;
     const [shape, voyager, ...maps] = await Promise.all([Shape.load(), Voyager.load(), ...names.map(map)]);
     const air = new Air(shape, shared);
-    const { heights, leans } = grain(renderer, 8);
+    const { heights, leans } = grain(renderer, 4);
     Object.assign(air.uniforms, { uHeights: { value: heights }, uLeans: { value: leans } });
-    const fires = new Fires(air.uniforms, fine ? 2048 : 1024);
+    const fires = new Fires(air.uniforms, fine ? 1280 : 1024);
     Object.assign(air.uniforms, { uHearths: { value: fires.map.texture }, uHearthsAt: { value: fires.mapAt } });
     const group = new Group();
     const ground = new Ground(shape, air.uniforms, { island: maps[0]!, near: maps[1]!, arc0: maps[2]!, arc1: maps[3]! });
-    const water = new Water(air.uniforms, renderer, ground.land);
     const heavens = new Heavens(shape, air.uniforms);
     const coast = shape.floats('folk.coast');
     const sparks = new Sparks(air.uniforms, Array.from({ length: coast.length / 3 }, (_, i) => [coast[i * 3]!, coast[i * 3 + 2]!, -coast[i * 3 + 1]!] as const));
     const people = new People(air.uniforms, sparks);
     const roads = ways(shape);
     const lit = hearths(shape);
-    const rafts = new Rafts(air.uniforms, shape, lit);
+
     // Those out on the land are there whichever scene it is.
     const abroad = fold(shape, SCENES.length, lit, roads);
     const folk = Object.fromEntries(SCENES.map((name, i) => [name, [...fold(shape, i, lit, roads), ...abroad]])) as Record<SceneName, Person[]>;
+    const hearthsByScene = Object.fromEntries(SCENES.map((name, i) => [name, lit.slice(...span(shape, i))])) as Record<SceneName, Hearth[]>;
+    const coastTown = shore(air.uniforms, hearthsByScene.ending, folk.ending);
+    const rafts = new Rafts(air.uniforms, shape, lit, coastTown.boats);
+    group.add(coastTown.mesh);
+    const water = new Water(air.uniforms, renderer, [...ground.land, coastTown.mesh.geometry]);
     const plan = new Plan(air.uniforms, shape, abroad.slice(-shape.floats('folk.pairs').length / 3));
     const fallen = new BufferGeometry();
     const at = shape.floats('fallen.at');
@@ -108,7 +114,7 @@ export class ContinuumStage {
     const wreck = new Mesh(fallen, stone(air.uniforms, 0));
     group.add(plan.group, wreck, people.group, rafts.group, ground.group, falls(air.uniforms, shape), water.group, sparks.points, fires.group, new Heel(air.uniforms).group, clouds(air.uniforms, water.bed), heavens.group);
     voyager.detail = 'near';
-    const stage = new ContinuumStage(air, heavens, water, people, fires, rafts, plan, wreck, folk, Object.fromEntries(SCENES.map((name, i) => [name, lit.slice(...span(shape, i))])) as Record<SceneName, Hearth[]>, renderer, voyager, group);
+    const stage = new ContinuumStage(air, heavens, water, people, fires, rafts, plan, wreck, coastTown.mesh, folk, hearthsByScene, renderer, voyager, group);
     stage.enter('ending');
     return stage;
   }
@@ -130,6 +136,7 @@ export class ContinuumStage {
     this.people.enter(folk);
     this.fires.enter(this.hearths[scene], folk);
     this.wreck.visible = scene === 'cost';
+    this.coast.visible = scene === 'ending';
     this.plan.group.visible = scene === 'plan';
     // The low sun's shadows are drawn finely where the eye is; the far land shades itself by the way it leans.
     this.scenery.bounds.set(new Vector3(-900, 0, -7750), 1500);
@@ -143,7 +150,7 @@ export class ContinuumStage {
     const { now } = this.air;
     this.adapt = 2 ** now.exposure;
     this.water.set(now.chop);
-    this.fires.flicker(state.time, state.low);
+    this.fires.flicker(state.time, state.low, state.camera.position);
     this.people.update(state.time, state.since, state.camera, state.waterline);
     this.plan.update(this.people.feet);
     this.rafts.update(state.camera.position);

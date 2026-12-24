@@ -52,9 +52,19 @@ function masonry() {
     for (const [i, h] of piers.entries()) {
       const u = i * s;
       const at = (y: number, v = 0, x = 0) => along(bank, u + x, y, v);
-      // Four receding courses above the flood line.
-      for (let k = 0; k < 4; k++) {
-        lay(at(k * 2 - 2), v3(s * (0.56 - 0.08 * k), 4.5, s * (0.78 - 0.08 * k)), yaw, k < 2 ? 'basalt' : 'limestone');
+      // The exposed end has lost whole courses. Split the landing into two unequal flights.
+      const windward = Math.sin(yaw) < 0 ? -1 : 1;
+      const worn = h < high || i % 3 === 1;
+      lay(at(-2), v3(s * 0.51, 5, s * 0.69), yaw, 'basalt');
+      for (const side of [-1, 1]) {
+        const steps = (side === windward && worn) ? 2 : 4;
+        for (let k = 0; k < steps; k++) {
+          const depth = s * (0.39 - k * 0.055);
+          const bite = (1 - k / 4) * (0.2 + random() * 0.8);
+          lay(at(0.9 + 1.42 * k, side * depth * 0.49, s * (bite - 0.5) * 0.092),
+            v3(s * (0.51 - k * 0.05 - bite * 0.075), 1.86, depth), yaw, k === 0 ? 'basalt' : 'limestone');
+        }
+        if (steps === 2) lay(at(1, side * s * 0.31, s * 0.14), v3(s * 0.23, 4.2, s * 0.21), yaw + 0.23, 'basalt', -0.14);
       }
       lay(at(h / 2 + 2), v3(s * 0.21, h - 4, s * 0.27), yaw, 'limestone');
       for (const sign of [-1, 1]) {
@@ -69,8 +79,10 @@ function masonry() {
         lay(at(y), v3(0.227 * s, 0.026 * s, 0.286 * s), yaw, 'basalt', 0, false);
         lay(at(y + s * 0.015), v3(0.231 * s, 0.006 * s, 0.29 * s), yaw, 'bronze', 0, false);
       }
-      lay(at(h), v3(s * 0.28, 4, s * 0.36), yaw, 'basalt');
-      lay(at(h + 2.5), v3(s * 0.265, 1.1, s * 0.35), yaw, 'bronze', 0, false);
+      if (h === high) {
+        lay(at(h), v3(s * 0.24, 4, s * 0.32), yaw, 'basalt');
+        if (i % 3 !== 1) lay(at(h + 2.5, 0, -s * 0.02), v3(s * 0.19, 1.1, s * 0.31), yaw, 'bronze', 0, false);
+      }
       if (h < high) {
         for (let k = 0; k < 6; k++) lay(at(h + 3, (random() - 0.5) * s * 0.25, (random() - 0.5) * s * 0.2), v3(4, 4 + random() * 14, 5), yaw, 'basalt', random() * 0.6, false);
       } else if (i === 0 || i === piers.length - 1) {
@@ -104,23 +116,29 @@ function masonry() {
     [-1730, 474, 2.7, 1.65], [-925, 1390, 2.01, 2.4], [2350, 2480, 0.37, 2],
   ] as const) {
     const quay = { x, z, yaw };
+    const wind = Math.cos(yaw) < 0 ? -1 : 1;
+    const tower = wind * (scale > 1.5 ? 3 : scale < 0.8 ? 0 : 2);
+    const cut = 18 + 24 * random();
     const terrace = (u: number, v: number, w: number, d: number, h: number, surface: Finish) => {
       const at = (y: number) => along(quay, u * scale, y * scale, v * scale);
       const size = (a: number, b: number, c: number) => v3(a * scale, b * scale, c * scale);
       lay(at(h / 2 - 2), size(w, h + 4, d), yaw, surface);
-      lay(at(h - 1), size(w + 1.8, 1.7, d + 1.8), yaw, 'bronze', 0, false);
+      if (h > 12 && surface === 'basalt') lay(at(h - 1), size(w + 1.8, 1.7, d + 1.8), yaw, 'bronze', 0, false);
     };
     terrace(0, -45, 230, 95, 12, 'basalt');
-    terrace(-90, 42, 50, 84, 5, 'limestone');
-    terrace(90, 42, 50, 84, 5, 'limestone');
+    terrace(wind * 90, 42, 50, 84, 5, 'limestone');
+    for (let j = 0; j < 5; j++) {
+      const d = 18 + random() * 7;
+      terrace(-wind * (84 + 2 * j), 9 + j * (17 - cut * 0.12), 58 - 6 * j, d, 8 - j * 1.7, j % 2 ? 'basalt' : 'limestone');
+    }
     terrace(15, 71, 116, 12, 2, 'basalt');
     terrace(0, 38, 170, 84, -0.9, 'limestone');
     for (let step = 0; step < 9; step++) {
-      terrace(0, 3 + step * 1.8, 48 + step * 3, 2, 11 - 1.25 * step, 'limestone');
+      terrace(wind * (cut - step * 1.4), 3 + step * 1.8, 36 + step * 3, 2, 11 - 1.25 * step, 'limestone');
     }
     for (let i = -4; i <= 4; i++) {
       const u = i * 23;
-      const high = (i === -1 ? 162 : 22 + 65 * random() ** 2) * (1.1 - 0.13 * Math.abs(i));
+      const high = i === tower ? 124 + cut : 12 + (67 + 21 * Math.sin(yaw + i)) * random() ** 2;
       const h = 14 + high;
       terrace(u, -56, 21, 38, h, i % 3 === 0 ? 'basalt' : 'limestone');
       terrace(u, -20, 22, 30, h * 0.55, 'basalt');
@@ -133,10 +151,20 @@ function masonry() {
         lay(along(quay, x * scale, h * 0.7 * scale, -36 * scale), v3(2.6 * scale, h * 0.59 * scale, 5 * scale), yaw, 'limestone', 0, false);
         lay(along(quay, x * scale, h * 0.27 * scale, -4.5 * scale), v3(1.3 * scale, h * 0.54 * scale, 3 * scale), yaw, 'bronze', 0, false);
       }
-      spire(h * 0.56, -19, 24, 1.7, 36, 'limestone');
-      spire(h + 1.5, -56, 16, 3, 28, 'light');
-      spire(h + 3.6, -56, 21, 1.4, 38, 'basalt');
-      spire(h + 5, -56, 14, 3, 21, 'bronze');
+      const bays = i === tower ? 5 : 2 + Math.floor(random() * 3);
+      const lift = Math.min(17, 0.28 * h);
+      for (let j = 0; j < bays; j++) {
+        const col = u - 9 + 18 * j / (bays - 1);
+        const intact = i === tower || j < bays - 1 || i % 3;
+        const length = intact ? lift : lift * 0.37;
+        lay(along(quay, col * scale, (h * 0.55 + length / 2) * scale, -8 * scale),
+          v3(1.65 * scale, length * scale, 2.8 * scale), yaw, 'limestone');
+      }
+      spire(h * 0.55 + lift, -18, i % 3 ? 22 : 17, 2.2, 30, 'limestone');
+      spire(h * 0.55 + lift * 0.82, -26, 14, 1.2, 2, 'light');
+      for (let j = 0; j < (i === tower ? 5 : bays - 2); j++) {
+        spire(h + 2 + j * 4, -56 - wind * j, 19 - j * 3, 4, 33 - j * 4, j % 2 ? 'bronze' : 'basalt');
+      }
       spire(h * 0.77, -36.8, 1.4, h * 0.31, 0.7, 'light');
       spire(h * 0.96, -36, 16, h * 0.035, 4, 'bronze');
       spire(h * 0.45, -4.8, 13, 1.2, 0.8, 'light');

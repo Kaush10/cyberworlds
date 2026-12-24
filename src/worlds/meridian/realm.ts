@@ -20,6 +20,7 @@ export const open: OpenRealm<Meridian> = async (renderer, fineness, saved) => {
   const world = createMeridian();
   const state = saved ? restoreMeridian(world, saved, saved.journey) : meridianState(world);
   const pipeline = new Pipeline(renderer, QUALITY[fineness]);
+  pipeline.shared.uSunPath!.value = 1;
   const stage = await MeridianStage.load(pipeline.shared);
   const sweep = (!saved || saved.act === 'arrival') && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   return new Meridian(world, state, pipeline, stage, sweep ? 0 : 1);

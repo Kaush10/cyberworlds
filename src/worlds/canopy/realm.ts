@@ -11,7 +11,7 @@ import { garden, gardenState, GATE, OPEN } from './play';
 import { CanopyStage } from './stage';
 
 export const open: OpenRealm = async (renderer, fineness, saved) => {
-  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, shadowMap: 16 });
+  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, shadowMap: 16, turns: true, reflection: 0.34 });
   const stage = await CanopyStage.load(pipeline.shared);
   const world = garden(stage.land);
   const state = gardenState(world, saved);

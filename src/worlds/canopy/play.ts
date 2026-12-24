@@ -5,7 +5,7 @@ import type { WorldSave } from '../../sim/world/save';
 import { add, dist, lerpV, norm, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
 import { createWorld, newState, say, type World } from '../../sim/world/step';
 import type { WorldPlan } from '../../sim/world/types';
-import type { Land } from './land';
+import { type Land, lowWood } from './land';
 import { boughShape, groundShape, HUB, hubShape, lesserShape, ringShape, roofShape, trunkShape } from './solids';
 
 const FIRST = v3(-40, RIDE, 580);
@@ -21,12 +21,12 @@ interface Garden {
 export function garden(land: Land) {
   const { info } = land;
   const star = v3(...info.star.at);
-  const trees = info.great.flatMap((t) => [trunkShape(t), boughShape(t)]);
+  const trees = info.great.flatMap((t) => [trunkShape(t), boughShape(t.boughs)]);
   const iron = info.rings.map((r) => ringShape(r, star));
   const plan: WorldPlan = {
     id: 'canopy', start: { at: v3(40, 72, 1720), yaw: 0, mode: 'air' },
     parts: [
-      { id: 'garden', solids: [], shapes: [groundShape(land), lesserShape(land), ...trees, ...iron,
+      { id: 'garden', solids: [], shapes: [groundShape(land), lesserShape(land), boughShape(lowWood(land)), ...trees, ...iron,
         hubShape(add(star, v3(0, -HUB.below, 0))), roofShape(land, OPEN, 4200, 'roof')] },
       { id: WOVEN, solids: [], shapes: [roofShape(land, -1, OPEN, WOVEN)] },
     ],
@@ -95,7 +95,8 @@ export function garden(land: Land) {
       if (!s.leaving && t < 11 && !story.beats.has('free')) {
         if (t > 2 && (hands.throttle || hands.steer || hands.leap)) story.beats.add('free');
         const position = add(v.at, v3(12, 6, 35));
-        state.shot = { position, gaze: norm(sub(v3(0, 640, 0), position)), fov: 86 };
+        const rise = smooth((t - 3.1) / 4.8);
+        state.shot = { position, gaze: norm(sub(v3(0, 27 + 613 * rise, 0), position)), fov: 68 + 18 * rise };
       } else delete state.shot;
       if (!s.leaving && t >= 11 && dist(v.at, GATE) < 36) {
         s.leaving = { ...v.at };

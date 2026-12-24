@@ -54,6 +54,7 @@ export interface Sight {
 }
 
 export interface Voice {
+  readonly ready?: Promise<unknown>;
   /** It brings a score of its own: the journey's then keeps silent. */
   readonly scored?: boolean;
   /** After each step of the rules, with what reached the Voyager in it (`state.heard`, `state.events`). */
