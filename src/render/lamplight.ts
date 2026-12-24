@@ -1,11 +1,11 @@
-import { type Color, Matrix4, Vector3, Vector4 } from 'three';
+import { type Camera, type Color, Frustum, Matrix4, Vector3, Vector4 } from 'three';
 
 /**
  * Small lamps near the eye, as light that falls on things, and the bodies that stand between a surface and the sun.
  * The sun and sky are the air's; this is what the people of a place bring to it. Every material given the same
  * `LampField` sums the same short list, so a lamp carried past a wall lights the wall, the wet floor and the carrier.
  */
-export const MAX_LAMPS = 24;
+export const MAX_LAMPS = 16;
 export const MAX_BODIES = 8;
 
 export interface Lamp {
@@ -27,21 +27,28 @@ export class LampField {
     uBodyN: { value: 0 },
   };
 
+  private readonly view = new Frustum();
+
   constructor(private readonly fixed: readonly Lamp[]) {}
 
-  /** The lamps nearest the eye, faded out by the distance at which the list is full, so none ever pops in. `bodies`
-   * are the nearest ones, nearest first, each as the matrix that takes a unit ball to it. */
-  set(eye: Vector3, carried: readonly Lamp[], bodies: readonly Matrix4[]) {
+  /** The lamps nearest the eye, faded out by the distance at which the list is full, so none ever pops in; of those, the
+   * ones whose light falls anywhere between the frame's two sides. `bodies` are the nearest ones, nearest first, each as
+   * the matrix that takes a unit ball to it. */
+  set(camera: Camera, carried: readonly Lamp[], bodies: readonly Matrix4[]) {
+    const eye = camera.position;
+    camera.updateMatrixWorld();
+    const [left, right] = this.view.setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).planes;
     const { uLampP, uLampC, uLampN, uBody, uBodyN } = this.uniforms;
     const near = [...this.fixed, ...carried].filter((l) => l.lit > 0.002).map((l) => ({ l, d: l.at.distanceTo(eye) })).sort((a, b) => a.d - b.d);
     const end = near[MAX_LAMPS]?.d ?? Infinity;
-    uLampN.value = Math.min(near.length, MAX_LAMPS);
-    for (let i = 0; i < uLampN.value; i++) {
-      const { l, d } = near[i]!;
+    let n = 0;
+    for (const { l, d } of near.slice(0, MAX_LAMPS)) {
+      if (left!.distanceToPoint(l.at) < -l.reach || right!.distanceToPoint(l.at) < -l.reach) continue;
       const fade = end === Infinity ? 1 : Math.min(1, (end - d) / (end * 0.25));
-      uLampP.value[i]!.set(l.at.x, l.at.y, l.at.z, l.reach);
-      uLampC.value[i]!.set(l.color.r, l.color.g, l.color.b).multiplyScalar(l.lit * fade);
+      uLampP.value[n]!.set(l.at.x, l.at.y, l.at.z, l.reach);
+      uLampC.value[n++]!.set(l.color.r, l.color.g, l.color.b).multiplyScalar(l.lit * fade);
     }
+    uLampN.value = n;
     uBodyN.value = Math.min(bodies.length, MAX_BODIES);
     for (let i = 0; i < uBodyN.value; i++) uBody.value[i]!.copy(bodies[i]!).invert();
   }

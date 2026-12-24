@@ -76,12 +76,16 @@ const worker = (du: number): Day => (at, u) => [{
   start: at(du, 13.4), heading: along(u, -1.1), day: [wait(40), { kind: 'walk', to: at(du + 4, 13.4) }, { kind: 'face', heading: along(u, -0.6) }, wait(30), { kind: 'walk', to: at(du, 13.4) }],
 }]
 
+/** The keeper: the oldest of them, apart at the last rib, turned along the quay toward all the others. It has seen
+ * strangers before: its lamp goes low with the rest, but it does not turn away. */
+const keeper: Day = (at, u) => [{ start: at(25, 11.5), heading: along(u + 25, 0.12) + Math.PI, size: 1.14, stays: true, day: [wait(9999)] }]
+
 const GROUPS: Day[][] = [
   [friends(6)], [elder, worker(-24)], [watcher], [friends(14)], [friends(2), worker(23)], [pacer], [elder],
   [friends(8), worker(-19)],
   [watcher], [friends(10, 5)], [elder, worker(20)], [friends(18)], [],
   [], // the landing, below
-  [pacer],
+  [keeper],
 ]
 
 /** The five on the landing: two that greet, one walking with a small one behind it, one at the edge with a line down
@@ -111,6 +115,9 @@ export function bayPlans(): BeingPlan[] {
   })
   return plans
 }
+
+/** The keeper's id: the last of them. */
+export const KEEPER = bayPlans().length - 1
 
 /** Who carries what, by id: a coil of rope on the back, a row of hung tools, a line let down off the landing. */
 export const CARRIED = (() => {

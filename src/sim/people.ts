@@ -13,6 +13,8 @@
 // the ground never moves. Bodies never pass through each other: one that would close on another stops, and after a
 // while steps round it.
 
+import { PASS, type Poise, settle, still } from './poise'
+
 export interface V2 { x: number; z: number }
 export interface V3 { x: number; y: number; z: number }
 
@@ -58,6 +60,8 @@ export interface BeingState {
   size: number
   lamp: number
   speed: number
+  /** how fast it turns now, radians a second */
+  rate: number
   /** metres of gait: walking adds distance, turning adds the arc swept by the hips */
   odo: number
   act: Act
@@ -91,7 +95,18 @@ export interface BeingState {
    * far through that one step it is, 0..1 */
   prop: number
   propTo: number
+  /** below 0 while the load is still passing off it */
   propT: number
+  /** how its weight rides on its legs */
+  poise: Poise
+  /** seconds it has been passing its load over before it moves its feet, and before it lets itself up or down */
+  brace: number
+  pass: number
+  /** whether it makes up in setting its feet for the time it took to pass its load */
+  hurry: boolean
+  /** the lean it has let itself go to, and whether it is still on its way there */
+  goal: number
+  going: boolean
   /** when it saw the ring begin to rise, or -1 */
   riseAt: number
   /** its lamp, 0..1 of its full brightness */
@@ -305,15 +320,15 @@ function lean(b: BeingState, dt: number) {
   if (b.gait === 'stand' && b.odo >= b.prepEnd && b.lie === 0) {
     if (b.propT >= 1 && Math.abs(propFor(b.want) - b.prop) > 0.25) {
       b.propTo = propFor(b.want)
-      b.propT = 0
+      b.propT = -0.25
       b.from[0] = { ...b.feet[0]! }
     }
     if (b.propT < 1) {
       const swap = Math.sign(b.propTo) !== Math.sign(b.prop)
-      b.propT = Math.min(1, b.propT + dt / (swap ? BODY.over : BODY.over * 0.65))
+      b.propT = Math.min(1, b.propT + (1.25 * dt) / (swap ? BODY.over : BODY.over * 0.65)) // the pass is part of the step
       const to = home(0, b.x, b.z, b.heading, b.propTo, b.size), e = smooth(0, 1, b.propT)
       b.feet[0] = { x: b.from[0]!.x + (to.x - b.from[0]!.x) * e, z: b.from[0]!.z + (to.z - b.from[0]!.z) * e }
-      b.lift[0] = b.propT
+      b.lift[0] = Math.max(0, b.propT)
       if (b.propT >= 1) {
         b.prop = b.propTo
         b.lift[0] = 0
@@ -324,6 +339,13 @@ function lean(b: BeingState, dt: number) {
   // Until foot 0 has let go it cannot tip over to its other end.
   let to = b.want
   if (b.propT >= 1 && b.lie === 0) to = b.prop < 0 && b.want < 0 ? LEAN.tall.tilt : b.prop > 0 && b.want > 0 ? LEAN.rest.tilt : b.want
+  // Before it lets itself far up or down it passes its load over.
+  if (b.lie === 0 && Math.abs(to - b.goal) > 0.3 && (b.pass += dt) < PASS) to = b.goal
+  else {
+    if (Math.abs(to - b.goal) > 0.3) b.going = true
+    b.goal = to
+    b.pass = 0
+  }
   const w = SETTLE / Math.sqrt(b.size)
   b.tiltV += (w * w * (to - b.tilt) - 2 * w * b.tiltV) * dt
   b.tilt += b.tiltV * dt
@@ -337,12 +359,13 @@ export function initPeople(plans: BeingPlan[]): PeopleState {
     time: 0,
     beings: plans.map((p) => {
       const b: BeingState = {
-        id: p.id, x: p.start.x, z: p.start.z, heading: p.heading, size: p.size ?? 1, lamp: p.lamp ?? 1, speed: 0, odo: 0,
+        id: p.id, x: p.start.x, z: p.start.z, heading: p.heading, size: p.size ?? 1, lamp: p.lamp ?? 1, speed: 0, rate: 0, odo: 0,
         act: 'stand', since: 0, mood: 'free', moodSince: 0, task: 0, taskSince: 0, lie: 0,
         feet: [], lift: [0, 0, 0], from: [], look: { x: 0, y: 0, z: 0 }, turnSign: 1,
         gait: 'stand', prepEnd: 0, glow: 1,
         tilt: LEAN.rest.tilt, tiltV: 0, want: LEAN.rest.tilt, base: LEAN.rest.base, wantBase: LEAN.rest.base,
-        prop: propFor(LEAN.rest.tilt), propTo: propFor(LEAN.rest.tilt), propT: 1, riseAt: -1, metAt: -1, blockedSince: -1, detour: null,
+        prop: propFor(LEAN.rest.tilt), propTo: propFor(LEAN.rest.tilt), propT: 1,
+        poise: still(), brace: 0, hurry: false, pass: 0, goal: LEAN.rest.tilt, going: false, riseAt: -1, metAt: -1, blockedSince: -1, detour: null,
       }
       b.feet = b.lift.map((_, k) => home(k, b.x, b.z, b.heading, b.prop, b.size))
       b.from = b.feet.map((f) => ({ ...f }))
@@ -411,6 +434,9 @@ function go(b: BeingState, step: number, h = b.heading) {
 }
 const surge = (b: BeingState) => 1 - BODY.surge * Math.cos((b.odo / SLOT - (BODY.swing / 2) * 3 + 0.5) * Math.PI * 2)
 
+/** Setting its feet after it has passed its load, it takes that much less time over the stride. */
+const pace = (b: BeingState, v: number) => (b.hurry ? BODY.stride / Math.max(BODY.stride / v - PASS, 0.6) : v)
+
 /** Brings the feet into the way of moving `mode` needs. True once they are there and the body may move. */
 function shift(b: BeingState, mode: Gait, dt: number): boolean {
   if (b.gait === 'walk' && mode !== 'walk' && b.speed > 0.03) {
@@ -427,14 +453,16 @@ function shift(b: BeingState, mode: Gait, dt: number): boolean {
     return false
   }
   if (b.gait !== mode) {
+    if (b.gait === 'stand' && (b.brace += dt) < PASS) return false
     b.gait = mode
     b.prepEnd = Math.ceil(b.odo / SLOT - 1e-9) * SLOT + BODY.stride
+    b.hurry = b.brace > 0
     b.speed = 0
   }
   if (b.odo >= b.prepEnd - 1e-9) return true
   // Foot 0 going from under one end to under the other takes its time.
   const over = b.gait === 'stand' && b.lift[0]! > 0 && dist2(b.from[0]!, home(0, b.x, b.z, b.heading, b.prop, b.size)) > 1.3 * b.size
-  const d = Math.min(b.prepEnd - b.odo, BODY.shuffle * (over ? 0.4 : upright(b) ? BODY.nimble : 1) * dt)
+  const d = Math.min(b.prepEnd - b.odo, pace(b, BODY.shuffle * (over ? 0.4 : upright(b) ? BODY.nimble : 1)) * dt)
   advance(b, d, () => {})
   if (Math.abs(b.odo - b.prepEnd) < 1e-9) b.odo = b.prepEnd
   return b.odo >= b.prepEnd
@@ -709,10 +737,42 @@ function face(b: BeingState, h: number, turns: boolean, dt: number, t: number) {
   else turnTo(b, h, dt, t)
 }
 
+/** Which legs bear a being now, and which way its load leans. A leg is relieved before it lifts and until it is down. */
+function load(b: BeingState, t: number): { off: [number, number, number]; idle: number; low: number; swing: number; upright: number } {
+  const off: [number, number, number] = [0, 0, 0], low = b.tilt < 0 ? 1 : -1, upright = Math.max(0, Math.sin(b.tilt)) ** 2
+  const phase = [0, 1, 2].map((k) => frac(b.odo / BODY.stride + BODY.order[k]!))
+  const way = own(b.id) < 0.5 ? 1 : -1
+  let idle = 0, swing = 0
+  if (b.lie > 0) return { off, idle, low, swing, upright }
+  if (b.gait !== 'stand' || b.odo < b.prepEnd - 1e-6) {
+    phase.forEach((p, k) => { off[k] = 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, Math.abs(frac(p - BODY.swing / 2 + 0.5) - 0.5) / 0.25)) })
+    swing = Math.sin((b.odo / BODY.stride) * 3 * Math.PI * 2 - 0.9)
+  } else if (b.brace > 0) {
+    // The one that lifts first is the one nearest the end of its stand.
+    const ends = phase.map((p) => (p < 1e-6 ? 1 : p))
+    off[ends.indexOf(Math.max(...ends))] = 1
+  } else if (b.propT < 1) off[0] = 1 - smooth(0.6, 1, b.propT)
+  else if (b.pass > 0) idle = way
+  else if (b.going) idle = Math.abs(b.tilt - b.goal) > 0.35 ? -0.8 * way : 0
+  // At rest it shifts its weight from one leg to the other now and then, but not while its tip is held to another's.
+  else if (b.metAt < 0) idle = 0.28 * Math.tanh(2.5 * Math.sin((t / (11 + 5 * own(b.id + 7)) + own(b.id)) * Math.PI * 2))
+  return { off, idle, low, swing, upright }
+}
+
 function stepBeing(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boolean, dt: number) {
   const aim: Aim = { glow: 1, tau: 2.5 }
+  const was = { heading: b.heading, tiltV: b.tiltV, speed: b.speed, lift: [...b.lift], brace: b.brace }
   behave(b, plan, input, alarm, dt, aim)
+  if (b.brace === was.brace || b.gait !== 'stand') b.brace = 0
   lean(b, dt)
+  const rate = wrap(b.heading - was.heading) / dt
+  const arrived = b.going && Math.abs(b.tilt - b.goal) < 0.08
+  if (arrived) b.going = false
+  b.poise = settle(b.poise, {
+    ...load(b, input.time), turned: rate - b.rate, leaned: b.tiltV - was.tiltV, sped: b.speed - was.speed, rate,
+    landed: b.lift.filter((l, k) => l === 0 && was.lift[k]! > 0).length, arrived, size: b.size,
+  }, dt)
+  b.rate = rate
   if (b.mood === 'away' && !(input.rise! > 0)) {
     // They all noticed in the same moment, so every lamp goes low in the same moment.
     aim.glow = 0.08
