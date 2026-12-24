@@ -353,11 +353,29 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   return (refl + (1.0 - F) * under + spec) * T + I;
 }
 
+/** Against the light, kilometres off, an edge burns: the last few metres of the structure's dark side, which
+ * the sun just reaches past the turn. It is found where the open sky begins, above the edge or toward the sun. */
+vec3 burn(vec3 dir, float t) {
+  float mu = dot(dir, uSunDir);
+  if (mu < 0.2 || t < 2000.0 || t > 2e4) return vec3(0.0);
+  vec2 px = 1.0 / vec2(textureSize(uDepth, 0));
+  float wide = clamp(5.0 / t / uPx, 1.0, 5.0);
+  vec4 s = uVPDir * vec4(uSunDir, 0.0);
+  float side = sign(s.x / s.w * 0.5 + 0.5 - vUv.x);
+  float open = 0.0;
+  for (int i = 1; i <= 3; i++) {
+    vec2 o = px * wide * float(i) / 3.0;
+    open += 0.33 * (float(isOpen(texture(uDepth, vUv + vec2(0.0, o.y)).r)) + float(isOpen(texture(uDepth, vUv + vec2(side * o.x, 0.0)).r)));
+  }
+  return uSunCol * uSunDraw * min(open, 1.0) * smoothstep(0.2, 0.8, mu) * smoothstep(2000.0, 3500.0, t) * 3.2 * exp(-uB0 * t * 0.5);
+}
+
 void main() {
   float z = texture(uDepth, vUv).r;
   vec3 dir = normalize(worldAt(vUv, 1.0 - uReversed) - uCam);
   float tScene = isOpen(z) ? 1e9 : distance(worldAt(vUv, z), uCam);
   vec3 col = texture(uScene, vUv).rgb;
+  if (tScene < 1e9) col += burn(dir, tScene);
   float tW = (uCam.y > 0.0 && dir.y < 0.0) ? uCam.y / -dir.y : 1e9;
   vec3 W = uCam + dir * min(tW, 5e5);
   vec2 dx = dFdx(W.xz);
@@ -442,7 +460,7 @@ void main() {
   // Exposed for the light: looking into the sunset the whole frame is stopped down, so the sky keeps its colour.
   float met = 0.0;
   for (int i = 0; i < 24; i++) met += min(dot(textureLod(uMeter, vec2(float(i % 6) + 0.5, float(i / 6) + 0.5) / vec2(6.0, 4.0), 0.0).rgb, vec3(0.2126, 0.7152, 0.0722)), 2.0) / 24.0;
-  c = mix(c, b, uBloomMix) * uExposure * pow(min(uBright / max(met, 1e-3), 1.0), 1.4);
+  c = mix(c, b, uBloomMix) * uExposure * pow(min(uBright / max(met, 1e-3), 1.0), 1.5);
   vec2 q = vUv - 0.5;
   c *= 1.0 - uVignette * dot(q, q) * 1.6;
   c = neutral(max(c, 0.0));

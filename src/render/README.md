@@ -1,7 +1,7 @@
 # The renderer
 
 One tone curve, one haze, one sun and one sea for everything in a world. A world gives it an `AirSettings` sheet
-and a `Scenery` (its group, bounds and sea basin). The world builds its own picture with the materials here.
+and a `Scenery` (its group, bounds, sea basin and, if it has one, its wet floor). The world builds its own picture with the materials here.
 World I is `src/worlds/meridian/`. Look at it through `/cyberworlds/proto/meridian/index.html?q=high|medium&lean=10..50&view=harbour`
 on the dev server.
 Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a metre apart flicker 3 km off. H steps through the hours, W through the weathers, and [ and ] lean the ring.
@@ -13,11 +13,10 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
 2. `new Pipeline(renderer, QUALITY.high)`, then `pipeline.setWorld(airFor(sheet, hour, weather), scenery)`, again
    whenever the hour or weather changes. Then call `pipeline.setSize(w, h)` on resize and
    `pipeline.render(camera, time, dt, craft)` every frame.
-3. Use the materials in `matter.ts`: `stoneMaterial` for stone, ceramic and metal (give it `bake` for a lightmap,
-   `wet` for a floor that mirrors), `glassMaterial`, `discMaterial` and `lampPoints`. Meshes on layer `CASTS` throw the sun's shadow.
+3. Use the materials in `matter.ts`: `stoneMaterial` for stone, ceramic and metal (give it `bake` for a lightmap), `glassMaterial`, `discMaterial` and `lampPoints`. Meshes on layer `CASTS` throw the sun's shadow.
    Call `pipeline.reshadow()` whenever they move.
-4. Your own shader: include `AIR` from `optics.ts` and finish with `hazeTo(col, cameraPosition, p)`. In the
-   reflection pass `uReflect` is 1: discard below the water, and haze along the bent path (`airPath`).
+4. Your own shader: include `AIR` from `optics.ts` and finish with `hazeTo(col, cameraPosition, p)`. In a mirror
+   pass `uReflect` is 1: discard below `uPlane`, and haze only from the surface to the water (`airPath`).
 5. Set `uRoof` (sine and cosine of the lean, centre height in the ring's plane, radius) to give the light under a
    roof. It shades the sky for every surface and for the sea.
 
@@ -35,13 +34,17 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
 | Part | Method |
 | --- | --- |
 | Reflection | Planar, half resolution, then smeared up and down into two smaller copies. Chop bends the lookup through twice its slope along the view. Chop too small to see spreads it into a vertical streak, so every lamp throws a long broken line of gold. |
+| Far columns | From kilometres off, whatever stands lit at the waterline against the dark is carried down the water in a long broken column. |
+| Wet floor | `Scenery.floor` gives a level floor a mirror of its own, at its own height and a third taller than the frame, drawn only from near it. `WET_FLOOR` lays the rain on it: clear pools that mirror sharply, a thin film between them that smears. |
 | Chop | One tile of wind waves (`chop.ts`) laid at five sizes, 117 m to under a metre, over a slow swell and patched by gusts. Its mipmaps say how much slope a pixel cannot see, and that becomes roughness. |
 | Wake | Damped wave equation on a grid that follows the craft. |
 | Under water | Refracted scene, light lost along the bent path down to a dark bed or the 1,100 m deep basin, water body colour. |
 | Roof | Each point asks how much sky the leaning lens hides about its normal. Under the glass, only dim green light and the low sun from the stone reach it. |
 | Haze | One exponential layer, integrated in closed form in every shader. It scatters the light from all round once, and the sun's light forward. The stored sky holds the high air. |
 | Traced light | A lightmap holds under the sun and lean it was baked at. A world sets `uBaked` from 1 to 0 as it leaves them, and the live sun and shadow take over. |
+| Harbour | `harbour.ts`: World I's bay with its own colour and two traced lights, for the ring at 50 and at 10 degrees, blended by lean. The roof beams belong to the ring and leave their clamps as it rises. |
 | Shafts | The air the structure shades loses its sun light, marched against the shadow map. |
+| Exposure | A frame brighter than dusk is stopped down for its light, so a sunset keeps its colour and the structure goes dark with a burning edge. It never brightens a frame. |
 | Grade | Bloom pyramid, hue-keeping shoulder, split tone, S-curve, dither. |
 
 `node proto/meridian/shoot.mjs <out> --views harbour,ledge --unplanned 3 --film 15 --profile [--q medium] [--lean 10]`

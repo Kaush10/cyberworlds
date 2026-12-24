@@ -71,6 +71,7 @@ try {
     const fps = Number(values.fps);
     const dir = path.join(out, `film-${tag}`);
     await mkdir(dir, { recursive: true });
+    await page.evaluate(() => window.meridian.film(0));
     for (let f = 0; f < seconds * fps; f++) {
       await step(1 / fps, 1 / fps / 2);
       await page.screenshot({ path: path.join(dir, `${String(f).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 90 });
