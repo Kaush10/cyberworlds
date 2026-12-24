@@ -701,6 +701,8 @@ export interface Scenery {
   floor?: { y: number; reach: Sphere };
   /** Called with true before the sea's mirror is drawn and with false after: a world may leave out what water is too rough to show. */
   mirrors?: (on: boolean) => void;
+  /** The water is so rough that where mirrors take turns its own may rest every second frame. */
+  rough?: boolean;
   /** Water that something standing in it keeps from the wind: middle, half its size, and the share of the chop it loses. */
   calm?: { x: number; z: number; half: readonly [number, number]; share: number };
   /** How far the eye opens where it stands, 1 for the hour's own exposure. */
@@ -782,6 +784,7 @@ export class Pipeline {
   private seaEye: Matrix4 | null = null;
   private floorEye: Matrix4 | null = null;
   private floorLast = false;
+  private seaLast = false;
 
   constructor(
     readonly renderer: WebGLRenderer,
@@ -1179,9 +1182,11 @@ export class Pipeline {
     s.uFloorOn!.value = floor && camera.position.y > floor.y ? 1 - MathUtils.smoothstep(floor.reach.center.distanceTo(camera.position), floor.reach.radius, floor.reach.radius * 1.5) : 0;
     const floorOn = floor && s.uFloorOn!.value > 0;
     const turns = this.quality.turns && floorOn;
-    const drawSea = !turns || this.floorLast || !near(this.seaEye, camera);
+    const rests = turns ? !this.floorLast : this.quality.turns && this.scenery?.rough && this.seaLast;
+    const drawSea = !rests || !near(this.seaEye, camera);
     const drawFloor = floorOn && (!turns || !this.floorLast || !near(this.floorEye, camera));
     this.floorLast = !!drawFloor;
+    this.seaLast = drawSea;
 
     this.timers.begin('reflection');
     if (drawSea) {
