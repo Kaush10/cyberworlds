@@ -1,7 +1,7 @@
 // Drives the traced prototype along its run with held keys and photographs it, headless on the real GPU.
 //
 //   node scripts/traced-shoot.mjs <outdir> [--size 1440x900] [--dpr 1] [--every 2] [--video] [--stats] [--keys]
-//                                 [--only k1,k2] [--tilt 25] [--suffix -25]
+//                                 [--only k1,k2] [--tilt 25] [--suffix=-25]
 //     frames every `--every` seconds of world time along the route; --video saves 30 fps frames for ffmpeg;
 //     --keys photographs the plan's views from fixed eyes instead (--only picks some by name); --stats measures the
 //     start and the end; --tilt leans the ring to that many degrees instead of the plan's.
@@ -42,6 +42,11 @@ const KEYS = [
   ['far-s', [2200, 30, 3300], [0, 500, -300], 56, 2170, 3260, Math.PI * 0.8],
   ['up', [1098, 4, -176], [1098, 600, -179], 90, 1098, -200, Math.PI / 2],
   ['out', [900, 8, -900], [1250, 330, 0], 80, 890, -870, Math.PI * 1.1],
+  // close over the glass, for the rain that lies in it
+  ['over', [300, 195, -166], [500, 205, -250], 60, 2600, -2860, 0],
+  ['crown', [120, 1345, -1375], [-60, 1270, -1425], 60, 2600, -2860, 0],
+  ['saddle', [1800, 25, -470], [1490, 70, -90], 62, 2600, -2860, 0],
+  ['west', [-1000, 20, -560], [-1450, 90, -90], 62, 2600, -2860, 0],
   // the harbour's mass renders, from their own eyes (their horizontal field made vertical for 16:10)
   ['quay', [1295.2, 5.4, -262.2], [903.1, 83.8, -270.0], 55.3, 1430, -262, Math.PI / 2],
   ['water', [1163.6, 2.2, -416.3], [775.6, 87.6, -369.7], 48.8, 1300, -440, Math.PI / 2],

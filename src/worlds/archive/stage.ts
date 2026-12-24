@@ -88,7 +88,7 @@ export class ArchiveStage {
     private readonly light: { sun: DirectionalLight; sky: HemisphereLight },
   ) {
     // One canal and one flood: no basin, and nobody up on the wall can read the mirror in the water.
-    this.scenery = { group, bounds: new Sphere(new Vector3(), 1), basin: [0, 1e9, 0, 26], mirrorBelow: 130 };
+    this.scenery = { group, bounds: new Sphere(new Vector3(0, 400, 0), 7000), basin: [0, 1e9, 0, 26], mirrorBelow: 130 };
   }
 
   static async load(shared: Shared): Promise<ArchiveStage> {

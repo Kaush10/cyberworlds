@@ -1,7 +1,7 @@
-import { CatmullRomCurve3, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
+import { CatmullRomCurve3, MathUtils, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
 import { airFor, QUALITY, WEATHERS } from '../../src/render/hours';
 import { type PassName, Pipeline } from '../../src/render/pipeline';
-import { pose } from '../../src/voyager/pose';
+import { pose, type VoyagerPose } from '../../src/voyager/pose';
 import { MERIDIAN_AIR } from '../../src/worlds/meridian/hours';
 import { MeridianStage } from '../../src/worlds/meridian/stage';
 
@@ -36,16 +36,35 @@ function bay(x: number, v: number, y: number): Vector3 {
   return new Vector3(930 + r * Math.sin(a), y, -(1150 - r * Math.cos(a)));
 }
 
-/** Views to judge against the paintings: an eye, a direction, and the horizontal field of view in degrees. */
-const VIEWS: Record<string, { eye: Vector3; look: Vector3; fov: number }> = {
-  harbour: { eye: bay(1230, 230, 2.2), look: new Vector3(-1, 0.22, 0.12), fov: 72 },
-  ledge: { eye: bay(1312, 40, 5.4), look: new Vector3(-1, 0.2, -0.02), fov: 80 },
-  wide: { eye: bay(1330, 620, 60), look: new Vector3(-0.86, 0.1, 0.5), fov: 70 },
+/** Views to judge against the paintings: an eye, a direction, the horizontal field of view in degrees, and where the
+ * Voyager stands in it, if it does. */
+interface View {
+  eye: Vector3;
+  look: Vector3;
+  fov: number;
+  craft?: Placed;
+}
+interface Placed {
+  at: Vector3;
+  heading: number;
+  pitch?: number;
+  bank?: number;
+  pose: VoyagerPose;
+}
+const WATER = pose({ water: 1 });
+const FLIGHT = pose({ flight: 1 });
+const REST = pose({ rest: 1 }, { slit: { pitch: -0.42, light: 0.6 } });
+const VIEWS: Record<string, View> = {
+  harbour: { eye: bay(1230, 230, 2.2), look: new Vector3(-1, 0.22, 0.12), fov: 72, craft: { at: bay(1230, 230, 1.45).add(new Vector3(-24, 0, 7.5)), heading: 1.15, pose: WATER } },
+  ledge: { eye: bay(1312, 40, 5.4), look: new Vector3(-1, 0.2, -0.02), fov: 80, craft: { at: bay(1300, 38, 3.75), heading: 1.9, pose: REST } },
+  wide: { eye: bay(1330, 620, 60), look: new Vector3(-0.86, 0.1, 0.5), fov: 70, craft: { at: bay(1330, 620, 57.6).add(new Vector3(-17.5, 0, 6.6)), heading: 1.1, bank: -0.3, pose: FLIGHT } },
   arrive: { eye: new Vector3(900, 9, -900), look: new Vector3(-0.35, 0.3, 0.94), fov: 84 },
   'far-ne': { eye: new Vector3(3600, 40, -4200), look: new Vector3(-0.65, 0.1, 0.72), fov: 60 },
   'far-s': { eye: new Vector3(-600, 50, 3800), look: new Vector3(0.2, 0.16, -1), fov: 64 },
+  sunset: { eye: new Vector3(2506, 60, 1649), look: new Vector3(-0.765, 0.125, -0.632), fov: 70 },
   up: { eye: bay(1150, 20, 4), look: new Vector3(-0.15, 1, 0.25), fov: 90 },
-  water: { eye: bay(1000, 120, 1.6), look: new Vector3(-0.9, -0.08, 0.3), fov: 70 },
+  river: { eye: bay(1290, 40, 6), look: new Vector3(-1, 0.55, 0.05), fov: 84 },
+  water: { eye: bay(1000, 120, 1.6), look: new Vector3(-0.9, -0.08, 0.3), fov: 70, craft: { at: bay(984, 113, 1.45), heading: 0.9, pose: WATER } },
 };
 let view = params.get('view');
 
@@ -54,6 +73,55 @@ const route = new CatmullRomCurve3([bay(420, 260, 0), bay(600, 150, 0), bay(800,
 const runLength = route.getLength();
 const craft = { s: 0, speed: 26, heading: 0, bank: 0, pos: new Vector3() };
 const chase = { pos: new Vector3(), look: new Vector3(), started: false };
+
+/** The first rib by the landing, which the film climbs: its place on the arc and the height of its head (bay.py). */
+const RIB = { x: 1248.3, head: 204 };
+const RIB_FACE: [number, number][] = [[0, 0], [0.05, -0.045], [0.12, -0.1], [0.22, -0.145], [0.35, -0.17], [0.48, -0.16], [0.6, -0.115], [0.72, -0.045], [0.84, 0.065], [0.93, 0.165], [1, 0.26]];
+/** A point `off` metres in front of the rib's face, y metres up and `beside` metres east. */
+function onRib(y: number, off: number, beside = 0): Vector3 {
+  const t = y / RIB.head;
+  const i = Math.max(1, RIB_FACE.findIndex(([at]) => at >= t));
+  const [a, b] = [RIB_FACE[i - 1]!, RIB_FACE[i]!];
+  const v = a[1] + ((b[1] - a[1]) * (t - a[0])) / (b[0] - a[0]);
+  return bay(RIB.x + beside, v * RIB.head + 7 * Math.max(0, 1 - t / 0.08) ** 2 + off, y);
+}
+
+/** The film, second by second: low over the water, past the quay, and up the first rib. The eye, what it looks at, and
+ * the Voyager it follows. */
+const FILM: { t: number; eye: Vector3; look: Vector3; craft: Vector3 }[] = [
+  { t: 0, eye: bay(1440, 220, 2), look: bay(1150, 140, 48), craft: bay(1420, 209, 1.45) },
+  { t: 3, eye: bay(1374, 140, 1.9), look: bay(1100, 100, 46), craft: bay(1352, 130, 1.45) },
+  { t: 5.5, eye: bay(1316, 86, 2.8), look: bay(1090, 50, 42), craft: bay(1299, 80, 1.45) },
+  { t: 7.5, eye: bay(1277, 68, 5.5), look: bay(1190, 10, 24), craft: bay(1260, 56, 4) },
+  { t: 9, eye: bay(1259, 31, 11), look: bay(1241, 6, 18), craft: bay(RIB.x, 18, 13) },
+  { t: 11, eye: onRib(38, 10, 6), look: onRib(57, 2, -5), craft: onRib(48, 2) },
+  { t: 13, eye: onRib(97, 10, 11), look: onRib(108, 3, -12), craft: onRib(102, 2) },
+  { t: 15.2, eye: onRib(163, 10, 15), look: onRib(137, 5, -26), craft: onRib(152, 2) },
+];
+/** A smooth path through keys that stand at their own times. */
+function along(key: 'eye' | 'look' | 'craft', t: number): Vector3 {
+  const i = Math.min(Math.max(FILM.findIndex((k) => k.t > t), 1), FILM.length - 1) - 1;
+  const at = (k: number) => FILM[Math.min(Math.max(k, 0), FILM.length - 1)]!;
+  const slope = (k: number) => at(k + 1)[key].clone().sub(at(k - 1)[key]).divideScalar(at(k + 1).t - at(k - 1).t);
+  const [a, b] = [at(i), at(i + 1)];
+  const span = b.t - a.t;
+  const u = Math.min(Math.max((t - a.t) / span, 0), 1);
+  const [m0, m1] = [slope(i).multiplyScalar(span), slope(i + 1).multiplyScalar(span)];
+  return a[key].clone().multiplyScalar(2 * u ** 3 - 3 * u * u + 1).addScaledVector(m0, u ** 3 - 2 * u * u + u).addScaledVector(b[key], 3 * u * u - 2 * u ** 3).addScaledVector(m1, u ** 3 - u * u);
+}
+let film: number | null = null;
+
+/** The Voyager in the film: on the rib it stands on the face, its back to the sea. */
+function filmed(t: number): Placed {
+  const at = along('craft', t);
+  const v = along('craft', t + 0.05).sub(along('craft', t - 0.05));
+  const land = bay(RIB.x, 0, 0).sub(bay(RIB.x, 10, 0)).normalize();
+  const climb = MathUtils.smoothstep(t, 7.6, 10.2);
+  const dir = new Vector3(v.x, 0, v.z).normalize().lerp(land, climb);
+  const flat = dir.normalize().dot(new Vector3(v.x, 0, v.z));
+  const w = 1 - MathUtils.smoothstep(t, 6.2, 7.6);
+  return { at, heading: Math.atan2(-dir.x, -dir.z), pitch: Math.atan2(v.y, flat) * (1 - w), bank: 0.22 * w * Math.sin(t * 0.9), pose: pose({ water: w, flight: 1 - w }) };
+}
 
 function frameView(name: string) {
   const v = VIEWS[name]!;
@@ -121,14 +189,23 @@ addEventListener('keydown', (e) => {
 
 let time = Number(params.get('t') ?? 0);
 let auto = !params.has('script');
-const water = pose({ water: 1 });
 
 function frame(dt: number) {
   time += dt;
   fly(time, dt);
-  const v = { x: craft.pos.x, y: craft.pos.y, z: craft.pos.z, heading: craft.heading, pitch: 0, bank: craft.bank, pose: water };
+  let placed: Placed = (view && VIEWS[view]!.craft) || { at: craft.pos, heading: craft.heading, bank: craft.bank, pose: WATER };
+  if (film !== null) {
+    film += dt;
+    placed = filmed(film);
+    camera.fov = 56;
+    camera.updateProjectionMatrix();
+    camera.position.copy(along('eye', film));
+    camera.lookAt(along('look', film));
+  }
+  const { at, heading } = placed;
+  const v = { x: at.x, y: at.y, z: at.z, heading, pitch: placed.pitch ?? 0, bank: placed.bank ?? 0, pose: placed.pose };
   if (stage.update({ time, lean, voyager: v, ears: [] })) pipeline.reshadow();
-  pipeline.render(camera, time, dt, { x: craft.pos.x, z: craft.pos.z, heading: Math.atan2(-Math.cos(craft.heading), -Math.sin(craft.heading)), onWater: true, halfLength: 2.5 });
+  pipeline.render(camera, time, dt, { x: at.x, z: at.z, heading: Math.atan2(-Math.cos(heading), -Math.sin(heading)), onWater: at.y < 1.6, halfLength: 2.5 });
 }
 
 let last = performance.now();
@@ -158,6 +235,23 @@ window.meridian = {
   view(name: string | null) {
     view = name;
     if (name) frameView(name);
+  },
+  /** Puts the eye anywhere: a place, what it looks at, and the horizontal field of view. */
+  place(eye: [number, number, number], at: [number, number, number], fov: number) {
+    const e = new Vector3(...eye);
+    VIEWS.placed = { eye: e, look: new Vector3(...at).sub(e), fov };
+    view = 'placed';
+    frameView(view);
+  },
+  /** Moves the eye sideways by so many metres. */
+  slide(metres: number) {
+    camera.updateMatrixWorld();
+    camera.position.add(new Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(metres));
+  },
+  /** Starts the film t seconds in; null goes back to the chase camera. */
+  film(t: number | null) {
+    view = null;
+    film = t;
   },
   lean(degrees: number) {
     lean = degrees;

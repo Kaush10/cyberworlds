@@ -98,5 +98,5 @@ describe('a long session', () => {
     // A voice that leaves even one node behind grows the graph by most of a node a second.
     expect(Math.abs(slope(epilogue))).toBeLessThan(0.08);
     expect(ctx.created).toBeGreaterThan(10 * peak);
-  }, 120000);
+  });
 });

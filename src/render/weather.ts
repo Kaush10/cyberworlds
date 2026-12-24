@@ -187,8 +187,8 @@ void main() {
   vAlbedo = iAlbedo;
   vGlow = iGlow;
   // Haze over one puff hardly changes across it: once per corner is enough.
-  float s = length(eye);
-  hazeSeg(cameraPosition, f, s, vT, vI);
+  float s = length(eye) * (uReflect > 0.5 ? c.y / (c.y + cameraPosition.y) : 1.0);
+  hazeSeg(uReflect > 0.5 ? vec3(0.0) : cameraPosition, uReflect > 0.5 ? vec3(f.x, abs(f.y), f.z) : f, s, vT, vI);
   vFade = iPos.w * 0.8;
 }
 `;
