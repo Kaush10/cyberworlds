@@ -192,6 +192,16 @@ export function buildHelios(files: HeliosFiles) {
       [1152, 1034, -235, 16, 26],
       [1158, 1022, -165, 5, 16],
     ]),
+    // Once it is day, the warm air is drawn off the jaws' step, round the north of the east half and up into the slot,
+    // where the sun's light is.
+    wind('warm', [
+      [1690, 1040, -120, 30, 40],
+      [1500, 1080, -600, 44, 70],
+      [1150, 1140, -830, 48, 80],
+      [700, 1220, -770, 48, 80],
+      [300, 1300, -620, 40, 80],
+      [0, 1360, -500, 24, 90],
+    ]),
     // Once the sun is out, its heat lifts all that is over the water where the ball was, and the bowl round it.
     wind('sun', [[0, 30, 0, 16, 1500], [0, 700, 0, 20, 1600], [0, 1400, 0, 16, 1600], [0, 1900, 0, 8, 1400]]),
   ];
@@ -226,6 +236,7 @@ export function buildHelios(files: HeliosFiles) {
   } satisfies WorldPlan;
   return {
     ...plan,
+    info,
     /** Where the Voyager's plates open over the south-west lip, on the line of the pier, carried in to there along it. */
     wings: pier(-1700, 42, 1010),
     anvils,

@@ -287,6 +287,8 @@ function airs(plan: HeliosPlan, state: WorldState<HeliosScene>): void {
   else state.lulled.add('sun');
   if (state.story.act === 'silence') state.lulled.delete('free');
   else state.lulled.add('free');
+  if (state.story.beats.has('chose')) state.lulled.delete('warm');
+  else state.lulled.add('warm');
   // The draught down into the bowl and up its seam is the forge drawing breath: it stops when the forge is cold.
   for (const id of ['draught', 'seam']) {
     if (s.work > 0.3) state.lulled.delete(id);
@@ -361,9 +363,9 @@ function next(plan: HeliosPlan, state: WorldState<HeliosScene>): Next | undefine
 }
 const jawsAt = (plan: HeliosPlan, state: WorldState<HeliosScene>): Vec3 => add(plan.ears.find((e) => e.id === 'jaws')!.at, v3(housing(state.scene.open), 0, 0));
 
-/** Up in the sun's light over the bowl: there, or on the north lip with those who look, the light takes the Voyager. */
+/** Up in the sun's light over the slot between the halves: there, or on the north lip with those who look, the light takes the Voyager. */
 const UP_IN_IT = v3(0, 1350, -500);
-const TAKES = { high: 1200, wide: 2100, near: 130, waits: 4, gone: 12 };
+const TAKES = { high: 1200, slot: 420, wide: 2100, near: 130, waits: 4, gone: 12 };
 /** Toward the sun, as it stands over the north lip. */
 const OUT = norm(v3(0, 0.375, -0.927));
 
@@ -372,7 +374,8 @@ function leaves(plan: HeliosPlan, state: WorldState<HeliosScene>, hands: Hands, 
   const s = state.scene;
   const v = state.voyager;
   if (!s.left) {
-    const there = (v.at.y > TAKES.high && Math.hypot(v.at.x, v.at.z) < TAKES.wide) || dist(v.at, plan.lip) < TAKES.near;
+    const over = v.at.y > TAKES.high && Math.abs(v.at.x) < TAKES.slot && Math.hypot(v.at.x, v.at.z) < TAKES.wide;
+    const there = over || dist(v.at, plan.lip) < TAKES.near;
     if (!state.story.beats.has('chose') || !there) return void (s.stood = 0);
     s.stood += dt;
     const goes = !v.run && s.stood > 1 && (hands.leap || hands.throttle > 0.1);
@@ -387,7 +390,9 @@ function leaves(plan: HeliosPlan, state: WorldState<HeliosScene>, hands: Hands, 
   // Up off the lip over the heads of those who look, and out toward the sun, faster and faster.
   const out = Math.max(0, t - 0.4);
   const gone = 5 * out * out + 12 * out;
-  v.at = add(s.left.from, add(scale(OUT, gone), v3(0, 20 * smooth(t / 3), 0)));
+  // Drawn in over the slot between the halves as it goes, so it leaves by the middle of the light.
+  const over = v3(-s.left.from.x * smooth(t / 10), 20 * smooth(t / 3), 0);
+  v.at = add(s.left.from, add(scale(OUT, gone), over));
   v.vel = scale(OUT, 10 * out + 12);
   v.yaw = Math.atan2(-OUT.x, -OUT.z);
   if (t > TAKES.gone && once(state, 'departed')) state.story = { ...state.story, act: 'departed', since: 0 };
@@ -432,7 +437,11 @@ export function heliosStory(plan: HeliosPlan): Story<HeliosScene> {
       const s = state.scene;
       const shot = s.left ? leaving(state) : watched(state, hands);
       if (shot?.cut) (state.shot = shot), delete s.shots;
-      else if (shot) state.shot = eased(s, shot, dt);
+      else if (shot && s.left) {
+        // Eased about the Voyager, which goes out faster than any easing could follow.
+        const eye = eased(s, { ...shot, position: sub(shot.position, v.at) }, dt);
+        state.shot = { ...eye, position: add(eye.position, v.at) };
+      } else if (shot) state.shot = eased(s, shot, dt);
       else {
         delete state.shot;
         delete s.shots;

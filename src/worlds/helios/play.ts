@@ -19,7 +19,7 @@ export function heliosState(world: HeliosWorld): HeliosState {
   // The housings' legs stand as the jaws have not yet pulled them.
   state.gone.add('legs-out');
   for (let i = 0; i < world.plan.anvils.length; i++) state.angles.set(`ram-${i}`, slid.y(RAM));
-  state.lulled.add('sun').add('free');
+  state.lulled.add('sun').add('free').add('warm');
   return state;
 }
 

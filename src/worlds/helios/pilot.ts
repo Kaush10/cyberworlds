@@ -11,9 +11,9 @@ type Phase = { name: string; run: (p: Pilot) => Hands | 'next' };
 
 const idle = (): Hands => ({ steer: 0, throttle: 0, leap: false, signal: false });
 
-/** Out of the north end of the slot, and the sun's own updraft in the middle. */
+/** Out of the north end of the slot; round the north of the east half once it stands out; up in the sun's light over the slot. */
 const NORTH = v3(0, 975, -760);
-const UPDRAFT = v3(0, 0, -300);
+const WARM = [v3(1500, 0, -600), v3(1150, 0, -830), v3(700, 0, -770), v3(300, 0, -620), v3(0, 0, -500)];
 
 export class Pilot {
   phase = 0;
@@ -56,6 +56,13 @@ export class Pilot {
   flat(to: Vec3): number {
     return Math.hypot(to.x - this.v.at.x, to.z - this.v.at.z);
   }
+  /** Along a way through the air, point by point; the last is circled. */
+  along(way: Vec3[]): Hands {
+    while (this.waypoint < way.length - 1 && this.flat(way[this.waypoint]!) < 120) this.waypoint++;
+    const to = way[this.waypoint]!;
+    return this.flat(to) < 120 ? { ...idle(), steer: 0.3 } : this.steer(to);
+  }
+  private waypoint = 0;
   steer(to: Vec3, throttle = 1): Hands {
     const off = this.off(to);
     return { ...idle(), steer: clamp(-off * 2, -1, 1), throttle };
@@ -87,6 +94,6 @@ const PHASES: Phase[] = [
   { name: 'still on the step', run: (p) => (p.v.mode === 'skim' && p.pace < 1.5 ? 'next' : p.since > 20 ? 'next' : idle()) },
   { name: 'hold the jaws', run: (p) => (p.state.story.act === 'after' ? 'next' : { ...idle(), signal: p.since > 0.3 && p.state.scene.work < 0.6, aim: p.aim(p.ear('jaws')) }) },
   { name: 'the halves part', run: (p) => (p.state.story.beats.has('free') ? 'next' : idle()) },
-  { name: 'up into the light', run: (p) => (p.state.scene.left ? 'next' : p.flat(UPDRAFT) < 300 ? { ...idle(), steer: 0.3 } : p.steer(UPDRAFT)) },
+  { name: 'up into the light', run: (p) => (p.state.scene.left ? 'next' : p.along(WARM)) },
   { name: 'out along the light', run: (p) => (p.state.story.act === 'departed' ? 'next' : idle()) },
 ];
