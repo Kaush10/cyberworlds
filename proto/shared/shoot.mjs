@@ -5,7 +5,7 @@
 //                               [--query "hour=sun"] [--jpg]
 //
 // <world> is a folder under proto/ whose page is made with proto/shared/viewer.ts. Named views are framed exactly; --at
-// puts the eye anywhere; unplanned frames are taken every --every seconds of the Voyager's run, wherever it is.
+// puts the eye anywhere; unplanned frames are taken every --every seconds of the Voyager's run, wherever it is. --film follows the run, or holds the last view named.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir } from 'node:fs/promises';
@@ -63,7 +63,8 @@ try {
     await step(0.1);
     await shoot(`at-${i + 1}`);
   }
-  if (Number(values.unplanned) || Number(values.film)) await page.evaluate(() => window.viewer.view(null));
+  // A film follows the Voyager, or holds the last view named.
+  if (Number(values.unplanned) || (Number(values.film) && !values.views)) await page.evaluate(() => window.viewer.view(null));
   for (let i = 1; i <= Number(values.unplanned); i++) {
     await step(Number(values.every));
     await shoot(`run-${String(i).padStart(2, '0')}`);

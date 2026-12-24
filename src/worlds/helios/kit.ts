@@ -93,6 +93,9 @@ export type Fields = Readonly<Record<string, number>>;
 /** A copy of a part: its place, scale along its own axes, turn, and a number of its own. */
 export const PLACED: Fields = { iAt: 3, iSize: 3, iQuat: 4, iOwn: 1 };
 
+/** The order to draw a thing in, by how many metres off it is: before all that has none, the nearest first. */
+export const nearness = (metres: number) => Math.min(-1, Math.max(0, metres) - 1e4);
+
 /** One geometry drawn many times, its copies written afresh whenever they change: `clear`, `add` each, `send`. */
 export class Copies {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
@@ -118,6 +121,17 @@ export class Copies {
     if (shade) this.mesh.customDepthMaterial = shade;
   }
 
+  /** Leaves these out of the water's mirror. */
+  straightOnly() {
+    const g = this.mesh.geometry;
+    this.mesh.onBeforeRender = () => {
+      g.instanceCount = this.mesh.material.uniforms.uReflect!.value > 0 ? 0 : this.count;
+    };
+    this.mesh.onAfterRender = () => {
+      g.instanceCount = this.count;
+    };
+  }
+
   clear() {
     this.count = 0;
   }
@@ -139,6 +153,8 @@ export class Copies {
 /** What the eye takes in, straight and by way of the water. */
 export class Gaze {
   readonly eye = new Vector3();
+  /** What a long lens makes of a distance: 1 for the wide one most of the world is seen through, less for a longer. */
+  private lens = 1;
   private readonly straight = new Frustum();
   private readonly mirrored = new Frustum();
   private readonly ball = new Sphere();
@@ -148,10 +164,16 @@ export class Gaze {
   look(camera: Camera) {
     camera.updateMatrixWorld();
     camera.getWorldPosition(this.eye);
+    this.lens = Math.min(1, 1.9 / camera.projectionMatrix.elements[5]!);
     this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.straight.setFromProjectionMatrix(this.m, camera.coordinateSystem, camera.reversedDepth);
     this.m.multiply(Gaze.FLIP);
     this.mirrored.setFromProjectionMatrix(this.m, camera.coordinateSystem, camera.reversedDepth);
+  }
+
+  /** How far off a place looks, metres: what decides how finely a thing there is drawn. */
+  far(x: number, y: number, z: number): number {
+    return Math.hypot(x - this.eye.x, y - this.eye.y, z - this.eye.z) * this.lens;
   }
 
   sees(x: number, y: number, z: number, r: number): boolean {

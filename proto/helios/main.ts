@@ -5,6 +5,7 @@ import { FORGE_LIGHT, HELIOS_AIR } from '../../src/worlds/helios/hours';
 import { BEAT } from '../../src/worlds/helios/matter';
 import { HeliosStage, type StageState } from '../../src/worlds/helios/stage';
 import { type View, Viewer } from '../shared/viewer';
+import { type Leg, Run } from './run';
 
 /**
  * World VI in the game's renderer: ?q=high|medium&view=seam&hour=eclipse|first-light|sun|daylight. Without a view the
@@ -82,6 +83,35 @@ const PERCHES: Record<string, Perch> = {
   daylight: perch(lip(351, 9.5, 3013, 6.6), 'awe', -351 * deg + Math.PI - 0.1, 0.1, 0.1),
 };
 
+/** Down the pier one hammer to a beat, each ram up as it is passed; under the ball and up into the seam; over and under the bridges where the shift crosses; round by the rim. */
+const STRIDE = hammers.step / BEAT;
+const LEGS: readonly Leg[] = [
+  [pier(-0.6 * hammers.step, 38, 9.5), STRIDE],
+  [pier(300, 38, 9.5), STRIDE],
+  [pier(600, 38, 9.5), STRIDE],
+  [pier(745, 38, 10), STRIDE],
+  [new Vector3(-250, 66, 260), 150],
+  [new Vector3(-60, 118, 60), 160],
+  [new Vector3(0, 250, -75), 180],
+  [new Vector3(0, 560, -45), 190],
+  [new Vector3(0, 880, -40), 150],
+  [new Vector3(0, 1005, -130), 95],
+  [new Vector3(0, 1017, -220), 50],
+  [new Vector3(0, 1017.5, -292), 30],
+  [new Vector3(0, 1015.5, -430), 45],
+  [new Vector3(0, 1030, -700), 110],
+  [new Vector3(500, 1330, -1250), 190],
+  [new Vector3(1600, 1420, -500), 220],
+  [polar(2700, 120, 1150), 220],
+  [polar(2915, 155, 946), 120],
+  [polar(2912, 180, 940), 90],
+  [polar(2890, 200, 935), 110],
+  [polar(2250, 221, 580), 170],
+  [pier(-420, 60, 60), 120],
+  [pier(-170, 34, 12), 60],
+];
+const run = new Run(LEGS);
+
 let hour = viewer.param('hour') ?? HELIOS_AIR.hour;
 function setHour(name: string) {
   hour = name;
@@ -93,6 +123,7 @@ setHour(hour);
 
 viewer.show({
   views: VIEWS,
+  chase: (camera, time) => run.chase(camera, time),
   entered(view) {
     const own = view in HOURS ? view : HELIOS_AIR.hour;
     if (own !== hour) setHour(own);
@@ -102,7 +133,7 @@ viewer.show({
     if (k === 'h') setHour(names[(names.indexOf(hour) + 1) % names.length]!);
   },
   update(time, _dt, view) {
-    const voyager = PERCHES[view ?? 'seam'] ?? GREAT;
+    const voyager = view === null ? { ...run.at(time), pose: FORMS.speed } : (PERCHES[view] ?? GREAT);
     const work = hour === 'eclipse' ? 1 : 0;
     // When the hammers stop, everything stops where it was: half way over.
     if (stage.update({ time, open: HOURS[hour]!, work, beat: work ? time / BEAT : 400.62, camera: viewer.camera, voyager })) pipeline.reshadow();

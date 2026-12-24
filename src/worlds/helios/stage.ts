@@ -8,7 +8,7 @@ import type { VoyagerPose } from '../../voyager/pose';
 import { City } from './city';
 import { lamps, ringOfLight, steam, sunItself } from './glow';
 import { FORGE_LIGHT, type ForgeLight } from './hours';
-import { Copies, Gaze, Kit, PLACED } from './kit';
+import { Copies, Gaze, Kit, nearness, PLACED } from './kit';
 import { type Forge, forgeMaterial, forgeShadow, matter, NEAR_LAMPS } from './matter';
 import { Crowd, PEOPLE_FILES } from './people';
 import { boxInstances, type SetName, Shape } from './shape';
@@ -250,8 +250,19 @@ export class HeliosStage {
     this.city.cull(this.gaze);
     const after = this.light.sun > 0;
     this.crowd.update(beat, after, this.gaze, (set) => (set === 'lip' ? after : set === 'beat' ? state.open < 60 : true));
+    this.sort();
     for (const n of this.near) n.object.visible = !n.object.userData.gone && this.gaze.eye.distanceTo(n.at) < n.reach;
     return moved;
+  }
+
+  /** Draws what is near before what it hides. All of the world's meshes stand at its middle, so three cannot tell. */
+  private sort() {
+    for (const all of this.moving.values()) for (const o of all) {
+      const ball = (o as Mesh).geometry.boundingSphere;
+      if (!ball || o.renderOrder > 0) continue;
+      const d = Math.hypot(ball.center.x + o.position.x - this.gaze.eye.x, ball.center.y - this.gaze.eye.y, ball.center.z - this.gaze.eye.z) - ball.radius;
+      o.renderOrder = nearness(d);
+    }
   }
 
   /** The world as this eye finds it: which way the ring's light comes, how dark the air, how wide the pupil. */
@@ -336,7 +347,7 @@ export class HeliosStage {
     this.sun.position.copy(p).addScaledVector(day || within ? (f.uSunWay!.value as Vector3) : to.clone().normalize(), 100);
     this.sun.target.position.copy(p);
     const roofed = Math.hypot(p.x, p.z) > 2131 && Math.hypot(p.x, p.z) < 2152 && p.y > 371 && p.y < 400;
-    const k = roofed ? 0.22 : (0.45 * f.uRakeK!.value) / Math.max(to.lengthSq(), 4e5) + 0.12;
+    const k = roofed ? 0.22 : Math.min(0.5, (0.45 * f.uRakeK!.value) / Math.max(to.lengthSq(), 4e5) + 0.12);
     if (day) this.sun.color.setRGB(...this.air!.sun.color);
     else if (within) this.sun.color.setRGB(1, 0.97, 0.92);
     else this.sun.color.setRGB(0.93 * k, 0.96 * k, k);
@@ -347,7 +358,7 @@ export class HeliosStage {
       const e = at.w > 0 ? c.g / (Math.hypot(at.x - p.x, at.y - p.y, at.z - p.z) ** 2 + 6) : 0;
       if (day || within || e <= best) continue;
       best = e;
-      this.sun.color.copy(c).multiplyScalar(Math.min(1, 1.1 / e) * (e / c.g));
+      this.sun.color.copy(c).multiplyScalar(Math.min(1, 0.3 / e) * (e / c.g));
       this.sun.position.set(at.x, at.y, at.z);
     }
     this.sun.intensity = day ? 2.2 : within ? (lit ? 6 : 1.5) : Math.PI;

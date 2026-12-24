@@ -102,7 +102,7 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
     // Between the lips the white is all there is: a whole wall of it, on the sun's side.
     float in_ = 1.0 - smoothstep(20.0, 110.0, abs(p.x - uBall.x));
     float face = dot(n, uSunWay);
-    o.e += vec3(1.0, 0.98, 0.95) * in_ * 1.6 * max(0.0, face * 0.75 + 0.25) * step(0.0, face + 0.3333);
+    o.e += vec3(1.0, 0.98, 0.95) * in_ * (1.6 * max(0.0, face * 0.75 + 0.25) + 0.45);
     float graze = max(dot(reflect(-v, n), uSunWay), 0.0);
     o.s += vec3(1.0, 0.98, 0.95) * in_ * 2.6 * smoothstep(0.5, 1.0, graze);
   } else if (uSeamK > 0.0) {
@@ -117,6 +117,7 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
     if (uLampAt[i].w <= 0.0) continue;
     vec3 l = uLampAt[i].xyz - p;
     float l2 = dot(l, l);
+    if (uLampCol[i].r < 0.0015 * l2) continue;
     addLight(o, n, v, a2, l * inversesqrt(l2), uLampCol[i] / max(l2, 0.4));
   }
   if (uSunCol.g > 0.0) {
@@ -224,10 +225,11 @@ void main() {
   vec3 l = position;
 #ifdef BOX
   vec3 size = iSize;
-  // What is thinner than a pixel is drawn a pixel wide: lights keep their energy by dimming.
+  // What is thinner than a pixel is drawn a pixel wide. Lights are drawn two, and dimmer, or they would jump from sample
+  // to sample as the eye moves.
   vec3 mid = (modelMatrix * vec4(iAt, 1.0)).xyz;
   if (uReflect > 0.5) mid.y = -mid.y;
-  float px = 0.9 * distance(mid, cameraPosition) / uPxPerRad;
+  float px = (vMat >= ${matter('lamp')} ? 2.2 : 0.9) * distance(mid, cameraPosition) / uPxPerRad;
   size = max(size, vec3(px));
   vThin = sqrt(min(1.0, (iSize.x * iSize.y * iSize.z) / (size.x * size.y * size.z)));
   // The box's own axes are along, across, up; the unit box here is x, y, z, turned as its maker turned it.

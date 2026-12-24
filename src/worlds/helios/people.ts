@@ -1,13 +1,13 @@
 import { CircleGeometry, CustomBlending, DstColorFactor, type Group, type InstancedBufferGeometry, Mesh, Quaternion, ShaderMaterial, Vector3, ZeroFactor, BoxGeometry, BufferAttribute } from 'three';
 import type { Shared } from '../../render/matter';
-import { Copies, type Fields, type Gaze, type Kit, PLACED } from './kit';
+import { Copies, type Fields, type Gaze, type Kit, nearness, PLACED } from './kit';
 import { type Forge, forgeMaterial, matter, thrownShadow } from './matter';
 import type { FileOfPeople, SetName, WorldInfo } from './shape';
 
 export const POSES = ['turn', 'stand', 'cup', 'strike', 'haul', 'bow', 'sit', 'lean', 'open'] as const;
 type PoseName = (typeof POSES)[number];
 /** Each body in three finenesses, and how far off each gives way to the next, metres. */
-const DETAIL = [['', 42], ['_far', 240], ['_dot', 2600]] as const;
+const DETAIL = [['', 34], ['_far', 240], ['_dot', 2600]] as const;
 export const PEOPLE_FILES = POSES.flatMap((p) => DETAIL.map(([d]) => `person_${p}${d}`));
 
 /** A body: where, its turn, its size, how far it has rolled, whether it wears its tile, its own number, and the hot load near it. */
@@ -58,6 +58,7 @@ export class Crowd {
       const room = p === 'turn' ? walkers : info.people.filter((o) => o.pose === p || (p === 'open' && o.pose === 'mark')).length + 1;
       const each = DETAIL.map(([d]) => new Copies(kit.part(`person_${p}${d}`), material, room, BODY));
       this.bodies.set(p, each);
+      each.forEach((c, i) => (c.mesh.renderOrder = nearness(i ? DETAIL[i - 1]![1] : 5)));
       group.add(...each.map((c) => c.mesh));
       for (const c of each.slice(0, 2)) {
         const laid = new Mesh(c.mesh.geometry, thrown);
@@ -147,7 +148,7 @@ export class Crowd {
   }
 
   private put(pose: PoseName, gaze: Gaze, x: number, y: number, z: number, core: number, q: Quaternion, k: number, turn: number, tile: number, own: number, warm: readonly number[] = NONE) {
-    const d = Math.hypot(x - gaze.eye.x, y - gaze.eye.y, z - gaze.eye.z);
+    const d = gaze.far(x, y, z);
     const i = DETAIL.findIndex(([, reach]) => d < reach);
     if (i < 0 || !gaze.sees(x, y + 2, z, 4)) return;
     this.bodies.get(pose)![i]!.add(x, y + core, z, q.x, q.y, q.z, q.w, k, turn, tile, own, warm[0]!, warm[1]!, warm[2]!, warm[3]!, y);
