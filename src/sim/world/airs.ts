@@ -28,7 +28,7 @@ export interface Swell {
 }
 
 const windPaths = new WeakMap<Wind, Path>();
-const windPath = (w: Wind): Path => {
+export const windPath = (w: Wind): Path => {
   let p = windPaths.get(w);
   if (!p) windPaths.set(w, (p = pathOf(w.points.map((q) => q.at))));
   return p;
