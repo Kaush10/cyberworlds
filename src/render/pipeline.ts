@@ -314,7 +314,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
     float den = ndh * ndh * (a2 - 1.0) + 1.0;
     float D = a2 / (PI * den * den);
     float Fh = 0.02 + 0.98 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
-    spec = min(uSunCol * D * Fh / (4.0 * ndv), uSunCol * uSunDisc * 0.4) * vis * smoothstep(-0.02, 0.03, L.y);
+    spec = min(uSunCol * D * Fh / (4.0 * ndv), uSunCol * uSunDisc * 0.4) * vis * smoothstep(-0.02, 0.03, L.y) * (1.0 - uShelter.a);
   }
 
   // What lies under: refracted a little, losing light along the bent path down through the water to the bed.
