@@ -1,0 +1,202 @@
+import { PerspectiveCamera, Quaternion, Vector3, WebGLRenderer } from 'three';
+import { airFor, QUALITY } from '../../src/render/hours';
+import { type PassName, Pipeline } from '../../src/render/pipeline';
+import { pose, type VoyagerPose } from '../../src/voyager/pose';
+import type { Lot } from '../../src/worlds/zenith/city';
+import { LEVEL } from '../../src/worlds/zenith/floor';
+import { ZENITH_AIR } from '../../src/worlds/zenith/hours';
+import { ZenithStage } from '../../src/worlds/zenith/stage';
+
+/**
+ * World III in the game's renderer: ?q=high|medium&view=name. Drag to look, W A S D to move, Q and E down and up, Shift
+ * faster; the number keys take the named views. `window.zenith` lets a script step the clock, place the eye and read
+ * GPU time per pass. Places are the design's own: x east, y north, z up from the cloud.
+ */
+const params = new URLSearchParams(location.search);
+const medium = params.get('q') === 'medium';
+// Nothing here throws a live shadow, so the passes that march it are kept at next to nothing.
+const quality = { ...QUALITY[medium ? 'medium' : 'high'], shaftSteps: 0, volume: 0.02, shadowMap: 16 };
+const canvas = document.querySelector('canvas')!;
+const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.autoClear = false;
+const pipeline = new Pipeline(renderer, quality);
+const stage = await ZenithStage.load(renderer, pipeline.shared, medium ? { share: 0.5, steps: 40 } : { share: 0.5, steps: 72 });
+const camera = new PerspectiveCamera(52, innerWidth / innerHeight, 0.15, 160000);
+
+type Point = readonly [number, number, number];
+interface View {
+  eye: Point;
+  look: Point;
+  /** Across the frame, degrees. */
+  fov: number;
+}
+const VIEWS: Record<string, View> = {
+  arrive: { eye: [1500, -17000, 5900], look: [500, 0, 4150], fov: 45 },
+  great: { eye: [-2300, -2700, 4000], look: [200, 300, 3600], fov: 70 },
+  missing: { eye: [-257.89, 628.59, 4033.48], look: [222.73, 2046.87, 4137.58], fov: 70 },
+  cost: { eye: [-990, -4297.55, 4137.6], look: [-963.62, -4201.09, 4121.1], fov: 78 },
+  waiting: { eye: [1592.83, -1103.29, 3919.17], look: [1371.51, -1438.36, 3881.27], fov: 74 },
+  run: { eye: [-1880, -985, 3962], look: [-1792.26, -936.18, 3963.5], fov: 82 },
+  after: { eye: [-3400, -10800, 5700], look: [200, 0, 1750], fov: 62 },
+  skim: { eye: [-1500, -9000, 1050], look: [600, 0, 1500], fov: 75 },
+  sunward: { eye: [-2500, -5200, 1500], look: [900, 1200, 1100], fov: 75 },
+};
+
+let after = Number(params.get('after') ?? 0);
+let lot: Lot = 'gone';
+const DUSK = airFor(ZENITH_AIR, 'dusk', null);
+pipeline.setWorld(airFor(ZENITH_AIR, 'sunset', null), stage.scenery);
+
+let across = 60;
+const free = { pos: new Vector3(), yaw: 0, pitch: 0 };
+const engine = ([x, y, z]: Point) => new Vector3(x, z + LEVEL, -y);
+function look() {
+  camera.position.copy(free.pos);
+  camera.rotation.set(free.pitch, free.yaw, 0, 'YXZ');
+  camera.fov = (2 * Math.atan(Math.tan((across * Math.PI) / 360) / camera.aspect) * 180) / Math.PI;
+  camera.updateProjectionMatrix();
+}
+function frameView({ eye, look: to, fov }: View) {
+  free.pos.copy(engine(eye));
+  const d = engine(to).sub(free.pos).normalize();
+  free.yaw = Math.atan2(-d.x, -d.z);
+  free.pitch = Math.asin(d.y);
+  across = fov;
+  look();
+}
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  pipeline.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
+  camera.aspect = innerWidth / innerHeight;
+  look();
+}
+frameView(VIEWS[params.get('view') ?? 'great'] ?? VIEWS.great!);
+resize();
+addEventListener('resize', resize);
+
+const held = new Set<string>();
+addEventListener('keydown', (e) => {
+  held.add(e.code);
+  const view = Object.values(VIEWS)[Number(e.key) - 1];
+  if (view) frameView(view);
+});
+addEventListener('keyup', (e) => held.delete(e.code));
+addEventListener('blur', () => held.clear());
+canvas.addEventListener('pointerdown', (e) => canvas.setPointerCapture(e.pointerId));
+canvas.addEventListener('pointermove', (e) => {
+  if (!e.buttons) return;
+  free.yaw += e.movementX * 0.0025;
+  free.pitch = Math.max(-1.55, Math.min(1.55, free.pitch + e.movementY * 0.0025));
+});
+function walk(dt: number) {
+  const on = (code: string) => (held.has(code) ? 1 : 0);
+  const step = new Vector3(on('KeyD') - on('KeyA'), 0, on('KeyS') - on('KeyW')).applyQuaternion(camera.getWorldQuaternion(new Quaternion()));
+  step.y += on('KeyE') - on('KeyQ');
+  free.pos.addScaledVector(step, dt * (on('ShiftLeft') ? 900 : 90));
+  look();
+}
+
+let time = Number(params.get('t') ?? 20);
+let auto = !params.has('script');
+const flight = pose({ flight: 1 });
+interface Craft {
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  pitch: number;
+  bank: number;
+  pose: VoyagerPose;
+}
+const HIDDEN: Craft = { x: 0, y: -50, z: 0, heading: 0, pitch: 0, bank: 0, pose: flight };
+/** Where the design put the Voyager: ahead of the eye, to the right, below, and how it lies. */
+const AHEAD: Record<string, readonly [ahead: number, right: number, down: number, bank: number]> = { arrive: [95, 13, 17, -0.16] };
+function craftIn(name: string): Craft {
+  const a = AHEAD[name], v = VIEWS[name];
+  if (!a || !v) return HIDDEN;
+  const eye = engine(v.eye), f = engine(v.look).sub(eye).normalize();
+  const r = new Vector3().crossVectors(f, new Vector3(0, 1, 0)).normalize(), u = new Vector3().crossVectors(r, f);
+  const p = eye.addScaledVector(f, a[0]).addScaledVector(r, a[1]).addScaledVector(u, -a[2]);
+  return { x: p.x, y: p.y, z: p.z, heading: Math.atan2(-f.x, -f.z), pitch: 0, bank: a[3], pose: flight };
+}
+let craft = HIDDEN;
+
+function frame(dt: number) {
+  time += dt;
+  if (auto) walk(dt);
+  stage.update({ time, after, lot, voyager: craft }, camera.position);
+  pipeline.turn(DUSK.sky, stage.dusk, 1);
+  pipeline.render(camera, time, dt, { x: craft.x, z: craft.z, heading: craft.heading, onWater: false, halfLength: 2.5 });
+}
+
+let last = performance.now();
+function loop(now: number) {
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  if (auto) frame(dt);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]! : 0);
+
+const api = {
+  get ready() {
+    return pipeline.ready;
+  },
+  views: Object.keys(VIEWS),
+  view(name: string) {
+    craft = craftIn(name);
+    lot = name === 'cost' ? 8.33 : 'gone';
+    after = name === 'after' ? 1 : 0;
+    frameView(VIEWS[name]!);
+  },
+  /** Puts the eye at a place, looking at another. */
+  eye: (eye: Point, to: Point, fov = 70) => frameView({ eye, look: to, fov }),
+  after(x: number) {
+    after = x;
+  },
+  lot(x: Lot) {
+    lot = x;
+  },
+  /** Advances the world clock by `seconds` in steps of `dt`, rendering each step. */
+  step(seconds: number, dt = 1 / 60) {
+    for (let t = 0; t < seconds - 1e-6; t += dt) frame(dt);
+  },
+  /** Renders `frames` frames back to back and returns the median GPU time of each pass in ms. */
+  async profile(frames = 60) {
+    pipeline.timers.enabled = true;
+    pipeline.timers.reset();
+    for (let i = 0; i < frames; i++) {
+      frame(1 / 60);
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => requestAnimationFrame(r));
+      pipeline.timers.poll();
+    }
+    pipeline.timers.enabled = false;
+    const ms: Partial<Record<PassName | 'total', number>> = {};
+    let total = 0;
+    for (const [k, v] of Object.entries(pipeline.timers.samples)) {
+      const m = median(v);
+      ms[k as PassName] = +m.toFixed(2);
+      total += m;
+    }
+    ms.total = +total.toFixed(2);
+    renderer.info.autoReset = false;
+    renderer.info.reset();
+    frame(1 / 60);
+    renderer.info.autoReset = true;
+    return { available: pipeline.timers.available, ms, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+  },
+};
+
+declare global {
+  interface Window {
+    zenith: typeof api;
+  }
+}
+window.zenith = api;

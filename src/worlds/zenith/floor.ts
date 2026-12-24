@@ -1,0 +1,440 @@
+import {
+  ClampToEdgeWrapping,
+  GLSL3,
+  HalfFloatType,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  Matrix4,
+  Mesh,
+  MirroredRepeatWrapping,
+  NoColorSpace,
+  OrthographicCamera,
+  type PerspectiveCamera,
+  PlaneGeometry,
+  RawShaderMaterial,
+  RedFormat,
+  RepeatWrapping,
+  RGBAFormat,
+  RGFormat,
+  Scene,
+  type Texture,
+  TextureLoader,
+  UnsignedByteType,
+  Vector2,
+  Vector3,
+  Vector4,
+  WebGL3DRenderTarget,
+  type WebGLRenderer,
+  WebGLRenderTarget,
+} from 'three';
+import type { Shared } from '../../render/matter';
+import { AIR } from '../../render/optics';
+import { HAZE } from './air';
+
+/** Height of the design's own zero, the tops of the cloud, over the engine's, the black marsh. */
+export const LEVEL = 2600;
+/** The square of cloud that is stored, metres a side, and the engine z of its middle. Past its edges it is mirrored. */
+const SPAN = 49152;
+const MIDDLE_Z = 4000;
+/** Heights the stored picture runs between, metres over LEVEL. */
+const LOW = -700;
+const HIGH = 1600;
+
+const base = import.meta.env.BASE_URL;
+const FULL = /* glsl */ `
+in vec3 position;
+out vec2 vUv;
+void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+const HEAD = /* glsl */ `
+precision highp float;
+precision highp sampler3D;
+in vec2 vUv;
+`;
+
+/** Stored in bytes, the heights come in steps of nine metres: a soft blur runs them together again. */
+const SMOOTH = /* glsl */ `
+${HEAD}
+uniform sampler2D uFrom;
+out vec4 color;
+void main() {
+  vec2 e = 1.0 / vec2(textureSize(uFrom, 0));
+  float s = 0.0, w = 0.0;
+  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
+    float k = exp(-0.7 * float(x * x + y * y));
+    s += texture(uFrom, vUv + vec2(x, y) * e).r * k; w += k;
+  }
+  color = vec4(mix(${LOW.toFixed(1)}, ${HIGH.toFixed(1)}, s / w));
+}
+`;
+
+/** Heaps in a cube that repeats: r rounded heaps of four sizes, g soft noise. */
+const BILLOW = /* glsl */ `
+${HEAD}
+uniform float uZ;
+out vec4 color;
+vec3 h3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+float cells(vec3 x, float n) {
+  x *= n; vec3 i = floor(x), f = x - i; float d = 1.0;
+  for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++) {
+    vec3 g = vec3(a, b, c); vec3 r = g + h3(mod(i + g, n) + n) - f; d = min(d, dot(r, r));
+  }
+  return 1.0 - sqrt(d);
+}
+float soft(vec3 x, float n) {
+  x *= n; vec3 i = floor(x), f = x - i; f = f * f * (3.0 - 2.0 * f); float s = 0.0;
+  for (int k = 0; k < 8; k++) { vec3 g = vec3(k & 1, (k >> 1) & 1, (k >> 2) & 1); vec3 w = mix(1.0 - f, f, g); s += w.x * w.y * w.z * h3(mod(i + g, n) + n * 3.0).x; }
+  return s;
+}
+void main() {
+  vec3 p = vec3(vUv, uZ);
+  float heap = cells(p, 4.0) * 0.52 + cells(p, 8.0) * 0.27 + cells(p, 16.0) * 0.14 + cells(p, 32.0) * 0.07;
+  float mist = soft(p, 4.0) * 0.5 + soft(p, 8.0) * 0.27 + soft(p, 16.0) * 0.15 + soft(p, 32.0) * 0.08;
+  color = vec4(clamp(heap * 1.5 - 0.25, 0.0, 1.0), mist, 0.0, 1.0);
+}
+`;
+
+/** What the floor is made of, for whoever needs to know: how high it stands, how thick it is, what light lies on it. */
+export const CLOUD = /* glsl */ `
+uniform sampler2D uTops;
+uniform sampler2D uCloudDay;
+uniform sampler2D uCloudDusk;
+uniform sampler3D uBillow;
+uniform vec4 uHole;        // the hole the ending opens: x and z of its middle, its radius, how far it has come, 0 to 1
+uniform vec4 uSplash;      // where a town goes in: x, z, seconds since it touched, how much of it
+uniform float uDusk;
+const float EDGE = 55.0;
+const float THICK = 0.022;
+vec2 cloudUv(vec2 xz) { return vec2(xz.x, xz.y - ${MIDDLE_Z.toFixed(1)}) / ${SPAN.toFixed(1)} + 0.5; }
+/** Metres the cloud's top stands over the marsh. */
+float topAt(vec2 xz, float lod) {
+  float h = textureLod(uTops, cloudUv(xz), lod).r + ${LEVEL.toFixed(1)};
+  if (uSplash.w > 0.0) {
+    // The cloud is pushed down and out, heaps up in a ring that runs away from the place, and closes over it.
+    float d = distance(xz, uSplash.xy), t = max(uSplash.z, 0.0);
+    float pit = exp(-d * d / (2.0 * 330.0 * 330.0)) * smoothstep(0.0, 9.0, t) * (1.0 - smoothstep(18.0, 60.0, t));
+    float r = d - 260.0 - 46.0 * t;
+    h += uSplash.w * (-900.0 * pit + 420.0 * exp(-r * r / (2.0 * 210.0 * 210.0)) * smoothstep(0.0, 6.0, t) * exp(-t / 26.0) + 520.0 * exp(-d * d / (2.0 * 260.0 * 260.0)) * smoothstep(26.0, 44.0, t) * exp(-max(t - 44.0, 0.0) / 40.0));
+  }
+  return h;
+}
+/** How much of the cloud is left by the hole: 1 all of it, 0 none. */
+float leftBy(vec3 p) {
+  if (uHole.w <= 0.0) return 1.0;
+  float r = distance(p.xz, uHole.xy) + (textureLod(uBillow, vec3(p.xz / 7800.0, 0.3), 0.0).g - 0.5) * 6800.0 * min(uHole.w * 2.0, 1.0);
+  return smoothstep(0.0, 1500.0, r - uHole.z * uHole.w);
+}
+`;
+
+const MARCH = /* glsl */ `
+${HEAD}
+${AIR}
+${HAZE}
+${CLOUD}
+uniform vec3 cameraPosition;
+uniform mat4 uInvVP;
+uniform float uPx;
+uniform float uDrift;
+layout(location = 0) out vec4 color;   // light, and how much of what lies behind is hidden
+layout(location = 1) out vec4 reach;   // from what distance, to what distance the floor hides it; how far off the thin air before it is, and its share
+// The heart of the city lets its vapour go here, and it widens as it falls to the floor.
+const float POUR = ${(LEVEL + 2680).toFixed(1)};
+const float CEILING = ${(LEVEL + HIGH + 260).toFixed(1)};
+
+/** Thickness of the cloud at p, per metre. depth is how far p lies under the top, metres; cave how deep in a fold. */
+float thick(vec3 p, float t, float lod, out float depth, out float cave) {
+  float h = max(topAt(p.xz, lod), ${(LEVEL - 430).toFixed(1)});
+  cave = 0.0;
+  depth = h - p.y;
+  if (depth < -170.0) return 0.0;
+  float a = 1.0 - smoothstep(9000.0, 26000.0, t);
+  if (a > 0.0) {
+    vec3 q = p + vec3(uDrift, uDrift * 0.35, uDrift * 0.4);
+    float l = max(log2(max(t * uPx, 1.0) * 64.0 / 900.0), 0.0);
+    float n = textureLod(uBillow, q / vec3(900.0, 760.0, 900.0), l).r - 0.55;
+    h += n * 330.0 * a;
+    cave = -n * a;
+    float b = 1.0 - smoothstep(1800.0, 6000.0, t);
+    if (b > 0.0) { float m = textureLod(uBillow, q.zxy / 210.0 + 0.3, max(log2(max(t * uPx, 0.3) * 64.0 / 210.0), 0.0)).r - 0.55; h += m * 90.0 * b; cave -= m * 0.45 * b; }
+    depth = h - p.y;
+  }
+  return clamp(depth / EDGE, 0.0, 1.0) * THICK * leftBy(p) * smoothstep(${(LEVEL - 1500).toFixed(1)}, ${(LEVEL - 1000).toFixed(1)}, p.y);
+}
+
+vec3 lightOn(vec3 p, float lod, float depth, float cave) {
+  vec2 uv = cloudUv(p.xz);
+  vec3 day = textureLod(uCloudDay, uv, lod).rgb;
+  vec3 e = day * day * day * 0.4;
+  // The stored light is that of a smooth skin: a heap this rough keeps less in its folds.
+  float mid = dot(e, vec3(0.3333));
+  float x = clamp(mid / mix(0.095, 0.080, uDusk), 0.05, 4.0);
+  e = mix(e, vec3(mid), mix(0.35, 0.55, uDusk)) * 0.62 * (x < 1.0 ? pow(x, 2.4) : pow(x, 0.7));
+  // Between the heaps the eye comes down on a lower, smoother sheet of mist.
+  float low = smoothstep(${(LEVEL - 330).toFixed(1)}, ${(LEVEL - 480).toFixed(1)}, topAt(p.xz, lod)) * (1.0 - uDusk);
+  if (low > 0.0) e = mix(e, mix(vec3(0.017, 0.016, 0.023), vec3(0.060, 0.047, 0.047), smoothstep(0.36, 0.62, textureLod(uBillow, vec3(p.xz / 3600.0, 0.7), 0.0).g)) * 1.3, low);
+  if (uDusk > 0.0) { vec3 b = textureLod(uCloudDusk, uv, lod).rgb; e = mix(e, b * b * b * 0.355, uDusk); }
+  e *= mix(vec3(1.0), vec3(1.06, 1.0, 0.86), uDusk);
+  // Folds too small for the stored light, and what lies deep: the light thins out and turns cold.
+  float shade = exp(-max(cave, 0.0) * 3.2 - max(depth, 0.0) * 0.0040) * (1.0 + 0.35 * max(-cave, 0.0));
+  return e * mix(vec3(shade * shade, shade, sqrt(shade)), vec3(shade), 0.55);
+}
+
+vec4 over(vec4 front, vec4 back) { return front + (1.0 - front.a) * back; }
+
+/** Vapour falling from the heart: light and cover, and how far off it is. */
+vec4 pour(vec3 o, vec3 dir, float end, out float tp) {
+  tp = 0.0;
+  float a = dot(dir.xz, dir.xz), b = dot(o.xz, dir.xz), c = dot(o.xz, o.xz) - 760.0 * 760.0, q = b * b - a * c;
+  if (q <= 0.0 || a < 1e-6) return vec4(0.0);
+  q = sqrt(q);
+  float t0 = max((-b - q) / a, 0.0), t1 = min((-b + q) / a, end);
+  if (abs(dir.y) > 1e-4) {
+    float ya = (POUR - o.y) / dir.y, yb = (${(LEVEL - 200).toFixed(1)} - o.y) / dir.y;
+    t0 = max(t0, min(ya, yb)); t1 = min(t1, max(ya, yb));
+  }
+  if (t1 <= t0) return vec4(0.0);
+  float ds = (t1 - t0) / 18.0, open = 1.0; vec3 sum = vec3(0.0);
+  for (int i = 0; i < 18; i++) {
+    float t = t0 + (float(i) + 0.5) * ds; vec3 p = o + dir * t;
+    float f = clamp((POUR - p.y) / 2480.0, 0.0, 1.0);
+    float r = length(p.xz) / (30.0 + 620.0 * f * sqrt(f));
+    if (r > 1.6 || p.y > POUR) continue;
+    // The noise falls with it, slower where it has spread.
+    vec3 n = p + vec3(0.0, uTime * 38.0, 0.0);
+    float m = textureLod(uBillow, n / vec3(840.0, 1700.0, 840.0), max(log2(t * uPx * 64.0 / 840.0), 0.0)).g * 0.65 + textureLod(uBillow, n.zyx / vec3(310.0, 700.0, 310.0), max(log2(t * uPx * 64.0 / 310.0), 0.0)).r * 0.35;
+    float k = clamp((0.85 - r - (0.5 - m) * 1.9) / 0.7, 0.0, 1.0) * mix(0.009, 0.0022, f) * smoothstep(0.0, 0.01, f);
+    float took = open * (1.0 - exp(-k * ds));
+    vec3 e = mix(uGround, uAmb, 0.45 + 0.4 * m) * 0.62 + uSunCol * 0.028 * smoothstep(1.2, 0.1, r + (0.5 - m)) * (1.0 - uDusk);
+    sum += took * hazeOver(e, dir, t); tp += took * t; open *= 1.0 - took / max(open, 1e-4);
+    if (open < 0.02) break;
+  }
+  float al = 1.0 - open; tp /= max(al, 1e-4);
+  return al < 0.004 ? vec4(0.0) : vec4(sum, al);
+}
+
+/** One thin sheet of mist, a kilometre and more over the floor, in patches. */
+vec4 veil(vec3 o, vec3 dir, float end, out float tv) {
+  float y = ${(LEVEL + 2050).toFixed(1)}; tv = 0.0;
+  if (abs(dir.y) < 0.004) return vec4(0.0);
+  vec2 q = vec2(0.0);
+  for (int i = 0; i < 3; i++) {
+    tv = (y - o.y) / dir.y;
+    if (tv <= 0.0 || tv > 60000.0) return vec4(0.0);
+    q = o.xz + dir.xz * tv;
+    y = ${(LEVEL + 1300).toFixed(1)} + 1700.0 * (textureLod(uBillow, vec3(q / 26000.0, 0.15), 1.0).g * 1.6 - 0.3);
+  }
+  if (tv > end || tv <= 0.0) return vec4(0.0);
+  vec2 w = q + uDrift * vec2(2.0, 0.7);
+  float l = max(log2(tv * uPx / max(abs(dir.y), 0.03) * 64.0 / 9000.0), 0.0);
+  float n = textureLod(uBillow, vec3(w / 21000.0, 0.62), l).g * 0.62 + textureLod(uBillow, vec3(w.yx / 7000.0, 0.2), l).g * 0.38;
+  float od = 0.15 * smoothstep(0.55, 0.74, n) * (1.0 - smoothstep(16000.0, 42000.0, tv)) / max(abs(dir.y), 0.16) * smoothstep(0.0, 700.0, tv);
+  float a = 1.0 - exp(-od);
+  return a < 0.004 ? vec4(0.0) : vec4(hazeOver(mix(uGround, uAmb, 0.6) * 0.62 + uSunCol * 0.018, dir, tv) * a, a);
+}
+
+void main() {
+  vec4 f = uInvVP * vec4(vUv * 2.0 - 1.0, 1.0 - uReversed, 1.0);
+  vec3 dir = normalize(f.xyz / f.w - cameraPosition);
+  vec3 o = cameraPosition;
+  color = vec4(0.0);
+  reach = vec4(1e6, 1.1e6, 0.0, 0.0);
+  float tp, tv;
+  vec4 fall = uDusk < 1.0 ? pour(o, dir, 130000.0, tp) * (1.0 - uDusk) : vec4(0.0), mist = veil(o, dir, 130000.0, tv);
+  float t = 0.0, end = 130000.0;
+  if (o.y > CEILING) { if (dir.y > -1e-4) end = -1.0; else t = (CEILING - o.y) / dir.y; }
+  if (dir.y > 0.0) end = min(end, (CEILING - o.y) / dir.y);
+  if (dir.y < 0.0) end = min(end, (${(LEVEL - 1500).toFixed(1)} - o.y) / dir.y);
+  vec3 sum = vec3(0.0);
+  float open = 1.0, before = 0.0, t0 = 0.0, at = 0.0;
+  float slope = 1.0 / (1.25 * length(dir.xz) + max(-dir.y, 0.0) + 0.02);
+  float last = t;
+  for (int i = 0; i < STEPS; i++) {
+    if (t >= end || open < 0.02) break;
+    vec3 p = o + dir * t;
+    float lod = max(log2(t * uPx * inversesqrt(max(abs(dir.y), 0.05)) / 24.0), 0.0);
+    float depth, cave;
+    float k = thick(p, t, lod, depth, cave);
+    float ds = t - last;
+    float od = 0.5 * (k + before) * ds;
+    before = k; last = t;
+    if (od > 0.0) {
+      float pass_ = exp(-od), took = open * (1.0 - pass_);
+      sum += took * hazeOver(lightOn(p, lod, depth, cave), dir, t);
+      if (open > 0.9 && open * pass_ <= 0.9) t0 = t;
+      at += took * t;
+      open *= pass_;
+    }
+    float clear = -depth - 60.0;
+    if (uHole.w > 0.0) clear = max(clear, (uHole.z * uHole.w - 3400.0 * min(uHole.w * 2.0, 1.0) - distance(p.xz, uHole.xy)) * 0.8);
+    t += max(clear * slope, 16.0 + t * 0.0045);
+  }
+  // Past what was walked the floor runs on to the horizon.
+  if (dir.y < 0.0 && t < end) {
+    float far = max((${(LEVEL - 100).toFixed(1)} - o.y) / dir.y, t);
+    vec3 p = o + dir * min(far, 9e4);
+    float took = open * leftBy(p);
+    sum += took * hazeOver(lightOn(p, 4.0, 0.0, 0.0), dir, far);
+    at += took * far;
+    open -= took;
+  }
+  float a = 1.0 - open;
+  at = a > 0.003 ? at / a : 1e6;
+  if (t0 == 0.0 || t0 > at) t0 = at * 0.98;
+  // The thin air lies before the floor or, seen from under it, behind.
+  vec4 thin = tp < tv ? over(fall, mist) : over(mist, fall);
+  if (tp > at) { thin = mist; }
+  if (tv > at) { thin = tp > at ? vec4(0.0) : fall; }
+  vec4 all = over(thin, vec4(sum, a));
+  if (all.a < 0.003) return;
+  color = all;
+  float ta = (fall.a * tp + mist.a * tv) / max(fall.a + mist.a, 1e-4);
+  reach = vec4(t0, max(at * 2.0 - t0, t0 + 25.0), ta, thin.a / all.a);
+}
+`;
+
+/** Lays the cloud into the frame: how much of it stands before a thing t metres off. */
+export const COVER = /* glsl */ `
+uniform sampler2D uCloudColor;
+uniform sampler2D uCloudReach;
+vec4 coverAt(vec2 uv, float t) {
+  vec4 c = texture(uCloudColor, uv);
+  if (t > 5e5) return c;
+  vec4 r = texture(uCloudReach, uv);
+  return c * max(smoothstep(r.x, r.y, t), r.w * smoothstep(0.96, 1.04, t / max(r.z, 1.0)));
+}
+`;
+
+class FullPass {
+  private static readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  readonly scene = new Scene();
+  readonly material: RawShaderMaterial;
+  constructor(fragmentShader: string, uniforms: Shared, defines: Record<string, number> = {}) {
+    this.material = new RawShaderMaterial({ glslVersion: GLSL3, uniforms, defines, vertexShader: FULL, fragmentShader, depthTest: false, depthWrite: false });
+    const quad = new Mesh(new PlaneGeometry(2, 2), this.material);
+    quad.frustumCulled = false;
+    this.scene.add(quad);
+  }
+  draw(renderer: WebGLRenderer, target: WebGLRenderTarget | WebGL3DRenderTarget, layer = 0) {
+    renderer.setRenderTarget(target, layer);
+    renderer.render(this.scene, FullPass.camera);
+  }
+}
+
+/** What the cloud needs of the moment. */
+export interface CloudState {
+  time: number;
+  /** 0 the long sunset, 1 the dusk of the ending. */
+  dusk: number;
+  /** How far the hole has opened. */
+  hole: number;
+  /** A town going in: where, seconds since it touched, how much of it. */
+  splash: readonly [x: number, z: number, seconds: number, amount: number];
+}
+
+export interface CloudQuality {
+  /** Of the frame's width and height. */
+  share: number;
+  steps: number;
+}
+
+const load = (file: string) =>
+  new TextureLoader().loadAsync(base + file).then((t) => {
+    t.flipY = false;
+    t.colorSpace = NoColorSpace;
+    t.wrapS = t.wrapT = MirroredRepeatWrapping;
+    t.minFilter = LinearMipmapLinearFilter;
+    t.magFilter = LinearFilter;
+    t.anisotropy = 4;
+    t.needsUpdate = true;
+    return t;
+  });
+
+/**
+ * The floor of the world: a weather system seen from above. Its heaps are the design's own, stored as heights, and the
+ * light on them was traced once. Each frame a ray walks down to them at a share of the frame's size, in steps that
+ * shorten as it nears the cloud, with no dice thrown, so nothing in it can flicker or swim. It is walked as if nothing
+ * else stood in the world; the distance at which it closes is kept beside its light, and the frame lays it before or
+ * behind each thing by that thing's own distance. So bone goes into cloud softly at every pixel of the full frame.
+ */
+export class CloudFloor {
+  private target: WebGLRenderTarget | null = null;
+  private readonly march: FullPass;
+  private readonly invVP = new Matrix4();
+  readonly uniforms = {
+    uTops: { value: null as Texture | null },
+    uCloudDay: { value: null as Texture | null },
+    uCloudDusk: { value: null as Texture | null },
+    uBillow: { value: null as Texture | null },
+    uHole: { value: new Vector4(0, 0, 5200, 0) },
+    uSplash: { value: new Vector4() },
+    uDusk: { value: 0 },
+    uCloudColor: { value: null as Texture | null },
+    uCloudReach: { value: null as Texture | null },
+  };
+
+  private constructor(
+    shared: Shared,
+    private readonly quality: CloudQuality,
+  ) {
+    this.march = new FullPass(
+      MARCH,
+      { ...shared, ...this.uniforms, cameraPosition: { value: new Vector3() }, uInvVP: { value: this.invVP }, uPx: { value: 0.001 }, uDrift: { value: 0 } },
+      { STEPS: quality.steps },
+    );
+  }
+
+  static async load(renderer: WebGLRenderer, shared: Shared, quality: CloudQuality): Promise<CloudFloor> {
+    const floor = new CloudFloor(shared, quality);
+    const [tops, day, dusk] = await Promise.all([load('zenith/tops.webp'), load('zenith/cloud-sunset.webp'), load('zenith/cloud-dusk.webp')]);
+    const u = floor.uniforms;
+    const size = tops.image as { width: number; height: number };
+    const smooth = new WebGLRenderTarget(size.width, size.height, { type: HalfFloatType, format: RedFormat, wrapS: MirroredRepeatWrapping, wrapT: MirroredRepeatWrapping, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true, depthBuffer: false });
+    new FullPass(SMOOTH, { uFrom: { value: tops } }).draw(renderer, smooth);
+    tops.dispose();
+    const N = 64;
+    const cube = new WebGL3DRenderTarget(N, N, N, { type: UnsignedByteType, format: RGFormat, wrapS: RepeatWrapping, wrapT: RepeatWrapping, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: false, depthBuffer: false });
+    cube.texture.wrapR = RepeatWrapping;
+    const z = { value: 0 };
+    const billow = new FullPass(BILLOW, { uZ: z });
+    for (let i = 0; i < N; i++) {
+      z.value = (i + 0.5) / N;
+      if (i === N - 1) cube.texture.generateMipmaps = true;
+      billow.draw(renderer, cube, i);
+    }
+    renderer.setRenderTarget(null);
+    u.uTops.value = smooth.texture;
+    u.uBillow.value = cube.texture;
+    u.uCloudDay.value = day;
+    u.uCloudDusk.value = dusk;
+    return floor;
+  }
+
+  setSize(width: number, height: number) {
+    this.target?.dispose();
+    const w = Math.ceil(width * this.quality.share), h = Math.ceil(height * this.quality.share);
+    this.target = new WebGLRenderTarget(w, h, { count: 2, type: HalfFloatType, format: RGBAFormat, wrapS: ClampToEdgeWrapping, wrapT: ClampToEdgeWrapping, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false, depthBuffer: false });
+    this.uniforms.uCloudColor.value = this.target.textures[0] ?? null;
+    this.uniforms.uCloudReach.value = this.target.textures[1] ?? null;
+  }
+
+  set(state: CloudState) {
+    const u = this.uniforms;
+    u.uDusk.value = state.dusk;
+    u.uHole.value.w = state.hole;
+    u.uSplash.value.set(...state.splash);
+    this.march.material.uniforms.uDrift!.value = (state.time * 1.6) % 6300;
+  }
+
+  draw(renderer: WebGLRenderer, camera: PerspectiveCamera) {
+    if (!this.target) return;
+    const u = this.march.material.uniforms;
+    this.invVP.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse).invert();
+    (u.cameraPosition!.value as Vector3).copy(camera.position);
+    u.uPx!.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.target.height;
+    this.march.draw(renderer, this.target);
+  }
+
+  get size(): Vector2 {
+    return new Vector2(this.target?.width, this.target?.height);
+  }
+}
