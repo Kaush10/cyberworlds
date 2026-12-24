@@ -79,6 +79,8 @@ export interface MeridianScene {
   fallen: string[];
   /** Where the slat torn out by the drive is falling, for the descendants to watch. */
   watching?: string | undefined;
+  /** Where it is, and then where it went in. */
+  fell?: Vec3;
   walkway: boolean;
   planked: boolean;
   returned: boolean;
@@ -93,6 +95,8 @@ export type Act = (typeof ACTS)[number];
 
 const SWELL_LONG = pathOf(SWELL.points).total;
 /** The foot of the one rib that leads up, which the people know. */
+/** Down the length of the first lake, over the street of glass and the stair, a little toward the sun. */
+const STILL_LOOK = Math.atan2(1, 0.22);
 const RIB_FOOT = bayPoint(RIBS[ROUTE_RIB]!, 0, 20);
 const toward = (from: Vec3, to: Vec3): number => Math.atan2(-(to.x - from.x), -(to.z - from.z));
 
@@ -253,6 +257,14 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
         setAct(state, 'shards');
       }
 
+      // Set down on the first still water it comes to rest, and turns of its own accord to the sunset and the stars.
+      if (state.inside.has('wound') && !v.run && v.touch.medium === 'structure' && !state.story.beats.has('turned')) {
+        const off = STILL_LOOK - v.body.yaw;
+        const left = Math.atan2(Math.sin(off), Math.cos(off));
+        if (Math.abs(hands.steer) > 0.2 || hands.throttle > 0.2 || hands.leap || Math.abs(left) < 0.03) beat(state, 'turned');
+        else if (Math.hypot(v.vel.x, v.vel.z) < 4) v.body.yaw += clamp(left * 0.8, -0.55, 0.55) * dt;
+      }
+
       // The wind that brought it in from the sea has done its work once it is down.
       if (v.touch.medium !== 'air') for (const id of ['sunward', 'round']) state.lulled.add(id);
 
@@ -284,7 +296,10 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       if (!s.returned) guide(plan, state, s.guide, dt);
       // While something great falls, that is what there is to look at.
       const falling = s.watching && state.free.get(s.watching);
-      if (falling) state.heed = { at: middleOf(falling), pull: 1 };
+      if (falling) {
+        s.fell = middleOf(falling);
+        state.heed = { at: s.fell, pull: 1 };
+      }
       state.shot = watched(state);
 
       // The ring: the drive's lean settles back; the restart sets the tilt itself.
@@ -563,7 +578,8 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
    */
   function watched(state: WorldState<MeridianScene>): Shot | undefined {
     const s = state.scene;
-    if (s.returned || s.restart === undefined || s.restart < 0) return undefined;
+    if (s.returned || (s.restart !== undefined && s.restart < 0)) return undefined;
+    if (s.restart === undefined) return torn(state);
     const shown = (at: number[], cut: number): Shot => ({ position: v3(at[0], at[1], at[2]), gaze: norm(v3(at[3]! - at[0]!, at[4]! - at[1]!, at[5]! - at[2]!)), fov: at[6]!, cut });
     if (s.sent === undefined || state.time - s.sent < 1.2) {
       const rc = 8 + (state.time - s.restart);
@@ -585,6 +601,28 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
     const beside = { x: Math.cos(yaw), z: Math.sin(yaw) };
     const beyond = v3(at.x - way.x * LEAVES.back - beside.x * LEAVES.side, at.y - way.y * LEAVES.back + LEAVES.over, at.z - way.z * LEAVES.back - beside.z * LEAVES.side);
     return { ...shot, position: lerpV(shot.position, beyond, gone), gaze: norm(lerpV(shot.gaze, way, gone)) };
+  }
+
+  /**
+   * The great blade coming down: from low behind the Voyager, with the blade over it, all the way to the sea, and then
+   * the swell it raises, until that has the Voyager on its back.
+   */
+  function torn(state: WorldState<MeridianScene>): Shot | undefined {
+    const s = state.scene;
+    const v = state.voyager;
+    if (!s.fell || v.at.y > 40 || v.ride) return undefined;
+    const splash = s.splashes.find((p) => p.size === 1);
+    if (!s.watching && !splash) return undefined;
+    const since = splash ? state.time - splash.born : 0;
+    if (since > 7 || (splash && Math.hypot(v.vel.x, v.vel.z) > 14)) return undefined;
+    const flat = Math.hypot(s.fell.x - v.at.x, s.fell.z - v.at.z);
+    if (flat < 25 || flat > 900) return undefined;
+    const way = v3((s.fell.x - v.at.x) / flat, 0, (s.fell.z - v.at.z) / flat);
+    const over = splash ? 40 * (1 - smooth(since / 4)) : s.fell.y;
+    // Halfway between the Voyager's place in the frame and the blade's.
+    const pitch = Math.max(0.03, 0.52 * Math.atan2(over, flat));
+    const beside = 3.2;
+    return { position: v3(v.at.x - way.x * 12 - way.z * beside, Math.max(1.6, v.at.y + 0.9), v.at.z - way.z * 12 + way.x * beside), gaze: v3(way.x * Math.cos(pitch), Math.sin(pitch), way.z * Math.cos(pitch)), fov: 62 + 18 * Math.min(1, pitch / 0.5) };
   }
 
   function depart(plan: WorldPlan, state: WorldState<MeridianScene>, hands: Hands, _dt: number): void {

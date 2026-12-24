@@ -252,7 +252,7 @@ function swingRoom(at: Vec3, side: Vec3, hub: number): number {
   const clear = (angle: number): boolean =>
     [-1, 1].every((s) => {
       const p = ringOf(add(at, add(scale(side, s * hub * Math.sin(angle)), scale(UNDER, hub * (Math.cos(angle) - 1)))));
-      return p.z < BLADES + (LAKES_DIP - 1.8 - BLADES) * lakesOver(p) && MULLIONS.every((m) => Math.abs(p.x - m) > (m === 0 ? 7 : 3) + 4 || p.z < -4 - 3);
+      return p.z < BLADES + (LAKES_DIP - 2.5 - BLADES) * lakesOver(p) && MULLIONS.every((m) => Math.abs(p.x - m) > (m === 0 ? 7 : 3) + 4 || p.z < -4 - 3);
     });
   let angle = 0;
   while (angle < ROUND && clear(angle + 0.05)) angle += 0.05;
@@ -284,7 +284,7 @@ export function ribWay(i: number, tail: Way[] = []): Way[] {
     const nz = -dv / l;
     const f = ribFace(h, t);
     const up = nz * OFF + f.up;
-    if (up < SPUR.low + over + 6) continue;
+    if (up < SPUR.low + over + 12) continue;
     // Out to a hull's length from the face's edge, coming in from the quay.
     const sway = (ribHalf(Math.min(t, 0.8)) - 2.2) * Math.min(1, Math.max(0, (t - 0.03) / 0.12));
     way.push({ at: bayPoint(u, f.v + nv * OFF, up), up: norm(add(scale(O, nv), v3(0, nz, 0))), sway, hub: 0 });

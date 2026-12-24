@@ -1,6 +1,6 @@
 import { CatmullRomCurve3, MathUtils, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
 import { airFor, QUALITY, WEATHERS } from '../../src/render/hours';
-import { type PassName, Pipeline } from '../../src/render/pipeline';
+import { Pipeline } from '../../src/render/pipeline';
 import { pose, type VoyagerPose } from '../../src/voyager/pose';
 import { MERIDIAN_AIR } from '../../src/worlds/meridian/hours';
 import { MeridianStage } from '../../src/worlds/meridian/stage';
@@ -21,7 +21,6 @@ const weathers = [null, ...Object.keys(WEATHERS)];
 const canvas = document.querySelector('canvas')!;
 const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
 renderer.setPixelRatio(window.devicePixelRatio);
-renderer.autoClear = false;
 const pipeline = new Pipeline(renderer, quality);
 const air = airFor(MERIDIAN_AIR, hour, weather);
 const stage = await MeridianStage.load(pipeline.shared);
@@ -245,8 +244,6 @@ function loop(now: number) {
 }
 requestAnimationFrame(loop);
 
-const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]! : 0);
-
 declare global {
   interface Window {
     meridian: unknown;
@@ -258,6 +255,7 @@ window.meridian = {
     return pipeline.ready;
   },
   views: Object.keys(VIEWS),
+  pipeline,
   retime,
   /** Frames a named view, or null for the chase camera. */
   view(name: string | null) {
@@ -291,33 +289,7 @@ window.meridian = {
   read() {
     return { time, x: craft.pos.x, z: craft.pos.z, lean, triangles: renderer.info.render.triangles, calls: renderer.info.render.calls };
   },
-  /** Renders `frames` frames back to back and returns the median GPU time of each pass in ms. */
-  async profile(frames = 60) {
-    pipeline.timers.enabled = true;
-    pipeline.timers.reset();
-    for (let i = 0; i < frames; i++) {
-      frame(1 / 60);
-      await new Promise((r) => requestAnimationFrame(r));
-    }
-    for (let i = 0; i < 10; i++) {
-      await new Promise((r) => requestAnimationFrame(r));
-      pipeline.timers.poll();
-    }
-    pipeline.timers.enabled = false;
-    const out: Partial<Record<PassName | 'total', number>> = {};
-    let total = 0;
-    for (const [k, v] of Object.entries(pipeline.timers.samples)) {
-      const m = median(v);
-      out[k as PassName] = +m.toFixed(3);
-      total += m;
-    }
-    out.total = +total.toFixed(3);
-    renderer.info.autoReset = false;
-    renderer.info.reset();
-    frame(1 / 60);
-    renderer.info.autoReset = true;
-    return { available: pipeline.timers.available, ms: out, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
-  },
+  profile: (frames?: number) => pipeline.profile(() => frame(1 / 60), frames),
   play(on: boolean) {
     auto = on;
   },

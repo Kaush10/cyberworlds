@@ -34,6 +34,7 @@ import { discMaterial, glassMaterial, lampPoints, type Shared, type Stone, stone
 import { CASTS, type Scenery } from '../../render/pipeline';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
+import { RIBS, ROUTE_RIB } from './bay';
 import { Curtain } from './curtain';
 import { Bays } from './bays';
 import { Lakes } from './lakes';
@@ -286,7 +287,7 @@ export class MeridianStage {
     private readonly shared: Shared,
     private readonly harbour: Harbour,
     private readonly bake: { sun: Vector3; lean: number; risen: number },
-    private readonly places: Places,
+    readonly places: Places,
     private readonly lakes: Lakes,
     readonly bays: Bays,
     deep: RingInfo['deep'],
@@ -314,7 +315,7 @@ export class MeridianStage {
       loader.loadAsync(BASE + 'module.glb'),
       loader.loadAsync(BASE + 'feet.glb'),
       loader.loadAsync(BASE + 'crown.glb'),
-      loadHarbour(HARBOUR, shared),
+      loadHarbour(HARBOUR, shared, RIBS[ROUTE_RIB]!),
       fetch(BASE + 'ring.json').then((r) => r.json() as Promise<RingInfo>),
       loadLightmap('lm-ring.webp'),
       loadLightmap('lm-ring-10.webp'),

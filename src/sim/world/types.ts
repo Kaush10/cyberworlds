@@ -133,8 +133,6 @@ export interface WorldPlan {
   start: { at: Vec3; yaw: number; mode: 'air' | 'skim'; pace?: number };
   /** The winds that blow there. */
   winds?: Wind[];
-  /** Where the sea is deep enough to dive: a box over the ground, and how far down. */
-  deeps?: { x0: number; x1: number; z0: number; z1: number; depth: number }[];
   /** The world's edge: past this far from `at`, across the ground, a steady push turns the Voyager back. */
   bound?: { at: Vec3; radius: number };
   dive?: Dive;

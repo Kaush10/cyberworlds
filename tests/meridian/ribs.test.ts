@@ -42,10 +42,10 @@ describe('the bay of ribs', () => {
     expect(worst).toEqual([]);
   });
 
-  it('above the bay, the kick, the mullion and the rim hand on to each other clear of stone, with no bend a run cannot hold', () => {
+  it('above the bay, the street, the mullion and the rim hand on to each other clear of stone, with no bend a run cannot hold', () => {
     const poses = frame.poses(new Map(), new Map());
     frame.refresh(poses, new Set());
-    for (const id of ['kick', 'm900', 'rim']) {
+    for (const id of ['street', 'm900', 'rim']) {
       const line = plan.lines.find((l) => l.id === id)!;
       const pose = poses.get(line.part) ?? POSE0;
       let prev = along(line, pose, 0).dir;

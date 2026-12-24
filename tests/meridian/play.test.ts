@@ -4,7 +4,7 @@ import { createMeridian, meridianState } from '../../src/worlds/meridian/world';
 import { play } from './played';
 
 /** Every line a first visit can say; the two return lines belong to a later visit. */
-const FIRST_VISIT = ['instructions', 'first-sight', 'shards', 'descendants', 'hulls', 'slat-falls', 'lit-lamps', 'keeper', 'bays', 'seat', 'twenty-three', 'beam', 'view-back', 'departing'];
+const FIRST_VISIT = ['instructions', 'first-sight', 'shards', 'descendants', 'hulls', 'slat-falls', 'lakes', 'bays', 'seat', 'twenty-three', 'beam', 'view-back', 'departing'];
 
 describe('World I, played', () => {
   it('a pilot plays from the first second to departure with inputs alone', () => {

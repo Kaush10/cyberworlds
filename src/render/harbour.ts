@@ -100,6 +100,7 @@ uniform vec3 uAbsorb;
 uniform sampler2D uTracks;  // how far to the nearest worn way, 0 to 3 m: along the bay, then 0 to 64 m out
 uniform vec2 uSpan;
 uniform float uLeak;
+uniform float uWay;        // where along the bay the one worn way goes up
 #ifdef WORN
 varying vec2 vWear;
 #endif
@@ -232,6 +233,16 @@ void main() {
     float slime = (1.0 - smoothstep(-0.1, 0.35, q.z - 0.1 - ragged * 0.9));
     alb = mix(alb, vec3(0.03, 0.028, 0.011) * (0.8 + g * 1.5), 0.85 * slime);
     rough = mix(rough, 0.28, slime);
+  }
+#endif
+#if !defined(METAL) && !defined(WORN) && !defined(GLASS)
+  {
+    // The one way that leads up: stone worn pale and smooth down its middle, by whatever went up it for so long.
+    float off = abs(q.x - uWay + 0.5 * sin(q.z * 0.11) + g), w = 1.0 - smoothstep(0.7, 2.6, off);
+    w *= 0.72 + 0.9 * textureLod(uGrain, vec2(q.x * 0.05, q.z * 0.013 + q.y * 0.017), 0.0).r - 0.45;
+    w = clamp(w, 0.0, 1.0) * (1.0 - smoothstep(60.0, 90.0, q.y)) * step(1.2, q.z);
+    alb = mix(alb, max(alb * 1.6, vec3(0.62, 0.57, 0.48)), 0.85 * w);
+    rough = mix(rough, 0.32, w);
   }
 #endif
   alb *= max(1.0 + g * 1.5, 0.1);
@@ -436,8 +447,8 @@ function litAt(time: number, lit: Float32Array) {
 /** Ambient light the bake's sky stands for, as the mean of its channels. */
 const BAKE_SKY = 0.467;
 
-/** Loads the bay from `base` (public/harbour/) and builds it with its materials. */
-export async function loadHarbour(base: string, shared: Shared): Promise<Harbour> {
+/** Loads the bay from `base` (public/harbour/) and builds it with its materials. `worn`: where along it, in metres, the one worn way up is. */
+export async function loadHarbour(base: string, shared: Shared, worn: number): Promise<Harbour> {
   const tex = (name: string, srgb = false) =>
     new TextureLoader().loadAsync(base + name).then((t) => {
       t.flipY = false;
@@ -475,6 +486,7 @@ export async function loadHarbour(base: string, shared: Shared): Promise<Harbour
         uTracks: { value: tracks },
         uSpan: { value: new Vector2(...meta.span) },
         uLeak: { value: meta.leak },
+        uWay: { value: worn },
         uFill: { value: new Color(0.09, 0.075, 0.068).multiplyScalar(part.fill ?? 1) },
         uEmit: { value: new Color(...(part.glow ?? [0, 0, 0])) },
       },

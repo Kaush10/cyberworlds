@@ -57,10 +57,6 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
       const state = ctx.state;
       return state && state.swells.length > 0 ? swellAt(state.swells, state.time, x, z) : undefined;
     },
-    depth(x, z) {
-      const deep = ctx.plan.deeps?.find((d) => x > d.x0 && x < d.x1 && z > d.z0 && z < d.z1);
-      return deep ? deep.depth : 12;
-    },
     rail(x, y, z, out: RailHit) {
       out.distance = 1e9;
       const state = ctx.state;
@@ -167,13 +163,13 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
 
   // Leaving, the story carries it: the body is closed, and only the signal still answers the hands.
   if (v.mode === 'adrift') {
-    adriftSignal(v, hands, dt);
+    closedSignal(v, hands, dt);
     v.touch = { medium: v.at.y > VOID_ABOVE ? 'void' : 'air' };
     return;
   }
 
   if (v.mode === 'dive') {
-    adriftSignal(v, hands, dt, 'water');
+    closedSignal(v, hands, dt, 'water');
     ctx.plan.dive!.step(state, hands, dt);
     return;
   }
@@ -312,8 +308,8 @@ function yawOfPose(pose: Pose): number {
   return Math.atan2(-f.x, -f.z);
 }
 
-/** Carried, or under water, the body does not steer: the signal still answers the hands. */
-function adriftSignal(v: VoyagerState, hands: Hands, dt: number, through: Medium = v.at.y > VOID_ABOVE ? 'void' : 'air'): void {
+/** Between worlds and deep down, the body is closed: the signal still answers the hands. */
+function closedSignal(v: VoyagerState, hands: Hands, dt: number, through: Medium = v.at.y > VOID_ABOVE ? 'void' : 'air'): void {
   const s = v.signal;
   if (hands.signal && !s.last) s.pulse = true;
   s.last = hands.signal;
