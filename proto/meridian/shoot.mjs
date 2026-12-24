@@ -1,9 +1,11 @@
 // Frames, films and GPU cost of World I in the game's renderer, headless on the real GPU.
 //
 //   node proto/meridian/shoot.mjs <out folder> [--views harbour,ledge,...] [--unplanned 3] [--every 4] [--q high|medium]
-//                                 [--size 1440x900] [--dpr 2] [--film 15] [--fps 30] [--profile] [--hour overcast]
+//                                 [--size 1440x900] [--dpr 2] [--film 15] [--over] [--fps 30] [--profile] [--hour overcast]
 //                                 [--weather rain] [--lean 50] [--scatter 3 --seed 1] [--slide 12]
 //
+// --film films the climb up the first rib, or with --over the way over the torn edge into the lakes; --from starts it so
+// many seconds in.
 // --slide films each named view for 1.5 s while the eye drifts sideways at so many metres a second, without loss, so that
 // scripts/shimmer.py can count what crawls or sparkles.
 // --scatter takes that many frames from chance places about 60 m from the harbour's foot, and as many 3 km off.
@@ -25,6 +27,8 @@ const { values, positionals } = parseArgs({
     size: { type: 'string', default: '1440x900' },
     dpr: { type: 'string', default: '2' },
     film: { type: 'string', default: '0' },
+    over: { type: 'boolean', default: false },
+    from: { type: 'string', default: '0' },
     fps: { type: 'string', default: '30' },
     warm: { type: 'string', default: '2' },
     profile: { type: 'boolean', default: false },
@@ -104,7 +108,7 @@ try {
     const fps = Number(values.fps);
     const dir = path.join(out, `film-${tag}`);
     await mkdir(dir, { recursive: true });
-    await page.evaluate(() => window.meridian.film(0));
+    await page.evaluate(([t, over]) => window.meridian.film(t, over), [Number(values.from), values.over]);
     for (let f = 0; f < seconds * fps; f++) {
       await step(1 / fps, 1 / fps / 2);
       await page.screenshot({ path: path.join(dir, `${String(f).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 90 });

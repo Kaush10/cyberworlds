@@ -45,7 +45,7 @@ const SPOT = { beam: v3(0, 11.5, 0), air: v3(0, 60, 0), water: v3(0, 1.5, 600), 
 function setup(where: 'beam' | 'air' | 'water' | 'void') {
   const world = createWorld(bench(), quiet);
   const state = newState(world) as WorldState<null>;
-  if (where === 'void') Object.assign(state.voyager, { mode: 'seed', at: SPOT.void });
+  if (where === 'void') Object.assign(state.voyager, { mode: 'adrift', at: SPOT.void });
   else placeVoyager(state.voyager, SPOT[where], where === 'air' ? 'lift' : 'skim');
   return { world, state };
 }

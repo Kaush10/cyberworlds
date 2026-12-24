@@ -54,15 +54,13 @@ const HAND_HOLDS = 1.5;
 const CLEAR = 1.4;
 /** 1/s: how slowly a view the story holds is taken up and given back. */
 const STAGES = 0.9;
-/** Metres up from which a fall is watched with the gaze straight down it. */
-const FALLS_FROM = 4000;
+/** What the Voyager heeds draws the eye round it: radians at most across and up, how fast (1/s), and the pace at which it lets be. */
+const HEEDS = { across: 1.25, up: 0.42, rate: 0.9, pace: 24 };
 
 /** The eye on the Voyager in any world: the chase over water, air and floors, and its own way of holding a ride. */
 export class WorldEye {
   readonly view: Eye = { position: v3(), look: v3(), up: v3(0, 1, 0), fov: 58 };
-  private follow: Follow;
-  /** It fell as a seed the step before: the chase is set down afresh where the fall ends. */
-  private fell = false;
+  private readonly follow: Follow;
   /** 0 the chase .. 1 the ride. */
   private readonly riding = spring(0);
   private readonly hanging = spring(0);
@@ -85,27 +83,30 @@ export class WorldEye {
   /** 0 the player's own eye .. 1 the story's. */
   private readonly staged = spring(0);
   private shot?: Hold;
+  private telling: number | undefined;
+  /** How far round, and up, the eye has gone toward what the Voyager heeds. */
+  private readonly across = spring(0);
+  private readonly lifted = spring(0);
   /** Which way the player's own eye looks, whatever the story shows: a signal is aimed by this. */
   aim: Vec3 = v3(0, 0, -1);
 
-  constructor(state: WorldState, private readonly framing: Framing, private readonly cruise: number, private readonly run: number) {
+  constructor(state: WorldState, framing: Framing, cruise: number, run: number) {
     const v = state.voyager;
     this.follow = new Follow(v.body, framing, cruise, run);
     this.eye = { ...v.at };
-    if (v.mode === 'seed') {
-      this.riding.value = 1;
-      this.fwd = this.gaze = norm(sub(v.vel, scale(v.lie.fwd, -0.1)));
-      this.eye = sub(v.at, scale(this.fwd, FACE.back));
-    }
     this.place(v.at);
   }
 
   step(state: WorldState, lines: ReadonlyMap<string, RunLine>, world: BodyWorld, glance: Glance, dt: number): void {
     this.own(state, lines, world, glance, dt);
+    this.heed(state, world, dt);
     const { view } = this;
     this.aim = norm(sub(view.look, view.position));
     const { shot, voyager } = state;
     stepSpring(this.staged, shot ? 1 : 0, STAGES, dt);
+    // A cut is taken at once, there and back.
+    if (shot?.cut !== this.telling && (shot?.cut ?? this.telling) !== undefined) this.staged.value = shot ? 1 : 0;
+    this.telling = shot?.cut;
     if (shot) this.shot = { from: sub(shot.position, voyager.at), gaze: shot.gaze, up: v3(0, 1, 0), fov: shot.fov };
     const w = this.staged.value;
     if (!this.shot || w <= 0.002) return;
@@ -131,18 +132,15 @@ export class WorldEye {
     return { line: line.id, s: near.s, sense, fwd: scale(near.dir, sense), up: rideAt(line, pose, near.s).up, quick: 0 };
   }
 
-  /** The player's own eye: the chase, a ride, a climb, a fall. */
+  /** The player's own eye: the chase, a ride, a climb. */
   private own(state: WorldState, lines: ReadonlyMap<string, RunLine>, world: BodyWorld, glance: Glance, dt: number): void {
     const v = state.voyager;
-    const falls = v.mode === 'seed';
-    if (this.fell && !falls) this.follow = new Follow(v.body, this.framing, this.cruise, this.run);
-    this.fell = falls;
     this.follow.step(v.body, world, v.ride || state.shot ? { yaw: 0, pitch: 0 } : glance, dt);
     this.look(glance, !!v.ride || !!state.shot, dt);
     const ride = v.ride ?? this.climb(state, lines);
     const line = ride && lines.get(ride.line);
     const leaves = ride && line && (line.up || line.stop) && (ride.sense > 0 ? lineLength(line) - ride.s : ride.s) < HANDS_BACK && ride.s > HANDS_BACK;
-    const takes = (ride && !leaves) || falls;
+    const takes = ride && !leaves;
     stepSpring(this.riding, takes ? 1 : 0, takes ? TAKES : GIVES, dt);
     if (this.riding.value < 0.002 && !takes && !ride) {
       this.up = v3(0, 1, 0);
@@ -173,16 +171,10 @@ export class WorldEye {
       this.hold = { hang, free };
       if (line.sight) this.sight = sight = apply(pose, line.sight);
     }
-    if (falls) {
-      // Between worlds there is no ground: it looks the way it falls, and up to the horizon as that comes nearer.
-      way = len(v.vel) > 1 ? this.falling(v.at.y, v.vel) : v.lie.fwd;
-      out = v3(0, 1, 0);
-      this.hold = { hang: (hang = 0), free: (free = 0) };
-    }
     stepSpring(this.hanging, hang, CHANGES, dt);
     stepSpring(this.thrown, free, CHANGES, dt);
-    if (ride || falls) {
-      this.fwd = turn(this.fwd, ride ? ride.fwd : way, 6, dt);
+    if (ride) {
+      this.fwd = turn(this.fwd, ride.fwd, 6, dt);
       this.gaze = turn(this.gaze, way, 5, dt);
       this.up = turn(this.up, out, ROLLS, dt);
     }
@@ -236,9 +228,31 @@ export class WorldEye {
     }
   }
 
-  private falling(height: number, vel: Vec3): Vec3 {
-    const near = 1 - clamp(height / FALLS_FROM, 0, 1);
-    return norm(add(norm(vel), v3(0, vel.y < 0 ? 0.3 + 0.48 * near : 0, 0)));
+  /** Slow, and with the hand still, the eye goes round the Voyager until it sees past it what the Voyager is looking at. */
+  private heed(state: WorldState, world: BodyWorld, dt: number): void {
+    const { voyager: v, heed, shot } = state;
+    const { view } = this;
+    const gaze = norm(sub(view.look, view.position));
+    let across = 0;
+    let up = 0;
+    if (heed && !shot && !v.ride && this.hand.idle > 1) {
+      const to = norm(sub(heed.at, view.position));
+      const lets = heed.pull * clamp(1.4 - len(v.vel) / HEEDS.pace, 0, 1);
+      const off = Math.atan2(-to.x, -to.z) - Math.atan2(-gaze.x, -gaze.z);
+      across = clamp(Math.atan2(Math.sin(off), Math.cos(off)), -HEEDS.across, HEEDS.across) * lets;
+      up = clamp(Math.asin(clamp(to.y, -1, 1)) - Math.asin(clamp(gaze.y, -1, 1)), -HEEDS.up, HEEDS.up) * lets;
+    }
+    stepSpring(this.across, across, HEEDS.rate, dt);
+    stepSpring(this.lifted, up, HEEDS.rate, dt);
+    if (Math.abs(this.across.value) + Math.abs(this.lifted.value) < 1e-3) return;
+    const round = qAxis(v3(0, 1, 0), this.across.value);
+    const turned = qRot(round, gaze);
+    const right = norm(cross(turned, v3(0, 1, 0)));
+    view.position = add(v.at, qRot(round, sub(view.position, v.at)));
+    world.solid(view.position.x, view.position.y, view.position.z, this.hit);
+    if (this.hit.distance < CLEAR) view.position = add(view.position, scale(v3(this.hit.nx, this.hit.ny, this.hit.nz), CLEAR - this.hit.distance));
+    view.look = add(view.position, scale(qRot(qAxis(right, this.lifted.value), turned), 60));
+    view.up = qRot(round, view.up);
   }
 
   private place(at: Vec3, gaze?: Vec3, up = this.up, fov = 0): void {

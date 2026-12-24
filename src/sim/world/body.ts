@@ -1,22 +1,21 @@
 import type { Hit } from '../solids';
 import { FEELS } from '../tunings';
 import { newVoyager as newBody, RIDE, stepVoyager as stepBodyPhysics, TAP, type RailHit, type Tuning, type VoyagerEvent, type World as BodyWorld } from '../voyager';
+import { swellAt, windAt } from './airs';
 import type { Frame } from './frame';
 import { lineLength, lineNear, nearestOnLine } from './lines';
-import { add, apply, clamp, cross, dist, dot, len, norm, POSE0, qAxis, qConj, qMul, qRot, scale, sub, unapply, v3, type Pose, type Vec3 } from './space';
-import type { RunLine, WorldPlan, WorldState } from './types';
+import { add, apply, clamp, cross, dist, dot, len, norm, POSE0, qAxis, qConj, qMul, qRot, scale, unapply, v3, type Pose, type Vec3 } from './space';
+import type { Medium, RunLine, WorldPlan, WorldState } from './types';
 import { followRide, newRide, RIDE_RUN, steerRide, swung } from './ride';
 import type { Hands, Mode, VoyagerState } from './voyager';
 
 /**
  * Joins the Voyager's body to a world: answers its four questions (solid, floor, lift, rail) from the world's parts as they
- * stand this instant, carries it with the part it rides, seats it, and drops it in from space as a seed.
+ * stand this instant, carries it with the part it rides, and seats it.
  */
 
 export const TUNING: Tuning = FEELS[1]!.tuning; // lively
 const VOID_ABOVE = 3500;
-const SEED_FALL = 75;
-const WINGS_AT = 1500;
 const SOLID_REACH = 40;
 /** m/s a leap pushes off from a ride. */
 const LEAP_OFF = 14;
@@ -48,8 +47,15 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
       const hit = ctx.frame.floor(v3(x, y, z), 1, y + 20);
       return hit && hit.point.y > 0.01 && hit.normal.y > 0.5 ? hit.point.y : 0;
     },
-    lift() {
-      return 0;
+    lift(x, y, z) {
+      return windAt(ctx.plan.winds, v3(x, y, z), ctx.state?.lulled)?.y ?? 0;
+    },
+    wind(x, y, z) {
+      return windAt(ctx.plan.winds, v3(x, y, z), ctx.state?.lulled);
+    },
+    swell(x, z) {
+      const state = ctx.state;
+      return state && state.swells.length > 0 ? swellAt(state.swells, state.time, x, z) : undefined;
     },
     rail(x, y, z, out: RailHit) {
       out.distance = 1e9;
@@ -72,6 +78,8 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
         const across = speed > 5 ? 1 - Math.abs(dot(n.dir, vel)) / speed : 0;
         // A ride is met along it. Crossed, it is only stone: nobody is snatched up a rib for passing its foot.
         if (line.up && line.id !== current && across > 0.45) continue;
+        // A gentle line is a way up and no other way: nobody going back past its foot is turned about by it.
+        if (line.gentle && line.id !== current && (dot(n.dir, vel) < 0.35 * speed || n.s > lineLength(line) - 8)) continue;
         const ride = line.id === state.voyager.ride?.line ? state.voyager.ride : undefined;
         // Until its last metres a ride lets no other line take the Voyager, however near its swing brings one.
         const held = line.id === current ? (ride && (ride.sense > 0 ? lineLength(line) - n.s : n.s) > 5 ? 40 : 3) : 0;
@@ -89,6 +97,8 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
         out.exact = true;
         // Only going toward its end: leaving it, a line that stops is a run like any other.
         out.pace = line.stop && dot(n.dir, vel) >= 0 ? clamp((lineLength(line) - n.s) / 95, 0.1, 1) : 1;
+        if (line.gentle) out.pace *= 0.2;
+        out.takes = line.gentle ? 2.5 : undefined;
         out.inner = line.width / 2 + 1.5;
         out.outer = reach;
         ctx.nearest = line;
@@ -106,15 +116,20 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
 }
 
 export function newVoyager(plan: WorldPlan): VoyagerState {
-  const { at, yaw, mode } = plan.start;
+  const { at, yaw, mode, pace = 0 } = plan.start;
   const body = newBody(at.x, at.z, yaw);
-  body.y = at.y;
+  const vel = v3(-Math.sin(yaw) * pace, 0, -Math.cos(yaw) * pace);
+  Object.assign(body, { y: at.y, vx: vel.x, vz: vel.z });
+  if (mode === 'air') {
+    Object.assign(body, { mode: 'lift', touching: 'air', support: 0, air: 5 });
+    body.glide.value = 1;
+  }
   return {
     body,
     at: { ...at },
-    vel: v3(),
+    vel,
     yaw,
-    mode: mode === 'seed' ? 'seed' : mode === 'air' ? 'lift' : 'skim',
+    mode: mode === 'air' ? 'lift' : 'skim',
     touch: { medium: at.y > VOID_ABOVE ? 'void' : mode === 'skim' ? 'water' : 'air' },
     slit: 0.35,
     signal: { pulse: false, carrier: null, held: 0, last: false },
@@ -124,7 +139,7 @@ export function newVoyager(plan: WorldPlan): VoyagerState {
 }
 
 /** Puts the body at a point, still: for a restored save or a test. */
-export function placeVoyager(v: VoyagerState, at: Vec3, mode: Exclude<Mode, 'seed' | 'seat'> = 'skim', yaw = v.yaw): void {
+export function placeVoyager(v: VoyagerState, at: Vec3, mode: Exclude<Mode, 'adrift' | 'seat' | 'dive'> = 'skim', yaw = v.yaw): void {
   const b = newBody(at.x, at.z, yaw);
   b.y = at.y;
   b.mode = mode === 'run' ? 'skim' : mode;
@@ -148,25 +163,16 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
   v.signal.pulse = false;
   const before = v.mode;
 
-  if (v.mode === 'seed') {
-    // Falling in from space, closed, along a straight slant. The plates open when the air is thick enough to hold them.
-    const wings = ctx.plan.start.wings ?? v3(v.at.x, WINGS_AT, v.at.z);
-    const to = sub(wings, v.at);
-    const left = Math.hypot(to.x, to.y, to.z);
-    const dir = left > 1 ? scale(to, 1 / left) : v3(0, -1, 0);
-    v.vel = scale(dir, SEED_FALL);
-    v.at = add(v.at, scale(v.vel, dt));
-    if (Math.hypot(dir.x, dir.z) > 0.05) v.yaw = Math.atan2(-dir.x, -dir.z);
-    seedSignal(v, hands, dt);
+  // Leaving, the story carries it: the body is closed, and only the signal still answers the hands.
+  if (v.mode === 'adrift') {
+    closedSignal(v, hands, dt);
     v.touch = { medium: v.at.y > VOID_ABOVE ? 'void' : 'air' };
-    if (v.at.y <= wings.y + 0.5 && state.story.act !== 'departed') {
-      Object.assign(b, { x: v.at.x, y: v.at.y, z: v.at.z, vx: -Math.sin(v.yaw) * 24, vy: -4, vz: -Math.cos(v.yaw) * 24, yaw: v.yaw, mode: 'lift', touching: 'air' });
-      b.glide.value = 1;
-      b.support = 0;
-      b.air = 5;
-      v.mode = 'lift';
-      v.since = 0;
-    }
+    return;
+  }
+
+  if (v.mode === 'dive') {
+    closedSignal(v, hands, dt, 'water');
+    ctx.plan.dive!.step(state, hands, dt);
     return;
   }
 
@@ -192,7 +198,9 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
   if (v.ride && riding) steerRide(v.ride, riding, hands.steer, dt);
   const tuning = v.ride ? { ...TUNING, run: RIDE_RUN + v.ride.quick } : TUNING;
   stepBodyPhysics(b, hands, bodyWorld(ctx), tuning, dt, (e) => events.push(e));
+  let under = false;
   for (const e of events) {
+    if (e.kind === 'plunge') under = true;
     if (e.kind === 'pulse') v.signal.pulse = true;
     if (e.kind === 'touch' || e.kind === 'plunge') state.events.push({ kind: 'landed', medium: b.touching });
   }
@@ -204,6 +212,19 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
     b.vx = v.vel.x + out.x;
     b.vy = v.vel.y + out.y;
     b.vz = v.vel.z + out.z;
+  }
+
+  // A line that stops: at its end the body steps off onto the floor there and stands, rather than running on past it.
+  // Before the seat is asked, so a line that ends at a seat lays it in.
+  const ran = ctx.nearest;
+  if (b.mode === 'run' && ran?.stop) {
+    const n = nearestOnLine(ran, poseOf(state, ran.part), v3(b.x, b.y, b.z));
+    if (n.s >= lineLength(ran) - 1.5) {
+      Object.assign(b, { mode: 'skim', vx: 0, vy: 0, vz: 0, freed: 0 });
+      b.engage.value = 0;
+      b.runDir = undefined;
+      b.runPace = undefined;
+    }
   }
 
   // The seat: slow, close, on the structure it belongs to, and it lies in it. A leap lets it go.
@@ -226,18 +247,6 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
         state.events.push({ kind: 'seat', seat: seat.id });
         break;
       }
-    }
-  }
-
-  // A line that stops: at its end the body steps off onto the floor there and stands, rather than running on past it.
-  const ran = ctx.nearest;
-  if (b.mode === 'run' && ran?.stop) {
-    const n = nearestOnLine(ran, poseOf(state, ran.part), v3(b.x, b.y, b.z));
-    if (n.s >= lineLength(ran) - 1.5) {
-      Object.assign(b, { mode: 'skim', vx: 0, vy: 0, vz: 0, freed: 0 });
-      b.engage.value = 0;
-      b.runDir = undefined;
-      b.runPace = undefined;
     }
   }
 
@@ -274,6 +283,7 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
   } else delete v.on;
   const medium = v.at.y > VOID_ABOVE ? 'void' : b.touching;
   v.touch = medium === 'structure' && part ? { medium, part } : medium === 'structure' ? { medium: 'air' } : { medium };
+  if (under && ctx.plan.dive?.takes(v.at)) ctx.plan.dive.enter(state);
 }
 
 /** How the body lies: as its ride holds it, or by its own heading, nose and bank, and never a jump between the two. */
@@ -300,11 +310,11 @@ function yawOfPose(pose: Pose): number {
   return Math.atan2(-f.x, -f.z);
 }
 
-/** Between worlds and while falling in, the body is closed: the signal still answers the hands. */
-function seedSignal(v: VoyagerState, hands: Hands, dt: number): void {
+/** Between worlds and deep down, the body is closed: the signal still answers the hands. */
+function closedSignal(v: VoyagerState, hands: Hands, dt: number, through: Medium = v.at.y > VOID_ABOVE ? 'void' : 'air'): void {
   const s = v.signal;
   if (hands.signal && !s.last) s.pulse = true;
   s.last = hands.signal;
   s.held = hands.signal ? s.held + dt : 0;
-  s.carrier = hands.signal && s.held >= TAP ? (v.at.y > VOID_ABOVE ? 'void' : 'air') : null;
+  s.carrier = hands.signal && s.held >= TAP ? through : null;
 }

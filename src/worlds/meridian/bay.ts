@@ -68,6 +68,8 @@ for (let u = U0 + 30; u < U1 - 20; u += BAY.spacing) if (BAY.cx + BAY.r * Math.s
 /** The rib the landing stands before: the one the way up goes by. */
 export const ROUTE_RIB = RIBS.reduce((best, u, i) => (Math.abs(u - UC - 18) < Math.abs(RIBS[best]! - UC - 18) ? i : best), 0);
 const BEAM_LENGTHS = [150, 95, 210, 120, 175, 80, 230, 140];
+/** A door stands before every rib in a solid spur of its foot; its flat back slopes up from over the door to the rib. */
+export const SPUR = { wide: 14, front: 8.7, back: -11, low: 8.4, high: 14.9 } as const;
 /** Down and out from the glass's underside: the way a body hangs from a roof beam. */
 const UNDER = onRing(0, 0, -1);
 const UPSLOPE = onRing(0, 1, 0);
@@ -238,12 +240,19 @@ const ROUND = 1.05;
 /** Under the glass a blade's edge hangs up to 3 m, as they tilt today; a hull's room below that. */
 const BLADES = -5.2;
 
+/** Where the lens hangs level in lakes, their north edges dip this far under the glass's plane. */
+const LAKES_DIP = -10.4;
+const lakesOver = (p: Vec3): number => {
+  const s = Math.min(1, Math.max(0, (p.y - 432) / 24)) * Math.min(1, Math.max(0, (612 - p.y) / 16));
+  return p.x > 296 && p.x < 904 ? s : 0;
+};
+
 /** How far round a beam there is room to swing both ways, short of the blades and of the mullions, 4 m proud of the glass. */
 function swingRoom(at: Vec3, side: Vec3, hub: number): number {
   const clear = (angle: number): boolean =>
     [-1, 1].every((s) => {
       const p = ringOf(add(at, add(scale(side, s * hub * Math.sin(angle)), scale(UNDER, hub * (Math.cos(angle) - 1)))));
-      return p.z < BLADES && MULLIONS.every((m) => Math.abs(p.x - m) > (m === 0 ? 7 : 3) + 4 || p.z < -4 - 3);
+      return p.z < BLADES + (LAKES_DIP - 2.5 - BLADES) * lakesOver(p) && MULLIONS.every((m) => Math.abs(p.x - m) > (m === 0 ? 7 : 3) + 4 || p.z < -4 - 3);
     });
   let angle = 0;
   while (angle < ROUND && clear(angle + 0.05)) angle += 0.05;
@@ -256,9 +265,14 @@ export function ribWay(i: number, tail: Way[] = []): Way[] {
   const h = ribHeight(u);
   const O = outAt(u);
   const flat = v3(0, 1, 0);
+  // In over the quay, up over the door that stands before the rib, along its sloping back, and onto the face.
+  const over = 3.9;
+  const backs = v3(0, 0.946, 0);
   const way: Way[] = [
-    { at: bayPoint(u, 46, QUAY + 1.6), up: flat, sway: 0, hub: 0 },
-    { at: bayPoint(u, 24, QUAY + 1.6), up: flat, sway: 0, hub: 0 },
+    { at: bayPoint(u, 50, QUAY + 1.6), up: flat, sway: 0, hub: 0 },
+    { at: bayPoint(u, 31, QUAY + 2), up: flat, sway: 0, hub: 0 },
+    { at: bayPoint(u, 12, SPUR.low + over - 0.6), up: flat, sway: 0, hub: 0 },
+    { at: bayPoint(u, 3, SPUR.low + over + 2.2), up: norm(add(scale(O, 0.32), backs)), sway: 0, hub: 0 },
   ];
   for (let t = 0.02; t <= 1.0001; t += t < 0.85 ? 0.03 : 0.015) {
     const a = ribFace(h, t - 0.004);
@@ -270,7 +284,7 @@ export function ribWay(i: number, tail: Way[] = []): Way[] {
     const nz = -dv / l;
     const f = ribFace(h, t);
     const up = nz * OFF + f.up;
-    if (up < QUAY + 4.5) continue;
+    if (up < SPUR.low + over + 12) continue;
     // Out to a hull's length from the face's edge, coming in from the quay.
     const sway = (ribHalf(Math.min(t, 0.8)) - 2.2) * Math.min(1, Math.max(0, (t - 0.03) / 0.12));
     way.push({ at: bayPoint(u, f.v + nv * OFF, up), up: norm(add(scale(O, nv), v3(0, nz, 0))), sway, hub: 0 });
@@ -278,8 +292,12 @@ export function ribWay(i: number, tail: Way[] = []): Way[] {
   const beam = beamOf(i);
   const under = (l: number): Way => {
     const deep = beamDepth(l / beam.length);
-    const hub = deep / 2 + HANGS;
-    const at = add(add(beam.from, scale(beam.dir, l)), scale(UNDER, deep + HANGS));
+    const on = add(beam.from, scale(beam.dir, l));
+    const near = ringOf(add(on, scale(UNDER, deep + HANGS)));
+    // Under the lakes it hangs lower, clear of their edges.
+    const lower = Math.max(0, near.z - (LAKES_DIP - 4.2)) * lakesOver(near);
+    const hub = deep / 2 + HANGS + lower;
+    const at = add(on, scale(UNDER, deep + HANGS + lower));
     return { at, up: UNDER, sway: hub * swingRoom(at, norm(cross(beam.dir, UNDER)), hub), hub: 1 / hub };
   };
   const join = Math.max(20, dot(sub(way[way.length - 1]!.at, beam.from), beam.dir) + 14);

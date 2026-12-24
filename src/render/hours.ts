@@ -213,9 +213,13 @@ export interface Quality {
   bloomLevels: number;
   /** Of the sea's chop, which is seen at a grazing look. */
   anisotropy: number;
+  /** The most that any texture on stone may have. */
+  surface: number;
+  /** A frame draws one mirror: where the sea's and a floor's are both in view, they take turns. */
+  turns: boolean;
 }
 
 export const QUALITY: Record<Quality['name'], Quality> = {
-  high: { name: 'high', scale: 1, msaa: 4, reflection: 0.5, floor: 0.4, volume: 0.25, shaftSteps: 24, wakeCells: 512, shadowMap: 4096, bloomLevels: 6, anisotropy: 16 },
-  medium: { name: 'medium', scale: 0.5, msaa: 4, reflection: 0.5, floor: 0.4, volume: 0.25, shaftSteps: 12, wakeCells: 256, shadowMap: 2048, bloomLevels: 5, anisotropy: 4 },
+  high: { name: 'high', scale: 1, msaa: 4, reflection: 0.5, floor: 0.4, volume: 0.25, shaftSteps: 24, wakeCells: 512, shadowMap: 4096, bloomLevels: 6, anisotropy: 16, surface: 8, turns: false },
+  medium: { name: 'medium', scale: 0.5, msaa: 4, reflection: 0.5, floor: 0.4, volume: 0.25, shaftSteps: 12, wakeCells: 256, shadowMap: 2048, bloomLevels: 5, anisotropy: 4, surface: 2, turns: true },
 };
