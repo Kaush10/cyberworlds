@@ -60,7 +60,7 @@ export class Within {
     const governor = p.ears.find((e) => e.id === 'governor');
     if (House.holds(camera.position, p.tilt)) {
       this.enter(this.house.place.root);
-      this.house.update({ time: p.time, tilt: p.tilt, wheel: state.scene.wheel, ear: governor ? Math.max(governor.lit, governor.hearing ? 0.8 + 0.2 * Math.sin(p.time * 9) : 0, governor.latched ? 0.7 : 0) : 0, voyager: p.voyager.at });
+      this.house.update({ time: p.time, tilt: p.tilt, wheel: state.scene.wheel, ear: governor ? Math.max(governor.lit, governor.hearing ? 0.8 + 0.2 * Math.sin(p.time * 9) : 0, governor.asks * (0.35 - 0.25 * Math.cos(p.time * 1.9)), governor.latched ? 0.7 : 0) : 0, voyager: p.voyager.at });
       this.speak(p, governor?.hearing ? governor.at : add(p.voyager.at, scale(aim, 90)));
       return this.house.place;
     }
