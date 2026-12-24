@@ -53,7 +53,8 @@ interface Placed {
 }
 /** East, north and up as the drawings have them; and a heading they give clockwise from north. */
 const at = (x: number, north: number, up: number) => new Vector3(x, up, -north);
-const east = (degrees: number) => (-degrees * Math.PI) / 180;
+const DEG = Math.PI / 180;
+const east = (degrees: number) => -degrees * DEG;
 const WATER = pose({ water: 1 });
 const FLIGHT = pose({ flight: 1 });
 const REST = pose({ rest: 1 }, { slit: { pitch: -0.42, light: 0.6 } });
@@ -68,6 +69,11 @@ const VIEWS: Record<string, View> = {
   up: { eye: bay(1150, 20, 4), look: new Vector3(-0.15, 1, 0.25), fov: 90 },
   river: { eye: bay(1290, 40, 6), look: new Vector3(-1, 0.55, 0.05), fov: 84 },
   water: { eye: bay(1000, 120, 1.6), look: new Vector3(-0.9, -0.08, 0.3), fov: 70, craft: { at: bay(984, 113, 1.45), heading: 0.9, pose: WATER } },
+  shards: { eye: at(1004, 782, 3), look: at(1, 0.02, -0.2).negate(), fov: 74, craft: { at: at(962, 779, 1.45), heading: east(276), pitch: 0.05, bank: -0.07, pose: WATER } },
+  'shards-in': { eye: at(909, 968, 4.2), look: at(-0.12, -1, 0.13), fov: 70 },
+  'shards-sw': { eye: at(1000, 830, 3), look: at(-1, -0.55, 0.2), fov: 78 },
+  'shards-over': { eye: at(1080, 1000, 46), look: at(-1, -0.55, -0.08), fov: 66 },
+  'shards-down': { eye: at(985, 790, 7), look: at(-0.5, -0.25, -1), fov: 74, craft: { at: at(978, 786, 1.45), heading: east(276), pose: WATER } },
   // The lens's own places, each beside its locked picture (scene_*.py: east, north, up).
   lakes: { eye: at(352, 447, 390), look: at(1, 0.14, -0.24), fov: 82, craft: { at: at(377, 449, 383.6), heading: east(80), pose: REST } },
   stair: { eye: at(330, 425, 408), look: at(1, 0.16, -0.4), fov: 84, craft: { at: at(377, 449, 383.6), heading: east(80), pose: REST } },
@@ -76,6 +82,18 @@ const VIEWS: Record<string, View> = {
   'lakes-over': { eye: at(250, 470, 455), look: at(1, 0.02, -0.34), fov: 78 },
   'lakes-back': { eye: at(985, 400, 440), look: at(-1, 0.3, -0.2), fov: 78 },
 };
+/** In the street of glass: `along` x, `up` the plane from its middle, `off` toward the sky. */
+const UP = new Vector3(0, Math.cos(50 * DEG), -Math.sin(50 * DEG));
+const OFF = new Vector3(0, Math.sin(50 * DEG), Math.cos(50 * DEG));
+const street = (x: number, up: number, off: number) => new Vector3(x, 0, 0).addScaledVector(UP, 546 + up).addScaledVector(OFF, off);
+const ahead = (x: number, up: number, off: number) => new Vector3(x, 0, 0).addScaledVector(UP, up).addScaledVector(OFF, off);
+const BAY_VIEWS: Record<string, View> = {
+  bays: { eye: street(1100, 5, 7), look: at(-1, 0.28, -0.52), fov: 86, craft: { at: street(1085, 0, -1), heading: east(270), pitch: 2 * DEG, bank: 14 * DEG, pose: FLIGHT } },
+  mirror: { eye: street(999, -3, 1), look: ahead(-0.42, 1, 0.02), fov: 66, craft: { at: street(990, 10, -1), heading: east(270), pitch: 2 * DEG, bank: -8 * DEG, pose: FLIGHT } },
+  'bays-street': { eye: street(1102, -3, 2.5), look: at(-1, 0.1, -0.03), fov: 86, craft: { at: street(1085, 0, -1), heading: east(270), pose: FLIGHT } },
+  'bays-back': { eye: street(925, 4, -3), look: at(1, 0.1, -0.1), fov: 80 },
+};
+Object.assign(VIEWS, BAY_VIEWS);
 let view = params.get('view');
 
 /** The Voyager's run across the harbour, under the glass: out of the west shallows, along the quays, past the landing. */

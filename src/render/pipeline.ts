@@ -164,6 +164,8 @@ uniform vec3 uScatter;
 uniform vec4 uBasin;       // half length of its straight sides, radius, z of its middle, depth of the shallows
 uniform float uRain;
 uniform vec4 uSwell;
+uniform vec4 uCalm;        // middle and half size of the water kept from the wind
+uniform float uCalmBy;
 uniform vec4 uWakeInfo;
 uniform vec4 uHulls[3];       // place and heading of each hull under way; no heading, no hull
 uniform float uReflSize;   // height of the mirror, pixels
@@ -297,11 +299,12 @@ vec2 hullWake(vec2 x, float foot, inout vec2 g, inout float lost) {
 }
 
 vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
+  vec2 lee = abs(W.xz - uCalm.xy) - uCalm.zw;
   float lost;
   float roughen = 0.0;
   vec2 hg_ = vec2(0.0);
   vec2 hulls = hullWake(W.xz, foot, hg_, roughen);
-  float paws = gusts(W.xz) * (1.0 - 0.75 * hulls.x);
+  float paws = gusts(W.xz) * (1.0 - 0.75 * hulls.x) * (1.0 - uCalmBy * (1.0 - smoothstep(-90.0, 60.0, max(lee.x, lee.y))));
   vec2 g = slope(W.xz, dx, dy, foot, paws, lost) + hg_;
   lost += roughen;
   vec2 wg;
@@ -364,7 +367,10 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   // The sun's own width softens the edge of a shadow this long; close by, what throws it stands near.
   vec3 reach = normalize(vec3(L.x, 1e-5, L.z)) * min(tW * 0.12, 130.0);
   float vis = 0.0;
-  for (int k = 0; k < 5; k++) vis += 0.2 * shadowVis(W + reach * ((float(k) + jit) * 0.5 - 1.0));
+  for (int k = -4; k <= 4; k++) {
+    float t = float(k) / 5.0;
+    vis += (1.0 - t * t) * (1.0 - t * t) * 0.1875 * shadowVis(W + reach * t);
+  }
   vec3 sky = skyAt(W, vec3(0.0, 1.0, 0.0));
   vec3 spec = vec3(0.0);
   if (L.y > -0.02) {
@@ -577,6 +583,8 @@ export interface Scenery {
   basin: readonly [number, number, number, number];
   /** A wet floor, the height it lies at and the ground it covers: from near it, it gets a mirror of its own. */
   floor?: { y: number; reach: Sphere };
+  /** Water that something standing in it keeps from the wind: middle, half its size, and the share of the chop it loses. */
+  calm?: { x: number; z: number; half: readonly [number, number]; share: number };
   /** How far the eye opens where it stands, 1 for the hour's own exposure. */
   opens?: (eye: Vector3) => number;
 }
@@ -709,6 +717,8 @@ export class Pipeline {
       uBasin: { value: new Vector4() },
       uRain: { value: 0 },
       uSwell: { value: new Vector4() },
+      uCalm: { value: new Vector4() },
+      uCalmBy: { value: 0 },
       uWakeInfo: { value: new Vector4() },
       uReflSize: { value: 1 },
       uStreak: { value: 1 },
@@ -827,6 +837,9 @@ export class Pipeline {
     c.uGust!.value = w.gust;
     c.uScatter!.value.set(...w.scatter);
     c.uBasin!.value.set(...scenery.basin);
+    const calm = scenery.calm;
+    c.uCalmBy!.value = calm?.share ?? 0;
+    if (calm) c.uCalm!.value.set(calm.x, calm.z, ...calm.half);
     c.uRain!.value = w.rain;
     c.uSwell!.value.set(w.swell.amplitude, (Math.PI * 2) / w.swell.length, w.swell.heading, 0);
     c.uWind!.value = w.wind;

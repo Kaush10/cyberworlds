@@ -1,0 +1,250 @@
+import { BoxGeometry, Euler, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, Matrix4, Mesh, type MeshPhysicalMaterial, Quaternion, Vector3 } from 'three';
+import { type Shared, stoneMaterial } from '../../render/matter';
+import type { Voyager } from '../../voyager/model';
+import { bayAngle, BAYS, TRUE_SHEET } from './panes';
+import { NEARBY, onlyNear, PANE_FRAG, PANE_VERT, paneMaterial, type Places } from './starglass';
+
+/**
+ * The bays: four rows of the lens that stand on edge, 28 m deep and 32 m apart, a sky in every sheet. Two sheets stand
+ * true to each other, and between them the Voyager meets itself again and again. A sheet follows the ray it gives back
+ * from wall to wall by itself; the Voyager's images are drawn as meshes, each seen only through the wall that shows it.
+ */
+
+const ROWS = BAYS.rows.length;
+const SHEET = (BAYS.x1 - BAYS.x0) / BAYS.sheets;
+
+/** Each wall in ring space: how far up the plane its middle is, and which way its sheets run, (up the plane, off it). */
+const WALLS = /* glsl */ `
+#define ROWS ${ROWS}
+uniform mat3 uRingInv;
+uniform vec3 uWall[ROWS];
+const float X0 = ${BAYS.x0.toFixed(1)}, X1 = ${BAYS.x1.toFixed(1)}, HALF = ${BAYS.half.toFixed(1)}, SHEET = ${SHEET.toFixed(2)};
+/** How strongly wall j gives back at x: silver where its sheet stands true, a dark window elsewhere. */
+bool trueAt(int j, float x) { return (j == 1 || j == 2) && abs(x - ${((TRUE_SHEET.x0 + TRUE_SHEET.x1) / 2).toFixed(1)}) < ${((TRUE_SHEET.x1 - TRUE_SHEET.x0) / 2 + 0.4).toFixed(1)}; }
+`;
+
+const SHEET_VERT = /* glsl */ `
+${NEARBY}
+${PANE_VERT}
+attribute float aRow;
+varying float vRow;
+void main() {
+  vRow = aRow;
+  mat4 m = modelMatrix * instanceMatrix;
+  pane(m, position, normal, nearby((m * vec4(0.0, 0.0, 0.0, 1.0)).xyz));
+}
+`;
+const SHEET_FRAG = /* glsl */ `
+${PANE_FRAG}
+${WALLS}
+varying float vRow;
+void main() {
+  if (cutAway()) discard;
+  if (max(abs(vL.x) - ${(SHEET / 2 - 0.17).toFixed(2)}, abs(vL.z) - ${(BAYS.half - 0.02).toFixed(2)}) > 0.0) {
+    gl_FragColor = vec4(airPath(vec3(0.1, 0.4, 0.28) * uAmb * 0.5 + vec3(0.16, 0.75, 0.52) * 0.3, vP), 1.0);
+    return;
+  }
+  vec3 o = uRingInv * vP, d = uRingInv * eyeTo();
+  int j = int(vRow + 0.5);
+  vec3 col = vec3(0.0), left = vec3(1.0);
+  for (int i = 0; i < 6; i++) {
+    vec3 wall = uWall[j];
+    vec3 n = vec3(0.0, -wall.z, wall.y);
+    float u = dot(o.yz - vec2(wall.x, 0.0), wall.yz);
+    float along = o.x - X0, sheet = floor(along / SHEET), at = (fract(along / SHEET) - 0.5) * SHEET;
+    bool silver = trueAt(j, o.x);
+    float c = abs(dot(d, n));
+    if (i > 0 && (abs(u) > HALF - 0.1 || abs(at) > SHEET * 0.5 - 0.3)) {
+      // The frame between the sheets, and the lit edge of the glass inside it.
+      col += left * (abs(u) > HALF - 0.1 && abs(u) < HALF + 0.35 ? vec3(0.08, 0.3, 0.22) : vec3(0.035, 0.037, 0.04) * (0.6 + 1.2 * noise2(vec2(o.x, u) * 0.4))) * uAmb;
+      left = vec3(0.0);
+      break;
+    }
+    float own = float(j) * 5.0 + sheet;
+    vec2 q = vec2(at, u) + vec2(own * 37.0, own * 91.0);
+    vec2 par = vec2(d.x, dot(d.yz, wall.yz)) / max(c, 0.1);
+    float river = (fract(own * 0.618) - 0.5) * 16.0 + dot(vec2(own * 37.0, own * 91.0), vec2(sin(0.6), -cos(0.6)));
+    // Only the first pane is seen as sharp as the screen; the later ones are far down the street.
+    vec3 em = starfield(q, par, silver ? vec2(0.25, 0.10) : vec2(1.9, 0.55), vec3(river, 13.0, 0.6), 1.3);
+    float give = silver ? 0.82 + 0.15 * schlick(c, 0.03) : 0.20 + 0.3 * schlick(c, 0.03);
+    col += left * em * (1.0 - give);
+    left *= give * (silver ? vec3(0.80, 0.93, 0.90) : vec3(0.36, 0.62, 0.56));
+    if (max(left.g, left.b) < 0.02) break;
+    // Old glass is not quite flat.
+    vec2 w = (vec2(noise2(vec2(at, u) * 0.25 + own * 3.0), noise2(vec2(u, at) * 0.25 + own * 5.0)) - 0.5) * 0.006;
+    n = normalize(n * sign(-dot(n, d)) + vec3(w.x, wall.y * w.y, wall.z * w.y));
+    d = reflect(d, n);
+    // On to the next wall, up or down the lens, if the ray meets it before it leaves the street.
+    int k = d.y > 0.0 ? j + 1 : j - 1;
+    if (k >= 0 && k < ROWS) {
+      vec3 next = uWall[k];
+      vec2 m = vec2(-next.z, next.y);
+      float s = dot(vec2(next.x, 0.0) - o.yz, m) / dot(d.yz, m);
+      vec3 h = o + d * s;
+      if (s > 0.0 && abs(dot(h.yz - vec2(next.x, 0.0), next.yz)) < HALF + 1.4 && h.x > X0 && h.x < X1) {
+        o = h;
+        j = k;
+        continue;
+      }
+    }
+    // Out of the street: down to the sea far below, up to the evening, or along to the rim's stone.
+    vec3 r = transpose(uRingInv) * d;
+    vec3 out_ = evening(r, 3.0);
+    // The low sun's own blaze is held down, as in a dark window.
+    out_ = mix(vec3(dot(out_, vec3(0.33))), out_, 0.45);
+    out_ *= min(1.0, 1.1 / max(out_.r, 1e-3));
+    if (r.y < 0.0) { vec3 sea = vP + r * (vP.y / -r.y); out_ = hazeTo(out_, vP, vec3(sea.x, 0.0, sea.z)); }
+    if (d.x > 0.0 && abs(o.z + d.z * (1400.0 - o.x) / max(d.x, 0.01)) < 45.0 && abs(d.y) < 0.6 * d.x) out_ = vec3(0.2, 0.185, 0.16) * uAmb;
+    col += left * out_;
+    left = vec3(0.0);
+    break;
+  }
+  col += left * vec3(0.006, 0.02, 0.014);
+  gl_FragColor = vec4(airPath(col, vP), 1.0);
+}
+`;
+
+/** The Voyager's own material, cut to what wall `a` shows of an image: drawn at the wall's depth, nearer images first. */
+const IMAGE_FRAG = /* glsl */ `
+uniform mat3 uRingInv;
+uniform vec3 uShows;       // the wall: up the plane, and which way its sheets run
+uniform mat4 uSeen;        // world to clip
+uniform float uReversedZ;
+uniform float uThrough;    // what is left of it after so many mirrors
+uniform float uSilver;     // 1 where the wall has a true sheet
+varying vec3 vImage;
+void showImage(out float share) {
+  vec3 e = uRingInv * cameraPosition, p = uRingInv * vImage;
+  vec2 m = vec2(-uShows.z, uShows.y);
+  float a = dot(e.yz - vec2(uShows.x, 0.0), m), b = dot(p.yz - vec2(uShows.x, 0.0), m);
+  if (a * b >= 0.0 || abs(a) < 0.3) discard;
+  a -= sign(a) * 0.21;  // the face of the glass toward the eye
+  b -= sign(a) * 0.21;
+  float s = a / (a - b);
+  vec3 h = mix(e, p, s);
+  float off = abs(dot(h.yz - vec2(uShows.x, 0.0), uShows.yz));
+  float at = (fract((h.x - ${BAYS.x0.toFixed(1)}) / ${SHEET.toFixed(2)}) - 0.5) * ${SHEET.toFixed(2)};
+  if (off > ${(BAYS.half - 0.1).toFixed(1)} || h.x < ${BAYS.x0.toFixed(1)} || h.x > ${BAYS.x1.toFixed(1)} || abs(at) > ${(SHEET / 2 - 0.3).toFixed(2)}) discard;
+  bool silver = uSilver > 0.5 && abs(h.x - ${((TRUE_SHEET.x0 + TRUE_SHEET.x1) / 2).toFixed(1)}) < ${((TRUE_SHEET.x1 - TRUE_SHEET.x0) / 2 + 0.4).toFixed(1)};
+  share = silver ? 0.96 : 0.22 * uThrough * uThrough;
+  // The image lies on the wall a hair before it, the nearer of two images nearer still.
+  float hair = 0.02 + 0.2 / (1.0 + 0.02 * distance(cameraPosition, vImage));
+  vec4 clip = uSeen * vec4(mix(cameraPosition, vImage, s * (1.0 - hair / max(s * distance(cameraPosition, vImage), 1.0))), 1.0);
+  float z = clip.z / clip.w;
+  gl_FragDepth = uReversedZ > 0.5 ? z : z * 0.5 + 0.5;
+}
+`;
+
+interface Image { mesh: Mesh; first: 0 | 1; mirrors: number; shows: IUniform<Vector3>; silver: IUniform<number> }
+
+export class Bays {
+  readonly group = new Group();
+  /** The Voyager's images, in the world's space and not the ring's. */
+  readonly images = new Group();
+  private readonly walls: Vector3[];
+  private readonly parts: { mesh: InstancedMesh; row: number[]; local: Matrix4[] }[] = [];
+  private readonly echoes: Image[] = [];
+
+  constructor(shared: Shared, private readonly places: Places, voyager: Voyager) {
+    this.group.name = 'bays';
+    this.walls = BAYS.rows.map((s) => new Vector3(s, 9, 9));
+    const at = (x: number, z: number, w: number, h: number, d: number) => new Matrix4().compose(new Vector3(x, 0, z), new Quaternion(), new Vector3(w, h, d));
+    const sheets: [number, Matrix4][] = [];
+    const iron: [number, Matrix4][] = [];
+    const mid = (BAYS.x0 + BAYS.x1) / 2;
+    const long = BAYS.x1 - BAYS.x0;
+    for (let row = 0; row < ROWS; row++) {
+      for (let k = 0; k < BAYS.sheets; k++) {
+        sheets.push([row, new Matrix4().makeTranslation(BAYS.x0 + SHEET * (k + 0.5), 0, 0)]);
+        iron.push([row, at(BAYS.x0 + SHEET * k, 0, 0.5, 0.9, 28)]);
+        // The long bars in lengths, with a hair of a gap.
+        for (const z of [-14.6, 14.6]) for (const part of [0, 1, 2, 3]) iron.push([row, at(BAYS.x0 + SHEET * (k + (part + 0.5) / 4), z, SHEET / 4 - 0.05, 1.6, 1.6)]);
+      }
+      for (const x of [mid - long / 2 - 1.5, mid + long / 2 + 1.5]) iron.push([row, at(x, 0, 6, 5, 7)]);
+    }
+    const glass = new BoxGeometry(SHEET - 0.3, 0.4, 2 * BAYS.half);
+    glass.setAttribute('aRow', new InstancedBufferAttribute(new Float32Array(sheets.map(([row]) => row)), 1));
+    const metal = onlyNear(stoneMaterial(shared, { albedo: [0.1, 0.105, 0.11], sheen: 0.2, grain: 0.6 }), places);
+    this.part(glass, paneMaterial(shared, { ...places, uWall: { value: this.walls } }, SHEET_VERT, SHEET_FRAG), sheets);
+    this.part(new BoxGeometry(1, 1, 1), metal, iron);
+    BAYS.rows.forEach((_, i) => this.turn(i, bayAngle(i)));
+
+    const seen: IUniform<Matrix4> = { value: new Matrix4() };
+    for (const mirrors of [3, 2, 1])
+      for (const first of [0, 1] as const) {
+        const shows = { value: new Vector3() };
+        const silver = { value: 0 };
+        const mesh = new Mesh(voyager.near.geometry, this.image(voyager, { ...places, uShows: shows, uSeen: seen, uSilver: silver, uReversedZ: shared.uReversed!, uThrough: { value: 0.85 ** mirrors } }));
+        mesh.morphTargetInfluences = voyager.near.morphTargetInfluences!;
+        mesh.matrixAutoUpdate = false;
+        mesh.frustumCulled = false;
+        mesh.renderOrder = 10 - mirrors;
+        mesh.onBeforeRender = (_r, _s, camera) => void seen.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        this.images.add(mesh);
+        this.echoes.push({ mesh, first, mirrors, shows, silver });
+      }
+  }
+
+  private part(g: BoxGeometry, m: ConstructorParameters<typeof InstancedMesh>[1], list: [number, Matrix4][]) {
+    const mesh = new InstancedMesh(g, m, list.length);
+    mesh.frustumCulled = false;
+    this.group.add(mesh);
+    this.parts.push({ mesh, row: list.map(([row]) => row), local: list.map(([, l]) => l) });
+  }
+
+  private image(voyager: Voyager, own: Record<string, IUniform>): MeshPhysicalMaterial {
+    const from = voyager.near.material as MeshPhysicalMaterial;
+    const m = from.clone();
+    m.transparent = true;
+    m.onBeforeCompile = (shader, renderer) => {
+      from.onBeforeCompile(shader, renderer);
+      Object.assign(shader.uniforms, own);
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vImage;').replace('#include <project_vertex>', '#include <project_vertex>\nvImage = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${IMAGE_FRAG}`)
+        .replace(/void main\(\)\s*{/, 'void main() {\n  float imageShare;\n  showImage(imageShare);')
+        .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  gl_FragColor = vec4(gl_FragColor.rgb * uThrough * vec3(0.9, 1.0, 0.97), imageShare);');
+    };
+    m.customProgramCacheKey = () => 'voyager-image';
+    return m;
+  }
+
+  /** Turns the sheets of row i: 0 on edge, a quarter turn flat in the lens, as a slat's angle runs. */
+  turn(i: number, angle: number): void {
+    const wall = this.walls[i]!;
+    const [up, off] = [-Math.sin(angle), Math.cos(angle)];
+    if (Math.abs(wall.y - up) + Math.abs(wall.z - off) < 1e-6) return;
+    wall.set(BAYS.rows[i]!, up, off);
+    const q = new Matrix4().compose(new Vector3(0, BAYS.rows[i]!, 0), new Quaternion().setFromEuler(new Euler(angle, 0, 0)), new Vector3(1, 1, 1));
+    for (const { mesh, row, local } of this.parts) {
+      row.forEach((r, k) => r === i && mesh.setMatrixAt(k, q.clone().multiply(local[k]!)));
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  /** Lays the images of the Voyager behind the two walls it is between; none when it is in no bay. */
+  meet(voyager: Voyager, ring: Matrix4): void {
+    const body = voyager.near;
+    const toRing = ring.clone().invert();
+    const p = new Vector3().setFromMatrixPosition(body.matrixWorld).applyMatrix4(toRing);
+    const i = this.walls.findIndex((w, k) => k < ROWS - 1 && p.y > w.x && p.y < this.walls[k + 1]!.x);
+    const here = this.places.uStill.value > 0.5 && i >= 0 && Math.abs(p.z) < 22 && p.x > BAYS.x0 - 20 && p.x < BAYS.x1 + 20;
+    this.images.visible = here;
+    if (!here) return;
+    const pair = [this.walls[i]!, this.walls[i + 1]!] as const;
+    /** The world turned over in a wall. */
+    const flips = pair.map((w) => {
+      const n = new Vector3(0, -w.z, w.y);
+      const d = n.y * w.x;
+      return ring.clone().multiply(new Matrix4().set(1, 0, 0, 0, 0, 1 - 2 * n.y * n.y, -2 * n.y * n.z, 2 * d * n.y, 0, -2 * n.y * n.z, 1 - 2 * n.z * n.z, 2 * d * n.z, 0, 0, 0, 1)).multiply(toRing);
+    });
+    for (const { mesh, first, mirrors, shows, silver } of this.echoes) {
+      const m = new Matrix4();
+      for (let k = 0; k < mirrors; k++) m.multiply(flips[(first + k) % 2]!);
+      mesh.matrix.copy(m).multiply(body.matrixWorld);
+      mesh.matrixWorldNeedsUpdate = true;
+      shows.value.copy(pair[first]!);
+      silver.value = i + first === 1 || i + first === 2 ? 1 : 0;
+    }
+  }
+}

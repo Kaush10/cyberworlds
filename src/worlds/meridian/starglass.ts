@@ -62,8 +62,8 @@ float starsOf(vec2 uv, mat2 toPx, float area, float foot, float scale, float r, 
   float one = max(1.0 - q, 0.0) * disc / max(disc, 2.5 * area);
   return mix(b * one, 0.105 * r * r, smoothstep(0.35, 0.9, foot * scale));
 }
-/** k: how bright. river: where it runs across the pane, its half width, its turn. cell: the size of everything. */
-vec3 starfield(vec2 uv, vec2 par, float k, vec3 river, float cell) {
+/** k: how bright, its stars and its dust. river: where it runs across the pane, its half width, its turn. cell: the size of everything. */
+vec3 starfield(vec2 uv, vec2 par, vec2 k, vec3 river, float cell) {
   vec2 dx = dFdx(uv), dy = dFdy(uv);
   float area = max(abs(dx.x * dy.y - dx.y * dy.x), 1e-9);
   mat2 toPx = inverse(mat2(dx, dy));
@@ -72,16 +72,30 @@ vec3 starfield(vec2 uv, vec2 par, float k, vec3 river, float cell) {
   vec2 deep = uv + par * 3.0;
   float across = dot(deep, vec2(sin(river.z), -cos(river.z))) + (cloudy(deep * 0.06 / cell, foot * 0.06 / cell) - 0.5) * 3.2 * river.y;
   float run = pow(max(1.0 - abs(across - river.x) / river.y, 0.0), 1.6);
-  float dust = smoothstep(0.36, 0.72, cloudy(deep * 0.16 / cell + 21.0, foot * 0.16 / cell));
+  float dust = smoothstep(0.4, 0.74, cloudy(deep * 0.16 / cell + 21.0, foot * 0.16 / cell));
   float st = 60.0 * starsOf(uv + par * 1.0, toPx, area, foot, 0.33 / cell, 0.055, 3.0)
     + 8.0 * starsOf(uv + par * 2.2, toPx, area, foot, 0.9 / cell, 0.1, 9.0)
-    + run * (8.0 * starsOf(uv + par * 4.0, toPx, area, foot, 2.4 / cell, 0.2, 5.0) + 0.17 * dust);
+    + run * 8.0 * starsOf(uv + par * 4.0, toPx, area, foot, 2.4 / cell, 0.2, 5.0);
   float body = mix(0.006, 0.022, smoothstep(0.3, 0.7, cloudy(uv * 0.06 / cell + 40.0, foot * 0.06 / cell)));
-  return mix(vec3(0.75, 0.95, 0.85), vec3(1.0, 0.72, 0.42), run) * st * k + vec3(0.45, 1.0, 0.92) * body;
+  return mix(vec3(0.75, 0.95, 0.85), vec3(1.0, 0.72, 0.42), run) * (st * k.x + run * dust * k.y) + vec3(0.45, 1.0, 0.92) * body;
 }
 /** The lens's own sky, laid over the slope: it runs on from pane to pane and breaks at every step. In ring space. */
-vec3 lensSky(vec3 pr, vec2 par) { return starfield(vec2(pr.x, (pr.y * 0.766 - pr.z * 0.643) * 1.25), par, 0.95, vec3(-366.0, 58.0, 0.42), 0.8); }
+vec3 lensSky(vec3 pr, vec2 par) {
+  vec2 q = vec2(pr.x, (pr.y * 0.766 - pr.z * 0.643) * 1.25);
+  // One great river crosses the stair of lakes; fainter arms of it cross the landing and the panes up the tear.
+  float across = dot(q, vec2(0.408, -0.913));
+  float arm = across > -170.0 ? 20.0 : across > -490.0 ? -366.0 : across > -810.0 ? -620.0 : -1010.0;
+  return starfield(q, par, vec2(0.85, 0.15), vec3(arm, 58.0, 0.42), 0.8);
+}
 float schlick(float c, float f0) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.0, 1.0), 5.0); }
+/** 1 where the glass of the lens is gone over p along d, ring space: the tear, with its soft ragged edge. */
+float torn(vec3 p, vec3 d) {
+  float t = -p.z / (abs(d.z) < 1e-4 ? 1e-4 : d.z);
+  vec3 h = p + d * t;
+  float q = (h.y - 600.0) / 820.0;
+  if (t < 0.0 || q <= 0.0 || q >= 1.0) return 0.0;
+  return smoothstep(-60.0, 60.0, h.x - (1330.0 - 1900.0 * pow(min(q / 0.28, (1.0 - q) / 0.72), 0.55)));
+}
 /** The evening along r: the sky, or the sea under it, which is dark but for what it gives back at a slant. */
 vec3 evening(vec3 r, float lod) {
   vec3 s = panoAt(vec3(r.x, abs(r.y), r.z), lod);
