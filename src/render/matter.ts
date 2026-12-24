@@ -260,14 +260,14 @@ void main() {
   float dust = fbmS(sq * 5.0 + 11.0);
   float lanes = smoothstep(0.48, 0.72, fbmS(vec2(alongR * 5.0, across * 26.0) + 4.0));
   vec3 field = vec3(0.0025, 0.0045, 0.0025);
-  float heart = pow(river, 4.0) * smoothstep(0.45, 0.8, dust) * smoothstep(0.35, 0.75, fbmS(sq * 26.0 + 3.0));
-  field += (vec3(0.05, 0.045, 0.034) * river * (0.06 + smoothstep(0.36, 0.72, dust)) + vec3(0.15, 0.105, 0.055) * heart) * (1.0 - 0.8 * lanes);
+  float heart = pow(river, 5.0) * smoothstep(0.42, 0.8, dust) * smoothstep(0.38, 0.72, fbmS(sq * 26.0 + 3.0));
+  field += (vec3(0.02, 0.02, 0.015) * river * (0.06 + smoothstep(0.36, 0.72, dust)) + vec3(0.05, 0.034, 0.017) * heart) * (1.0 - 0.8 * lanes);
   for (int i = 0; i < 4; i++) {
     float fi = float(i);
     float sc = 80.0 * pow(2.15, fi);
     vec2 g = (sd0 + jog * (1.0 + 0.35 * (3.0 - fi))) * sc;
     vec2 c = floor(g);
-    float dens = (0.024 + 0.5 * river * river * (0.3 + dust) * (1.0 - 0.7 * lanes)) * (i == 0 ? 0.25 : 0.8);
+    float dens = (0.024 + 0.2 * river + 0.9 * heart + 0.35 * river * river * dust * (1.0 - 0.7 * lanes)) * (i == 0 ? 0.25 : 0.8);
     float star = step(1.0 - dens, hashS(c + fi * 17.0)) * pow(hashS(c + 7.0 + fi), i == 0 ? 2.0 : 5.0);
     vec2 o = vec2(hashS(c + 3.1), hashS(c + 5.7)) - 0.5;
     float px = max(length(fwidth(g)), 1e-4);
@@ -300,13 +300,15 @@ void main() {
   float spec = pow(max(dot(vr, s2), 0.0), 220.0);
   float along = abs(vUv.x - (0.12 + 0.76 * fract(seed * 7.13))) * len;
   float across2 = (vUv.y - 0.5) * 32.0;
-  float spot = exp(-(along * along) / (60.0 + 240.0 * seed) - across2 * across2 / 500.0);
-  float flash = spec * (2.6 * spot + 0.12 * exp(-along / 45.0));
+  float spot = exp(-(along * along) / (700.0 + 900.0 * seed) - across2 * across2 / 9.0);
+  float flash = spec * (1.6 * spot + 0.12 * exp(-along / 45.0));
   vec3 col = (field + glow) * uGlow + mix(sunC, vec3(dot(sunC, vec3(0.33))), 0.45) * flash * 1.6;
   // The faces give back a little of the sky: the lens stays the darkest thing against it.
   vec3 rr = reflect(v, n);
-  float F = pow(1.0 - abs(dot(n, v)), 4.0) * 0.5 * (0.3 + seed) + 0.006 + 0.015 * smoothstep(0.02, 0.075, abs(ang));
-  vec3 back = panoAt(vec3(rr.x, abs(rr.y), rr.z), 4.0);
+  float F = pow(1.0 - abs(dot(n, v)), 5.0) * 0.75 * (0.3 + seed) + 0.006 + 0.015 * smoothstep(0.02, 0.075, abs(ang));
+  // From below they face the sea, which gives the sky back only at a slant. Seen face on, the
+  // clouds by the sun are held down, or their blur would lie on the stars as fog.
+  vec3 back = min(panoAt(vec3(rr.x, abs(rr.y), rr.z), 4.0), vec3(mix(1.4, 12.0, smoothstep(0.03, 0.1, F)))) * (rr.y < 0.0 ? 0.05 + 0.95 * pow(1.0 + rr.y, 2.5) : 1.0);
   col = mix(col, mix(back, vec3(dot(back, vec3(0.2126, 0.7152, 0.0722))), 0.65) * vec3(0.78, 0.76, 0.5), min(F, 1.0));
   col = mix(col, vec3(0.004) * uAmb, side > 0.5 ? 1.0 : frame);
   // In the sea the chop scatters lines this thin.

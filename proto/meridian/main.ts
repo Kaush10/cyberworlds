@@ -63,6 +63,7 @@ const VIEWS: Record<string, View> = {
   'far-s': { eye: new Vector3(-600, 50, 3800), look: new Vector3(0.2, 0.16, -1), fov: 64 },
   sunset: { eye: new Vector3(2506, 60, 1649), look: new Vector3(-0.765, 0.125, -0.632), fov: 70 },
   up: { eye: bay(1150, 20, 4), look: new Vector3(-0.15, 1, 0.25), fov: 90 },
+  river: { eye: bay(1290, 40, 6), look: new Vector3(-1, 0.55, 0.05), fov: 84 },
   water: { eye: bay(1000, 120, 1.6), look: new Vector3(-0.9, -0.08, 0.3), fov: 70, craft: { at: bay(984, 113, 1.45), heading: 0.9, pose: WATER } },
 };
 let view = params.get('view');
