@@ -32,7 +32,9 @@ const REST = pose({ rest: 1 }, { slit: { pitch: -0.2, light: 0.7 } });
 
 let litBy: Scene | undefined;
 function light(scene: Scene) {
+  pipeline.timers.begin('shell');
   stage.voyager.light(renderer, scene, scene === litBy ? 1 : 6);
+  pipeline.timers.end();
   litBy = scene;
 }
 

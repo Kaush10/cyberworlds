@@ -206,7 +206,9 @@ function draw(dt: number) {
   const place = within?.around(camera, state, p, aim);
   // The shell takes its light from what is drawn round it, all of it anew when it passes from one place to another.
   const scene = place ? pipeline.sceneOf(place) : pipeline.scene;
+  pipeline.timers.begin('shell');
   stage.voyager.light(renderer, scene, scene === litBy ? 1 : 6);
+  pipeline.timers.end();
   litBy = scene;
   if (place) pipeline.renderPlace(place, camera, p.time);
   else pipeline.render(camera, p.time, dt, { x: at.x, z: at.z, heading: Math.atan2(lie.fwd.z, lie.fwd.x), onWater: p.voyager.touching === 'water', halfLength: 2.5 });
