@@ -10,7 +10,7 @@ export class Kit {
 
   static async load(names: readonly string[]): Promise<Kit> {
     const loader = new GLTFLoader();
-    return new Kit(new Map(await Promise.all(names.map(async (n) => [n, merged((await loader.loadAsync(`${HELIOS}kit/${n}.glb`)).scene)] as const))));
+    return new Kit(new Map(await Promise.all(names.map(async (n) => [n, merged((await loader.loadAsync(`${HELIOS}kit/${n}.glb`)).scene, STONE.has(n))] as const))));
   }
 
   part(name: string): BufferGeometry {
@@ -69,14 +69,18 @@ export class Kit {
   }
 }
 
+/** Pieces cut from the deck's own stone, whatever their file calls it. */
+const STONE: ReadonlySet<string> = new Set(['kerb']);
+
 /** One mesh of all a file holds. Its materials are known by name; `_RND` is each piece's own number, 0 to 1. */
-function merged(scene: { updateMatrixWorld(force: boolean): void; traverse(f: (o: unknown) => void): void }): BufferGeometry {
+function merged(scene: { updateMatrixWorld(force: boolean): void; traverse(f: (o: unknown) => void): void }, stone: boolean): BufferGeometry {
   scene.updateMatrixWorld(true);
   const pieces: BufferGeometry[] = [];
   scene.traverse((o) => {
     if (!(o instanceof Mesh)) return;
     const g = (o.geometry as BufferGeometry).clone().applyMatrix4(o.matrixWorld);
-    const mat = matter((o.material as MeshStandardMaterial).name);
+    const name = (o.material as MeshStandardMaterial).name;
+    const mat = matter(stone && name === 'iron' ? 'tread' : name);
     const rnd = g.getAttribute('_rnd');
     const info = new Uint8Array(g.getAttribute('position').count * 2).map((_, i) => (i % 2 ? (rnd ? rnd.getX(i >> 1) * 255.99 : 128) : mat));
     g.setAttribute('aInfo', new BufferAttribute(info, 2));
@@ -121,11 +125,11 @@ export class Copies {
     if (shade) this.mesh.customDepthMaterial = shade;
   }
 
-  /** Leaves these out of the water's mirror. */
+  /** Leaves these out of the water's mirror; a wet floor's, close by, shows them. */
   straightOnly() {
     const g = this.mesh.geometry;
     this.mesh.onBeforeRender = () => {
-      g.instanceCount = this.mesh.material.uniforms.uReflect!.value > 0 ? 0 : this.count;
+      g.instanceCount = this.mesh.material.uniforms.uReflect!.value > 0 && !this.mesh.material.uniforms.uPlane!.value ? 0 : this.count;
     };
     this.mesh.onAfterRender = () => {
       g.instanceCount = this.count;
@@ -159,16 +163,18 @@ export class Gaze {
   private readonly mirrored = new Frustum();
   private readonly ball = new Sphere();
   private readonly m = new Matrix4();
-  private static readonly FLIP = new Matrix4().makeScale(1, -1, 1);
+  private readonly under = new Frustum();
+  private readonly flip = new Matrix4();
 
-  look(camera: Camera) {
+  /** `floor`: the height of a wet deck that mirrors too, if there is one near. */
+  look(camera: Camera, floor: number | null) {
     camera.updateMatrixWorld();
     camera.getWorldPosition(this.eye);
     this.lens = Math.min(1, 1.9 / camera.projectionMatrix.elements[5]!);
     this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.straight.setFromProjectionMatrix(this.m, camera.coordinateSystem, camera.reversedDepth);
-    this.m.multiply(Gaze.FLIP);
-    this.mirrored.setFromProjectionMatrix(this.m, camera.coordinateSystem, camera.reversedDepth);
+    this.mirrored.setFromProjectionMatrix(this.flip.makeScale(1, -1, 1).premultiply(this.m), camera.coordinateSystem, camera.reversedDepth);
+    this.under.setFromProjectionMatrix(this.flip.makeScale(1, -1, 1).setPosition(0, 2 * (floor ?? 0), 0).premultiply(this.m), camera.coordinateSystem, camera.reversedDepth);
   }
 
   /** How far off a place looks, metres: what decides how finely a thing there is drawn. */
@@ -179,7 +185,7 @@ export class Gaze {
   sees(x: number, y: number, z: number, r: number): boolean {
     this.ball.center.set(x, y, z);
     this.ball.radius = r;
-    return this.straight.intersectsSphere(this.ball) || this.mirrored.intersectsSphere(this.ball);
+    return this.straight.intersectsSphere(this.ball) || this.mirrored.intersectsSphere(this.ball) || this.under.intersectsSphere(this.ball);
   }
 }
 

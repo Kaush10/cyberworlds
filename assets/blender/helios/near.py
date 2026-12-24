@@ -44,6 +44,44 @@ def kerb_over(P, h=0.9, w=0.8):
                 raw(mat, V[s], np.arange(4 * s.sum()).reshape(-1, 4), UV[s], np.full(s.sum(), 0.5))
 
 
+def loft(mat, rings, closed=True):
+    """a skin over rings of points, each (n, 3), from the first to the last; closed: with a lid on either end"""
+    R = np.asarray(rings, float)
+    if closed:
+        R = np.concatenate([R[:1] * 0 + R[0].mean(0), R, R[:1] * 0 + R[-1].mean(0)])
+    m, n = R.shape[:2]
+    a, b = R[:-1], R[1:]
+    V = np.stack([a, np.roll(a, -1, 1), np.roll(b, -1, 1), b], 2).reshape(-1, 4, 3)
+    along = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(R.mean(1), axis=0), axis=1))])
+    round_ = np.linalg.norm(R - R.mean(1, keepdims=True), axis=2).max() * math.tau / n
+    i, j = (g.ravel() for g in np.meshgrid(np.arange(m - 1), np.arange(n), indexing='ij'))
+    UV = np.stack([np.stack([(j + dj) * round_, along[i + di]], -1) for di, dj in ((0, 0), (0, 1), (1, 1), (1, 0))], 1)
+    raw(mat, V, np.arange(len(V) * 4).reshape(-1, 4), UV, np.full(len(V), 0.5))
+
+
+def fire(p, yaw, k=1.0):
+    """how they light a street: one thick post that leans, on one round foot, and over its top one cradle with a white-hot
+    billet lying in it, off its middle. Nothing in it comes in pairs: only a living body here has legs or arms"""
+    p, c, s = np.asarray(p, float), math.cos(yaw), math.sin(yaw)
+    at = lambda q: p + k * np.asarray(q, float) @ np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
+    t = np.arange(14) / 14 * math.tau
+    disc = lambda x, z, r: at(np.stack([x + r * np.cos(t), r * np.sin(t), 0 * t + z], -1))
+    loft('slab', [disc(-1.5, z, r) for z, r in ((0, 2.75), (0.8, 2.6), (1.15, 2.2))])
+    loft('iron', [disc(x, z, r) for x, z, r in ((-1.5, 1.0, 1.65), (-1.1, 2.6, 1.4), (-0.4, 5.2, 1.2), (0.25, 7.6, 1.15), (0.5, 8.5, 1.35))])
+    ax, up = np.array([0.985, 0, -0.17]), np.array([0.17, 0, 0.985])
+    side = np.array([0, 1.0, 0])
+    m = np.array([0.55, 0, 9.55])
+    u = np.linspace(-1.75, 1.75, 9)[:, None]                                       # the cradle: a gutter, open above
+    lip = np.concatenate([1.4 * (np.sin(u) * side - np.cos(u) * up), (1.02 * (np.sin(u) * side - np.cos(u) * up))[::-1]])
+    loft('iron', [at(m + ax * x + lip) for x in (-1.5, 1.5)], False)
+    for x in (-1.5, 1.5):
+        q = at(m + ax * x + lip)
+        V = np.stack([q[:8], q[1:9], q[::-1][1:9], q[::-1][:8]], 1)
+        raw('iron', V, np.arange(32).reshape(-1, 4), V[..., :2], np.full(8, 0.5))
+    oval = np.stack([np.cos(t), np.sin(t)], -1)
+    loft('ember', [at(m + ax * (x + 0.8) + oval[:, :1] * side * a + oval[:, 1:] * up * b) for x, a, b in ((-3.0, 0.6, 0.55), (-2.8, 0.92, 0.8), (0.2, 0.95, 0.84), (2.7, 0.9, 0.82), (2.95, 0.55, 0.5))])
+
+
 # Who stands together: x along the street, y away from the ball, stance, turn, size. No two groups alike, and no even spacing.
 CREWS = {
     'gang': [(0, 0.5, 'haul', 0, 1.06), (4.1, -0.5, 'haul', 0.08, 0.90), (8.9, 0.45, 'haul', -0.06, 1.12), (19.6, -0.3, 'shove', math.pi, 0.98)],
@@ -66,10 +104,8 @@ def crew(name, at, yaw, flip=False, late=0.0):
     if name == 'file':                                                      # hand to hand; where somebody is missing the load lies on the ground
         for (x, y, z, mat, turn) in ((0, 0, 3.0, 'hot', 0.4), (7.6, -0.2, 3.25, 'spill', 0.4), (16.7, 0.1, 2.85, 'hot', 0.2), (12.6, 1.2, 0.42, 'spill', 0.7)):
             boxes(mat, to(x, y, z), (1.9, 0.95, 0.85), yaw + turn)
-    if name == 'gang':                                                      # a hot billet on two runners, and its cable
-        boxes('iron', [to(14.5, y, 0.35) for y in (-1, 1)], (6.4, 0.5, 0.7), yaw)
-        boxes('rib', [to(x, 0, 0.85) for x in (12.6, 16.4)], (0.6, 2.8, 0.4), yaw)
-        boxes('hot', to(14.5, 0, 1.75), (4.8, 1.5, 1.4), yaw)
+    if name == 'gang':                                                      # a sled with a hot billet on it, which the page jolts as they pull, and its cable
+        REC.sleds.append((STATE.set, tuple(map(float, to(14.5, 0))), float(yaw + (math.pi if flip else 0)), float(late)))
         P = np.array([to(x, 0, z) for x, z in ((12.3, 0.9), (10.2, 1.5), (6, 1.55), (1.5, 1.6), (-1.6, 0.7), (-4, 0.12))])
         beams('iron', P[:-1], P[1:], 0.17, 0.17)
         light(to(12.8, 1.6, 4.6), 3200, (1, 0.88, 0.72), 0.8)
@@ -111,7 +147,7 @@ def landing():
         person(ps, p + d * t + s * o, y, k)
     for t in (14, 74, 134, 194):
         c = p + d * t + s * 4.3
-        place('fire_fork', c, math.atan2(s[1], s[0]) + 0.5, 0.7)
+        fire(c, math.atan2(s[1], s[0]) + 0.5, 0.7)
         light(c - s * 4 + (0, 0, 7.2), 1800)
     for (x, y, z, w, h, k) in ((-420, -260, 90, 420, 260, 0.5), (380, -200, 80, 380, 220, 0.45), (0, -20, 120, 260, 190, 0.8), (-800, 500, 330, 700, 260, 0.5), (850, 520, 350, 700, 260, 0.45)):
         steam((x, y, z), w, h, k, x * 0.01)
@@ -123,8 +159,8 @@ def shift():
     file('pier-in', at(-112, 37), at(808, 37), 5.4, load=6)
     t, i = -53.0, 0                                                         # the gangs outside them are on the same beat, but nobody is the same
     while t < 800:
-        g = ('gang', 'alone', 'pair', 'walk', 'rest', 'bowed', 'gang', 'away', 'walk', 'pair')[i % 10]
-        crew(g, lambda x, y: at(t + x, 43.2 - y), HY)
+        g = ('gang', 'alone', 'gang', 'pair', 'walk', 'rest', 'bowed', 'away', 'walk', 'pair')[i % 10]
+        crew(g, lambda x, y: at(t + x, 43.2 - y), HY, late=0.5 if i == 2 else 0.0)                    # the second gang has slipped half a beat behind
         t += {'gang': 22, 'pair': 5, 'rest': 6, 'walk': 12}.get(g, 3) + float(rng.uniform(3, 11))
         i += 1
     file('pier-out', at(808, -38), at(-112, -38), 5.4)
@@ -198,7 +234,7 @@ def overlook():
     file('rim', at(-70, 3005.5), 190 / 3005.5, 4.6, arc=3005.5, load=6, skip=(11, 9))
     for (g, m, r, flip) in (('gang', 4, 3017, False), ('walk', 44, 3013, True), ('pair', -9, 3012, False)):
         crew(g, lambda x, y: at(m + x, r + y), yaw(m), flip)
-    place('fire_fork', at(29, 3012), -a0 + 0.35, 1.04)
+    fire(at(29, 3012), -a0 + 0.35)
     light(at(27, 3010.5, 11.4), 6000, (1, 0.86, 0.68), 0.6)
 
 
@@ -216,7 +252,7 @@ def rim():
     for (m, w, l, h) in ((-150, 40, 60, 95), (-112, 26, 44, 58), (-196, 50, 70, 130), (118, 34, 60, 84), (160, 44, 66, 118), (214, 60, 70, 150), (74, 20, 34, 34)):
         house(3062 + l / 2, a0 + m / 3000, 900, [[w, l, h]])
     for m in (-90, 14, 88):
-        place('fire_fork', at(m, 3009), -a0 + 0.35, 1.04)
+        fire(at(m, 3009), -a0 + 0.35)
         light(at(m, 3007.5, 11.4), 6000, (1, 0.86, 0.68), 0.6)
     for m in np.arange(-240, 241, 30.0):
         if abs(m) > 50:
@@ -274,7 +310,7 @@ def rest():
     for (m, r, ps, y, k) in ((-7.6, 2759, 'bow', 0.35, 1), (-2.6, 2761.5, 'sit', -0.2, 1), (3.4, 2762.3, 'lean', 0.1, 1), (-4.9, 2757.4, 'bow', -0.5, 0.45), (8.4, 2757.5, 'sit', 2.7, 1), (13.1, 2760.6, 'prop', 0.1, 1), (16, 2760.9, 'prop', math.pi + 0.1, 0.92), (22, 2760, 'step', 2.6, 1)):
         person(ps, at(m, r), -a0 + y, k)
     light(at(-1, 2753.5, 7.5), 6000, (1, 0.86, 0.68), 0.5)
-    boxes('hot', [at(-1 + x, 2753.5, 7.7) for x in (-1.75, 0, 1.75)], [(0.5, 0.6, 0.55), (3, 0.88, 0.84), (0.5, 0.62, 0.58)], -a0)          # a billet hung on two cables
+    boxes('ember', [at(-1 + x, 2753.5, 7.7) for x in (-1.75, 0, 1.75)], [(0.5, 0.6, 0.55), (3, 0.88, 0.84), (0.5, 0.62, 0.58)], -a0)          # a billet hung on two cables
     beams('iron', [at(-1 + e, 2753.5, 7.9) for e in (-1.2, 1.2)], at(-1, 2753.5, 40), 0.14, 0.14)
 
 

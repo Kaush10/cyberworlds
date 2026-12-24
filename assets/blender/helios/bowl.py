@@ -34,7 +34,7 @@ def hammers(n=HAMMERS, step=STEP):
     L = n * step
     m = HP + HT * (L / 2 - 60)
     boxes('tread', m - (0, 0, 0.5), (L + 120, 96, 1), HY)
-    boxes('iron', [m + HO * s * 48.5 - (0, 0, 1.2) for s in (-1, 1)], (L + 120, 2, 4.4), HY)
+    boxes('tread', [m + HO * s * 48.5 - (0, 0, 1.2) for s in (-1, 1)], (L + 120, 2, 4.4), HY)
     k = np.arange(-1, n, 0.5)[:, None]
     for s in (-40, 0, 40):
         boxes('iron', HP + HT * k * step + HO * s - (0, 0, 12), (7, 9, 22), HY)

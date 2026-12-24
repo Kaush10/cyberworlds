@@ -47,6 +47,8 @@ export interface WorldInfo {
   cables: readonly { a: XYZ; b: XYZ; side: 1 | -1; sag: number; r: number }[];
   hammers: { n: number; step: number; at: XYZ; along: XYZ; right: XYZ; yaw: number };
   /** Copies of the kit's files. */
+  /** What the gangs haul: a billet on runners, its head toward them, and how many beats they are behind. */
+  sleds: readonly { set: SetName; at: XYZ; yaw: number; late: number }[];
   parts: readonly { set: SetName; part: string; at: XYZ; yaw: number; scale: XYZ }[];
 }
 

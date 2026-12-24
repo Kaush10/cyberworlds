@@ -8,7 +8,7 @@ import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
 import { stroke } from './beat';
 import { City } from './city';
-import { firesForShell, flares, lamps, ringOfLight, steam, sunItself } from './glow';
+import { firesForShell, flares, lamps, ringOfLight, sparks, steam, wash, sunItself } from './glow';
 import { FORGE_LIGHT, type ForgeLight } from './hours';
 import { Copies, Gaze, Kit, nearness, PLACED } from './kit';
 import { type Forge, forgeMaterial, forgeShadow, matter, NEAR_LAMPS } from './matter';
@@ -36,10 +36,13 @@ const FALLS = [0.25, 0.5, 1, 2, 4, 8, 16];
 /** Lamps the eye does not narrow for: too far up, or too few. */
 const DIM: ReadonlySet<SetName> = new Set<SetName>(['hammers', 'rest', 'rim']);
 const JAW = 1150;
+/** What a light gives beside its watts: the billet that burns there is long and white hot, and throws as much again. */
+const GLOW = 1.7;
 /** Metres a ram falls. */
 const RAM = 46;
 const WHITE = new Color(1, 1, 1);
 
+const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 const casts = <T extends Object3D>(o: T): T => {
   o.layers.enable(CASTS);
   return o;
@@ -49,14 +52,28 @@ const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/** A box of one matter: size, then place. */
+function box(mat: string, s: [number, number, number], at: [number, number, number], uv = false): BufferGeometry {
+  const g = new BoxGeometry(...s).translate(...at).toNonIndexed();
+  if (uv) {
+    const [p, n, u] = [g.getAttribute('position'), g.getAttribute('normal'), g.getAttribute('uv')];
+    for (let i = 0; i < u.count; i++) u.setXY(i, Math.abs(n.getX(i)) > 0.5 ? p.getZ(i) : p.getX(i), Math.abs(n.getY(i)) > 0.5 ? p.getZ(i) : p.getY(i));
+  } else g.deleteAttribute('uv');
+  g.setAttribute('aInfo', new BufferAttribute(new Uint8Array(g.getAttribute('position').count * 2).map((_, i) => (i % 2 ? 128 : matter(mat))), 2));
+  return g;
+}
+
+/** A gang's load in metres on its two runners, pulled toward -x: a billet still glowing. */
+function sled(): BufferGeometry {
+  return mergeGeometries([
+    ...[-1, 1].map((z) => box('iron', [6.4, 0.7, 0.5], [0, 0.35, z], true)),
+    ...[-1.9, 1.9].map((x) => box('rib', [0.6, 0.4, 2.8], [x, 0.85, 0], true)),
+    box('hot', [4.8, 1.4, 1.5], [0, 1.75, 0], true),
+  ]);
+}
+
 /** A wagon in metres on its rail: a lit coach, or a flat with a billet on it. */
 function wagon(hot: boolean): BufferGeometry {
-  const box = (mat: string, s: [number, number, number], at: [number, number, number]) => {
-    const g = new BoxGeometry(...s).translate(...at).toNonIndexed();
-    g.deleteAttribute('uv');
-    g.setAttribute('aInfo', new BufferAttribute(new Uint8Array(g.getAttribute('position').count * 2).map((_, i) => (i % 2 ? 128 : matter(mat))), 2));
-    return g;
-  };
   return mergeGeometries(hot ? [box('iron', [17, 2.5, 5.5], [0, 1.25, 0]), box('hot', [13, 2.6, 3.2], [0, 3.5, 0])] : [box('city', [17, 6.5, 5.5], [0, 3.25, 0]), box('lamp', [14, 0.7, 0.4], [0, 4.6, -2.9]), box('lamp', [14, 0.7, 0.4], [0, 4.6, 2.9])]);
 }
 
@@ -75,6 +92,7 @@ export class HeliosStage {
   private readonly sizes = new Map<string, { ball: number; reach: number }>();
   private city!: City;
   private crowd!: Crowd;
+  private sleds!: Copies;
   private readonly near: { object: Object3D; at: Vector3; reach: number }[] = [];
   private readonly pall: Mesh;
   private open = NaN;
@@ -108,6 +126,7 @@ export class HeliosStage {
     const forge: Forge = {
       uBeat: { value: 0 },
       uWork: { value: 1 },
+      uWetY: { value: -1e4 },
       uBall: { value: BALL.clone() },
       uGapHalf: { value: new Vector2(75, 600) },
       uRake: { value: new Vector3() },
@@ -149,6 +168,9 @@ export class HeliosStage {
     stage.city = new City(group, shape, kit, part, partShade);
     stage.crowd = new Crowd(group, kit, shared, forge, shape.info);
     stage.buildTrains();
+    stage.sleds = new Copies(sled(), part, shape.info.sleds.length, PLACED);
+    stage.sleds.straightOnly();
+    group.add(stage.sleds.mesh);
     const names = [...shape.info.parts.map((p) => p.part), ...shape.info.struts.map(() => 'jaw_leg')];
     for (const name of new Set(names)) {
       const c = new Copies(kit.part(name), part, names.filter((n) => n === name).length, PLACED, partShade);
@@ -158,7 +180,7 @@ export class HeliosStage {
       if (radius < 12) c.straightOnly();
       group.add(casts(c.mesh));
     }
-    group.add(flares(shared, forge, shape.info.hammers), ringOfLight(shared, forge), sunItself(shared, forge), steam(shared, forge, shape.info.steam));
+    group.add(flares(shared, forge, shape.info.hammers), sparks(shared, forge, shape.info.hammers), wash(shared, forge, shape.info.hammers), ringOfLight(shared, forge), sunItself(shared, forge), steam(shared, forge, shape.info.steam));
     voyager.detail = 'near';
     group.add(voyager.object, shellSea(shared), firesForShell(shared, forge));
     return stage;
@@ -235,7 +257,12 @@ export class HeliosStage {
     const f = this.forge as Record<string, IUniform>;
     const s = this.shared as Record<string, IUniform>;
     const { beat } = state;
-    this.gaze.look(state.camera);
+    const eye = state.camera.getWorldPosition(new Vector3());
+    const floor = this.light.sun > 0 ? undefined : this.deckUnder(eye);
+    if (floor) this.scenery.floor = floor;
+    else delete this.scenery.floor;
+    f.uWetY!.value = floor?.y ?? -1e4;
+    this.gaze.look(state.camera, floor?.y ?? null);
     f.uBeat!.value = beat;
     f.uWork!.value = state.work;
     this.see(this.gaze.eye);
@@ -250,7 +277,7 @@ export class HeliosStage {
     s.uShafts!.value = smooth(20, 120, state.open) * (slab ? -this.light.glow : 1);
     const moved = state.open !== this.open;
     if (moved) this.pull(state.open);
-    this.lay(RAM * (state.work > 0.5 ? 1 - stroke(beat) : 1), moved);
+    this.lay(RAM * (state.work > 0.5 ? 1 - stroke(beat) : 1), (late) => (state.work > 0.5 ? stroke(beat - late) : 0), moved);
     this.city.cull(this.gaze);
     const after = this.light.sun > 0;
     this.crowd.update(beat, state.work, after, this.gaze, (set) => (set === 'lip' ? after : set === 'beat' ? state.open < 60 : true));
@@ -311,19 +338,34 @@ export class HeliosStage {
     this.pupil = (1 + 0.16 * clear * eclipse - 0.45 * lit * eclipse) / (1 + 0.012 * lamp * this.light.windows);
   }
 
+  /** The wet deck the eye is over, if there is one near: the hammers' pier, the landing under the great view, or the lip. */
+  private deckUnder(eye: Vector3): { y: number; reach: Sphere } | undefined {
+    const { at, along, right, n, step } = this.shape.info.hammers;
+    const off = eye.clone().sub(new Vector3(...at));
+    const [a, r] = [new Vector3(...along), new Vector3(...right)];
+    const pier = new Vector3(...at).addScaledVector(a, clamp(off.dot(a), -100, n * step)).addScaledVector(r, clamp(off.dot(r), -48, 48));
+    const [from, to] = [new Vector3(11, 58.75, 1584), new Vector3(52, 58.75, 1300)];
+    const way = to.sub(from);
+    const landing = from.addScaledVector(way, clamp(eye.clone().sub(from).dot(way) / way.lengthSq(), 0, 1));
+    const out = Math.hypot(eye.x, eye.z);
+    const lip = new Vector3(eye.x, 0, eye.z).multiplyScalar(clamp(out, 3001, 3300) / Math.max(out, 1)).setY(900);
+    const near = [pier, landing, lip].filter((p) => p.y < eye.y).sort((p, q) => p.distanceToSquared(eye) - q.distanceToSquared(eye))[0];
+    return near && near.distanceTo(eye) < 90 ? { y: near.y, reach: new Sphere(near, 60) } : undefined;
+  }
+
   private nearLamps(eye: Vector3, beat: number, work: number) {
     const at = this.forge.uFireAt!.value as Vector4[];
     const col = this.forge.uFireCol!.value as Color[];
     const f = beat - Math.floor(beat);
     const blow = this.shape.info.lights.map((l) => {
-      const flash = l.set === 'hammers' ? (0.55 + 3.4 * Math.exp(-f * 7)) * work : 1 - 0.25 * work * Math.exp(-f * 7);
-      return { l, power: (l.watts / (4 * Math.PI * Math.PI)) * 0.6 * flash, d: (l.at[0] - eye.x) ** 2 + (l.at[1] - eye.y) ** 2 + (l.at[2] - eye.z) ** 2 };
+      const flash = l.set === 'hammers' ? work : 1 - 0.25 * work * Math.exp(-f * 7);
+      return { l, power: (l.watts / (4 * Math.PI * Math.PI)) * GLOW * flash, d: (l.at[0] - eye.x) ** 2 + (l.at[1] - eye.y) ** 2 + (l.at[2] - eye.z) ** 2 };
     });
     blow.sort((a, b) => b.l.watts / (b.d + 100) - a.l.watts / (a.d + 100));
     at.forEach((v, i) => {
       const b = blow[i];
       if (!b) return void v.set(0, 0, 0, 0);
-      v.set(b.l.at[0], b.l.at[1], b.l.at[2], 1);
+      v.set(b.l.at[0], b.l.at[1], b.l.at[2], b.l.set === 'hammers' ? 2 : 1);
       col[i]!.setRGB(...b.l.color).lerp(WHITE, 0.45).multiplyScalar(b.power);
     });
   }
@@ -351,7 +393,8 @@ export class HeliosStage {
   }
 
   /** Lays out the kit's pieces: those the eye can make out, or `all` when the shadow is drawn again. */
-  private lay(lift: number, all: boolean) {
+  private lay(lift: number, pull: (late: number) => number, all: boolean) {
+    const [tip, rock] = [new Quaternion(), new Quaternion()];
     for (const c of this.placed.values()) c.clear();
     for (const p of this.shape.info.parts) {
       if (p.set === 'beat' && this.open >= 60) continue;
@@ -362,6 +405,16 @@ export class HeliosStage {
       if (!all && (this.gaze.far(x, y, p.at[2]) > reach * k || !this.gaze.sees(x, y, p.at[2], ball * k))) continue;
       this.placed.get(p.part)!.add(x, y, p.at[2], ...p.scale, 0, Math.sin(p.yaw / 2), 0, Math.cos(p.yaw / 2), (p.at[2] * 0.37) % 1);
     }
+    this.sleds.clear();
+    for (const s of this.shape.info.sleds) {
+      const [x, y, z] = s.at;
+      if (this.gaze.far(x, y, z) > 900 || !this.gaze.sees(x, y, z, 5)) continue;
+      // Stuck fast: each pull drags its head up and on a little, and it drops back.
+      const u = pull(s.late);
+      tip.setFromAxisAngle(UP, s.yaw).multiply(rock.setFromAxisAngle(Z, -0.11 * u));
+      this.sleds.add(x - Math.cos(s.yaw) * 0.7 * u, y + 0.3 * u, z + Math.sin(s.yaw) * 0.7 * u, 1, 1, 1, tip.x, tip.y, tip.z, tip.w, (x * 0.37) % 1);
+    }
+    this.sleds.send();
     this.legs(this.housing());
     for (const c of this.placed.values()) c.send();
   }
@@ -395,7 +448,8 @@ function thinned(m: Mesh, falls: readonly number[], shared: Shared): Mesh {
     c.copy(ball.center).applyMatrix4(m.matrixWorld);
     const mirror = shared.uReflect!.value > 0;
     const d = Math.max(0, c.distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)) - ball.radius);
-    const least = (d / (shared.uPxPerRad!.value as number)) * (mirror ? 2.4 : 0.55);
+    // A deck's mirror is small, and what matters in it is large or near.
+    const least = (d / (shared.uPxPerRad!.value as number)) * (mirror ? (shared.uPlane!.value ? 8 : 2.4) : 0.55);
     let n = all;
     FALLS.forEach((size, i) => {
       if (least > size) n = falls[i]!;
@@ -409,6 +463,7 @@ function thinned(m: Mesh, falls: readonly number[], shared: Shared): Mesh {
 }
 
 const UP = new Vector3(0, 1, 0);
+const Z = new Vector3(0, 0, 1);
 
 const CABLE = 18;
 

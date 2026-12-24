@@ -15,6 +15,8 @@ REPO = Path(__file__).resolve().parents[3]
 KIT = REPO / "public/helios/kit"
 MATS = json.loads((REPO / "public/helios/world.json").read_text())["mats"]
 
+RETIRED = {"fire_fork"}    # it read as a man lifting a bar over his head: near.py makes the fires now
+
 
 def head(file):
     b = file.read_bytes()
@@ -40,7 +42,7 @@ def triangles(file):
 
 if len(sys.argv) != 2:
     sys.exit(__doc__)
-new = sorted(Path(sys.argv[1]).glob("*.glb"))
+new = sorted(f for f in Path(sys.argv[1]).glob("*.glb") if f.stem not in RETIRED)
 wrong = {f.name: list(faults(f)) for f in new}
 if any(wrong.values()) or not new:
     sys.exit("Nothing was copied.\n" + "\n".join(f"{n}: {'; '.join(w)}" for n, w in wrong.items() if w))

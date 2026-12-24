@@ -45,6 +45,11 @@ const VIEWS: Record<string, View> = {
 /** The ending's steps, and how far the halves stand from their places at each. */
 const HOURS: Record<string, number> = { eclipse: 0, 'first-light': 200, sun: 850, daylight: 850 };
 
+/** A place on the hammers' pier: metres along its row, toward the water, and up from the deck. */
+const { hammers } = stage.info;
+const pier = (along: number, right: number, up: number) => new Vector3(...hammers.at).addScaledVector(new Vector3(...hammers.along), along).addScaledVector(new Vector3(...hammers.right), right).add(new Vector3(0, up, 0));
+VIEWS.pier = { eye: pier(-85, 57, 6.8), at: pier(60, 26, 37), fov: 78 };
+
 /** The Voyager's bearing, as its designer drew each feeling. */
 const FORMS = {
   flight: pose({ flight: 1 }),
@@ -69,8 +74,6 @@ const FORMS = {
 type Perch = StageState['voyager'];
 /** Where the Voyager is in each locked picture: its place, then yaw, pitch and roll. */
 const perch = (p: Vector3, form: keyof typeof FORMS, heading: number, pitch = 0, bank = 0): Perch => ({ x: p.x, y: p.y, z: p.z, heading, pitch, bank, pose: FORMS[form] });
-const { hammers } = stage.info;
-const pier = (along: number, right: number, up: number) => new Vector3(...hammers.at).addScaledVector(new Vector3(...hammers.along), along).addScaledVector(new Vector3(...hammers.right), right).add(new Vector3(0, up, 0));
 /** A place on the lip of the bowl, metres round from a bearing and metres above the last tread. */
 const lip = (bearing: number, m: number, r: number, up: number) => polar(r, bearing + ((m / 3000) * 180) / Math.PI, 900 + up);
 const deg = Math.PI / 180;
@@ -79,9 +82,10 @@ const PERCHES: Record<string, Perch> = {
   seam: GREAT,
   sun: GREAT,
   arrive: perch(lip(191, -10.5, 3027, 14), 'flight', -191 * deg + Math.PI + 0.1, -0.08, 0.2),
-  rim: perch(rimAt(-3, 3021, 11), 'curious', -147 * deg + 0.4, -0.1, 0.15),
+  rim: perch(rimAt(3, 3012, 14.5), 'curious', -147 * deg + 0.4, -0.1, 0.15),
   beat: perch(at(8.2, 268, 1007.6), 'curious', 0.15, 0.05, -0.05),
   hammers: perch(pier(-29, 33, 6.8), 'speed', hammers.yaw - Math.PI / 2 + 0.1, 0.03, -0.16),
+  pier: perch(pier(-22, 41, 7.5), 'speed', hammers.yaw - Math.PI / 2 + 0.1, 0.03, -0.16),
   skin: perch(skin(13, -4, 2.4), 'awe', -12 * deg, 0.3),
   tally: perch(polar(2141.8, 214 + 14.5 / 2150 / deg, 373.8), 'grieving', -(214 * deg + 12 / 2150) - Math.PI / 2 + 0.1),
   rest: perch(polar(2754.5, 168 + 14.5 / 2760 / deg, 751.4), 'curious', -168 * deg + 0.6, 0.1, 0.1),

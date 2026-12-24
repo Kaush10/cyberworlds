@@ -21,12 +21,12 @@ const HALF = LIMB * Math.sin(60 * deg);  // what one turn, a sixth of a circle, 
 
 /** What the blow does to those who work where they stand: degrees they tip back about their feet, metres they are thrown forward, metres they sink. */
 const HEAVES: Partial<Record<PoseName, { tip: number; on: number; sink: number }>> = {
-  haul: { tip: 13, on: -0.35, sink: 0.12 },
-  shove: { tip: -11, on: 0.5, sink: 0.1 },
-  strike: { tip: -16, on: 0.2, sink: 0.1 },
-  step: { tip: -5, on: 0.15, sink: 0.05 },
-  cup: { tip: 4, on: 0, sink: 0.1 },
-  stand: { tip: 3, on: 0, sink: 0.08 },
+  haul: { tip: 25, on: -0.8, sink: 0.25 },
+  shove: { tip: -19, on: 0.8, sink: 0.2 },
+  strike: { tip: -26, on: 0.3, sink: 0.1 },
+  step: { tip: -9, on: 0.3, sink: 0.12 },
+  cup: { tip: 8, on: 0, sink: 0.16 },
+  stand: { tip: 7, on: 0, sink: 0.16 },
 };
 const ACROSS = new Vector3(0, 0, 1);
 

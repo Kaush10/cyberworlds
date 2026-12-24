@@ -2,6 +2,7 @@ import { AdditiveBlending, BufferAttribute, BufferGeometry, CustomBlending, Doub
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { SEEN_BY_SHELL } from '../../voyager/light';
+import { BEAT } from './beat';
 import { type Forge, FORGE, NEAR_LAMPS, SIGHT } from './matter';
 import type { WorldInfo } from './shape';
 
@@ -40,6 +41,7 @@ const RING_FRAG = /* glsl */ `
 ${AIR}
 ${FORGE}
 uniform float uReflect;
+uniform float uPlane;
 uniform float uRingShow;
 uniform float uPxPerRad;
 varying vec2 vAt;
@@ -48,7 +50,7 @@ varying float vNear;
 varying vec3 vMirror;
 varying vec3 vTo;
 void main() {
-  if (uReflect > 0.5 && vMirror.y > 0.0) discard;
+  if (uReflect > 0.5 && vMirror.y > uPlane) discard;
   float r = length(vAt);
   if (r > 2200.0) discard;
   float x = max(r - vEdge, 0.0);
@@ -108,6 +110,7 @@ const LAMP_VERT = /* glsl */ `
 ${AIR}
 ${FORGE}
 uniform float uReflect;
+uniform float uPlane;
 uniform float uPxPerRad;
 attribute vec2 aLook;      // how wide, and what: 0 a lamp, 1 a welder's arc, 2 a billet under a hammer, 3 the smoke that it lights
 varying vec3 vCol;
@@ -117,7 +120,7 @@ void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
   vMirror = w.xyz;
   vP = w.xyz;
-  if (uReflect > 0.5) vP.y = -vP.y;
+  if (uReflect > 0.5) vP.y = 2.0 * uPlane - vP.y;
   vec4 v = viewMatrix * w;
   float dist = max(-v.z, 1.0);
   float px = aLook.x / dist * uPxPerRad;
@@ -129,7 +132,7 @@ void main() {
   if (aLook.y > 1.5) {
     // A struck billet flares and throws its light on the smoke about it; it cools until the next blow.
     float flare = exp(-fract(uBeat) * (aLook.y > 2.5 ? 5.0 : 7.0)) * uWork;
-    vCol = aLook.y > 2.5 ? vec3(1.0, 0.86, 0.7) * 1.7 * flare * smoothstep(900.0, 2600.0, dist) : vec3(1.0, 0.9, 0.74) * 60.0 * power * flare;
+    vCol = aLook.y > 2.5 ? vec3(1.0, 0.86, 0.7) * 1.7 * flare * smoothstep(900.0, 2600.0, dist) : vec3(1.0, 0.9, 0.74) * mix(1.5, 60.0, smoothstep(120.0, 900.0, dist)) * power * flare;
   } else {
     float spark = aLook.y > 0.5 ? step(0.45, hash12(vec2(id, floor(uTime * 11.0)))) * 4.0 : 1.0;
     float own = 0.6 + 0.8 * hash12(vec2(id, 3.0));
@@ -137,7 +140,7 @@ void main() {
   }
   gl_PointSize = shown;
   gl_Position = projectionMatrix * v;
-  if (uReflect > 0.5 && vP.y < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (uReflect > 0.5 && vP.y < uPlane) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }
 `;
 const LAMP_FRAG = /* glsl */ `
@@ -165,6 +168,7 @@ varying vec4 vLook;
 varying vec3 vP;
 varying vec3 vMirror;
 uniform float uReflect;
+uniform float uPlane;
 void main() {
   vec3 c = (modelMatrix * vec4(iAt.xyz, 1.0)).xyz;
   vec3 f = normalize(c - cameraPosition);
@@ -176,7 +180,7 @@ void main() {
   vSun = uSunCol.g > 0.0 ? shadowVis(vec3(w.x, abs(w.y), w.z)) : 1.0;
   vMirror = w;
   vP = w;
-  if (uReflect > 0.5) vP.y = -vP.y;
+  if (uReflect > 0.5) vP.y = 2.0 * uPlane - vP.y;
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
 }
 `;
@@ -188,7 +192,7 @@ ${SIGHT}
 varying vec2 vUv;
 varying vec4 vLook;
 void main() {
-  if (uReflect > 0.5 && vP.y < 0.0) discard;
+  if (uReflect > 0.5 && vP.y < uPlane) discard;
   float e = dot(vUv, vUv);
   if (e > 1.0) discard;
   float seed = fract(vLook.x * 0.137 + vLook.y * 0.071) * 40.0;
@@ -227,6 +231,110 @@ export function lamps(shared: Shared, forge: Forge, at: Float32Array, look: Floa
   return always(new Points(g, new ShaderMaterial({ uniforms: { ...shared, ...forge }, vertexShader: LAMP_VERT, fragmentShader: LAMP_FRAG, ...add })), 30);
 }
 
+const SPARK_VERT = /* glsl */ `
+${AIR}
+${FORGE}
+uniform float uReflect;
+uniform float uPlane;
+uniform float uPxPerRad;
+attribute vec4 aSpark;     // its bearing, how fast it goes out and up, and its number
+varying vec3 vCol;
+varying vec3 vP;
+varying vec3 vMirror;
+void main() {
+  // Scale flies off a billet as the ram lands, skips once on the deck and goes out.
+  float t = fract(uBeat) * ${BEAT.toFixed(1)};
+  float life = 0.35 + 0.8 * fract(aSpark.w * 7.31);
+  float again = fract(aSpark.w * 3.7 + floor(uBeat) * 0.618);
+  float a = aSpark.x + again * 6.2832;
+  float drag = (1.0 - exp(-2.2 * t)) / 2.2;
+  float h = 4.0 + aSpark.z * drag - 4.9 * t * t;
+  vec3 l = position + vec3(cos(a) * aSpark.y * drag, max(h, 0.15 + 0.35 * abs(sin(t * 9.0 + again * 6.0)) * step(h, 0.15)), sin(a) * aSpark.y * drag);
+  vec4 w = modelMatrix * vec4(l, 1.0);
+  vMirror = w.xyz;
+  vP = w.xyz;
+  if (uReflect > 0.5) vP.y = 2.0 * uPlane - vP.y;
+  vec4 v = viewMatrix * w;
+  float px = (0.14 + 0.3 * fract(aSpark.w * 5.3)) / max(-v.z, 1.0) * uPxPerRad;
+  float shown = max(px, 2.2);
+  float left = max(1.0 - t / life, 0.0);
+  vCol = mix(vec3(1.0, 0.36, 0.1), vec3(1.0, 0.82, 0.55), left) * 220.0 * left * pow(px / shown, 2.0) * uWork;
+  gl_PointSize = shown;
+  gl_Position = projectionMatrix * v;
+  if (left <= 0.0 || uWork <= 0.0 || (uReflect > 0.5 && vP.y < uPlane)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+}
+`;
+/** Sparks to a hammer. */
+const SPARKS = 260;
+
+export function sparks(shared: Shared, forge: Forge, { at, along, n, step }: WorldInfo['hammers']): Points {
+  const g = new BufferGeometry();
+  const spots: number[] = [];
+  const look: number[] = [];
+  for (let i = 0; i < n * SPARKS; i++) {
+    const own = (i * 0.61803) % 1;
+    const fast = ((i * 0.7548) % 1) ** 2;
+    spots.push(...at.map((c, k) => c + along[k]! * step * Math.floor(i / SPARKS)));
+    look.push(own * 6.2832, 14 + 60 * fast, 3 + 24 * ((i * 0.5698) % 1), own);
+  }
+  g.setAttribute('position', new BufferAttribute(new Float32Array(spots), 3));
+  g.setAttribute('aSpark', new BufferAttribute(new Float32Array(look), 4));
+  return always(new Points(g, new ShaderMaterial({ uniforms: { ...shared, ...forge }, vertexShader: SPARK_VERT, fragmentShader: LAMP_FRAG, ...add })), 31);
+}
+
+/** How far out over the water a blow is seen to run, metres. */
+const RUN = 230;
+
+/** Each blow's light on the swell beside the pier: it leaves the kerb as the ram lands and runs out, glitter by glitter. */
+export function wash(shared: Shared, forge: Forge, { at, along, right, n, step }: WorldInfo['hammers']): Mesh {
+  const g = new InstancedBufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array([-RUN, 0, 50, RUN, 0, 50, RUN, 0, RUN, -RUN, 0, RUN]), 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  g.instanceCount = n;
+  const m = always(new Mesh(g, new ShaderMaterial({
+    uniforms: { ...shared, ...forge, uAt: { value: at }, uAlong: { value: along }, uRight: { value: right } },
+    vertexShader: /* glsl */ `
+uniform vec3 uAt, uAlong, uRight;
+varying vec3 vP;
+varying vec3 vMirror;
+flat varying vec3 vFrom;
+void main() {
+  vFrom = uAt + uAlong * ${step.toFixed(1)} * float(gl_InstanceID);
+  vP = vMirror = vec3(0.0, 0.7, 0.0) + vec3(vFrom.x, 0.0, vFrom.z) + uAlong * position.x + uRight * position.z;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
+}`,
+    fragmentShader: /* glsl */ `
+${AIR}
+${FORGE}
+${SIGHT}
+flat varying vec3 vFrom;
+float swell(vec2 q) { return noise2(q * 0.16 + uTime * 0.21) * 1.6 + noise2(q.yx * 0.55 - uTime * 0.4) * 0.55 + noise2(q * 1.7 + uTime * 0.9) * 0.16; }
+void main() {
+  if (uReflect > 0.5 || uWork <= 0.0) discard;
+  vec2 out_ = vP.xz - vFrom.xz;
+  float d = length(out_);
+  float f = fract(uBeat - d / 330.0);
+  float wave = exp(-f * 6.0) * smoothstep(0.0, 0.05, f) * (1.0 - smoothstep(${(RUN * 0.45).toFixed(1)}, ${RUN.toFixed(1)}, d));
+  if (wave < 0.004) discard;
+  float px = length(fwidth(vP.xz));
+  vec2 e = vec2(0.35, 0.0);
+  float h = swell(vP.xz);
+  vec2 slope = (vec2(swell(vP.xz + e.xy), swell(vP.xz + e.yx)) - h) / e.x * (1.0 - smoothstep(1.0, 9.0, px));
+  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+  vec3 v = toEye();
+  // The faces of the swell that lean toward the blow take its light; the rest stay dark.
+  float lean = dot(n.xz, -out_ / d) / 0.55;
+  float lit = pow(clamp(lean, 0.0, 1.0), 2.0) * (1.0 + 5.0 * smoothstep(0.55, 0.95, lean));
+  float fres = 0.12 + 0.88 * pow(1.0 - max(v.y, 0.0), 3.0);
+  vec3 col = vec3(1.0, 0.86, 0.68) * wave * mix(lit, 0.3, smoothstep(2.0, 9.0, px)) * fres;
+  gl_FragColor = vec4(sight(col, vP) - sight(vec3(0.0), vP), 1.0);
+}`,
+    side: DoubleSide,
+    ...add,
+  })), 29);
+  return m;
+}
+
 /** The light of the blows: one flare to a hammer, and the smoke about it. */
 export function flares(shared: Shared, forge: Forge, { at, along, n, step }: WorldInfo['hammers']): Points {
   const spots = Array.from({ length: 2 * n }, (_, i) => at.map((c, k) => c + along[k]! * step * (i >> 1) + (k === 1 ? 5 + 16 * (i % 2) : 0)));
@@ -246,8 +354,8 @@ export function firesForShell(shared: Shared, forge: Forge): Mesh {
   const m = new Mesh(g, new ShaderMaterial({
     uniforms: { ...shared, ...forge },
     vertexShader: /* glsl */ `
-uniform vec4 uFireAt[${NEAR_LAMPS}];
-uniform vec3 uFireCol[${NEAR_LAMPS}];
+${AIR}
+${FORGE}
 varying vec2 vAt;
 varying vec3 vCol;
 void main() {
@@ -255,7 +363,8 @@ void main() {
   vec4 v = viewMatrix * vec4(fire.xyz, 1.0);
   float r = max(1.2, 0.13 * length(v.xyz));
   vAt = position.xy;
-  vCol = uFireCol[gl_InstanceID] * 3.0 / (r * r) * step(0.5, fire.w);
+  float flash = fire.w > 1.5 ? blow(length(v.xyz)) : 1.0;
+  vCol = flash * uFireCol[gl_InstanceID] * 5.5 / (r * r) * step(0.5, fire.w);
   gl_Position = projectionMatrix * (v + vec4(position.xy * r, 0.0, 0.0));
 }`,
     fragmentShader: /* glsl */ `

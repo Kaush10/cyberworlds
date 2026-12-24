@@ -21,7 +21,7 @@ from kit import REC, STATE, polar  # noqa: E402
 from plan import BC, HAMMERS, HO, HP, HT, HY, STEP  # noqa: E402
 
 OUT = HERE.parents[2] / "public" / "helios"
-MATS = ["iron", "wall", "tread", "plate", "rib", "under", "steel", "chestwall", "slab", "block", "city", "slot", "tile", "chest", "split", "lit", "rod", "grease", "spill", "body", "lamp", "bar", "arc", "hot", "pour", "melt", "water"]   # as in src/worlds/helios/matter.ts
+MATS = ["iron", "wall", "tread", "plate", "rib", "under", "steel", "chestwall", "slab", "block", "city", "slot", "tile", "chest", "split", "lit", "rod", "grease", "spill", "body", "lamp", "bar", "arc", "hot", "ember", "pour", "melt", "water"]   # as in src/worlds/helios/matter.ts
 SECTORS = 16
 
 
@@ -157,9 +157,10 @@ files = [dict(f, p0=vec(f["p0"]), p1=f["p1"] if f["arc"] else vec(f["p1"])) for 
 steam = [dict(set=s, at=vec(p), w=w, h=h, k=k, warm=warm) for s, p, w, h, k, _, warm in REC.steam]
 struts = [dict(a=vec(a), b=vec(b)) for a, b in REC.struts]
 parts = [dict(set=s, part=n, at=vec(p), yaw=round(y, 4), scale=[round(float(k[j]), 3) for j in (0, 2, 1)]) for s, n, p, y, k in REC.parts]
+sleds = [dict(set=s, at=vec(p), yaw=round(y, 4), late=late) for s, p, y, late in REC.sleds]
 cables = [dict(a=vec(a), b=vec(b), side=s, sag=g, r=r) for a, b, s, g, r in REC.cables]
 hammers = dict(n=HAMMERS, step=STEP, at=vec(HP), along=vec(HT), right=vec(HO), yaw=HY)
-info = dict(mats=MATS, bytes=len(blob), sets=sets, meshes=meshes, rings=REC.rings, houses=houses, lamps=lamps, lights=lights, people=people, files=files, steam=steam, trains=REC.trains, shuttles=REC.shuttles, struts=struts, cables=cables, hammers=hammers, parts=parts)
+info = dict(mats=MATS, bytes=len(blob), sets=sets, meshes=meshes, rings=REC.rings, houses=houses, lamps=lamps, lights=lights, people=people, files=files, steam=steam, trains=REC.trains, shuttles=REC.shuttles, struts=struts, cables=cables, hammers=hammers, parts=parts, sleds=sleds)
 (OUT / "world.bin").write_bytes(blob)
 (OUT / "world.json").write_text(json.dumps(info, separators=(",", ":")) + "\n")
 count = {}

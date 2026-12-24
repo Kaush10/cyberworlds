@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-REC = SimpleNamespace(boxes=[], meshes=[], houses=[], lamps=[], lights=[], people=[], loads=[], steam=[], trains=[], shuttles=[], struts=[], cables=[], files=[], rings=[], parts=[])
+REC = SimpleNamespace(boxes=[], meshes=[], houses=[], lamps=[], lights=[], people=[], loads=[], steam=[], trains=[], shuttles=[], struts=[], cables=[], files=[], rings=[], parts=[], sleds=[])
 STATE = SimpleNamespace(set="bowl", keep=None)          # which set is being built, and which boxes it keeps, by centre and half height
 rs = np.random.default_rng(6)
 
