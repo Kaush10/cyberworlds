@@ -7,18 +7,20 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Shared } from '../../render/matter';
 import type { Place } from '../../render/pipeline';
-import { BOTTOM, hungLines, ROOTS } from './dive';
+import { BOTTOM, HALLS, hungLines, ROOTS } from './dive';
 import { MULLIONS, RING } from './ring';
+import { CAST } from './stone';
 
 /**
  * The deep, as it is drawn: the wall of the pit under the harbour, and the people's dead hanging before it. Dark, blue
- * and green, and never black: the water itself holds light, less of it further down. The wall is one traced hollow
- * repeated along the harbour (assets/blender/places/deep.py). Every line moves with the water on its own, slowly, and
+ * and green, and never black: the water itself holds light, less of it further down. The wall is one hollow repeated along
+ * the harbour, its light traced (assets/blender/places/deep.py) and its stone one casting from end to end (stone.ts). Every line moves with the water on its own, slowly, and
  * gives way to the Voyager.
  */
 
 const BASE = `${import.meta.env.BASE_URL}places/`;
-const COPIES = 27;
+/** The wall runs on to where the ring's own rim comes down through the water. */
+const COPIES = 19;
 const BEFORE = 6;
 
 /** The water: what of a thing's light comes through it, and the light it holds itself, by where one looks and how deep. */
@@ -92,44 +94,130 @@ void main() {
 }
 `;
 
+const WALL_VERT = VERT.replace('varying vec3 vP;', 'attribute vec4 aKind;\nvarying float vKind;\nvarying vec3 vP;').replace('vWhich = 0.0;', 'vWhich = 0.0;\n  vKind = aKind.r;');
 const WALL = /* glsl */ `
 ${WATER}
+${CAST}
 uniform sampler2D uMap;
 uniform float uRange;
 varying vec3 vP;
 varying vec3 vN;
 varying vec2 vUv;
 varying float vWhich;
+varying float vKind;
+/** Crusts that live on the stone where light still comes: they spread as they find room, no two alike, line by line outward. x how much there is, y how high it stands. */
+vec2 crust(vec2 q, float f, float much, float px) {
+  vec2 w = q * f + (vec2(noise2(q * f * 0.8 + 2.0), noise2(q.yx * f * 0.8 + 7.0)) - 0.5) * 1.9;
+  float over = noise2(w) * 0.66 + noise2(w * 2.7 + 3.0) * 0.24 + noise2(q * f * 9.0) * 0.10 * sees(9.0 * f, px) - (0.80 - 0.26 * much);
+  float on = smoothstep(0.0, 0.085 + 0.6 * px * f, over + 0.05 * (noise2(q * f * 23.0) - 0.5));
+  float lines = cos(over * 190.0) * sees(14.0 * f, px);
+  return vec2(on, on * (0.42 + 0.3 * smoothstep(0.12, 0.0, over) + 0.16 * lines));
+}
 void main() {
   vec3 n = normalize(vN);
   if (!gl_FrontFacing) n = -n;
-  vec3 t = texture(uMap, vUv).rgb;
   vec3 a = abs(n);
-  vec2 q = a.x > a.y && a.x > a.z ? vP.zy : a.y > a.z ? vP.xz : vP.xy;
+  bool level = a.y > a.x && a.y > a.z;
+  // Metres along the harbour's own wall, so that the casting runs on from hollow to hollow and no two are alike.
+  vec2 q = level ? vP.xz + (n.y > 0.0 ? 0.0 : 53.0) : a.x > a.z ? vec2(vP.z + sign(n.x) * 71.0 + floor((vP.x - 439.0) / 62.0) * 17.3, vP.y) : vP.xy;
   float d = distance(vP, cameraPosition);
-  float near = 1.0 - smoothstep(20.0, 90.0, d);
-  // Each hollow has weathered for itself: no two alike, though they were built alike.
-  float own = noise2(q * 0.021 + vWhich * 3.7) * 0.6 + noise2(q * vec2(0.13, 0.035) + vWhich * 1.3) * 0.4;
-  float grain = (0.55 + 0.9 * own) * (1.0 + near * ((noise2(q * vec2(0.83, 0.17)) - 0.5) * 0.45 + (noise2(vec2(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * 0.71 + 2.1) - 0.5) * 0.3 + (noise2(vec2(q.x * 0.5 - q.y * 0.87, q.x * 0.87 + q.y * 0.5) * 1.9) + noise2(q.yx * 2.7 + 4.4) - 1.0) * 0.2));
+  vec3 v = (cameraPosition - vP) / d;
+  float px = d / uPxPerRad / clamp(dot(n, v), 0.25, 1.0);
+  bool iron = vKind < 0.2;
+  float k = floor(vKind * 3.0 + 0.5);
+  Cast s = castOf(q, px, level || iron ? 0.0 : k > 2.5 ? 4.6 : 3.1, k * 1.7 + (level ? 9.0 : a.x > a.z ? 5.0 : 0.0));
+  vec3 albedo = iron ? vec3(0.070, 0.062, 0.050) : k > 2.5 ? vec3(0.235, 0.228, 0.200) : k > 1.5 ? vec3(0.200, 0.198, 0.176) : vec3(0.150, 0.150, 0.132);
+  albedo *= s.tone;
+  // What has run down it, and the brown film that lies on all of it, thicker toward the light.
+  float film = noise2(q * vec2(0.031, 0.012) + 5.0) * 0.6 + noise2(q * vec2(0.11, 0.05) + 1.0) * 0.4;
+  albedo *= mix(vec3(1.0), vec3(0.50, 0.56, 0.44), smoothstep(0.35, 0.75, film) * 0.55 + s.stain * 0.5);
+  float lives = exp(vP.y / 95.0) * smoothstep(0.34, 0.62, noise2(q * 0.09 + 11.0)) * (iron ? 0.4 : 1.0);
+  float high = s.high;
+  if (lives > 0.02 && px < 0.25) {
+    vec2 big = crust(q, 0.37, lives, px), small = crust(q + 31.0, 1.55, lives * 0.9, px);
+    float on = max(big.x, small.x);
+    vec3 of = mix(vec3(0.33, 0.265, 0.19), vec3(0.24, 0.27, 0.245), smoothstep(0.35, 0.65, noise2(q * 0.4 + 3.0)));
+    albedo = mix(albedo, of * (0.72 + 0.45 * max(big.y, small.y)), on * 0.7);
+    high = mix(high, 0.4 + 0.9 * max(big.y, small.y), on);
+  }
+  vec3 b = roughened(n, vP, high, 0.045);
+  vec3 sky = vec3(0.10, 0.62, 0.72);
+  vec3 t = texture(uMap, vUv).rgb;
   // What the trace found in the shade stays there: the eye is let see further into the dark than the light would carry.
-  vec3 col = t * t * uRange * grain * 1.15 * (0.72 + 0.28 * exp(vP.y / 170.0));
-  float shade = dot(col, vec3(0.2, 0.7, 0.1));
-  col = mix(vec3(shade) * vec3(0.72, 1.06, 0.95), col, 0.55) * (mix(0.75, 0.34, exp(vP.y / 260.0)) + 0.80 * smoothstep(0.0, 0.10, shade));
-  vec3 albedo = vec3(0.17, 0.17, 0.15) * grain;
-  col += albedo * vec3(0.050, 0.105, 0.095) * deepens(vP.y) * (0.6 + 0.4 * n.y);
+  vec3 e = t * t * uRange * 0.18 * (0.72 + 0.28 * exp(vP.y / 170.0));
+  float shade = dot(e, vec3(0.2, 0.7, 0.1));
+  e = mix(vec3(shade) * vec3(0.72, 1.06, 0.95), e, 0.55) * (mix(0.75, 0.34, exp(vP.y / 260.0)) + 0.80 * smoothstep(0.0, 0.10, shade));
+  vec3 col = albedo / 0.18 * e * max(1.0 + 1.3 * dot(b - n, sky), 0.0);
+  col += albedo * vec3(0.050, 0.105, 0.095) * deepens(vP.y) * (0.6 + 0.4 * b.y);
   // The sea's own ripples, thrown on whatever is near under it.
   vec2 c = q * 0.24;
   float web = 1.0 - abs(noise2(c + uTime * 0.12) + noise2(c * 1.37 - uTime * 0.10 + 3.3) - 1.0) * 2.2;
-  col += albedo * vec3(0.5, 1.5, 1.25) * pow(max(web, 0.0), 5.0) * exp(vP.y / 13.0) * (0.35 + 0.65 * max(n.y, 0.0)) * (vP.z < 12.0 && vP.y < -9.5 ? 0.45 : 0.9);
+  col += albedo * vec3(0.5, 1.5, 1.25) * pow(max(web, 0.0), 5.0) * exp(vP.y / 13.0) * (0.35 + 0.65 * max(b.y, 0.0)) * (vP.z < 12.0 && vP.y < -9.5 ? 0.45 : 0.9);
   // A hall is lit from its two mouths, the one over the pit the brighter, and close about it by whoever goes through it.
   float hall = smoothstep(14.0, 8.0, vP.z) * smoothstep(-9.0, -10.0, vP.y) * smoothstep(-200.0, -160.0, vP.z);
-  float mouths = 0.42 + 1.1 * exp((vP.z - 12.0) / 34.0) + 0.7 * exp(-max(vP.z + 170.0, 0.0) / 26.0);
-  col += albedo * vec3(0.10, 0.27, 0.235) * hall * mouths * (0.75 + 0.35 * n.y);
-  vec3 v = uVoy.xyz - vP;
-  float r2 = dot(v, v);
-  float faces = max(dot(n, normalize(v)), 0.0);
+  float mouths = 0.62 + 1.1 * exp((vP.z - 12.0) / 34.0) + 1.5 * exp(-max(vP.z + 170.0, 0.0) / 30.0);
+  col += albedo * vec3(0.10, 0.27, 0.235) * hall * mouths * (0.75 + 0.35 * b.y);
+  vec3 to = uVoy.xyz - vP;
+  float r2 = dot(to, to);
+  float faces = max(dot(b, normalize(to)), 0.0);
   col += albedo * vec3(1.0, 0.62, 0.34) * uVoy.w * (faces / (r2 + 6.0) + hall * 1.6 * faces / (r2 + 90.0));
   gl_FragColor = vec4(through(col, vP, 1.0), 1.0);
+}
+`;
+
+/** Light out of the pit comes through every hall and spills from its mouth into the bay: what one goes to. */
+const SPILL = /* glsl */ `
+float spill(vec3 p) {
+  float x = mod(p.x - ${(ROOTS[0]! + 31).toFixed(1)} + 31.0, 62.0) - 31.0;
+  float out_ = max(-175.0 - p.z, 0.0);
+  float wide = 19.0 + 0.32 * out_;
+  return smoothstep(wide, wide * 0.55, abs(x)) * exp(-out_ / 34.0) * step(${ROOTS[0]!.toFixed(1)}, p.x) * step(p.x, ${ROOTS[HALLS]!.toFixed(1)});
+}
+`;
+
+/** The bay's own bed, north of the quay: silt over stone, the sea's ripples on it, and paved ways to the halls. */
+const BED = /* glsl */ `
+${WATER}
+${CAST}
+${SPILL}
+varying vec3 vP;
+varying vec3 vN;
+void main() {
+  float d = distance(vP, cameraPosition);
+  vec3 v = (cameraPosition - vP) / d;
+  float px = d / uPxPerRad / clamp(v.y, 0.12, 1.0);
+  vec2 q = vP.xz;
+  // Silt lies in long low waves across the way the current goes.
+  float bend = noise2(q * 0.05) * 3.0;
+  float wave = sin(q.y * 1.9 + bend * 2.0 + noise2(q * 0.4) * 2.4) * sees(1.2, px);
+  float grain = grainOf(q, px);
+  float high = 0.5 * wave + grain;
+  vec3 b = roughened(vec3(0.0, 1.0, 0.0), vP, high, 0.10);
+  vec3 albedo = vec3(0.125, 0.122, 0.100) * (1.0 + 0.7 * (noise2(q * 0.03) - 0.5) + 0.9 * grain + 0.10 * wave);
+  vec3 col = albedo * vec3(0.23, 0.66, 0.62) * 0.40 * max(1.0 + 1.6 * dot(b - vec3(0.0, 1.0, 0.0), vec3(0.4, 0.5, 0.76)), 0.0);
+  vec2 c = q * 0.24;
+  float web = 1.0 - abs(noise2(c + uTime * 0.12) + noise2(c * 1.37 - uTime * 0.10 + 3.3) - 1.0) * 2.2;
+  col += albedo * vec3(0.5, 1.5, 1.25) * pow(max(web, 0.0), 3.0) * 0.055 * sees(0.5, px);
+  col += albedo * vec3(0.55, 1.7, 1.5) * spill(vP);
+  vec3 to = uVoy.xyz - vP;
+  col += albedo * vec3(1.0, 0.62, 0.34) * uVoy.w * max(dot(b, normalize(to)), 0.0) * 1.6 / (dot(to, to) + 8.0);
+  gl_FragColor = vec4(through(col, vP, 1.0), 1.0);
+}
+`;
+
+/** The same light in the water before each mouth. */
+const MOUTH = /* glsl */ `
+${WATER}
+varying vec3 vP;
+varying vec2 vUv;
+void main() {
+  vec2 a = abs(vUv - 0.5) * vec2(110.0, 60.0);
+  vec2 off = max(a - vec2(19.0, 7.0), 0.0);
+  float soft = exp(-dot(off, off) / 90.0) * smoothstep(55.0, 40.0, a.x) * smoothstep(30.0, 20.0, a.y);
+  float d = distance(vP, cameraPosition);
+  float inside = mix(0.35, 1.0, smoothstep(0.0, 5.0, off.x + off.y));
+  soft *= inside * smoothstep(8.0, 60.0, d) * exp(-d / 420.0);
+  gl_FragColor = vec4(vec3(0.034, 0.155, 0.145) * soft, 1.0);
 }
 `;
 
@@ -151,13 +239,11 @@ void main() {
   float near = 1.0 - smoothstep(60.0, 260.0, d);
   float grain = 0.5 + (noise2(q * vec2(0.05, 0.018)) * 0.6 + noise2(q * 0.23) * 0.4);
   grain *= 1.0 + near * ((noise2(q * vec2(0.9, 0.17)) - 0.5) * 0.7 + (noise2(q.yx * 1.7) - 0.5) * 0.3 + (noise2(q * 7.0) - 0.5) * 0.35 * (1.0 - smoothstep(20.0, 60.0, d)));
-  // Its plates, laid when it was built, none quite the shade of the next.
-  vec2 plate = q / vec2(17.0, 11.0);
-  plate.x += 0.5 * mod(floor(plate.y), 2.0);
-  vec2 f = abs(fract(plate) - 0.5) * vec2(17.0, 11.0);
-  float px = d / uPxPerRad;
-  float joint = 1.0 - smoothstep(0.10, 0.10 + 1.5 * px + 0.12, min(8.5 - f.x, 5.5 - f.y));
-  grain *= mix(1.0, (0.78 + 0.44 * fract(sin(dot(floor(plate), vec2(12.99, 78.23))) * 43758.5)) * (1.0 - 0.6 * joint), 1.0 - smoothstep(120.0, 420.0, d));
+  // Its joints, where one casting met the next.
+  vec2 pour = vec2(q.x, q.y + 1.5 * (noise2(vec2(q.x * 0.02, 1.0)) - 0.5)) / vec2(47.0, 11.0);
+  vec2 f = (0.5 - abs(fract(pour) - 0.5)) * vec2(47.0, 11.0);
+  float w = 0.09 + 1.2 * d / uPxPerRad;
+  grain *= 1.0 - 0.5 * (1.0 - smoothstep(w * 0.5, w, min(f.x, f.y))) * min(1.0, 0.25 / w);
   vec3 e = daylight(vP, n);
   // A face that looks down has only what the water gives it back.
   vec3 col = uAlbedo * grain * (e * (0.35 + 0.65 * smoothstep(-0.5, 0.75, n.y)) * 1.15 + vec3(0.018, 0.080, 0.070) * (abs(n.x) * 0.9 + 0.2));
@@ -409,7 +495,7 @@ void main() {
   float d = max(-v.z, 0.1);
   float px = uPxPerRad * aAge.y / d;
   vA = aAge.x < 0.0 || position.y > -0.05 ? 0.0 : min(px, 1.0) * (1.0 - smoothstep(1.0, 3.2, aAge.x)) * smoothstep(0.4, 2.0, d) * 2.4;
-  gl_PointSize = vA > 0.0 ? clamp(2.0 * px, 1.8, 90.0) : 0.0;
+  gl_PointSize = vA > 0.0 ? clamp(2.0 * px, 1.8, 26.0) : 0.0;
   gl_Position = projectionMatrix * v;
 }
 `;
@@ -418,7 +504,7 @@ uniform float uRim;
 varying float vA;
 void main() {
   float r = length(gl_PointCoord * 2.0 - 1.0);
-  float a = mix(max(1.0 - r, 0.0), smoothstep(0.55, 0.9, r) * (1.0 - smoothstep(0.9, 1.0, r)) + 0.12 * step(r, 0.9), uRim);
+  float a = mix(max(1.0 - r, 0.0), 0.6 * smoothstep(0.62, 0.9, r) * (1.0 - smoothstep(0.88, 1.0, r)) + 0.10 * step(r, 0.9), uRim);
   gl_FragColor = vec4(vec3(0.22, 0.62, 0.53) * vA * a, 1.0);
 }
 `;
@@ -580,10 +666,16 @@ export class Deep {
     const wall = scene.getObjectByName('wall')!;
     const mesh = wall instanceof Mesh ? wall : (wall.children.find((c) => c instanceof Mesh) as Mesh);
     mesh.updateWorldMatrix(true, false);
-    const walls = add(new InstancedMesh(mesh.geometry as BufferGeometry, matter(VERT, WALL, { uMap: { value: map }, uRange: { value: range } }, { side: DoubleSide }), COPIES));
+    mesh.geometry.setAttribute('aKind', mesh.geometry.getAttribute('color'));
+    const walls = add(new InstancedMesh(mesh.geometry as BufferGeometry, matter(WALL_VERT, WALL, { uMap: { value: map }, uRange: { value: range } }, { side: DoubleSide }), COPIES));
     for (let i = 0; i < COPIES; i++) walls.setMatrixAt(i, new Matrix4().makeTranslation(ROOTS[0]! + (i - BEFORE) * 62, 0, 0).multiply(mesh.matrixWorld));
     add(new Mesh(otherSide(), matter(VERT, FAR, { uAlbedo: { value: new Color(0.42, 0.42, 0.37) }, uClear: { value: 1.9 } })));
     this.ring = add(new Mesh(lowerRing(), matter(VERT, FAR, { uAlbedo: { value: new Color(0.30, 0.29, 0.26) }, uClear: { value: 1.9 } })));
+    const bed = add(new Mesh(new PlaneGeometry(2600, 900).rotateX(-Math.PI / 2), matter(VERT, BED)));
+    bed.position.set(900, -25.7, -174 - 450);
+    // One card of light before each mouth, for whoever comes from the bay.
+    const mouths = add(new InstancedMesh(new PlaneGeometry(110, 60), matter(VERT, MOUTH, {}, { transparent: true, depthWrite: false, blending: AdditiveBlending, side: BackSide }), HALLS), 5);
+    for (let i = 0; i < HALLS; i++) mouths.setMatrixAt(i, new Matrix4().makeTranslation(ROOTS[i]! + 31, -18, -178));
     const sea = add(new Mesh(new PlaneGeometry(9000, 9000).rotateX(Math.PI / 2), matter(VERT, SEA)));
     sea.position.set(900, 0, 0);
 
