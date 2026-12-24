@@ -172,9 +172,9 @@ export class MeridianThings {
       this.blades.push({ mesh, list, slat });
       this.add(mesh, true);
     }
-    const unit = new BoxGeometry(1, 1, 1);
-    for (const [list, mat] of [[iron, stoneMaterial(shared, { albedo: [0.045, 0.04, 0.035], sheen: 0.2 })], [stone, stoneMaterial(shared, { albedo: [0.42, 0.4, 0.36], grain: 0.8 })]] as const) {
-      const mesh = new InstancedMesh(unit, mat, list.length);
+    // Iron here is the lens's own, bevelled and worn as its shoes are.
+    for (const [list, shape, mat] of [[iron, shoes!.geometry, shoes!.material], [stone, new BoxGeometry(1, 1, 1), stoneMaterial(shared, { albedo: [0.42, 0.4, 0.36], grain: 0.8 })]] as const) {
+      const mesh = new InstancedMesh(shape, mat, list.length);
       this.boxes.push({ mesh, list });
       this.add(mesh, true);
     }

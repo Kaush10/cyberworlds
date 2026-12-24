@@ -50,34 +50,55 @@ float cloudy(vec2 p, float px) {
   }
   return s / sum;
 }
-/** One star to a cell, scale cells a metre, radius r of a cell: a disc on the glass, never finer than a pixel. */
-float starsOf(vec2 uv, mat2 toPx, float area, float foot, float scale, float r, float seed) {
-  vec2 g = uv * scale + seed * vec2(7.3, 3.1);
+/**
+ * Stars, one to a cell: points of light, a pixel and a half across from any distance. mean: the light the whole layer
+ * gives a square metre, which is all that is left of it once its cells are finer than a pixel; most: what an ordinary
+ * one may shine from close by. For every bright one there are thirty faint, and the bright ones have a colour.
+ */
+vec3 starsOf(vec2 uv, mat2 toPx, float area, float foot, float cell, float mean, float most, float seed) {
+  float merged = smoothstep(0.35, 0.9, foot / cell);
+  if (merged >= 1.0) return vec3(mean);
+  vec2 g = uv / cell + seed * vec2(7.3, 3.1);
   vec2 c = floor(g);
-  float b = pow(hash12(c + seed * 31.0), 16.0);
-  vec2 d = (fract(g) - 0.5 - (hash22(c + seed * 17.0) - 0.5) * (1.0 - 2.2 * r)) / scale;
-  float rad = r / scale;
-  float q = min(length(d) / rad, length(toPx * d) / 0.9);
-  float disc = 3.1416 * rad * rad;
-  float one = max(1.0 - q, 0.0) * disc / max(disc, 2.5 * area);
-  return mix(b * one, 0.0616 * r * r, smoothstep(0.35, 0.9, foot * scale));
+  vec2 own = hash22(c + seed * 17.0);
+  float rank = hash12(c + seed * 31.0);
+  vec2 d = toPx * ((fract(g) - 0.5 - (own - 0.5) * 0.9) * cell);
+  float r2 = dot(d, d);
+  float size = cell * cell / area;  // of the cell, in pixels
+  float b = min(pow(rank, -0.67) * min(most, mean * size / 7.3), 3.0);
+  float st = b * exp(-r2 * 1.3);
+  // The ten or so brightest in sight have a glow about them, however near the pane is.
+  float few = min(2.5e-6 * size, 0.4);
+  if (rank < few) st += b * (1.0 - rank / few) * 0.09 * exp(-sqrt(r2) * 0.42) * smoothstep(25.0, 60.0, sqrt(size));
+  float warm = fract(own.x * 31.7 + own.y * 17.3);
+  vec3 hue = warm < 0.55 ? mix(vec3(1.35, 0.72, 0.34), vec3(1.15, 0.98, 0.74), warm / 0.55) : mix(vec3(0.95, 1.0, 1.02), vec3(0.6, 0.86, 1.6), (warm - 0.55) / 0.45);
+  return mix(mix(vec3(1.0), hue, smoothstep(0.35, 0.02, rank)) * st, vec3(mean), merged);
 }
-/** k: how bright, its stars and its dust. river: where it runs across the pane, its half width, its turn. cell: the size of everything. */
-vec3 starfield(vec2 uv, vec2 par, vec2 k, vec3 river, float cell) {
-  vec2 dx = dFdx(uv), dy = dFdy(uv);
-  float area = max(abs(dx.x * dy.y - dx.y * dy.x), 1e-9);
-  mat2 toPx = inverse(mat2(dx, dy));
-  float foot = max(length(dx), length(dy));
+/**
+ * k: how bright, its stars and its dust. river: where it runs across the pane, its half width, its turn. cell: the size
+ * of everything. dx, dy: how far uv goes in a pixel, given from outside, since a slope taken within a loop may come out nought.
+ */
+vec3 starfield(vec2 uv, vec2 par, vec2 k, vec3 river, float cell, vec2 dx, vec2 dy) {
+  // A pane seen on edge has no width: never divide by it.
+  float turn = dx.x * dy.y - dx.y * dy.x, area = max(abs(turn), 1e-9);
+  mat2 toPx = mat2(dy.y, -dx.y, -dy.x, dx.x) * (turn < 0.0 ? -1.0 : 1.0) / area;
+  float foot = max(max(length(dx), length(dy)), 1e-5);
   par *= min(1.0, 2.2 / max(length(par), 1e-3)) * cell;
   vec2 deep = uv + par * 3.0;
   float across = dot(deep, vec2(sin(river.z), -cos(river.z))) + (cloudy(deep * 0.06 / cell, foot * 0.06 / cell) - 0.5) * 3.2 * river.y;
   float run = pow(max(1.0 - abs(across - river.x) / river.y, 0.0), 1.6);
   float dust = smoothstep(0.4, 0.74, cloudy(deep * 0.16 / cell + 21.0, foot * 0.16 / cell));
-  float st = 48.0 * starsOf(uv + par * 1.0, toPx, area, foot, 0.33 / cell, 0.055, 3.0)
-    + 5.0 * starsOf(uv + par * 2.2, toPx, area, foot, 0.9 / cell, 0.1, 9.0)
-    + run * 7.0 * starsOf(uv + par * 4.0, toPx, area, foot, 2.4 / cell, 0.2, 5.0);
-  float body = mix(0.006, 0.022, smoothstep(0.3, 0.7, cloudy(uv * 0.06 / cell + 40.0, foot * 0.06 / cell)));
-  return mix(vec3(0.75, 0.95, 0.85), vec3(1.0, 0.72, 0.42), run) * (st * k.x + run * dust * k.y) + vec3(0.45, 1.0, 0.92) * body;
+  vec3 st = starsOf(uv + par * 1.0, toPx, area, foot, 3.0 * cell, 0.009, 0.5, 3.0)
+    + starsOf(uv + par * 2.2, toPx, area, foot, 1.1 * cell, 0.0031, 0.15, 9.0)
+    + run * starsOf(uv + par * 4.0, toPx, area, foot, 0.42 * cell, 0.0172, 0.1, 5.0);
+  // The faintest are without number: from nearer by there are always finer ones between.
+  float fine = log2(foot * 22.0), at = floor(fine), in_ = fine - at;
+  st += (0.4 + run) * ((1.0 - in_) * starsOf(uv + par * 2.8, toPx, area, foot, exp2(at), 1.0, 0.08, mod(at, 7.0) + 11.0)
+    + in_ * starsOf(uv + par * 2.8, toPx, area, foot, exp2(at + 1.0), 1.0, 0.08, mod(at + 1.0, 7.0) + 11.0));
+  float close = 1.0 - smoothstep(0.004, 0.03, foot);
+  st *= 1.0 + 0.6 * close;
+  float body = mix(0.006, 0.022, smoothstep(0.3, 0.7, cloudy(uv * 0.06 / cell + 40.0, foot * 0.06 / cell))) * (1.0 + 0.7 * close);
+  return mix(vec3(0.85, 1.0, 0.94), vec3(1.0, 0.8, 0.56), run) * st * k.x + vec3(1.0, 0.72, 0.42) * run * dust * k.y + vec3(0.45, 1.0, 0.92) * body;
 }
 /** The lens's own sky, laid over the slope: it runs on from pane to pane and breaks at every step. In ring space. */
 vec3 lensSky(vec3 pr, vec2 par) {
@@ -85,7 +106,40 @@ vec3 lensSky(vec3 pr, vec2 par) {
   // One great river crosses the stair of lakes; fainter arms of it cross the landing and the panes up the tear.
   float across = dot(q, vec2(0.408, -0.913));
   float arm = across > -170.0 ? 20.0 : across > -490.0 ? -366.0 : across > -810.0 ? -620.0 : -1010.0;
-  return starfield(q, par, vec2(0.85, 0.15), vec3(arm, 58.0, 0.42), 0.8);
+  return starfield(q, par, vec2(0.85, 0.15), vec3(arm, 58.0, 0.42), 0.8, dFdx(q), dFdy(q));
+}
+/**
+ * The cut edge of thick glass, which is all depth: one looks along the inside of the pane. at: metres along the edge,
+ * and 0 to 1 across it; over: the way across, in the world; light: what falls on it. Bright where light comes in on the
+ * far side, dark in the bands where the faces throw it back and forth, chipped along both arrises, and each arris a line.
+ */
+vec3 cutEdge(vec2 at, float thick, vec3 v, vec3 n, vec3 over, vec3 light, float seed) {
+  float s = at.x + seed * 37.0, h = clamp(at.y, 0.0, 1.0);
+  float px = max(length(vec2(dFdx(at.y), dFdy(at.y))) * thick, 1e-5);
+  float near = 1.0 - smoothstep(0.03, 0.13, px / thick);
+  float slant = dot(v, over) / max(abs(dot(v, n)), 0.2);
+  float far = mix(1.0 - h, h, smoothstep(-0.5, 0.5, slant));
+  float deep = h + clamp(slant, -3.0, 3.0) * 0.3;
+  float band = noise2(vec2(s * 0.05, deep * 2.7)) * 0.6 + noise2(vec2(s * 0.23 + 9.0, deep * 6.3)) * 0.4;
+  float body = mix(1.0, (0.3 + 1.9 * far * far) * (0.12 + 1.5 * smoothstep(0.36, 0.62, band)) * (0.6 + 0.8 * noise2(vec2(s * 0.031, 3.0 + seed))), near);
+  vec3 col = (vec3(0.1, 0.33, 0.25) * body + near * vec3(0.12, 0.2, 0.17) * pow(far, 5.0) * smoothstep(0.4, 0.7, band)) * light;
+  if (near > 0.0) {
+    float d = min(h, 1.0 - h) * thick, side = step(0.5, h);
+    // Chips: shells broken out of the arris, each with the ripples of its blow.
+    float cell = floor(s / 0.45), k = cell * 2.0 + side + seed * 91.0;
+    float r = pow(hash12(vec2(k, 3.7)), 5.0) * min(0.2, thick * 0.32), lop = hash12(vec2(k, 1.0)) - 0.5;
+    vec2 e = vec2(s - (cell + 0.5 + 0.3 * lop) * 0.45, d * (1.2 + lop));
+    float rag = noise2(vec2(e.x * 9.0 + k, e.y * 9.0)) - 0.5;
+    float l = length(e + vec2(lop * 0.8, 0.5) * d) + rag * 0.55 * r;
+    float chip = step(0.012, r) * (1.0 - smoothstep(r - px, r + px, l));
+    // Two or three steps, each fading out from where it was struck, and one bright wall.
+    float in_ = l / max(r, 1e-3), wave = fract(in_ * 1.5 + rag * 1.6 + lop);
+    col = mix(col, light * mix(vec3(0.05, 0.15, 0.12), vec3(0.42, 0.68, 0.6), in_ * in_ * (0.45 + 0.55 * wave * wave)), chip * near * 0.7);
+    float w = 0.007;
+    float arris = min(1.0, w * 2.0 / px) * (1.0 - smoothstep(w, w + px, d)) * (1.0 - chip) * smoothstep(0.25, 0.6, noise2(vec2(s * 1.9, side * 5.0 + seed)));
+    col += light * vec3(0.55, 0.8, 0.72) * arris * near;
+  }
+  return col;
 }
 float schlick(float c, float f0) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.0, 1.0), 5.0); }
 /** 1 where the glass of the lens is gone over p along d, ring space: the tear, with its soft ragged edge. */
@@ -191,7 +245,10 @@ export function lensGlass(m: ShaderMaterial, places: Places): ShaderMaterial {
   vAway = gone.z > 0.5 && abs(own.z) < 9.0 && own.x > gone.x && own.x < gone.y ? 1.0 - nearby(mid) : 1.0;
   gl_Position = vAway > 0.0 ? projectionMatrix * viewMatrix * w : vec4(2.0, 2.0, 2.0, 1.0);`,
     );
-  m.fragmentShader = m.fragmentShader.replace('void main() {', 'void farGlass() {') + /* glsl */ `
+  // From above the lens its far stars are points too; from the harbour they stay as they were.
+  const far = m.fragmentShader.replace('float own = i == 0 ? 0.24 : 0.18;', 'float own = i == 0 ? mix(0.24, 0.085, smoothstep(0.0, 8.0, (uRingInv * cameraPosition).z)) : 0.18;');
+  if (far === m.fragmentShader) throw new Error('the far glass has changed: its stars');
+  m.fragmentShader = far.replace('void main() {', 'void farGlass() {') + /* glsl */ `
 varying float vAway;
 ${DITHER}
 ${STARS}
@@ -203,8 +260,13 @@ void main() {
   float close = (1.0 - smoothstep(320.0, 640.0, distance(cameraPosition, vP))) * smoothstep(0.0, 8.0, (uRingInv * cameraPosition).z);
   if (close <= 0.0 || (vr.z >= 0.0 && abs(vFace.z) > 0.5)) return;
   float on = min(vUv.y, 1.0 - vUv.y) * 32.0;
-  vec3 col = abs(vFace.z) > 0.5 ? lensSky(uRingInv * vP, vr.xy / max(-vr.z, 0.12)) : vec3(0.1, 0.3, 0.24) * skyAt(vP, vec3(0.0, 1.0, 0.0));
+  vec3 col = abs(vFace.z) > 0.5 ? lensSky(uRingInv * vP, vr.xy / max(-vr.z, 0.12)) : vec3(0.0);
   vec3 n = normalize(vN);
+  if (abs(vFace.z) < 0.5) {
+    bool long_ = abs(vFace.y) > 0.5;
+    vec3 out_ = transpose(uRingInv) * vec3(0.0, 0.0, 1.0);
+    col = cutEdge(long_ ? vec2((uRingInv * vP).x, vUv.y) : vec2(vUv.y * 32.0, vUv.x), 0.4, v, n, out_, skyAt(vP, vec3(0.0, 1.0, 0.0)), vSlat.y);
+  }
   float c = abs(dot(n, v));
   vec3 r = reflect(v, n * sign(-dot(n, v)));
   col = mix(col, vec3(0.55, 0.8, 0.7) * evening(r, 4.0), 0.02 + 0.22 * schlick(c, 0.02));
