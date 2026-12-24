@@ -142,11 +142,11 @@ const QUAY_EYE = bayPoint(UC + 22, 40, QUAY + 3.2);
 const TELLING: { from: number; keys: Key[]; carried?: true }[] = [
   { from: 9.5, keys: [key(9, v3(1180, 255, 150), v3(430, 200, -750), 66), key(16.5, v3(1090, 285, 45), v3(370, 235, -850), 64)] },
   { from: 16, keys: [key(16, v3(425, 326, -305), v3(-180, 425, -1105), 70), key(25, v3(375, 336, -365), v3(-220, 440, -1165), 66)] },
-  { from: 24, keys: [key(24, QUAY_EYE, v3(QUAY_EYE.x - 100, 34, QUAY_EYE.z - 34), 86), key(46, v3(QUAY_EYE.x - 4, QUAY_EYE.y + 1, QUAY_EYE.z), v3(QUAY_EYE.x - 100, 46, QUAY_EYE.z - 44), 88)] },
-  { from: 45, keys: [key(45, v3(2360, 34, 1700), v3(-60, 640, -900), 62), key(62, v3(2230, 43, 1590), v3(20, 725, -760), 66)] },
+  { from: 24, keys: [key(24, QUAY_EYE, v3(QUAY_EYE.x - 100, 34, QUAY_EYE.z - 34), 86), key(41, v3(QUAY_EYE.x - 4, QUAY_EYE.y + 1, QUAY_EYE.z), v3(QUAY_EYE.x - 100, 46, QUAY_EYE.z - 44), 88)] },
+  { from: 40, keys: [key(40, v3(2330, 30, 1680), v3(-60, 777, -900), 40), key(56, v3(2270, 32, 1625), v3(-30, 800, -870), 41), key(72, v3(2200, 36, 1560), v3(0, 850, -800), 43)] },
   // In the ring's own axes, as it carries them.
-  { from: 61, carried: true, keys: [key(61, inHouse(-36, 12, 1), inHouse(-4, 13.5, -13), 48), key(75, inHouse(-34, 12, 1), inHouse(-4, 13, -11), 46)] },
-  { from: 74, keys: [key(74, v3(QUAY_EYE.x - 6, QUAY_EYE.y, QUAY_EYE.z + 2), v3(QUAY_EYE.x - 100, 56, QUAY_EYE.z - 52), 88), key(90, v3(QUAY_EYE.x - 12, QUAY_EYE.y + 2, QUAY_EYE.z), v3(QUAY_EYE.x - 100, 66, QUAY_EYE.z - 60), 88)] },
+  { from: 71, carried: true, keys: [key(71, inHouse(-36, 12, 1), inHouse(-4, 13.5, -13), 48), key(80, inHouse(-34, 12, 1), inHouse(-4, 13, -11), 46)] },
+  { from: 79, keys: [key(79, v3(QUAY_EYE.x - 6, QUAY_EYE.y, QUAY_EYE.z + 2), v3(QUAY_EYE.x - 100, 56, QUAY_EYE.z - 52), 88), key(90, v3(QUAY_EYE.x - 12, QUAY_EYE.y + 2, QUAY_EYE.z), v3(QUAY_EYE.x - 100, 66, QUAY_EYE.z - 60), 88)] },
   { from: 89, keys: [key(89, v3(1560, 60, -1340), v3(0, 720, -40), 78), key(109, v3(1400, 74, -1400), v3(0, 820, -40), 78)] },
   { from: 108, keys: [key(108, v3(1600, 12, -470), v3(1400, 125, -60), 66), key(127, v3(1545, 14, -400), v3(1398, 165, -60), 64)] },
 ];
@@ -264,7 +264,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
 
       // The opening: the picture first, and the words well after it.
       if (now > 9 && act(state) === 'arrival') say(plan, state, 'instructions');
-      if (now > 22 && !s.returned) say(plan, state, 'first-sight');
+      if (now > 22 && act(state) === 'arrival') say(plan, state, 'first-sight');
       if (v.touch.medium === 'water' && state.inside.has('shards') && beat(state, 'shards')) {
         say(plan, state, 'shards');
         setAct(state, 'shards');
