@@ -82,7 +82,7 @@ void main() {
   col = mix(col, vec3(0.30, 0.27, 0.22), part(b.b * 0.6 + a.b * 0.4, 0.60, 0.72) * 0.35);
   // Weed and wet as high as the basin has ever stood.
   col = mix(col, vec3(0.022, 0.026, 0.016), part(high + a.r * 5.0, 7.5, 3.0));
-  vec3 g = leanAt(p, sides(n0), 1.0 / 23.0) * 0.12 + leanAt(p, sides(n0), 1.0 / 4.1) * 0.3 * (1.0 - ease(far, 100.0, 500.0));
+  vec3 g = leanAt(p, sides(n0), 1.0 / 211.0) * 0.45 + leanAt(p, sides(n0), 1.0 / 4.1) * 0.3 * (1.0 - ease(far, 100.0, 500.0));
   // The vents of the band: a dark mouth every 34 m, deep in a worn rim.
   float vent = 0.0;
   if (high > 43.0 && high < 53.0 && vHeel.z > 0.0) {

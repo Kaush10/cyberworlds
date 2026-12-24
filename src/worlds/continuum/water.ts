@@ -77,7 +77,7 @@ vec2 ripple(vec2 x, vec2 way, float size, float speed, float steep, float foot, 
   lost += steep * steep * (1.0 - see) * 0.5;
   if (see <= 0.0) return vec2(0.0);
   vec2 t = way * speed * uTime;
-  vec2 a = texture(uLeans, (x - t) / size).xy - 0.502, b = texture(uLeans, (x.yx * vec2(1.0, -1.0) + t * 0.7) / (size * 1.31)).yx * vec2(-1.0, 1.0) - vec2(-0.502, 0.502);
+  vec2 a = texture(uLeans, (x - t) / size, 0.8).xy - 0.502, b = texture(uLeans, (x.yx * vec2(1.0, -1.0) + t * 0.7) / (size * 1.31), 0.8).yx * vec2(-1.0, 1.0) - vec2(-0.502, 0.502);
   return (a + b) * steep * 9.0 * see;
 }
 void main() {
@@ -143,15 +143,16 @@ void main() {
   vec3 body = uScatter7 / uAbsorb7 * (1.0 - through) * (light + fire * 0.7);
 
   // Foam. It is made under the fall and at the shore, and goes with the current until it is gone.
-  float foam = 0.0;
+  float foam = 0.0, froth = 1.0;
   if (churn > 0.004 || depth < 1.6) {
     vec2 flow = inward * (0.5 + 2.6 * churn) + wind * 0.12;
     float ph = fract(uTime * 0.11), ph2 = fract(ph + 0.5);
     vec2 x0 = p.xz - flow * (ph - 0.5) * 9.0, x1 = p.xz - flow * (ph2 - 0.5) * 9.0 + 7.7;
     vec4 f0 = mix(texture(uHeights, x0 / 19.0), texture(uHeights, x1 / 19.0), abs(ph * 2.0 - 1.0));
     vec4 f1 = mix(texture(uHeights, x0 / 5.3), texture(uHeights, x1 / 5.3), abs(ph * 2.0 - 1.0));
+    froth = 0.45 + 0.9 * f1.r;
     float lace = f0.r * 0.6 + f1.g * 0.25 + f1.b * 0.4;
-    foam = smoothstep(0.0, 0.32, lace - 0.98 + 0.50 * churn + 0.18 * exp(-max(lip - 9.0, 0.0) / 9.0) * basin * near_);
+    foam = smoothstep(0.0, 0.32, lace - 0.95 + 0.62 * churn + 0.34 * exp(-max(lip - 9.0, 0.0) / 9.0) * basin * near_);
     // Small waves come in, stand up where the bed rises, and leave a line that slides back.
     float far_ = smoothstep(500.0, 120.0, far);
     float beat = depth * 9.0 + texture(uHeights, p.xz / 90.0).a * 6.0 + uTime * 0.62;
@@ -163,7 +164,7 @@ void main() {
   float alpha = 1.0 - (1.0 - F) * (1.0 - foam) * dot(through, vec3(0.25, 0.5, 0.25));
   // At the very edge it thins to nothing.
   float skin = smoothstep(0.0, 0.05, depth);
-  vec3 col = mix(seen * F + body * (1.0 - F), vec3(0.62, 0.68, 0.70) * (light + fire) * mix(0.55, 1.0, foam), foam);
+  vec3 col = mix(seen * F + body * (1.0 - F), vec3(0.62, 0.68, 0.70) * (light + fire) * froth, foam);
   if (uSunCol.r > 0.0) {
     vec3 h = normalize(v + uSunDir);
     float s2 = lost * 2.0 + 0.0006;
@@ -216,7 +217,7 @@ void main() {
   float body = s * 0.62 + s2 * 0.5 + (s3 - 0.5) * 0.4 * fine + d * 0.14;
   // Far off only the broad tongues of it can be told apart.
   float broad = texture(uHeights, vec2(vRun.x / 240.0, t * 0.02 - uTime * 0.012)).r * 0.6 + s2 * 0.6;
-  float dens = mix(part(body, 0.46, 0.78) * 0.92 + 0.05, part(broad, 0.44, 0.74) * 0.7 + 0.08, ease(far, 150.0, 900.0));
+  float dens = mix(part(body, 0.46, 0.78) * 0.92 + 0.05, part(broad, 0.40, 0.80) * 0.55 + 0.2, ease(far, 150.0, 900.0));
   vec3 n = normalize(vec3(vN.x, 0.25, vN.z) + vec3(0.0, (s - 0.5) * 1.5, 0.0));
   vec3 light = skyLit(n) * 0.75 + skyLit(vec3(0.0, 1.0, 0.0)) * 0.35 + uStarLit * 0.6 + hearthLit(p, vec3(0.0, 1.0, 0.0));
   if (uSunCol.r > 0.0) light += uSunCol * (0.25 + 0.4 * abs(dot(n, uSunDir))) * shadowVis(p) / PI;
@@ -246,7 +247,7 @@ export class Water {
       ...this.bed,
       uChop: this.chop,
       uAbsorb7: { value: new Vector3(0.46, 0.105, 0.13) },
-      uScatter7: { value: new Vector3(0.0022, 0.0095, 0.0085) },
+      uScatter7: { value: new Vector3(0.0032, 0.0155, 0.0135) },
     };
     const over = { transparent: true, premultipliedAlpha: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor } as const;
     const water = new ShaderMaterial({ uniforms, vertexShader: PLAIN_VERT, fragmentShader: WATER_FRAG, side: DoubleSide, ...over });

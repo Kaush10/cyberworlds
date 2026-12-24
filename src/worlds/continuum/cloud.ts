@@ -77,7 +77,7 @@ void main() {
   float c = cos(vLook.w), s = sin(vLook.w);
   vec2 x = mat2(c, s, -s, c) * q * vSize / 2600.0 + own * 7.0;
   // Read soft: a cloud this far off has no grain.
-  vec4 a = texture(uHeights, x + uTime * 0.0004, 2.5), b = texture(uHeights, x * 2.9 - uTime * 0.0009 + 0.3, 2.0);
+  vec4 a = texture(uHeights, x + uTime * 0.0004, 1.5), b = texture(uHeights, x * 2.9 - uTime * 0.0009 + 0.3, 2.0);
   float n = a.r * 0.8 + b.r * 0.18;
   float d = (1.0 - r * r) * 1.15 + (n - 0.49) * 3.0 - 0.40;
   float alpha = smoothstep(0.0, 0.85, d) * vLook.y * (1.0 - smoothstep(0.82, 1.0, r));

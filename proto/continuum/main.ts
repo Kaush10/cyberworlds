@@ -10,7 +10,7 @@ import { type Leg, Run } from './run';
 
 /**
  * World VII in the game's renderer: ?q=high|medium&view=before. Without a view the Voyager flies its run and the camera
- * follows; with ?run=1 the ending plays from its first moment to its last. See proto/shared/viewer.ts for the keys.
+ * follows; with ?run=0 the ending plays from its first moment to its last, with ?run=20 from its twentieth second. See proto/shared/viewer.ts for the keys.
  */
 const viewer = new Viewer(document.querySelector('canvas')!);
 const { pipeline } = viewer;
@@ -52,6 +52,8 @@ const run = new Run(LEGS);
 /** The sea and the basin have each their own towns; between them there is room to change one for the other unseen. */
 const inBasin = (x: number) => x > -400;
 
+/** The second the ending is played from, if it is played. */
+const played = viewer.param('run');
 let shown: EyeName = 'before';
 let flying = false;
 /** The ending's clock stands at these seconds in its three locked pictures; a film lets it run. */
@@ -114,7 +116,7 @@ viewer.show({
     const e = EYES[shown];
     since += dt;
     const start = MOMENTS[shown];
-    const now = start === undefined ? null : ending(viewer.param('run') ? since : start + Math.min(since, 0.5));
+    const now = start === undefined ? null : ending(played === null ? start + Math.min(since, 0.5) : Number(played) + since);
     const open = now?.open ?? 0;
     const voyager: StageState['voyager'] = placed(shown, time) ?? { ...perch, heading: (129 - 225 * open) * deg, pitch: 0, bank: 0, pose: pose(open > 0 ? { rest: 1 - open, water: open } : REST) };
     stage.update({ time, hour: now?.hour ?? { from: e.hour, to: e.hour, mix: 0 }, six: now?.six ?? [0, 0, 0, 0, 0, 0], since: now?.since ?? -1, low: now?.low ?? 0, camera: viewer.camera, waterline: e.level, voyager });
