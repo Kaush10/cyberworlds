@@ -37,20 +37,15 @@ Object.assign(VIEWS, {
   coping: { eye: [1700, 1262, 150], look: [-500, 380, 900], fov: 65 },
   city: { eye: [-2600, 900, 3300], look: [100, 330, 0], fov: 60 },
   behind: { eye: [2300, 760, -1700], look: [-100, 560, 100], fov: 60 },
+  breaker: { eye: [-430, 668, 40], look: [160, 560, -330], fov: 74 },
+  under: { eye: [-190, 262, 760], look: [-20, 560, 0], fov: 74 },
   streetwise: { eye: [1540, 420, 3800], look: [100, 260, 600], fov: 65 },
 } satisfies Record<string, View>);
 
-let hour = '';
+/** How far the ending has gone. The world is put in once, in its storm, and everything runs from there. */
 let after = params.has('after') ? 1 : 0;
-function retime() {
-  const h = after > 0.5 ? 'after' : 'storm';
-  if (h === hour) return;
-  hour = h;
-  const air = airFor(ARCHIVE_AIR, hour, null);
-  stage.setHour(air);
-  pipeline.setWorld(air, stage.scenery);
-}
-retime();
+const CALM = airFor(ARCHIVE_AIR, 'after', null);
+pipeline.setWorld(airFor(ARCHIVE_AIR, 'storm', null), stage.scenery);
 
 let across = 60;
 const free = { pos: new Vector3(), yaw: 0, pitch: 0 };
@@ -130,6 +125,7 @@ function frame(dt: number) {
   time += dt;
   if (auto) walk(dt);
   stage.update({ time, after, voyager: craft }, camera.position);
+  pipeline.turn(CALM.sky, stage.city, 1 - 0.7 * stage.city);
   look();
   pipeline.render(camera, time, dt, { x: craft.x, z: craft.z, heading: craft.heading, onWater: craft.y > 0 && craft.y < 2, halfLength: 2.5 });
 }
@@ -195,10 +191,17 @@ const api = {
   eye: (eye: Point, to: Point, fov = 70) => frameView({ eye, look: to, fov }),
   after(x: number) {
     after = x;
-    retime();
   },
   /** One frame of the film, t seconds into it. */
   film,
+  /** One frame of the ending as it is seen from the great view: a breath of storm, then twelve seconds of change. */
+  ending(t: number, dt: number) {
+    auto = false;
+    craft = CRAFT.great ?? HIDDEN;
+    after = Math.min(1, Math.max(0, (t - 1) / 12));
+    frameView(VIEWS.great!);
+    frame(dt);
+  },
   /** Advances the world clock by `seconds` in steps of `dt`, rendering each step. */
   step(seconds: number, dt = 1 / 60) {
     for (let t = 0; t < seconds - 1e-6; t += dt) frame(dt);

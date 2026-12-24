@@ -1,7 +1,7 @@
 // Frames and GPU cost of World IV in the game's renderer, headless on the real GPU.
 //
 //   node proto/archive/shoot.mjs <out folder> [--views great,canal] [--q high|medium] [--size 1440x810] [--dpr 2] [--profile]
-//                                [--film name.mp4 --seconds 15 --fps 30]  [--after] [--t 20] [--at "x,y,z>x,y,z>fov;..."]
+//                                [--film name.mp4 --seconds 15 --fps 30 --of film|ending]  [--after] [--t 20] [--at "x,y,z>x,y,z>fov;..."]
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -21,6 +21,7 @@ const { values, positionals } = parseArgs({
     after: { type: 'boolean', default: false },
     profile: { type: 'boolean', default: false },
     film: { type: 'string', default: '' },
+    of: { type: 'string', default: 'film' },
     from: { type: 'string', default: '0' },
     seconds: { type: 'string', default: '15' },
     fps: { type: 'string', default: '30' },
@@ -42,6 +43,9 @@ try {
   console.log(`first view ready in ${((Date.now() - t0) / 1000).toFixed(1)} s (dev server, cold)`);
   const shot = async (name) => {
     await page.evaluate(() => window.archive.step(0.05));
+    // A page opened at the ending asks for its sky in its first frame.
+    await page.waitForFunction(() => window.archive.ready);
+    await page.evaluate(() => window.archive.step(0.05));
     const file = path.join(out, `${name}${values.q === 'high' ? '' : `-${values.q}`}.png`);
     await page.screenshot({ path: file });
     console.log(file, values.profile ? JSON.stringify(await page.evaluate(() => window.archive.profile(40))) : '');
@@ -52,7 +56,7 @@ try {
     const count = Math.round(Number(values.seconds) * fps);
     const pipe = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-', '-c:v', 'libx264', '-crf', '18', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path.join(out, values.film)], { stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true });
     for (let i = 0; i < count; i++) {
-      await page.evaluate(([t, dt]) => window.archive.film(t, dt), [Number(values.from) + i / fps, 1 / fps]);
+      await page.evaluate(([of, t, dt]) => window.archive[of](t, dt), [values.of, Number(values.from) + i / fps, 1 / fps]);
       const jpg = await page.screenshot({ type: 'jpeg', quality: 95 });
       if (!pipe.stdin.write(jpg)) await new Promise((r) => pipe.stdin.once('drain', r));
     }

@@ -7,9 +7,10 @@ import type { VoyagerPose } from '../../voyager/pose';
 import { boats, spouts } from './boats';
 import { ARCHIVE_AIR, PLACES, type Place } from './hours';
 import { lampBoxes, traffic } from './lights';
-import { cloud3D, surfaces } from './matter';
+import { cloud3D, ROUND, surfaces } from './matter';
 import { type People, people } from './people';
 import { type RedSea, redSea } from './sea';
+import { bursts } from './surge';
 import { type Beam, beam, falls, steam } from './veils';
 import { loadWorld, type Part, type WorldInfo } from './world';
 
@@ -70,6 +71,8 @@ export class ArchiveStage {
   readonly scenery: Scenery;
   /** Metres the whole picture stands above its own zero. The renderer keeps water at zero, so when the flood falls the world rises: add this to the eye. */
   lift = 0;
+  /** How far the city's own light, its sky and its rain have gone from the storm to the calm after it. */
+  city = 0;
   private last = -1;
 
   private constructor(
@@ -136,19 +139,13 @@ export class ArchiveStage {
     const shaft = beam(shared, own, new Vector3(0.8, 0.544, 0.256));
     const sea = redSea(shared, own);
     const folk = people(shared, own, world.info);
-    group.add(jets, shaft.mesh, sea.mesh, folk.object);
+    group.add(jets, shaft.mesh, sea.mesh, bursts(shared, own, sea.uCalm), folk.object);
 
     voyager.detail = 'near';
-    const sun = new DirectionalLight();
+    const sun = new DirectionalLight(new Paint(0.86, 0.9, 1).multiplyScalar(2.6));
     const sky = new HemisphereLight();
     group.add(voyager.object, sun, sun.target, sky);
     return new ArchiveStage(group, voyager, world.info, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets }, shaft, sea, folk, { sun, sky });
-  }
-
-  /** Lights the Voyager, the one thing lit live by three's own lights, from the hour's sky and the city below it. */
-  setHour(air: AirSettings) {
-    this.light.sun.color.setRGB(0.86, 0.9, 1).multiplyScalar(2.6);
-    this.light.sky.color.setRGB(...air.ambient).multiplyScalar(5);
   }
 
   /** Puts the picture at the state. The structure never moves here, so its shadow never needs drawing again. */
@@ -161,6 +158,7 @@ export class ArchiveStage {
     // The ending, in the order it is seen: the wall goes dark, the pumps turn and the flood falls, the city lights, the lamp swings out.
     const dark = smooth(0, 0.35, after), pumps = smooth(0.25, 0.6, after), city = smooth(0.4, 0.8, after), swing = smooth(0.62, 1, after);
     this.lift = FLOOD * pumps;
+    this.city = city;
     this.group.position.y = this.lift;
     own.uLift.value = this.lift;
     own.uSunk.value = this.lift;
@@ -175,7 +173,7 @@ export class ArchiveStage {
     for (const o of parts.before) o.visible = pumps < 1;
     parts.spouts.visible = pumps > 0;
     const { at, to, after: then } = info.lamp;
-    const from = new Vector3(...mix3(at, then.at, swing)), along = new Vector3(...mix3(to, then.to, swing)).normalize();
+    const from = new Vector3(...mix3(at, then.at, swing)).addScaledVector(new Vector3(...ROUND), new Vector3(...at).distanceTo(new Vector3(...then.at)) * Math.sin(Math.PI * swing)), along = new Vector3(...mix3(to, then.to, swing)).normalize();
     this.beam.aim(from, along, mix(1300, 5200, swing), mix(0.25, 0.06, swing));
 
     const own3 = eye.clone();
@@ -203,6 +201,8 @@ export class ArchiveStage {
     this.voyager.apply(v.pose);
     this.light.sun.target.position.copy(o.position);
     this.light.sun.position.copy(o.position).add(new Vector3(-60, 62, -50));
+    // The Voyager is the one thing lit live by three's own lights: from the hour's sky and the city below it.
+    this.light.sky.color.setRGB(...air.ambient).multiplyScalar(5);
     const sea = smooth(-300, -900, o.position.z);
     this.light.sky.groundColor.copy(own.uCity.value).multiplyScalar(3).lerp(SEA_GREY, sea);
     this.light.sun.intensity = 1 + 1.6 * sea;

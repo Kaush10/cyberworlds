@@ -159,9 +159,9 @@ void main() {
   float edge = rng(abs(dot(normalize(vN), eyeTo())), 0.05, 0.7);
   vec3 q = vec3(vP.x * 0.05, vP.y * 0.05 + t * 3.0, t * 14.0 - uTime * 1.1);
   float n = n3(q) * 0.6 + m3(q * vec3(3.0, 3.0, 1.6)) * 0.4;
-  float a = rng(n, 0.36, 0.56) * edge * 0.95 * reach * (1.0 - 0.45 * t);
+  float a = rng(n, 0.30, 0.50) * edge * 0.98 * reach * (1.0 - 0.45 * t);
   if (a < 0.004) discard;
-  vec3 col = vec3(0.75, 0.85, 1.0) * 0.40 + 0.4 * uAmb;
+  vec3 col = vec3(0.75, 0.85, 1.0) * mix(0.48, 0.80, rng(n, 0.44, 0.66)) + 0.4 * uAmb;
   gl_FragColor = vec4(airPath(col, vP) * a, a);
 }
 `;

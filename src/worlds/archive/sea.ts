@@ -2,6 +2,7 @@ import { BufferGeometry, DataTexture, DataUtils, DoubleSide, Float32BufferAttrib
 import { PATH, type Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { TOOLS } from './matter';
+import { SURGE } from './surge';
 
 /** How high the sea stands over the drowned streets, metres. */
 export const SEA = 480;
@@ -130,7 +131,7 @@ float shoulder(vec2 q, float d) { return exp(-max(d, 0.0) / 170.0) * clamp((1250
 const VERT = /* glsl */ `
 uniform float uTime;
 ${TOOLS}
-uniform float uCalm;
+${SURGE}
 uniform float uLevel;
 ${COMMON}
 attribute vec2 aRing;     // how far out, and which way: a fan of rings about the eye
@@ -143,19 +144,22 @@ varying float vZ;
 varying float vOff;
 varying float vNear;
 void main() {
-  float r = 3.0 * (exp(aRing.x * 9.0) - 1.0);
+  float r = 3.0 * (exp(aRing.x * 10.3) - 1.0);
   vec2 q = vec2(cameraPosition.x, -cameraPosition.z) + r * vec2(cos(aRing.y), sin(aRing.y));
-  float gap = r * 0.045 + 0.3;
+  float gap = r * 0.052 + 0.3;
   float d = offshore(q);
   vec4 a = textureLod(uSwell0, uv0(q), log2(max(gap * uRun0.z * 256.0, 1.0)));
   vec4 b = textureLod(uSwell1, uv1(q), log2(max(gap * uRun1.z * 256.0, 1.0)));
   vNear = shoulder(q, d);
   float pulse = 46.0 + 34.0 * sin(q.x * 0.011 + uTime * 0.23) + 22.0 * sin(q.x * 0.031 + 1.0 - uTime * 0.5);
-  float z = (a.x + b.x) * mix(1.0, 0.7, uCalm) + vNear * pulse * mix(1.0, 0.55, uCalm) + heave(drift(q)) * (1.0 - smoothstep(3.0, 14.0, gap));
+  float roll = surge(q, uTime);
+  // It piles up against the iron before it goes over.
+  float hull = smoothstep(900.0, 700.0, abs(q.x)) * smoothstep(520.0, 290.0, q.y);
+  float z = (a.x + b.x) * mix(0.55, 0.4, uCalm) + roll * (1.0 + 0.55 * hull) + hull * 7.0 + vNear * pulse * mix(1.0, 0.55, uCalm) + heave(drift(q)) * (1.0 - smoothstep(3.0, 14.0, gap));
   vec2 pull = (turnBack(a.yz, uRun0) + turnBack(b.yz, uRun1)) * clamp(d / 60.0, 0.0, 1.0);
   vec4 w = modelMatrix * vec4(q.x + pull.x, uLevel + z, -(q.y + pull.y), 1.0);
   vAt = q;
-  vZ = a.x + b.x;
+  vZ = (a.x + b.x) * 0.55 + roll;
   vOff = d;
   vMirror = w.xyz;
   vP = w.xyz;
@@ -169,13 +173,13 @@ const FRAG = /* glsl */ `
 ${AIR}
 ${PATH}
 ${TOOLS}
+${SURGE}
 ${COMMON}
-uniform float uCalm;
 varying vec2 vAt;
 varying float vZ;
 varying float vOff;
 varying float vNear;
-float heightAt(vec2 q, vec2 dx, vec2 dy) { return textureGrad(uSwell0, uv0(q), dx * uRun0.z, dy * uRun0.z).x + textureGrad(uSwell1, uv1(q), dx * uRun1.z, dy * uRun1.z).x; }
+float heightAt(vec2 q, vec2 dx, vec2 dy) { return (textureGrad(uSwell0, uv0(q), dx * uRun0.z, dy * uRun0.z).x + textureGrad(uSwell1, uv1(q), dx * uRun1.z, dy * uRun1.z).x) * 0.55 + surge(q, uTime); }
 float lump(vec3 q, float seen) { return heave(q) + (m3(q * 0.19) - 0.5) * 9.0 + ((n3(q * 0.5) - 0.5) * 3.2 + (m3(q * 1.4) - 0.5) * 0.9) * seen; }
 void main() {
   if (vOff < 0.0) discard;
@@ -184,7 +188,7 @@ void main() {
   float e = max(3.0, px);
   float h0 = heightAt(vAt, dx, dy);
   vec2 g = vec2(heightAt(vAt + vec2(e, 0.0), dx, dy) - h0, heightAt(vAt + vec2(0.0, e), dx, dy) - h0) / e;
-  float crest = clamp((vZ + 12.0) / 30.0, 0.0, 1.0);
+  float crest = clamp((vZ + 11.0) / 34.0, 0.0, 1.0);
   float fold = textureGrad(uSwell0, uv0(vAt), dx * uRun0.z, dy * uRun0.z).w + textureGrad(uSwell1, uv1(vAt), dx * uRun1.z, dy * uRun1.z).w;
   float foam = min(fold * 1.5, 1.4) + vNear * 1.1 + 0.25 * exp(-vOff / 60.0);
   // Along and across the wind; the wrinkles run with the waves under them.
@@ -204,6 +208,10 @@ void main() {
   f *= mix(smoothstep(0.30, 0.56, pits), 1.0, 0.2 + 0.4 * f);
   float thread = n3(vec3(al * 0.012, ac * 0.16, 0.0)) * 0.6 + n3(vec3(al * 0.05, ac * 0.5, 4.0)) * 0.4;
   f = max(f, smoothstep(0.55, 0.68, thread) * smoothstep(0.42, 0.62, pits) * 0.3 * crest);
+  // Long rows the gale has combed over the backs of the swells, broken where a wave has just turned them under.
+  float row = n3(vec3(al * 0.0035, ac * 0.050, 11.0)) * 0.6 + n3(vec3(al * 0.011, ac * 0.17, 13.0)) * 0.4;
+  float worn = mix(0.55, smoothstep(0.30, 0.66, pits * 0.6 + thread * 0.4), 1.0 - smoothstep(2.0, 9.0, px));
+  f = max(f, smoothstep(0.53, 0.66, row) * worn * mix(0.52, 0.26, uCalm) * (0.45 + 0.55 * crest));
   f *= 0.72;
   float gust = rng(n3(vec3(al * 0.0045, ac * 0.010, 7.0)), 0.44, 0.60);
   g += bump / 0.7 * (0.7 + 0.6 * f);
@@ -228,6 +236,8 @@ void main() {
 
 export interface RedSea {
   mesh: Mesh;
+  /** 0 in the storm, 1 once the ending has laid it. */
+  uCalm: { value: number };
   update(time: number, eye: Vector3, after: number): void;
 }
 
@@ -238,7 +248,7 @@ export function redSea(shared: Shared, own: Shared): RedSea {
   // In a square's own axes the wind stands at its heading.
   const way = (s: Swell) => ({ value: new Vector2(Math.cos(WIND - s.turn), Math.sin(WIND - s.turn)) });
   const u = { uSwell0: { value: square(long) }, uSwell1: { value: square(short) }, uRun0: run(long), uRun1: run(short), uWay0: way(long), uWay1: way(short), uCalm: { value: 0 }, uLevel: { value: SEA } };
-  const RINGS = 190, SPOKES = 288;
+  const RINGS = 214, SPOKES = 288;
   const at: number[] = [];
   const index: number[] = [];
   for (let i = 0; i <= RINGS; i++) for (let j = 0; j <= SPOKES; j++) at.push(i / RINGS, (j / SPOKES) * Math.PI * 2);
@@ -251,6 +261,7 @@ export function redSea(shared: Shared, own: Shared): RedSea {
   mesh.frustumCulled = false;
   return {
     mesh,
+    uCalm: u.uCalm,
     update(time, eye, after) {
       // From down in the city the wall hides it, all but where it comes over the shoulders.
       mesh.visible = eye.y > 200;

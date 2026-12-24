@@ -47,7 +47,7 @@ const MATTER: Readonly<Record<string, Matter>> = {
   archive: { ...lit({ kind: 'archive', k: 1.35 }, 0.3, [60, 48]), dark: [0.03, 0.026, 0.023] },
   empty: { ...lit({ kind: 'archive', k: 0.6, empty: true }, 0.3, [60, 48]), dark: [0.03, 0.026, 0.023] },
   home: lit({ kind: 'homes', fill: 0.52, k: 5.6, cell: CELL, seed: 1 }, 0.5, [8.4, 42]),
-  cliff: lit({ kind: 'homes', fill: 0.34, k: 4.6, cell: SMALL, seed: 21 }, 0.5, [5.1, 46]),
+  cliff: lit({ kind: 'homes', fill: 0.62, k: 4.6, cell: SMALL, seed: 21 }, 0.5, [5.1, 46]),
   low: lit({ kind: 'homes', fill: 0.46, k: 6, cell: CELL, seed: 5, drowned: true }, 0.25, [8.4, 34]),
   mega: lit({ kind: 'homes', fill: 0.26, k: 5, cell: CELL, seed: 9 }, 0.45, [8.4, 46], 2),
   block: lit({ kind: 'homes', fill: 0.16, k: 4, cell: SMALL, seed: 3 }, 0.25, [6.8, 38]),
@@ -136,6 +136,9 @@ export function cloud3D(): Data3DTexture {
 }
 
 /** Noise and small tools in the design's own axes (z up), so its numbers can be used as they stand. */
+/** How far the lamp's arm bows out as it swings, for each metre it travels: past the wall's torn end and a little up. */
+export const ROUND: RGB = [-0.34, 0.1, -0.02];
+
 export const TOOLS = /* glsl */ `
 precision highp sampler3D;
 uniform sampler3D uCloud;
@@ -226,7 +229,9 @@ void main() {
   vec3 at = uMin + aPos.xyz * uStep;
   vN = aNormal.xyz;
 #ifdef SWINGS
-  at = mix(at, aThen, uSwing);
+  // The arm goes round the torn end of the wall, not through it.
+  float far = distance(at, aThen);
+  at = mix(at, aThen, uSwing) + vec3(${ROUND.join(', ')}) * far * sin(3.14159265 * uSwing);
   vN = mix(vN, aThenNormal.xyz, uSwing);
 #endif
   vec4 w = modelMatrix * vec4(at, 1.0);
@@ -272,7 +277,7 @@ vec3 rooms(vec2 u, vec2 px, vec2 lv, vec4 g, vec2 cell, vec3 where) {
   vec3 r = lv.x + lv.y > 0.5 ? hash3(vec3(leaf, g.z)) : h;
   vec3 big = hash3(vec3(floor(leaf.x / 7.0), leaf.y, g.z + 7.0));
   float dist = n3(vec3(leaf * cell * vec2(0.012, 0.02), g.z));
-  float p = rng(dist, 0.35, 0.65, 0.1, 1.9) * rng(big.x, 0.25, 0.9, 0.15, 2.1) * g.x * 1.15 * mix(1.0, uLive, 0.75);
+  float p = rng(dist, 0.35, 0.65, g.w > 0.5 ? 0.1 : 0.55, g.w > 0.5 ? 1.9 : 1.6) * rng(big.x, 0.25, 0.9, 0.15, 2.1) * g.x * 1.15 * mix(1.0, uLive, 0.75);
   p = min(p, 0.93);
   float count = n.x * n.y;
   float half_w = mix(0.13, 0.30, r.z) * cell.x;
@@ -443,11 +448,6 @@ void main() {
   rough = mix(rough, pool, top) + seam * 0.4;
   alb = mix(alb, vec3(0.006, 0.005, 0.005), seam * (1.0 - 0.45 * top));
   float metal = C.z * (1.0 - rf);
-  // Salt in thin lines where three floods stood.
-  vec3 tide = clamp((0.35 - abs(vec3(q.z) - vec3(3.4, 5.5, 8.0))) / 0.12, 0.0, 1.0);
-  float crust = max(tide.x, max(tide.y, tide.z)) * rng(n3(q * 0.9), 0.45, 0.62) * float(side) * (1.0 - smoothstep(0.1, 0.6, px.y));
-  alb = mix(alb, vec3(0.17, 0.16, 0.15), crust * 0.35);
-
   vec3 light = baked(vLight);
   // Standing water on the flats gives back more than wet iron does.
   vec3 F0 = mix(vec3(0.04 + 0.07 * top * rng(rough, 0.45, 0.15)), alb, metal);
