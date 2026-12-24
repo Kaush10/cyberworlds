@@ -67,7 +67,6 @@ if (rib !== undefined) {
 const canvas = document.querySelector('canvas')!;
 const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.autoClear = false;
 const pipeline = new Pipeline(renderer, QUALITY[params.get('q') === 'medium' ? 'medium' : 'high']);
 const stage = await MeridianStage.load(pipeline.shared);
 const things = new MeridianThings(stage, pipeline.shared, world.plan);
@@ -197,7 +196,7 @@ requestAnimationFrame(loop);
 
 declare global {
   interface Window {
-    play: unknown;
+    play: any;
   }
 }
 function read() {
@@ -212,6 +211,15 @@ window.play = {
   read,
   /** Moves the world on by `seconds` without drawing. */
   skip: advance,
+  /** Goes to a second of the play, undrawn but for the last half, so wakes and springs are as they would be. */
+  view(second: string) {
+    if (state.time < Number(second) - 0.5) advance(Number(second) - 0.5 - state.time);
+    while (state.time < Number(second)) window.play.frame(1 / 30);
+  },
+  step(seconds: number) {
+    for (let t = 0; t < seconds - 1e-6; t += 1 / 60) window.play.frame(1 / 60);
+  },
+  profile: (frames?: number) => pipeline.profile(() => window.play.frame(1 / 60), frames),
   /** Moves the world on by `seconds` and draws one frame. */
   frame(seconds: number) {
     advance(seconds);
