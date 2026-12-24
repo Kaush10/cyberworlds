@@ -12,10 +12,13 @@ A 3D journey for the browser through seven ancient, far-away worlds of technolog
 | Leap; in the air, fold and spread | `Space` | A | Upper key |
 | Speak; hold to call | `Shift` or mouse button | X | Lower key |
 | Look | Mouse | Right stick | Drag |
-| Atlas of the seven worlds | `M` | Start | Menu |
+| Realm Atlas and Codex | `M` | Start | Menu |
+| Photo mode | `P` | | Atlas |
 | Show the keys | `H` | Y | |
 
-The journey keeps its place by itself. The Atlas goes back to any world you have reached.
+The journey saves progress at each story beat. The Realm Atlas lets you return to a world or replay it from the beginning. Awaken a world to keep its Codex memory and open the next gate.
+
+Choose Auto, High, Medium or Low in the Atlas to change rendering resolution. In Photo mode, drag to look around, zoom with the wheel or the + and − buttons, and save a PNG.
 
 ## How it is built
 
@@ -37,6 +40,9 @@ npm run dev        # local server
 npm test           # the rules, played without a screen
 npm run typecheck
 npm run build      # static site in dist/
+node scripts/seven.mjs chromium   # walk the built journey and check the Atlas, photos and saves
+node scripts/seven.mjs webkit
+node scripts/forge-budget.mjs --4k   # include every render pass in the Forge triangle count
 npm run journey    # plays the front page with real keys in headless Chromium and takes stills
 node scripts/listen.mjs tmp/listen   # renders the sound of each world and measures it
 ```
