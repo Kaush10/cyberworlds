@@ -15,10 +15,12 @@ import type { Hands, Mode, VoyagerState } from './voyager';
  */
 
 export const TUNING: Tuning = FEELS[1]!.tuning; // lively
-const VOID_ABOVE = 3500;
+const AIRLESS = 3500;
 const SOLID_REACH = 40;
 /** m/s a leap pushes off from a ride. */
 const LEAP_OFF = 14;
+
+const mediumAt = (plan: WorldPlan, y: number): Medium => (y > (plan.airless ?? AIRLESS) ? 'void' : 'air');
 
 export interface BodyCtx {
   plan: WorldPlan;
@@ -130,7 +132,7 @@ export function newVoyager(plan: WorldPlan): VoyagerState {
     vel,
     yaw,
     mode: mode === 'air' ? 'lift' : 'skim',
-    touch: { medium: at.y > VOID_ABOVE ? 'void' : mode === 'skim' ? 'water' : 'air' },
+    touch: { medium: mediumAt(plan, at.y) === 'void' ? 'void' : mode === 'skim' ? 'water' : 'air' },
     slit: 0.35,
     signal: { pulse: false, carrier: null, held: 0, last: false },
     lie: { fwd: v3(-Math.sin(yaw), 0, -Math.cos(yaw)), up: v3(0, 1, 0) },
@@ -165,8 +167,9 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
 
   // Leaving, the story carries it: the body is closed, and only the signal still answers the hands.
   if (v.mode === 'adrift') {
-    closedSignal(v, hands, dt);
-    v.touch = { medium: v.at.y > VOID_ABOVE ? 'void' : 'air' };
+    const through = mediumAt(ctx.plan, v.at.y);
+    closedSignal(v, hands, dt, through);
+    v.touch = { medium: through };
     return;
   }
 
@@ -281,7 +284,7 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
     const pose = poseOf(state, part);
     v.on = { part, local: unapply(pose, v.at), pose };
   } else delete v.on;
-  const medium = v.at.y > VOID_ABOVE ? 'void' : b.touching;
+  const medium = mediumAt(ctx.plan, v.at.y) === 'void' ? 'void' : b.touching;
   v.touch = medium === 'structure' && part ? { medium, part } : medium === 'structure' ? { medium: 'air' } : { medium };
   if (under && ctx.plan.dive?.takes(v.at)) ctx.plan.dive.enter(state);
 }
@@ -311,7 +314,7 @@ function yawOfPose(pose: Pose): number {
 }
 
 /** Between worlds and deep down, the body is closed: the signal still answers the hands. */
-function closedSignal(v: VoyagerState, hands: Hands, dt: number, through: Medium = v.at.y > VOID_ABOVE ? 'void' : 'air'): void {
+function closedSignal(v: VoyagerState, hands: Hands, dt: number, through: Medium): void {
   const s = v.signal;
   if (hands.signal && !s.last) s.pulse = true;
   s.last = hands.signal;

@@ -2,8 +2,8 @@
 
     python assets/blender/zenith/places.py <public/zenith> <src/worlds/zenith/places.json>
 
-A town is a skin (see hull.ts) and how far bone and wall stand off it: one number for every few metres round and down, half metres
-over -64, in base 64. An arm is its middle line with a radius. Walks are lines with a half width. Design axes, metres.
+A town is a skin (see hull.ts) and how far bone and wall stand off it: one number for every few metres round and down, metres
+over -200, in base 64. An arm is its middle line with a radius. Walks are lines with a half width. Design axes, metres.
 """
 import base64, gzip, json, sys
 from pathlib import Path
@@ -25,7 +25,7 @@ def hull(kind):
     holes = out < -900
     while (out < -900).any():                                            # a cell nothing reached takes after those round it
         n = np.max([np.roll(out, s, a) for s, a in ((1, 0), (-1, 0), (1, 1), (-1, 1))], 0); out = np.where(out < -900, n, out)
-    print(kind, out.shape, "off", out.min().round(1), out.max().round(1), "filled", int(holes.sum())); return {"round": round_, "down": down, "off": base64.b64encode(np.clip(np.round((out + 64) * 2), 0, 255).astype("u1").tobytes()).decode()}
+    print(kind, out.shape, "off", out.min().round(1), out.max().round(1), "filled", int(holes.sum())); return {"round": round_, "down": down, "off": base64.b64encode(np.clip(np.round(out + 200), 0, 255).astype("u1").tobytes()).decode()}
 r1 = lambda a: np.round(np.asarray(a, float), 1).tolist()
 at = 0; arms = []; R = arr("roads", 4)
 for n, main in I["roads"]:                                               # the road lies on the arm's back; its middle is a radius under
