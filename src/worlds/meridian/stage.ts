@@ -5,11 +5,9 @@ import {
   ClampToEdgeWrapping,
   Color,
   CylinderGeometry,
-  DirectionalLight,
   DoubleSide,
   Float32BufferAttribute,
   Group,
-  HemisphereLight,
   InstancedBufferAttribute,
   InstancedMesh,
   LinearMipmapLinearFilter,
@@ -32,6 +30,7 @@ import { type AirSettings, sunVector } from '../../render/hours';
 import { type Harbour, loadHarbour } from '../../render/harbour';
 import { discMaterial, glassMaterial, lampPoints, type Shared, type Stone, stoneMaterial } from '../../render/matter';
 import { CASTS, type Scenery } from '../../render/pipeline';
+import { shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
 import { RIBS, ROUTE_RIB } from './bay';
@@ -274,7 +273,6 @@ export class MeridianStage {
   private readonly curtain: Curtain;
   private readonly life: Life;
   private lean = NaN;
-  private readonly warm = new Color();
 
   private constructor(
     group: Group,
@@ -282,8 +280,6 @@ export class MeridianStage {
     private readonly ring: Group,
     private readonly ringInv: Matrix3,
     private readonly glow: { value: number },
-    private readonly sun: DirectionalLight,
-    private readonly sky: HemisphereLight,
     private readonly shared: Shared,
     private readonly harbour: Harbour,
     private readonly bake: { sun: Vector3; lean: number; risen: number },
@@ -322,7 +318,7 @@ export class MeridianStage {
       loadLightmap('lm-feet.webp'),
       loadLightmap('lm-feet-10.webp'),
       loadLightmap('lm-crown.webp'),
-      Voyager.load(),
+      Voyager.load(shared),
     ]);
     const look = (name: string, bake: NonNullable<Stone['bake']>): Material =>
       stoneMaterial(shared, { albedo: ALBEDO[name] ?? ALBEDO.stone!, sheen: name === 'metal' ? 0.25 : 0, emit: name === 'glow' ? [2.2, 1.4, 0.55] : undefined, grain: name === 'metal' ? 0 : 0.8, bake });
@@ -376,24 +372,11 @@ export class MeridianStage {
     group.add(harbour.group, shards(shared, places), bays.images);
 
     voyager.detail = 'near';
-    const sun = new DirectionalLight();
-    const sky = new HemisphereLight();
-    group.add(voyager.object, sun, sun.target, sky);
-    return new MeridianStage(group, voyager, ring, ringInv, glow, sun, sky, shared, harbour, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean, risen: info.leanRestart }, places, lakes, bays, info.deep);
+    group.add(voyager.object, shellSea(shared));
+    return new MeridianStage(group, voyager, ring, ringInv, glow, shared, harbour, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean, risen: info.leanRestart }, places, lakes, bays, info.deep);
   }
 
-  /** How much of the sky over p the lens hides (roofCover in optics.ts, straight up). */
-  private cover(p: Vector3): number {
-    const [sin, cos, cy, r] = (this.shared.uRoof!.value as Vector4).toArray();
-    const t = -p.z * (cos! / Math.max(sin!, 1e-3)) - p.y;
-    if (t <= 0) return 0;
-    return 0.5 + Math.atan2(r! - Math.hypot(p.x, p.y + t - cy! * cos!, p.z + cy! * sin!), t) / Math.PI;
-  }
-
-  /** Lights the Voyager, the one thing lit live by three's own lights, from the hour's sun and sky. */
   setHour(air: AirSettings) {
-    this.sun.color.setRGB(...air.sun.color);
-    this.sky.groundColor.setRGB(...air.ground);
     this.glow.value = 2.2 * (air.sun.hidden ? 0.6 : 1);
     const sameSun = !air.sun.hidden && this.bake.sun.dot(new Vector3(...sunVector(air.sun))) > SAME_SUN;
     this.shared.uBaked!.value = sameSun ? 1 : 0;
@@ -409,10 +392,6 @@ export class MeridianStage {
     this.voyager.apply(v.pose);
     this.life.update(state.time);
     this.harbour.setTime(state.time);
-    this.sun.target.position.copy(o.position);
-    const under = this.cover(o.position);
-    this.sky.color.copy(this.shared.uAmb!.value as Color).multiplyScalar(1 - 0.8 * under).add(this.warm.copy(this.shared.uSunCol!.value as Color).multiplyScalar(0.12 * under));
-    this.sun.position.copy(this.shared.uSunDir!.value as Vector3).multiplyScalar(100).add(o.position);
     this.scenery.floor = this.lakes.floorUnder(o.position) ?? QUAY;
     const moved = state.lean !== this.lean;
     if (moved) {

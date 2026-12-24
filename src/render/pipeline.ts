@@ -453,6 +453,16 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
     spec = min(uSunCol * D * Fh / (4.0 * ndv), uSunCol * uSunDisc * 0.4) * vis * smoothstep(-0.02, 0.03, L.y) * (1.0 - uShelter.a);
   }
 
+  // The light the Voyager carries, broken on the near ripples.
+  if (distance(W, uLampAt) < 40.0) {
+    vec3 l;
+    vec3 e = lampAt(W, l) * 0.3;
+    float a2 = 0.0009 + lost * 2.0;
+    float ndh = max(dot(n, normalize(l + v)), 0.0);
+    float den = ndh * ndh * (a2 - 1.0) + 1.0;
+    spec += e * a2 / (PI * den * den) * (0.02 + 0.98 * pow(1.0 - clamp(dot(normalize(l + v), v), 0.0, 1.0), 5.0)) / (4.0 * max(ndv, 0.15)) * max(dot(n, l), 0.0);
+  }
+
   // What lies under: refracted a little, losing light along the bent path down through the water to the bed.
   vec2 uvR = vUv - g * 0.02;
   float tR = distAt(uvR);
@@ -820,6 +830,10 @@ export class Pipeline {
       uWave: { value: new Vector4(0, 0, 1, 0) },
       uWaveSize: { value: new Vector3() },
       uHulls: { value: [new Vector4(), new Vector4(), new Vector4()] },
+      uLampAt: { value: new Vector3(0, -1e4, 0) },
+      uLampWay: { value: new Vector3(0, 0, 1) },
+      uLampCol: { value: new Color(0, 0, 0) },
+      uBody: { value: new Vector4(0, -1e4, 0, 1) },
     };
     (this.shared.uPano!.value as DataTexture).needsUpdate = true;
     this.sky = new Mesh(
