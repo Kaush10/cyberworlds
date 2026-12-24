@@ -89,7 +89,10 @@ void main() {
 }
 `;
 
-/** Light shafts: the air the structure shades loses its sun light, marched against the shadow map. */
+/**
+ * Light shafts, marched against the shadow map: the air the structure shades loses its sun light, or, where nearly all of
+ * it is shaded (uShafts below 0), the little the sun reaches gains it. What is taken away is positive.
+ */
 const VOLUME = /* glsl */ `
 ${AIR}
 uniform sampler2D uDepth;
@@ -113,9 +116,22 @@ void main() {
   float ph0 = hg(mu, uG0) * 0.0796;
   vec3 od = vec3(0.0);
   vec3 loss = vec3(0.0);
-  if (uShafts <= 0.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  if (uShafts == 0.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
   float prev = 0.0;
-  for (int i = 0; i < 64; i++) {
+  if (uShafts < 0.0) {
+    // A slab of light in the dark can stand anywhere along the way: even steps, no farther than the shadow map knows.
+    tMax = min(tMax, 8000.0);
+    float ds = tMax / float(uShaftSteps);
+    for (int i = 0; i < 64; i++) {
+      if (i >= uShaftSteps) break;
+      vec3 p = uCam + dir * (float(i) + jit) * ds;
+      float e0 = exp(-max(p.y, 0.0) / uH0);
+      od += uB0 * e0 * ds;
+      // The smoke in it hangs in banks.
+      float bank = 0.35 + 1.3 * smoothstep(0.25, 0.75, noise2(p.xz * 0.0031 + p.y * 0.0012) * 0.6 + noise2(p.zy * 0.0083 + p.x * 0.004 + uTime * 0.01) * 0.4);
+      loss -= shadowVis(p) * inShadowMap(p) * bank * uSunCol * uB0 * uA0 * e0 * ph0 * exp(-od) * ds;
+    }
+  } else for (int i = 0; i < 64; i++) {
     if (i >= uShaftSteps) break;
     float f = (float(i) + jit) / float(uShaftSteps);
     float s = tMax * f * f;
@@ -128,7 +144,7 @@ void main() {
     float shade = 1.0 - shadowVis(p);
     if (shade > 0.0) loss += shade * uGlow * uB0 * uA0 * e0 * ph0 * exp(-od) * ds;
   }
-  gl_FragColor = vec4(loss * uShafts, 1.0);
+  gl_FragColor = vec4(loss * abs(uShafts), 1.0);
 }
 `;
 

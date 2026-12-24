@@ -14,7 +14,7 @@ uniform float uSunDraw;
 uniform vec3 uGlowDir;     // where the light the haze scatters comes from, and how much: the sun's own, unless a world hides its sun
 uniform vec3 uGlow;
 uniform vec3 uGlint;       // what that light lays on the water as a broad path of glitter; none unless a world hides its sun
-uniform float uShafts;     // how much of that light the structure's shadow takes out of the air
+uniform float uShafts;     // how much of that light the structure's shadow takes out of the air; below 0 the air is dark and the sun lights this much of it where it reaches
 uniform vec3 uAmb;
 uniform vec3 uGround;
 uniform vec3 uB0; uniform float uH0; uniform vec3 uA0; uniform float uG0;
@@ -85,6 +85,14 @@ vec3 hazeTo(vec3 col, vec3 from, vec3 to) {
 /** A stored depth: whether nothing was drawn there, and as the z that the inverse projection takes. */
 bool isOpen(float z) { return uReversed > 0.5 ? z <= 0.0 : z >= 1.0; }
 float clipZ(float z) { return uReversed > 0.5 ? z : z * 2.0 - 1.0; }
+
+/** 1 where the shadow map of the structure knows the place. */
+float inShadowMap(vec3 p) {
+  vec4 s = uShadowMat * vec4(p, 1.0);
+  vec3 c = s.xyz / s.w;
+  vec2 e = abs(c.xy - 0.5);
+  return step(max(e.x, e.y), 0.5) * step(0.0, c.z) * step(c.z, 1.0);
+}
 
 /** Sun visibility from the shadow map of the structure. 1 outside it. */
 float shadowVis(vec3 p) {
