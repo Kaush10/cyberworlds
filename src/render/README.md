@@ -46,7 +46,7 @@ If the sun is hidden, or lights only some of the air, set these in `pipeline.sha
 
 | Part | Method |
 | --- | --- |
-| Edges | `samples.ts` teaches every material it meets to store its light toned (`c / (1 + max c)`) while the frame is drawn, so the card averages a pixel's samples as the eye would. The composite undoes it. Alpha says how much of a pixel the scene covers; the sea fills the rest. A material needs nothing for this, but it must write `gl_FragColor` in `main`. |
+| Edges | `samples.ts` teaches every material it meets to store its light toned (`c / (1 + max c)`) while the frame is drawn, so the card averages a pixel's samples as the eye would. The composite undoes it. Alpha says how much of a pixel the scene covers; the sea fills the rest. A material needs nothing for this, but it must write `gl_FragColor` in `main`. A painted shadow (blended with `DstColorFactor`) is a share of the light behind it and stays as it is. |
 | Reflection | Planar, half resolution, then smeared up and down into two smaller copies. Chop bends the lookup through twice its slope along the view. Chop too small to see spreads it into a vertical streak, so every lamp throws a long broken line of gold. |
 | Far columns | From kilometres off, whatever stands lit at the waterline against the dark is carried down the water in a long broken column. |
 | Wet floor | `Scenery.floor` gives a level floor a mirror of its own, at its own height and a third taller than the frame, drawn only from near it. `WET_FLOOR` lays the rain on it: clear pools that mirror sharply, a thin film between them that smears. |
