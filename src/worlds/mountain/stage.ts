@@ -1,0 +1,88 @@
+import { ClampToEdgeWrapping, Group, LinearFilter, type Mesh, type PerspectiveCamera, Sphere, Vector3 } from 'three';
+import { arrive } from '../../render/arrivals';
+import type { Shared } from '../../render/matter';
+import type { Scenery } from '../../render/pipeline';
+import { shellSea } from '../../voyager/light';
+import { Voyager } from '../../voyager/model';
+import type { VoyagerPose } from '../../voyager/pose';
+import { fallsMesh } from './falls';
+import { grainTexture } from './grain';
+import { jackMeshes } from './jacks';
+import { lake } from './lake';
+import { lampField, lampPoints } from './lamps';
+import { BASE, gapAt, loadRock, type Rock } from './rock';
+import { Skins } from './skin';
+import { layTown } from './town';
+
+/** All the picture needs to know of the world at one moment. */
+export interface StageState {
+  time: number;
+  /** Metres the mountain has come down from where it stood today: under 0, it has gone up. */
+  drop: number;
+  /** How far round the people have walked the drums, radians. */
+  turn: number;
+  voyager: { x: number; y: number; z: number; heading: number; pitch: number; bank: number; pose: VoyagerPose };
+}
+
+/** Where the west lip stands, for the height of the gap that the light under the roof is read at. */
+const WEST_LIP = -2170;
+
+/**
+ * World V as a picture: the mountain over its stump, the slit between them, the falls, the jacks and the people, over the
+ * salt. It reads the files the recipes baked. It decides nothing.
+ */
+export class MountainStage {
+  readonly scenery: Scenery;
+
+  private constructor(
+    readonly group: Group,
+    readonly voyager: Voyager,
+    readonly rock: Rock,
+    private readonly skins: Skins,
+    private readonly lake: Mesh,
+  ) {
+    this.scenery = { group, shell: [group], bounds: new Sphere(new Vector3(-50, 1100, 0), 3200), basin: [0, 1, 0, 1], waterline: 0 };
+  }
+
+  static async load(shared: Shared): Promise<MountainStage> {
+    const slit = arrive(`${BASE}light.webp`);
+    const bands = arrive(`${BASE}bands.webp`);
+    for (const t of [slit.texture, bands.texture]) {
+      t.wrapS = t.wrapT = ClampToEdgeWrapping;
+      t.minFilter = t.magFilter = LinearFilter;
+      t.generateMipmaps = false;
+    }
+    const [rock, voyager] = await Promise.all([loadRock(), Voyager.load(shared)]);
+    const grain = grainTexture();
+    const town = layTown(rock);
+    const field = lampField(town, rock.info.jacks.map(([x, y]) => [x, y]), rock.info.light);
+    const skins = new Skins(shared, rock, grain, bands.texture, { texture: slit.texture, at: rock.info.light }, {
+      uLamps: { value: field.texture },
+      uLampsAt: { value: field.at },
+      uLampPower: { value: 60 },
+      uTurn: { value: 0 },
+    });
+    const group = new Group();
+    const u = skins.uniforms;
+    const water = lake(shared, grain);
+    group.add(skins.group, water, jackMeshes(shared, rock.info.jacks, u), lampPoints(shared, town, rock.info.jacks, u), fallsMesh(shared, rock.info.falls, u), voyager.object, shellSea(shared));
+    return new MountainStage(group, voyager, rock, skins, water);
+  }
+
+  /** Puts the picture at the state. */
+  update(state: StageState, camera: PerspectiveCamera): void {
+    const { drop, voyager: v } = state;
+    const west = gapAt(WEST_LIP, drop);
+    const levels = this.rock.info.light[4];
+    const level = west > this.rock.info.west ? levels - 1 + (west - this.rock.info.west) / 30 : (levels - 1) * Math.sqrt(Math.max(west, 0) / this.rock.info.west);
+    camera.updateMatrixWorld();
+    this.skins.update(camera, drop, level);
+    this.skins.uniforms.uTurn!.value = state.turn;
+    // The lake goes with the eye, so its edge is always past the horizon.
+    this.lake.position.set(camera.position.x, 0, camera.position.z);
+    const o = this.voyager.object;
+    o.position.set(v.x, v.y, v.z);
+    o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');
+    this.voyager.apply(v.pose);
+  }
+}
