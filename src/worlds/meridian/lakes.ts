@@ -1,13 +1,14 @@
-import { BoxGeometry, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, MathUtils, Matrix4, Mesh, PlaneGeometry, Quaternion, type ShaderMaterial, Box3, Vector3 } from 'three';
+import { Box3, BoxGeometry, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, MathUtils, Matrix4, Mesh, PlaneGeometry, Quaternion, type ShaderMaterial, type Texture, Vector3 } from 'three';
 import { type Shared, stoneMaterial } from '../../render/matter';
 import type { Scenery } from '../../render/pipeline';
 import { CURB, HALF, type Lake, LAKES, LEVEL, RAINS, waterOf } from './panes';
 import { LEAN_NOW } from './ring';
 import { NEARBY, onlyNear, PANE_FRAG, PANE_VERT, paneMaterial, type Places } from './starglass';
+import { bar, wornIron } from './worn';
 
 /**
  * The stair of lakes. Where the tear let go of the panes they swung level by their own weight, and centuries of rain
- * filled them: stars under the water, the evening over it, a dark line of growth where the shore has stood, and threads
+ * filled them: stars under the water, the evening over it, dark shelves of growth where the shore has stood, and threads
  * of rain finding their way down from each lake to the next. Read from `LAKES`; rides the ring.
  */
 
@@ -81,13 +82,24 @@ vec3 around(vec3 p, vec3 r, float t, float over, float lod) {
 }
 `;
 
-/** The growth on the old shore: soot-dark and lumpy, paler where it has dried. */
-const GROWTH = /* glsl */ `
-vec3 growth(vec2 q, vec3 n) {
-  float a = noise2(q * 0.5) * 0.45 + noise2(q * 2.3 + 3.0) * 0.3 + noise2(q * 9.0) * 0.25;
-  vec3 col = mix(vec3(0.085, 0.082, 0.064), vec3(0.24, 0.226, 0.172), smoothstep(0.3, 0.7, a));
-  col = mix(col, vec3(0.31, 0.293, 0.24), smoothstep(0.5, 0.75, noise2(q * 0.13 + 9.0)));
-  return col * (uSunCol * max(dot(n, uSunDir), 0.0) * shadowVis(vP + n * 2.0) + uAmb * (0.55 + 0.45 * n.y));
+/**
+ * What lives on old rain. Each time the water has gone down it has left its skin on the glass, and the skin has lived:
+ * dark, tight as lacquer, thick along the lip where it drinks and thin behind. The next lies a finger's breadth higher
+ * and further back, so a shore is a flight of low shelves, one for each water there has been. Along every lip it has
+ * grown small clear beads, as the glass under it was made to: to gather what light there is.
+ */
+const SKINS = /* glsl */ `
+/** Metres back from the water's edge, bent into lobes behind the first lip, which lies along the water; in shelves. */
+float shelves(vec2 q, float back) {
+  float lobes = (noise2(q * vec2(0.42, 0.6)) - 0.5) * 1.5 + (noise2(q * vec2(1.5, 1.9) + 3.0) - 0.5) * 0.42 + (noise2(q * 5.0 + 7.0) - 0.5) * 0.07;
+  float g = back + lobes * smoothstep(0.02, 0.7, back);
+  // Some waters stood long and some not: broad shelves and narrow ones.
+  return (g + 0.2 * smoothstep(0.0, 1.0, back) * sin(g * 3.1 + 6.0 * noise2(vec2(q.x * 0.03, 8.0)))) / 0.7 + 0.06;
+}
+/** How many shelves the shore has at x: here a bank of them, there none. */
+float shelvesAt(float x, float seed) {
+  float n = noise2(vec2(x * 0.045, seed * 13.0)) * 0.7 + noise2(vec2(x * 0.19, seed * 5.0 + 2.0)) * 0.3;
+  return 11.0 * smoothstep(0.34, 0.72, n) - 0.8;
 }
 `;
 
@@ -97,14 +109,14 @@ ${PANE_FRAG}
 ${LAKE_VARY}
 ${SHORE}
 ${AROUND}
-${GROWTH}
+${SKINS}
 void main() {
   if (cutAway()) discard;
   vec3 v = eyeTo(), n = normalize(vN);
   if (abs(vL.y) < 0.249 || abs(vL.z) > ${(HALF - 0.01).toFixed(2)}) {
-    // Its own edge: thick glass, full of the sky's light.
-    vec3 col = vec3(0.1, 0.33, 0.25) * (uAmb + uSunCol * max(dot(n, uSunDir), 0.0));
-    gl_FragColor = vec4(airPath(col, vP), 1.0);
+    vec2 at = vec2(abs(vL.z) > ${(HALF - 0.01).toFixed(2)} ? vL.x : vL.z, 0.5 - vL.y * 2.0);
+    vec3 light = uAmb + uSunCol * max(dot(n, uSunDir), 0.0);
+    gl_FragColor = vec4(airPath(cutEdge(at, 0.5, v, n, vec3(0.0, -1.0, 0.0), light, vLake.w), vP), 1.0);
     return;
   }
   float t = -vL.z;
@@ -116,14 +128,19 @@ void main() {
   col = mix(col, vec3(0.55, 0.8, 0.7) * around(vP, r, t, n.y > 0.0 ? vMore.y : 0.0, 4.0), 0.02 + 0.22 * schlick(c, 0.02));
   if (n.y > 0.0) {
     float shore = -inWater(vL.x, t, vLake.x, vLake.w, vLake.z, vMore.x);
-    float patchy = noise2(vec2(vL.x * 0.3, t * 0.5) + vLake.w * 20.0) * 0.6 + noise2(vec2(vL.x, t) * 1.7) * 0.4;
-    float grown = max(1.0 - abs(shore - 0.7) / 2.3, max(1.0 - (${HALF.toFixed(1)} - t) / 1.9, 0.0));
-    float foot = fwidth(shore) + 0.06;
-    grown = smoothstep(0.42 - foot, 0.42 + foot, grown * (0.55 + 0.75 * patchy));
     // The film the last rain left above the shore: it darkens the glass and shines.
     float film = smoothstep(6.0, 0.0, shore) * smoothstep(0.35, 0.65, noise2(vec2(vL.x * 0.09, t * 0.2) + 30.0));
     col = mix(col, around(vP, r, t, vMore.y, 2.0), film * 0.5 * schlick(c, 0.02));
-    col = mix(col, growth(vL.xz, n), grown);
+    // Each water that has stood here higher has drawn its line on the glass in salt,
+    float g = shelves(vec2(vL.x, t), shore), px = fwidth(g);
+    // sharp on its dry side, and washed out toward the water.
+    float own = floor(g * 0.4), line_ = fract(g * 0.4);
+    float salt = pow(line_, 5.0) * (1.0 - smoothstep(1.0 - 0.4 * px, 1.0, line_)) * smoothstep(0.7, 0.2, px) * smoothstep(7.0, 0.5, own) * smoothstep(0.3, 0.7, noise2(vec2(vL.x * 0.21, own * 3.0)));
+    // The low bar's shadow side has stayed wet: what grew there is only a stain.
+    float damp = 0.8 * smoothstep(1.3, 0.0, ${HALF.toFixed(1)} - t - 0.8 * noise2(vec2(vL.x * 0.4, 1.0)));
+    vec3 light = uAmb + uSunCol * max(dot(n, uSunDir), 0.0) * shadowVis(vP + n * 2.0);
+    col = mix(col, vec3(0.3, 0.29, 0.24) * light, 0.3 * salt);
+    col = mix(col, vec3(0.03, 0.028, 0.024) * light, damp);
   }
   gl_FragColor = vec4(airPath(col, vP), 1.0);
 }
@@ -196,30 +213,121 @@ void main() {
 }
 `;
 
-const MOSS_VERT = /* glsl */ `
+const SKIN_VERT = /* glsl */ `
 ${LAKE_VERT}
-varying float vRise;
+${SKINS}
+varying float vMost;
 void main() {
-  float x = position.x * aLake.x;
-  float t = min(shoreAt(x, aLake.w, aLake.z) + 0.7, ${(HALF - 0.6).toFixed(1)}) + position.z * 2.0;
-  float w = max(1.0 - abs(position.z) * 1.05, 0.0);
-  float lump = noise2(vec2(x * 0.16 + aLake.w * 30.0, t * 0.3)) - 0.42;
-  float small = noise2(vec2(x * 0.9, t * 0.9)) - 0.5;
-  vRise = w * (0.22 + 1.5 * lump + 0.55 * small) - 0.08;
-  if (aMore.x != 0.0 && (aMore.x > 0.0 ? aLake.x - x : x) < 15.0) vRise = -1.0;
-  lake(vec3(x, 0.25 + max(vRise, -0.4), -t), vec3(0.0, 1.0, 0.0));
+  // From a hand's breadth under the water back over the dry glass, and as high as its shelves are by then.
+  float x = position.x * aLake.x, back = mix(-0.35, 6.0, position.z + 0.5);
+  float t = shoreAt(x, aLake.w, aLake.z) + back;
+  vMost = shelvesAt(x, aLake.w);
+  if (aMore.x != 0.0) vMost -= 14.0 * smoothstep(24.0, 12.0, aMore.x > 0.0 ? aLake.x - x : x);
+  float drowned = max(aLake.z - t, 0.0) * sin(aLake.y);
+  float g = clamp(back / 0.7, -0.5, max(vMost, 0.0));
+  lake(vec3(x, 0.25 + drowned * smoothstep(-0.35, 0.1, back) + 0.045 * g + 0.03, -t), vec3(0.0, 1.0, 0.0));
 }
 `;
-const MOSS = /* glsl */ `
+const SKIN = /* glsl */ `
 ${PANE_FRAG}
-${GROWTH}
-varying float vRise;
+${LAKE_VARY}
+${SHORE}
+${AROUND}
+${SKINS}
+varying float vMost;
 void main() {
-  if (cutAway() || vRise < 0.0) discard;
-  vec3 n = normalize(cross(dFdx(vP), dFdy(vP)));
-  n *= sign(dot(n, -eyeTo()));
-  n = normalize(n + (vec3(noise2(vP.xz * 5.0), 0.5, noise2(vP.zx * 5.0 + 3.0)) - 0.5) * 0.9 + vec3(0.0, 0.35, 0.0));
-  gl_FragColor = vec4(airPath(growth(vL.xz, n) * (0.5 + 0.5 * smoothstep(0.0, 0.35, vRise)), vP), 1.0);
+  if (cutAway()) discard;
+  vec2 q = vec2(vL.x, -vL.z);
+  float back = q.y - shoreAt(q.x, vLake.w, vLake.z);
+  float g = shelves(q, back), px = max(fwidth(g) * 0.7, 1e-4);
+  float shelf = floor(g), r = fract(g);
+  // The last shelf dies out in tongues.
+  float left = vMost - g + 2.2 * (noise2(vec2(q.x * 0.8, 4.0)) - 0.5);
+  if (left < 0.0 || q.y > ${(HALF - 0.55).toFixed(2)}) discard;
+  vec3 v = eyeTo(), n0 = normalize(vN);
+  // Its own slope, taken a few hands apart when it is far.
+  float e = max(0.02, px);
+  float gx = shelves(q + vec2(e, 0.0), back + shoreAt(q.x, vLake.w, vLake.z) - shoreAt(q.x + e, vLake.w, vLake.z));
+  float gt = shelves(q + vec2(0.0, e), back + e);
+  float near = 1.0 - smoothstep(0.025, 0.11, px);
+  vec2 to = vec2(gx - g, gt - g) / e;     // shelves a metre, toward the dry
+  float steep = near * mix(-0.06, 0.55 * (1.0 - r / 0.16), step(r, 0.16));
+  // Fine ridges, laid down season by season along the lip.
+  float fine = 1.0 - smoothstep(0.004, 0.016, px);
+  float season = r * (6.0 + 5.0 * noise2(q * 0.11 + shelf)) + 2.4 * noise2(q * 0.7 + shelf) + 0.5 * noise2(q * 3.1);
+  float ridge = smoothstep(0.25, 0.7, noise2(q * vec2(0.5, 1.1) + shelf * 3.0)) * smoothstep(0.12, 0.35, r);
+  steep += 0.018 * cos(season * 6.2832) * fine * ridge;
+  vec3 bent = normalize(n0 - vec3(to.x, 0.0, -to.y) * steep);
+  float own = hash12(vec2(shelf, vLake.w * 91.0));
+  // Wet and near black at the water, its old high shelves dry and paler.
+  float dry = smoothstep(1.0, 6.0, shelf + 2.0 * noise2(q * 0.5));
+  vec3 alb = own < 0.4 ? vec3(0.040, 0.015, 0.015) : own < 0.72 ? vec3(0.013, 0.026, 0.021) : vec3(0.042, 0.026, 0.012);
+  alb = mix(alb, vec3(0.040, 0.043, 0.032) * (0.7 + 0.6 * own), dry * 0.8);
+  alb *= 0.75 + 0.5 * noise2(q * 1.3 + own * 9.0);
+  alb *= 1.0 - 0.3 * fine * smoothstep(0.0, 0.9, sin(season * 6.2832)) * ridge;
+  // The lip is thin and drinks salt with the rain: a pale hem.
+  float hem = (1.0 - smoothstep(0.035, 0.05 + px, abs(r - 0.15))) * step(0.5, shelf);
+  alb = mix(alb, vec3(0.30, 0.27, 0.21), hem * (0.2 + 0.3 * dry) * (1.0 - smoothstep(0.012, 0.05, px)));
+  // Under the next lip it is dark.
+  float shade = mix(1.0, 1.0 - 0.75 * smoothstep(0.78, 1.0, r) * step(0.4, left), near);
+  vec3 sun = uSunCol * shadowVis(vP + n0 * 2.0);
+  vec3 col = alb * (sun * max(dot(bent, uSunDir), 0.0) + uAmb * (0.6 + 0.4 * bent.y));
+  // Low sun comes through the lip, red as through a hand.
+  col += sun * vec3(0.16, 0.044, 0.016) * (1.0 - smoothstep(0.0, 0.2, r)) * pow(max(dot(v, uSunDir), 0.0), 3.0) * near;
+  float c = max(dot(-v, bent), 0.0), wet = mix(1.0, 0.25, dry);
+  vec3 back_ = reflect(v, bent);
+  back_.y = abs(back_.y);
+  vec3 sky = evening(back_, mix(2.5, 5.0, dry));
+  col = mix(col, sky, wet * schlick(c, 0.045) * 0.85);
+  // Beads along the lip, each a lens with the sky in it upside down, and a star.
+  float seen = 1.0 - smoothstep(0.006, 0.02, px);
+  if (seen > 0.0) {
+    float cell = floor(q.x / 0.17), luck = hash12(vec2(cell, shelf + vLake.w * 50.0));
+    float size = 0.026 + 0.036 * luck;
+    float lie = abs(to.y) / max(length(to), 1e-3);  // 1 where the lip runs along the lake
+    vec2 d = vec2((q.x - (cell + 0.5 + 0.35 * (fract(luck * 7.0) - 0.5)) * 0.17) / max(lie, 0.3), (r - 0.2) / max(length(to), 0.5));
+    float l = length(d) / size;
+    if (l < 1.0 && luck > 0.42 && lie > 0.55) {
+      vec3 dome = normalize(vec3(d.x / size, sqrt(1.0 - l * l) + 0.15, -d.y / size));
+      vec3 in_ = refract(v, dome, 0.67);
+      vec3 glass = evening(vec3(-in_.x, abs(in_.y), -in_.z), 3.5) * vec3(0.24, 0.42, 0.36) * (0.25 + 0.75 * l * l) + lensSky(uRingInv * vP, in_.xz) * 0.5;
+      glass = mix(glass, evening(reflect(v, dome), 2.0), schlick(max(dot(-v, dome), 0.0), 0.04));
+      col = mix(col, glass, seen * (1.0 - smoothstep(0.9, 1.0, l)));
+    }
+  }
+  col *= shade;
+  // The clean wet line: what the water touches is black, and has the whole sky in it.
+  col = mix(mix(alb * 0.25 * uAmb, sky, schlick(c, 0.06)), col, smoothstep(0.03, 0.07 + px, back));
+  gl_FragColor = vec4(airPath(col, vP), 1.0);
+}
+`;
+
+/** The thick edge a blade shows along its frame: metres along it, 0 to 1 across it from above. */
+const EDGE_VERT = /* glsl */ `
+${NEARBY}
+${PANE_VERT}
+varying vec2 vEdge;
+varying vec3 vOver;
+void main() {
+  mat4 m = modelMatrix * instanceMatrix;
+  float long_ = length(instanceMatrix[0].xyz);
+  bool lid = abs(normal.y) > 0.5;
+  vEdge = vec2(abs(normal.x) > 0.5 ? position.z : (position.x + 0.5) * long_, 0.5 - (lid ? position.z : position.y));
+  vOver = -normalize(m[lid ? 2 : 1].xyz);
+  pane(m, position, normal, nearby(m[3].xyz));
+}
+`;
+const EDGE = /* glsl */ `
+${PANE_FRAG}
+varying vec2 vEdge;
+varying vec3 vOver;
+void main() {
+  if (cutAway()) discard;
+  vec3 v = eyeTo(), n = normalize(vN);
+  vec3 light = uAmb + uSunCol * max(dot(n, uSunDir), 0.0) * shadowVis(vP + n * 2.0);
+  vec3 col = cutEdge(vEdge, 1.6, v, n, vOver, light, 0.4);
+  float f = schlick(abs(dot(v, n)), 0.03);
+  gl_FragColor = vec4(airPath(mix(col, evening(reflect(v, n), 3.0), f * 0.5), vP), 1.0);
 }
 `;
 
@@ -260,12 +368,6 @@ void main() {
 }
 `;
 
-/** A strip along the shore: across it, -1 to 1 in 8 steps. */
-function shoreStrip(steps: number): BufferGeometry {
-  const g = new PlaneGeometry(1, 2, steps, 8).rotateX(-Math.PI / 2).translate(0.5, 0, 0);
-  return g;
-}
-
 /** A pane of unit length along x from 0, half a metre thick, whose far end can be broken: 14 steps across. */
 function paneBox(): BufferGeometry {
   return new BoxGeometry(1, 0.5, 2 * HALF, 1, 1, 14).translate(0.5, 0, 0);
@@ -284,7 +386,7 @@ export class Lakes {
 
   private readonly still: IUniform<number>;
 
-  constructor(shared: Shared, places: Places) {
+  constructor(shared: Shared, places: Places, grain: Texture) {
     this.still = places.uStill;
     this.group.name = 'lakes';
     const level = new Quaternion().setFromEuler(new Euler(LEVEL, 0, 0));
@@ -319,15 +421,16 @@ export class Lakes {
         lake(q, normal);
         vL.y = position.y;
       }`, GLASS), onGlass);
-    const moss = instanced(shoreStrip(260), paneMaterial(shared, { ...places }, MOSS_VERT, MOSS, DoubleSide), onGlass);
-    moss.renderOrder = 1;
+    // A strip along the shore, 0 to 1 along it and half a unit to either side.
+    const strip = new PlaneGeometry(1, 1, 260, 8).rotateX(-Math.PI / 2).translate(0.5, 0, 0);
+    instanced(strip, paneMaterial(shared, { ...places }, SKIN_VERT, SKIN, DoubleSide), onGlass).renderOrder = 1;
     const water = new PlaneGeometry(1, 2 * HALF - 0.8, 1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0);
     water.setAttribute('aFalls', new InstancedBufferAttribute(falls, 4));
     instanced(water, paneMaterial(shared, { ...places, uLakeY: this.lakeY }, `${LAKE_VERT}\nattribute vec4 aFalls;\nvarying vec4 vFalls;\nvoid main() { vFalls = aFalls; lake(vec3(position.x * aLake.x, 0.0, position.z), normal); }`, WATER), (i) =>
       frames[i]!.clone().multiply(new Matrix4().makeTranslation(0, -HALF * Math.sin(LAKES[i]!.slope) + 1.025, 0)),
     );
 
-    this.iron(shared, places, frames, slopes);
+    this.iron(shared, places, grain, frames, slopes);
     this.threads(shared, places);
     this.floors = LAKES.map((l) => {
       const y = waterOf(l);
@@ -342,7 +445,7 @@ export class Lakes {
   }
 
   /** The frame each pane still hangs in: the curb that holds the water, a lighter bar behind, shoes, ribs under it. */
-  private iron(shared: Shared, places: Places, frames: Matrix4[], slopes: Matrix4[]) {
+  private iron(shared: Shared, places: Places, grain: Texture, frames: Matrix4[], slopes: Matrix4[]) {
     const iron: Matrix4[] = [];
     const stone: Matrix4[] = [];
     const lit: Matrix4[] = [];
@@ -365,13 +468,13 @@ export class Lakes {
     });
     // The blades above and below that still lie in the lens show their thick lit edge too.
     for (const [row, x0, x1] of EDGES) lit.push(box((x0 + x1) / 2, row - HALF, 0, x1 - x0, 1.6, 1.6));
-    const lists: [Matrix4[], ShaderMaterial][] = [
-      [iron, stoneMaterial(shared, { albedo: [0.05, 0.052, 0.056], sheen: 0.22, grain: 0.5 })],
-      [stone, stoneMaterial(shared, { albedo: [0.42, 0.4, 0.36], grain: 0.8 })],
-      [lit, stoneMaterial(shared, { albedo: [0.09, 0.3, 0.24], sheen: 0.35 })],
+    const lists: [Matrix4[], BufferGeometry, ShaderMaterial][] = [
+      [iron, bar(), onlyNear(wornIron(stoneMaterial(shared, { albedo: [0.05, 0.052, 0.056], sheen: 0.22, grain: 0.5 }), places, grain, 0.09), places)],
+      [stone, new BoxGeometry(1, 1, 1), onlyNear(stoneMaterial(shared, { albedo: [0.42, 0.4, 0.36], grain: 0.8 }), places)],
+      [lit, new BoxGeometry(1, 1, 1), paneMaterial(shared, { ...places }, EDGE_VERT, EDGE)],
     ];
-    for (const [list, material] of lists) {
-      const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), onlyNear(material, places), list.length);
+    for (const [list, shape, material] of lists) {
+      const mesh = new InstancedMesh(shape, material, list.length);
       list.forEach((q, i) => mesh.setMatrixAt(i, q));
       this.add(mesh);
     }
