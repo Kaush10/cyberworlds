@@ -13,7 +13,7 @@ import { NO_HANDS, type Hands } from '../../src/sim/world/voyager';
 import { bayPoint, RIBS, uOfX } from '../../src/worlds/meridian/bay';
 import { Life } from '../../src/voyager/life';
 import { fromShell } from '../../src/voyager/pose';
-import { MERIDIAN_AIR } from '../../src/worlds/meridian/hours';
+import { airAtLean, MERIDIAN_AIR } from '../../src/worlds/meridian/hours';
 import { Feels, towardIt } from '../../src/worlds/meridian/feels';
 import type { Standing } from '../../src/worlds/meridian/harbour';
 import { picture } from '../../src/worlds/meridian/picture';
@@ -194,7 +194,14 @@ function draw(dt: number) {
   const ears = p.ears.filter((e) => e.lit > 0.02 || e.hearing || e.latched || e.asks > 0).map((e) => ({ at: [e.at.x, e.at.y, e.at.z] as const, ring: false, lit: Math.max(e.lit, e.hearing ? 1.6 : 0, e.latched ? 1 : 0, e.asks * (0.35 + 2 * breath)) }));
   const held = fromShell(shell.pose);
   const pose = life.step(held, feels.moment, dt, feels.about && towardIt(state, feels.about));
-  const leaned = stage.update({ time: p.time, lean: (-p.tilt * 180) / Math.PI, voyager: { ...at, heading: turn.y, pitch: turn.x, bank: turn.z, pose }, ears, curtain: p.curtain });
+  const lean = (-p.tilt * 180) / Math.PI;
+  const leaned = stage.update({ time: p.time, lean, voyager: { ...at, heading: turn.y, pitch: turn.x, bank: turn.z, pose }, ears, curtain: p.curtain });
+  // The evening comes in as the glass comes off it.
+  if (leaned) {
+    const now = airAtLean(lean);
+    stage.setHour(now);
+    pipeline.relight(now);
+  }
   if (things.update(p, aim, dt) || leaned) pipeline.reshadow();
   pipeline.setSwell(p.swell);
   const v = view;
