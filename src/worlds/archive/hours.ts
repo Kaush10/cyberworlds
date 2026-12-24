@@ -4,8 +4,8 @@ const deg = Math.PI / 180;
 
 /** Rain in streaks round the eye, only as bright as what stands behind it: near drops, and a finer curtain further off. */
 const RAIN: readonly Fall[] = [
-  { kind: 'rain', density: 0.15, speed: 15, wind: [2, -0.4], streak: 0.03, size: 0.006, box: [44, 34, 44], behind: 1.3 },
-  { kind: 'rain', density: 0.045, speed: 17, wind: [2.2, -0.5], streak: 0.05, size: 0.012, box: [110, 60, 110], behind: 1.3 },
+  { kind: 'rain', density: 0.2, speed: 15, wind: [2, -0.4], streak: 0.035, size: 0.0042, box: [44, 34, 44], behind: 1 },
+  { kind: 'rain', density: 0.045, speed: 17, wind: [2.2, -0.5], streak: 0.06, size: 0.008, box: [110, 60, 110], behind: 1 },
 ];
 
 /** Column of the stored skies that stands at the sun's azimuth: the design turns the photograph 215 degrees. */
@@ -68,5 +68,5 @@ export const PLACES: readonly Place[] = [
   // The canal at the wall's foot.
   { box: { min: [900, -10, 372], max: [2300, 70, 472], soft: 60 }, low: [0.05, 0.032, 0.02], high: [0.05, 0.085, 0.1], k0: 1 / 1700, k1: 1 / 5000, height: 260, shelter: [0.05, 0.03, 0.014, 0.9] },
   // Out over the red sea.
-  { box: { min: [-9000, 440, -9000], max: [9000, 3000, -520], soft: 420 }, high: [0.04, 0.046, 0.06], k0: 1 / 3000, k1: 1 / 7000, height: 150, shelter: [0, 0, 0, 0] },
+  { box: { min: [-9000, 440, -9000], max: [9000, 3000, -520], soft: 420 }, high: [0.044, 0.048, 0.06], k0: 1 / 2300, k1: 1 / 7000, height: 150, shelter: [0, 0, 0, 0] },
 ];

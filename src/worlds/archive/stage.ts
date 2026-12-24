@@ -24,6 +24,8 @@ export interface StageState {
 
 /** From how far away what stands near an eye is still worth drawing, metres. */
 const NEAR_SEEN = 900;
+/** What the Voyager's underside sees out at sea. */
+const SEA_GREY = new Paint(0.7, 0.72, 0.85);
 /** Metres the flood falls once the pumps run. */
 const FLOOD = 26;
 /** Metres each way of the breach that the wall gives up. */
@@ -147,7 +149,6 @@ export class ArchiveStage {
   setHour(air: AirSettings) {
     this.light.sun.color.setRGB(0.86, 0.9, 1).multiplyScalar(2.6);
     this.light.sky.color.setRGB(...air.ambient).multiplyScalar(5);
-    this.light.sky.groundColor.copy(this.own.uCity.value).multiplyScalar(3);
   }
 
   /** Puts the picture at the state. The structure never moves here, so its shadow never needs drawing again. */
@@ -202,6 +203,9 @@ export class ArchiveStage {
     this.voyager.apply(v.pose);
     this.light.sun.target.position.copy(o.position);
     this.light.sun.position.copy(o.position).add(new Vector3(-60, 62, -50));
+    const sea = smooth(-300, -900, o.position.z);
+    this.light.sky.groundColor.copy(own.uCity.value).multiplyScalar(3).lerp(SEA_GREY, sea);
+    this.light.sun.intensity = 1 + 1.6 * sea;
     for (const n of parts.near) n.object.visible = n.at.distanceTo(own3) - n.r < NEAR_SEEN;
     this.sea.update(time, own3, city);
     this.people.update(dt, time, own3, o.position, after);

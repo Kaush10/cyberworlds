@@ -57,7 +57,7 @@ const MATTER: Readonly<Record<string, Matter>> = {
   butt: rust(0.3, [400, 6], 1.6, [0.036, 0.033, 0.031], [0.2, 0.07, 0.026], 0.15),
   armour: rust(0.74, [43, 30], 2.6, [0.035, 0.03, 0.027], [0.22, 0.085, 0.04]),
   rib: rust(0.5, [40, 18], 2, [0.03, 0.027, 0.025], [0.17, 0.07, 0.035]),
-  rust: rust(0.5, [9, 40], 1.3),
+  rust: rust(0.5, [9, 40], 1.3, [0.022, 0.02, 0.019], [0.25, 0.082, 0.026]),
   dark: rust(0.3, [5, 30], 0.8, [0.02, 0.018, 0.017]),
   leaf: rust(0.4, [30, 30], 0.3, [0.05, 0.046, 0.042]),
   near: rust(0.55, [3.2, 2.2], 0.12, [0.028, 0.025, 0.023], [0.16, 0.055, 0.02], 0.5),
@@ -146,10 +146,10 @@ float rng(float v, float a, float b, float c, float d) { return mix(c, d, rng(v,
 vec3 hash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
 `;
 
-/** What things that move and have no baked light stand in: the cold sky from above, the lit city from below. */
+/** What things that move and have no baked light stand in: the cold sky from above, the lit city from below, and out at sea the grey of the water. */
 export const DYNAMIC = /* glsl */ `
 uniform vec3 uCity;
-vec3 lightOn(vec3 p, vec3 n) { return mix(uCity * exp(-max(p.y, 0.0) / 500.0), uAmb, n.y * 0.5 + 0.5); }
+vec3 lightOn(vec3 p, vec3 n) { return mix(mix(uCity, vec3(0.24, 0.26, 0.31), smoothstep(-300.0, -900.0, p.z)) * exp(-max(p.y, 0.0) / 500.0), uAmb, n.y * 0.5 + 0.5); }
 `;
 
 const SURFACE_VERT = /* glsl */ `
@@ -161,6 +161,7 @@ varying vec3 vMirror;
 varying vec2 vUv;
 varying vec2 vLight;
 flat varying int vMat;
+flat varying vec4 vSpan;   // the wall's own edges in vUv
 #ifdef BOXES
 attribute vec3 aCorner;     // the face, and where on it
 attribute vec3 iAt;         // middle of the base
@@ -197,13 +198,16 @@ void main() {
     vec2 t = b - a; n = vec3(t.y, -t.x, 0.0);
     vec2 w = ceil(s.xy / 35.0) * 35.0;
     float acc = ou.x + (face > 0 ? w.x : 0.0) + (face > 1 ? w.y : 0.0) + (face > 2 ? w.x : 0.0);
-    vUv = vec2(acc + q.x * (face % 2 == 0 ? s.x : s.y), ou.y + q.y * s.z);
+    float wide = face % 2 == 0 ? s.x : s.y;
+    vUv = vec2(acc + q.x * wide, ou.y + q.y * s.z);
+    vSpan = vec4(acc, ou.y, acc + wide, ou.y + s.z);
   } else {
     float up = face == 4 ? 1.0 : 0.0;
     l = vec3((q.x - 0.5) * s.x, (q.y - 0.5) * s.y, up * s.z);
     if (face == 5) l.x = -l.x;
     n = vec3(0.0, 0.0, up * 2.0 - 1.0);
     vUv = l.xy + ou;
+    vSpan = vec4(-1e6, -1e6, 1e6, 1e6);
   }
   float co = cos(yaw), si = sin(yaw);
   l.xy = vec2(l.x * co - l.y * si, l.x * si + l.y * co);
@@ -228,6 +232,7 @@ void main() {
   vec4 w = modelMatrix * vec4(at, 1.0);
   vMat = int(aPos.w);
   vUv = uUvMin + aUv * uUvStep;
+  vSpan = vec4(-1e6, -1e6, 1e6, 1e6);
   vLight = aLight * 0.125 / uAtlas;
 #endif
   vMirror = w.xyz;
@@ -244,6 +249,7 @@ void main() {
  * so nothing pops as the eye comes near.
  */
 const LIGHTS = /* glsl */ `
+flat varying vec4 vSpan;
 uniform float uLive;       // how much of the city has its power: 1 now, 2.3 when the wall has given its own
 uniform float uFront;      // metres from the breach that the wall has gone dark
 vec3 lampColor(float c) {
@@ -261,6 +267,8 @@ vec3 rooms(vec2 u, vec2 px, vec2 lv, vec4 g, vec2 cell, vec3 where) {
   vec3 h = hash3(vec3(i, g.z + lv.x * 3.0 + lv.y * 17.0));
   // The room that speaks for the joined cell.
   vec2 leaf = i * n + floor(h.xy * n);
+  // No wall cuts through a room.
+  if (any(lessThan((leaf + vec2(0.15, 0.02)) * cell, vSpan.xy)) || any(greaterThan((leaf + vec2(0.85, 0.88)) * cell, vSpan.zw))) return vec3(0.0);
   vec3 r = lv.x + lv.y > 0.5 ? hash3(vec3(leaf, g.z)) : h;
   vec3 big = hash3(vec3(floor(leaf.x / 7.0), leaf.y, g.z + 7.0));
   float dist = n3(vec3(leaf * cell * vec2(0.012, 0.02), g.z));
@@ -370,15 +378,16 @@ uniform sampler2D uLightB;
 uniform float uAfter;
 uniform vec4 uMatter[MATTERS * 5];
 uniform float uBake;
+uniform vec4 uShelter;
 uniform float uLift;       // metres the picture stands above its own zero, because the flood under it has sunk
 varying vec2 vLight;
 flat varying int vMat;
 
 vec3 baked(vec2 at) {
   vec3 a = texture(uLightA, at).rgb;
-  vec3 e = a * a;
-  if (uAfter > 0.0) { vec3 b = texture(uLightB, at).rgb; e = mix(e, b * b, uAfter); }
-  return e * 4.0 * uBake;
+  vec3 e = a * a * a;
+  if (uAfter > 0.0) { vec3 b = texture(uLightB, at).rgb; e = mix(e, b * b * b, uAfter); }
+  return e * 16.0 * uBake;
 }
 
 void main() {
@@ -423,14 +432,14 @@ void main() {
   vec2 e2 = min(plate, 1.0 - plate);
   vec2 line = (1.0 - smoothstep(vec2(0.0), gap + pc, e2)) * min(gap / (pc + 1e-5), 1.0);
   float seam = max(line.x, line.y);
-  float rf = rng(big * 0.55 + run * 0.45 + (h.x - 0.5) * 0.16 + (fine - 0.5) * 0.3 + (m3(q * 1.9 / size) - 0.5) * 0.34, 0.62 - 0.3 * amount, 0.8 - 0.3 * amount);
+  float rf = rng(big * 0.55 + run * 0.45 + (h.x - 0.5) * 0.16 + (fine - 0.5) * 0.24 + (m3(q * 1.9 / size) - 0.5) * 0.2, 0.62 - 0.3 * amount, 0.8 - 0.3 * amount);
   vec3 alb = mix(A.rgb, mix(B.rgb, B.rgb * vec3(0.45, 0.4, 0.4), fine), rf);
   if (size < 2.9) alb = mix(alb, vec3(0.05, 0.085, 0.075), rng(n3(st * 0.5 + 1.7), 0.6, 0.75) * 0.5);
   alb = mix(alb, A.rgb, h.y * 0.35);
   float rough = rng(n3(q * 0.05 / size), 0.35, 0.65, 0.22, 0.5) + rf * 0.22;
   float top = rng(n.y, 0.55, 0.85);
   float pool = rng(m3(q * 0.03 / size), 0.42, 0.6, 0.12, 0.4);
-  alb = mix(alb, mode == 1 ? vec3(0.03, 0.026, 0.025) : vec3(0.06, 0.062, 0.064), top * 0.6);
+  alb = mix(alb, mode == 1 ? vec3(0.03, 0.026, 0.025) : vec3(0.046, 0.048, 0.050), top * 0.6);
   rough = mix(rough, pool, top) + seam * 0.4;
   alb = mix(alb, vec3(0.006, 0.005, 0.005), seam * (1.0 - 0.45 * top));
   float metal = C.z * (1.0 - rf);
@@ -440,22 +449,24 @@ void main() {
   alb = mix(alb, vec3(0.17, 0.16, 0.15), crust * 0.35);
 
   vec3 light = baked(vLight);
-  vec3 F0 = mix(vec3(0.04), alb, metal);
+  // Standing water on the flats gives back more than wet iron does.
+  vec3 F0 = mix(vec3(0.04 + 0.07 * top * rng(rough, 0.45, 0.15)), alb, metal);
   vec3 col = alb * light * (1.0 - metal);
   // Wrinkles and lapped plates tilt the shine, not the light.
   float tilt = 1.0 - smoothstep(0.2, 1.5, max(px.x, px.y) / size);
   vec3 w = normalize(n + (vec3(m3(q * 0.7 / size), n3(q * 0.7 / size + 0.5), n3(q * 0.7 / size)) - 0.5) * (0.5 - 0.42 * top) * tilt);
   vec3 r = reflect(-v, w);
-  float nv = max(dot(w, v), 0.0);
+  float nv = clamp(dot(w, v), 0.0, 1.0);
   vec3 F = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - nv, 5.0);
   // What the shine shows: the sky where the bake says the place is open to it, else the lit city.
   float open = clamp(dot(light, vec3(0.1, 0.3, 0.9)) * 3.2, 0.0, 1.0) * mix(0.6, 1.0, top);
   // What lies flat lies under the sky here, however dark the place.
-  open = mix(open, max(open, 0.7), top);
+  open = mix(open * 0.6, max(open, 0.85), top) * (1.0 - 0.75 * uShelter.a);
   vec3 above = skyThrough(panoAt(vec3(r.x, abs(r.y), r.z), 3.0 + rough * 4.0), p, vec3(r.x, abs(r.y), r.z));
-  vec3 env = mix(uGlow0 * 0.7 + light * 0.12, above, rng(r.y, -0.15, 0.25) * open);
+  vec3 env = mix(uGlow0 * 0.7 + light * 0.08, above, rng(r.y, -0.15, 0.25) * open);
   col += F * env;
-  col += light * F0 * mix(0.5, 0.12, float(size > 2.9 && metal > 0.9));
+  bool polished = size > 2.9 && metal > 0.9;
+  col += light * F0 * (polished ? 0.05 : 0.3);
   // Lamps, signs and the insides of doors are light and nothing else.
   col = mode == 3 || mode > 4 ? glow : col + glow;
   // Slow banks in the low air, so the fog has shape.

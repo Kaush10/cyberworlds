@@ -69,9 +69,11 @@ export interface WorldInfo {
 }
 
 export interface BoxPart extends Part {
+  count: number;
   geometry: InstancedBufferGeometry;
 }
 export interface MeshPart extends Part {
+  verts: number;
   geometry: BufferGeometry;
   place: { min: RGB; step: RGB; uvMin: [number, number]; uvStep: [number, number] };
 }

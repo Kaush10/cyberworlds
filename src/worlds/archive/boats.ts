@@ -70,7 +70,7 @@ void main() {
   float lap = smoothstep(0.03, 0.09, abs(fract(vOwn.x * 0.45) - 0.5));
   vec3 alb = mix(vAlbedo, vec3(0.13, 0.05, 0.022), patchy * 0.45) * mix(0.35, 1.0, lap);
   vec3 r = reflect(-v, n);
-  float F = 0.05 + 0.65 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  float F = 0.05 + 0.65 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
   vec3 col = alb * lightOn(vP, n) * 0.9 + F * panoAt(vec3(r.x, abs(r.y), r.z), 5.0) * step(0.0, r.y) * 0.6 + vGlow;
   gl_FragColor = vec4(airPath(col, vP), 1.0);
 }

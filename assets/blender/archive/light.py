@@ -2,7 +2,8 @@
 
     python assets/blender/archive/light.py <work folder> <public/archive>
 
-world.bin becomes world.bin.gz. Each light-<hour>.npy becomes a picture that stores sqrt(light / 4).
+world.bin becomes world.bin.gz. Each light-<hour>.npy becomes a picture that stores the cube root of light / 16.
+What is brighter still, close to a lamp, is brought down whole, so an orange lamp never turns yellow.
 """
 import gzip, sys
 from pathlib import Path
@@ -14,5 +15,5 @@ work, out = map(Path, sys.argv[1:3])
 for hour in ("before", "after"):
     f = work / f"light-{hour}.npy"
     if not f.exists(): continue
-    e = np.sqrt(np.clip(np.load(f) / 4, 0, 1)); Image.fromarray((e * 255 + .5).astype(np.uint8)).save(out / f"light-{hour}.webp", quality=93, method=6)
+    e = np.maximum(np.load(f) / 16, 0); e = np.cbrt(e / np.maximum(e.max(-1, keepdims=True), 1)); Image.fromarray((e * 255 + .5).astype(np.uint8)).save(out / f"light-{hour}.webp", quality=93, method=6)
 for f in sorted(out.iterdir()): print(f.name, f.stat().st_size)

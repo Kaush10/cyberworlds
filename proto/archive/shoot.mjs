@@ -1,7 +1,8 @@
 // Frames and GPU cost of World IV in the game's renderer, headless on the real GPU.
 //
 //   node proto/archive/shoot.mjs <out folder> [--views great,canal] [--q high|medium] [--size 1440x810] [--dpr 2] [--profile]
-//                                [--after] [--t 20] [--at "x,y,z>x,y,z>fov;..."]
+//                                [--film name.mp4 --seconds 15 --fps 30]  [--after] [--t 20] [--at "x,y,z>x,y,z>fov;..."]
+import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -19,6 +20,10 @@ const { values, positionals } = parseArgs({
     t: { type: 'string', default: '20' },
     after: { type: 'boolean', default: false },
     profile: { type: 'boolean', default: false },
+    film: { type: 'string', default: '' },
+    from: { type: 'string', default: '0' },
+    seconds: { type: 'string', default: '15' },
+    fps: { type: 'string', default: '30' },
   },
 });
 const out = path.resolve(positionals[0] ?? 'tmp/archive');
@@ -41,6 +46,20 @@ try {
     await page.screenshot({ path: file });
     console.log(file, values.profile ? JSON.stringify(await page.evaluate(() => window.archive.profile(40))) : '');
   };
+  if (values.film) {
+    // The Voyager's own way through the world, one frame at a time, so a busy machine changes nothing in the picture.
+    const fps = Number(values.fps);
+    const count = Math.round(Number(values.seconds) * fps);
+    const pipe = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-', '-c:v', 'libx264', '-crf', '18', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path.join(out, values.film)], { stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true });
+    for (let i = 0; i < count; i++) {
+      await page.evaluate(([t, dt]) => window.archive.film(t, dt), [Number(values.from) + i / fps, 1 / fps]);
+      const jpg = await page.screenshot({ type: 'jpeg', quality: 95 });
+      if (!pipe.stdin.write(jpg)) await new Promise((r) => pipe.stdin.once('drain', r));
+    }
+    pipe.stdin.end();
+    await new Promise((r) => pipe.once('close', r));
+    console.log(path.join(out, values.film));
+  }
   for (const v of values.views.split(',').filter(Boolean)) {
     await page.evaluate((v) => window.archive.view(v), v);
     await shot(v);

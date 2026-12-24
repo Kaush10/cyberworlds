@@ -30,6 +30,15 @@ interface View {
 }
 /** The design's own eyes, then places nobody planned. */
 const VIEWS: Record<string, View> = Object.fromEntries(Object.entries(stage.info.views).map(([name, [eye, look, fov]]) => [name, { eye, look, fov }]));
+Object.assign(VIEWS, {
+  street: { eye: [497, 8, 1400], look: [470, 60, 900], fov: 75 },
+  feet: { eye: [-190, 30, 820], look: [120, 190, 380], fov: 80 },
+  roofs: { eye: [300, 62, 1500], look: [-100, 260, 500], fov: 70 },
+  coping: { eye: [1700, 1262, 150], look: [-500, 380, 900], fov: 65 },
+  city: { eye: [-2600, 900, 3300], look: [100, 330, 0], fov: 60 },
+  behind: { eye: [2300, 760, -1700], look: [-100, 560, 100], fov: 60 },
+  streetwise: { eye: [1540, 420, 3800], look: [100, 260, 600], fov: 65 },
+} satisfies Record<string, View>);
 
 let hour = '';
 let after = params.has('after') ? 1 : 0;
@@ -125,6 +134,43 @@ function frame(dt: number) {
   pipeline.render(camera, time, dt, { x: craft.x, z: craft.z, heading: craft.heading, onWater: craft.y > 0 && craft.y < 2, halfLength: 2.5 });
 }
 
+// ---------------------------------------------------------------- the film
+/** Along the third rib of the machine, from over the hip to the crest and down to the red sea: `off` metres above its plates. */
+function rib(angle: number, off: number): Vector3 {
+  const x = -94;
+  const crest = 470 + 135 * (1 - (x / 800) ** 2);
+  const c = Math.cos(angle);
+  return new Vector3(x, 235 + Math.max(Math.sin(angle), 0) ** 0.92 * (crest - 235 + off), -(20 + c * ((c < 0 ? 470 : 330) + off)));
+}
+/** The rib again, by metres flown. */
+const FLOWN: { s: number; angle: number }[] = [{ s: 0, angle: 0.965 * Math.PI }];
+for (let angle = 0.965 * Math.PI; angle > 0.2 * Math.PI; angle -= 0.004) FLOWN.push({ s: FLOWN.at(-1)!.s + rib(angle, 33).distanceTo(rib(angle - 0.004, 33)), angle: angle - 0.004 });
+const angleAt = (s: number) => {
+  const i = Math.max(1, FLOWN.findIndex((p) => p.s >= s));
+  const a = FLOWN[i - 1]!, b = FLOWN[i]!;
+  return a.angle + (b.angle - a.angle) * Math.min(1, Math.max(0, (s - a.s) / (b.s - a.s)));
+};
+const CUT_AT = 6.2;
+/** Fifteen seconds: past those who swing home along the Cut, then up a rib of the machine to the sea. */
+function film(t: number, dt: number) {
+  auto = false;
+  if (t < CUT_AT) {
+    const z = 3262 - 17 * t;
+    craft = { ...HIDDEN, x: 41.5 - 0.35 * t, y: 0.62 + 0.05 * Math.sin(t * 2.1), z, heading: 0.03 + 0.05 * Math.sin(t * 0.9), bank: 0.05 * Math.sin(t * 1.3) };
+    frameView({ eye: [48.2 - 0.3 * t, 5.9 + 0.1 * t, 3224 - 1.35 * t], look: [57 - 0.9 * t, 6.7 + 0.35 * t, 3209 - 1.6 * t], fov: 74 });
+  } else {
+    const s = 24 + 84 * (t - CUT_AT);
+    const a = angleAt(s);
+    const at = rib(a, 32 + 1.5 * Math.sin(t * 1.1)), on = rib(angleAt(s + 3), 32 + 1.5 * Math.sin(t * 1.1));
+    const side = 5 * Math.sin((t - CUT_AT) * 0.75);
+    const way = on.clone().sub(at).normalize();
+    craft = { x: at.x + side, y: at.y, z: at.z, heading: -0.12 * Math.cos((t - CUT_AT) * 0.75), pitch: Math.asin(way.y), bank: -0.32 * Math.cos((t - CUT_AT) * 0.75), pose: flight };
+    const eye = rib(angleAt(s - 17), 39.5), to = rib(angleAt(s + 26), 34);
+    frameView({ eye: [eye.x + side * 0.45, eye.y, eye.z], look: [to.x + side * 0.7, to.y, to.z], fov: 78 });
+  }
+  frame(dt);
+}
+
 let last = performance.now();
 function loop(now: number) {
   const dt = Math.min((now - last) / 1000, 0.05);
@@ -151,6 +197,8 @@ const api = {
     after = x;
     retime();
   },
+  /** One frame of the film, t seconds into it. */
+  film,
   /** Advances the world clock by `seconds` in steps of `dt`, rendering each step. */
   step(seconds: number, dt = 1 / 60) {
     for (let t = 0; t < seconds - 1e-6; t += dt) frame(dt);

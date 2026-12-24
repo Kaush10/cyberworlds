@@ -26,11 +26,11 @@ OPT = dict(a.split("=", 1) for a in argv[3:])
 AFTER = OPT.get("after") == "1"
 ATLAS = 4096
 # matter: albedo the light bounces off, and the mean light its windows give
-LAMP = np.array((1, .34, .07))
+LAMP = np.array((.97, .36, .09))
 MATTER = {
-    "archive": (.05, LAMP * .55), "empty": (.05, LAMP * .06), "home": (.06, LAMP * .5), "cliff": (.05, LAMP * .3), "low": (.05, LAMP * .4), "mega": (.05, LAMP * .2), "block": (.05, LAMP * .1),
+    "archive": (.05, LAMP * (.26 if not AFTER else .22)), "empty": (.05, LAMP * .02), "home": (.06, LAMP * (.80 if AFTER else .47)), "cliff": (.05, LAMP * (.54 if AFTER else .26)), "low": (.05, LAMP * (.78 if AFTER else .20)), "mega": (.05, LAMP * (.50 if AFTER else .21)), "block": (.05, LAMP * .11),
     "wall": (.045, 0), "wallb": (.06, 0), "butt": (.05, 0), "armour": (.13, 0), "rib": (.09, 0), "rust": (.10, 0), "dark": (.03, 0), "leaf": (.05, 0), "near": (.06, 0), "chrome": (.4, 0),
-    "slot": (.05, np.array((1, .36, .08)) * 1.1), "wetdeck": (.03, 0), "blade": (.10, 0), "deadcell": (.03, 0), "dead": (.05, 0), "cell": (.05, np.array((1, .5, .15)) * .5), "saltstone": (.15, 0),
+    "slot": (.05, np.array((1, .36, .08)) * 2.0), "wetdeck": (.03, 0), "blade": (.10, 0), "deadcell": (.03, 0), "dead": (.05, 0), "cell": (.05, np.array((1, .5, .15)) * .5), "saltstone": (.15, 0),
     "lamp3": (.1, 0), "lamp": (.1, 0), "tealc": (.1, np.array((.08, .62, .55)) * 1.2),
     "magenta": (.05, np.array((.95, .12, .22)) * 1.0), "tealsign": (.05, np.array((.10, .6, .48)) * .9), "amber": (.05, np.array((1, .4, .1)) * 1.3),
 }
@@ -183,7 +183,6 @@ for y, z in ((-3060, 150), (-2960, 262), (-2850, 118), (-2740, 340), (-2600, 190
     c = env["arc"]((env["CUT"] - env["CW"], y, z - 5), (env["CUT"] + env["CW"], y + 50, z + 21), 12); sh.lanes.append({"pitch": 30, "s": .55, "at": c.tolist(), "every": 5})
 RD = np.random.default_rng(4)
 for i in range(26): yy = RD.uniform(250, 1700); sh.cards.append(["drift", -1000 + (2560 - yy) * .36 + RD.uniform(-.62, .62) * (2560 - yy), yy, 480 + RD.uniform(8, 34), RD.uniform(260, 620), RD.uniform(26, 62)])
-for xx, yy, ww in ((900, 560, 900), (-1750, 420, 1300)): sh.cards.append(["squall", xx, yy, 900, ww, 900])
 stills = [dict(b, group="after") for b in sh2.bodies]
 world = {"atlas": [ATLAS, HEIGHT], "matter": NAMES, "boxes": len(B), "chunks": chunks, "meshes": meshes, "lamps": lsets, "lampNames": lampn,
          "lanes": [{"pitch": l["pitch"], "s": l["s"], "at": [pos(q) for q in l["at"]], **({"every": l["every"]} if "every" in l else {})} for l in sh.lanes], "boats": [[*pos((b[0], b[1], 0)), b[2], b[3]] for b in sh.boats],
@@ -212,7 +211,8 @@ code = SRC.read_text(encoding="utf8"); tail = code[code.index(shapes.SCENE):]
 for node in ast.parse(tail).body:
     s = ast.get_source_segment(tail, node)
     if s.startswith(("scene =", "def mats", "mats()", "for name, parts", "SEA_ME", "AIRS")):
-        if s.startswith("AIRS"): break
+        if s.startswith("AIRS"):
+            exec(compile(ast.Module([node], []), "scene", "exec"), E); K.air_group(); K.set_air(scene, **(E["AIRS"]["after"] if AFTER else {})); break  # without it the horizon shines at Blender's own grey
         continue
     if 'view="far"' in s: continue
     exec(compile(ast.Module([node], []), "scene", "exec"), E)

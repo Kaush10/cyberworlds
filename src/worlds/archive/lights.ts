@@ -131,7 +131,7 @@ void main() {
   vec3 v = -eyeTo();
   vec3 e = lightOn(vP, n);
   vec3 r = reflect(-v, n);
-  float F = 0.06 + 0.6 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  float F = 0.06 + 0.6 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
   vec3 col = vec3(0.045, 0.034, 0.028) * e + F * panoAt(vec3(r.x, abs(r.y), r.z), 5.0) * step(0.0, r.y);
   gl_FragColor = vec4(airPath(col, vP), 1.0);
 }

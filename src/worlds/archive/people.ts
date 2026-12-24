@@ -305,7 +305,7 @@ vec4 line(int part, int k, float t) {
   vec3 p0 = lean3(root * vec2(0.9, 0.92), 0.0), p1 = lean3(root + out_ * 0.42, 0.0);
   vec3 p2 = h + (p1 - h) * 0.35 + vec3(0.0, -0.10, 0.0);
   float u = 1.0 - t;
-  return vec4(p0 * u * u * u + p1 * 3.0 * t * u * u + p2 * 3.0 * t * t * u + h * t * t * t, 0.082 * pow(u, 1.5) + 0.029);
+  return vec4(p0 * u * u * u + p1 * 3.0 * t * u * u + p2 * 3.0 * t * t * u + h * t * t * t, 0.082 * pow(max(u, 0.0), 1.5) + 0.029);
 }
 void main() {
   int part = int(aKind.x), k = int(aKind.y);
@@ -387,8 +387,8 @@ void main() {
     float seen = 1.0 - smoothstep(0.012, 0.04, wide);
     ridge = mix(0.5, ridge, seen);
     float scar = rng(m3(vOwn * 34.0), 0.57, 0.66) * seen;
-    alb = mix(vec3(0.012, 0.015, 0.017), vec3(0.052, 0.058, 0.052), rng(blot, 0.40, 0.60));
-    alb = mix(alb, vec3(0.004, 0.004, 0.005), (1.0 - ridge) * 0.5);
+    alb = mix(vec3(0.035, 0.043, 0.050), vec3(0.105, 0.118, 0.112), rng(blot, 0.40, 0.60));
+    alb = mix(alb, vec3(0.006, 0.007, 0.008), (1.0 - ridge) * 0.65);
     alb = mix(alb, vec3(0.13, 0.11, 0.088), scar * 0.7);
     rough = rng(blot, 0.38, 0.62, 0.20, 0.42) + scar * 0.3;
     n = normalize(n + (vec3(n3(vOwn * 40.0), m3(vOwn * 40.0), n3(vOwn * 40.0 + 0.3)) - 0.5) * 0.9 * seen + dFdx(ridge) * normalize(dFdx(vP) + 1e-6) * -0.8 * seen);
@@ -406,7 +406,7 @@ void main() {
   float a2 = pow(max(rough, 0.12), 4.0);
   float ndh = max(dot(n, h), 0.0);
   float d = a2 / (3.14159 * pow(ndh * ndh * (a2 - 1.0) + 1.0, 2.0));
-  float nv = max(dot(n, v), 0.02);
+  float nv = clamp(dot(n, v), 0.02, 1.0);
   float F = 0.04 + (1.0 - rough) * 0.9 * pow(1.0 - nv, 5.0);
   vec3 r = reflect(-v, n);
   vec3 env = mix(uGlow0 * 0.8, panoAt(vec3(r.x, abs(r.y), r.z), 4.0 + rough * 3.0), rng(r.y, -0.2, 0.3) * 0.6);
