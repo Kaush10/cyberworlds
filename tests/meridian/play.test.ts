@@ -20,5 +20,5 @@ describe('World I, played', () => {
     expect(FIRST_VISIT.filter((w) => !said.includes(w))).toEqual([]);
     expect(said.indexOf('twenty-three')).toBeLessThan(said.indexOf('beam'));
     expect(state.scene.lampsLit).toBe(23);
-  }, 120_000);
+  });
 });

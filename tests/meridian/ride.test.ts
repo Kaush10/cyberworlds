@@ -67,7 +67,7 @@ describe('riding the ribs', () => {
         if (t.to < 0.97 || t.clear < 1.2) bad.push(line);
       }
       expect(bad).toEqual([]);
-    }, 60_000);
+    });
 
   it('a leap from any height throws it clear of the stone, and it flies', () => {
     const world = createMeridian();
