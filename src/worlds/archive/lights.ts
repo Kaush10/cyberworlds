@@ -185,8 +185,8 @@ export function traffic(shared: Shared, uCity: IUniform<Color>, info: WorldInfo)
       for (let k = 0; k < 3; k++) rows[(row * STEPS + j) * 4 + k] = lane.at[i]![k]! * (1 - t) + lane.at[i + 1]![k]! * t;
       rows[(row * STEPS + j) * 4 + 3] = L;
     }
-    const speed = lane.s > 1.5 ? 34 : 26;
-    lane.at.forEach((_, i) => craft.push(row, cum[i]!, lane.s, speed));
+    const speed = lane.every ? 7 : lane.s > 1.5 ? 34 : 26;
+    lane.at.forEach((_, i) => i % (lane.every ?? 1) === 0 && craft.push(row, cum[i]!, lane.s, speed));
   });
   const lanes = new DataTexture(rows, STEPS, info.lanes.length, RGBAFormat, FloatType);
   lanes.minFilter = lanes.magFilter = NearestFilter;

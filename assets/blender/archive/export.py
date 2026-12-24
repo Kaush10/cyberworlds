@@ -2,6 +2,7 @@
 
     blender --background --factory-startup --python-exit-code 1 --python export.py -- <world4.py> <out folder> <work folder> [bake=384] [after=1]
 
+after=1 bakes the ending instead: the same places in the atlas under the ending's sky and lamp, the arm swung out to sea.
 Writes <out>/world.bin (records below) and <out>/world.json (what they are), and into <work> light-<hour>.npy, the traced
 light, which light.py packs. Engine axes in every record: x, z, -y of the design's.
 
@@ -39,7 +40,10 @@ SKIP = {"water", "beam", "salt"}
 to_engine = lambda P: np.stack([P[..., 0], P[..., 2], -P[..., 1]], -1)
 
 env, sh = shapes.run(SRC, ["great", "canal", "quiet", "ribs", "cost"])
-if AFTER: env2, sh2 = shapes.run(SRC, ["after"], after=True)
+# The ending moves the arm, uncovers the feet of the low city and stills the people on the walk; all else stands where it stood.
+env2, sh2 = shapes.run(SRC, ["after"], after=True)
+sh.boxes += [("after", n, a) for g, n, a in sh2.boxes if n == "saltstone"]
+sh.lamps += [("after", n, a) for g, n, a in sh2.lamps if n == "lampw" and np.allclose(a[:, 2], -11)]
 print("shapes", round(time.time() - T0, 1), flush=True)
 
 # ---------------------------------------------------------------- the atlas
@@ -54,17 +58,19 @@ def tiles(w, h):
 
 # ---------------------------------------------------------------- boxes
 def part_of(group):
-    if group.startswith(("near:", "kit:", "arm")): return group
+    if group.startswith(("near:", "kit:", "arm", "after", "lift")): return group
     return "cut" if group in ("cut", "fall", "doorway") else "city"
 G, M, B = [], [], []
 for g, name, a in sh.boxes:
     if name in SKIP or name in VEIL: continue
+    # Cages in the lift towers of the Cut, and the slats round them, ride up and down.
+    if g == "cut" and (name == "tealc" or name == "dark" and np.allclose(a[:, 3:6], (6.6, 8.6, 1))): g = "lift"
     G += [part_of(g)] * len(a); M += [NAMES.index(name)] * len(a); B.append(a)
 B = np.concatenate(B); M = np.array(M); G = np.array(G)
 # Trim on the far city that no eye in reach can see: smaller than about ten pixels from the nearest place one can be.
 near = np.hypot(np.maximum(np.maximum(-2300 - B[:, 0], B[:, 0] - 2700), 0), np.maximum(np.maximum(-3400 - B[:, 1], B[:, 1] - 1600), 0))
 keep = (near < 300) | (B[:, 3:6].max(1) / np.maximum(near, 1) > .017) | (G != "city")
-print("boxes", len(B), "kept", int(keep.sum()), flush=True); B, M, G = B[keep], M[keep], G[keep]
+print("groups", sorted(set(G.tolist())), "boxes", len(B), "kept", int(keep.sum()), flush=True); B, M, G = B[keep], M[keep], G[keep]
 big = B[:, 3:6].max(1); n = np.where((big > 500) & (near[keep] < 200), 16, np.where((big > 130) & (near[keep] < 200), 4, 2))
 # Chunks that can be culled: the city in squares of 1,200 m, each near set on its own.
 cell = np.where(G == "city", np.char.add(np.char.add(np.floor(B[:, 0] / 1200).astype(int).astype(str), ","), np.floor(B[:, 1] / 1200).astype(int).astype(str)), "")
@@ -93,7 +99,7 @@ def box_quads():
     return np.concatenate(P), np.concatenate(U), np.tile(M, 6)
 
 # ---------------------------------------------------------------- grids and loose quads
-V, I, meshes, TILES = {}, {}, [], []
+V, meshes = {}, []
 sh.grids = [(g, n, np.where(np.isnan(P), 235.0, P), U) for g, n, P, U in sh.grids]          # the shell is not a number just past its foot
 def facets(P):
     """A normal for every corner of every quad of a grid, smooth where the surface is, hard where it folds."""
@@ -116,7 +122,11 @@ def place(P, wh):
     A, W = P.shape[0] - 1, P.shape[1] - 1; size = max(np.linalg.norm(P[1:, :-1] - P[:-1, :-1], axis=-1).max(), np.linalg.norm(P[:-1, 1:] - P[:-1, :-1], axis=-1).max()); k = 1 if size < 9 and A * W > 3 else 2 if size < 150 else 4
     if wh > 6 and size < 3: k = 1
     return A * k, W * k, k
-grids = [(shapes_g, name, P, U) for shapes_g, name, P, U in sh.grids if name not in SKIP] 
+swung = iter([P for g, name, P, _ in sh2.grids if g == "arm" and name not in SKIP]); moved = iter([P for g, name, P, _ in sh2.loose if g == "arm" and name not in SKIP])
+SWUNG = []                                    # where the ending leaves each corner of the arm, in the order the arm is packed
+grids = [(shapes_g, name, P, U) for shapes_g, name, P, U in sh.grids if name not in SKIP]
+arms = {i: next(swung) for i, g in enumerate(g for g in grids if g[1] not in VEIL) if g[0] == "arm"}
+
 veils = [g for g in grids if g[1] in VEIL]; grids = [g for g in grids if g[1] not in VEIL]
 info = [place(P, 0) for _, _, P, _ in grids]; o = sorted(range(len(grids)), key=lambda i: -info[i][1])
 at = tiles(np.array([info[i][0] for i in o]), np.array([info[i][1] for i in o]))
@@ -124,13 +134,18 @@ for i, (tx, ty) in zip(o, at):
     g, name, P, U = grids[i]; TW, TH, k = info[i]; A, W = P.shape[0] - 1, P.shape[1] - 1; f = lambda a: np.stack([a[:-1, :-1], a[1:, :-1], a[1:, 1:], a[:-1, 1:]], 2).reshape(A * W, 4, -1)
     gi, gj = np.meshgrid(np.arange(A + 1), np.arange(W + 1), indexing="ij"); T = np.stack([gi * k, gj * k], -1).astype(float)
     inner = np.stack([np.clip(T[..., 0], .5, TW - .5), np.clip(T[..., 1], .5, TH - .5)], -1); add(part_of(g), name, f(P), f(U), facets(P).reshape(A * W, 4, 3), f(inner) + (tx, ty))
-    if not g.startswith("kit:"): bake_P.append(f(P)); bake_U.append(f(T) + (tx, ty)); bake_M.append(np.full(A * W, NAMES.index(name)))
+    now = P
+    if g == "arm": SWUNG.append((f(arms[i]), facets(arms[i]).reshape(A * W, 4, 3))); now = arms[i] if AFTER else P
+    if not g.startswith("kit:"): bake_P.append(f(now)); bake_U.append(f(T) + (tx, ty)); bake_M.append(np.full(A * W, NAMES.index(name)))
 shelf["y"] += shelf["h"]; shelf["x"] = shelf["h"] = 0
 for g, name, P, U in sh.loose:
     if name in SKIP: continue
     if name in VEIL: veils.append((g, name, P, U)); continue
     size = np.linalg.norm(P[:, 2] - P[:, 0], axis=-1); k = np.where(size > 160, 8, 2); t = tiles(k, k); unit = np.array([(0, 0), (1, 0), (1, 1), (0, 1)]); N = np.cross(P[:, 2] - P[:, 0], P[:, 3] - P[:, 1]); N /= np.maximum(np.linalg.norm(N, axis=-1, keepdims=True), 1e-9)
     add(part_of(g), name, P, U, np.repeat(N[:, None], 4, 1), t[:, None] + .5 + unit[None] * (k[:, None, None] - 1))
+    if g == "arm":
+        Q = next(moved); assert Q.shape == P.shape, "the arm is built of the same parts in both hours"
+        n2 = np.cross(Q[:, 2] - Q[:, 0], Q[:, 3] - Q[:, 1]); SWUNG.append((Q, np.repeat((n2 / np.maximum(np.linalg.norm(n2, axis=-1, keepdims=True), 1e-9))[:, None], 4, 1))); P = Q if AFTER else P
     if not g.startswith("kit:"): bake_P.append(P); bake_U.append(t[:, None] + unit[None] * k[:, None, None]); bake_M.append(np.full(len(P), NAMES.index(name)))
 HEIGHT = int(np.ceil((shelf["y"] + shelf["h"]) / 64) * 64); print("atlas", ATLAS, HEIGHT, flush=True)
 
@@ -138,11 +153,15 @@ vert = np.dtype([("p", "<u2", 3), ("m", "u1", 2), ("n", "i1", 4), ("uv", "<u2", 
 def pack(part, sets):
     m = np.repeat(np.concatenate([a[0] for a in sets]), 4); P, UV, N, L = (np.concatenate([a[q].reshape(-1, w) for a in sets]) for q, w in ((1, 3), (2, 2), (3, 3), (4, 2))); P, N = to_engine(P), to_engine(N)
     lo, step = P.min(0), np.maximum(np.ptp(P, axis=0), 1e-3) / 65535; ulo, ustep = UV.min(0), np.maximum(np.ptp(UV, axis=0), 1e-3) / 65535; r = np.zeros(len(P), vert)
-    r["p"] = np.round((P - lo) / step); r["m"][:, 0] = m; r["n"][:, :3] = np.round(N * 127); r["uv"] = np.round((UV - ulo) / ustep); r["l"] = np.round(L * 8); raw = r.view(np.dtype((np.void, vert.itemsize))).ravel(); u, inv = np.unique(raw, return_inverse=True); quad = inv.reshape(-1, 4)
+    r["p"] = np.round((P - lo) / step); r["m"][:, 0] = m; r["n"][:, :3] = np.round(N * 127); r["uv"] = np.round((UV - ulo) / ustep); r["l"] = np.round(L * 8); 
+    if part == "arm":
+        P2, N2 = (to_engine(np.concatenate([a[q].reshape(-1, 3) for a in SWUNG])) for q in (0, 1)); two = np.zeros(len(P), [("a", vert), ("p", "<f4", 3), ("n", "i1", 4)]); two["a"] = r; two["p"] = P2; two["n"][:, :3] = np.round(N2 * 127); r = two
+    raw = np.ascontiguousarray(r).view(np.dtype((np.void, r.dtype.itemsize))).ravel(); _, first, inv = np.unique(raw, return_index=True, return_inverse=True); u = r[first]; quad = inv.reshape(-1, 4)
     tri = quad[:, [0, 1, 2, 0, 2, 3]].reshape(-1, 3); tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])]
     c = (P.min(0) + P.max(0)) / 2; meshes.append({"group": part, "verts": len(u), "tris": len(tri), "min": lo.tolist(), "step": step.tolist(), "uvMin": ulo.tolist(), "uvStep": ustep.tolist(), "at": [round(float(v), 1) for v in c], "r": round(float(np.linalg.norm(np.ptp(P, axis=0)) / 2), 1)})
+    if part == "arm": extra.append(u["p"].tobytes() + u["n"].tobytes()); u = u["a"]
     return u.tobytes(), tri.astype("<u4").tobytes()
-blobs = [rec.tobytes()]
+blobs, extra = [rec.tobytes()], []
 for part, sets in V.items(): blobs += pack(part, sets)
 for name in sorted({v[1] for v in veils}):
     sets = []
@@ -156,12 +175,20 @@ lamps = [(g, name, a) for g, name, a in sh.lamps]; lampn = ["lampw", "lamp2", "r
 LG = sorted({part_of(g) for g, _, _ in lamps}); lrec, lsets = [], []
 for p in LG:
     rows = [np.column_stack([to_engine(a[:, :3] + np.array((0, 0, .5)) * a[:, 5:6]), a[:, 3], a[:, 5], a[:, 4], a[:, 6], np.full(len(a), lampn.index(nm))]) for g, nm, a in lamps if part_of(g) == p]; r = np.concatenate(rows).astype("<f4"); lsets.append({"group": p, "count": len(r)}); lrec.append(r)
-blobs.append(np.concatenate(lrec).tobytes())
+blobs += [np.concatenate(lrec).tobytes(), *extra]
 pos = lambda p: [round(float(v), 2) for v in (p[0], p[2], -p[1])]
 J, LP, LD = env["J"], env["LP"], env["LD"]
+bars = shapes.bars(env)
+for y, z in ((-3060, 150), (-2960, 262), (-2850, 118), (-2740, 340), (-2600, 190), (-2560, 270)):          # the cableways over the Cut, whose cars crawl
+    c = env["arc"]((env["CUT"] - env["CW"], y, z - 5), (env["CUT"] + env["CW"], y + 50, z + 21), 12); sh.lanes.append({"pitch": 30, "s": .55, "at": c.tolist(), "every": 5})
+RD = np.random.default_rng(4)
+for i in range(26): yy = RD.uniform(250, 1700); sh.cards.append(["drift", -1000 + (2560 - yy) * .36 + RD.uniform(-.62, .62) * (2560 - yy), yy, 480 + RD.uniform(8, 34), RD.uniform(260, 620), RD.uniform(26, 62)])
+for xx, yy, ww in ((900, 560, 900), (-1750, 420, 1300)): sh.cards.append(["squall", xx, yy, 900, ww, 900])
+stills = [dict(b, group="after") for b in sh2.bodies]
 world = {"atlas": [ATLAS, HEIGHT], "matter": NAMES, "boxes": len(B), "chunks": chunks, "meshes": meshes, "lamps": lsets, "lampNames": lampn,
-         "lanes": [{"pitch": l["pitch"], "s": l["s"], "at": [pos(q) for q in l["at"]]} for l in sh.lanes], "cars": [[*pos(q), *pos(q[3:6]), q[6]] for q in sh.cars], "boats": [[*pos((b[0], b[1], 0)), b[2], b[3]] for b in sh.boats],
-         "cards": [[c[0], *pos(c[1:4]), c[4], c[5]] for c in sh.cards], "bodies": [{**b, "o": pos(b["o"]), "right": pos(b["right"])} for b in sh.bodies], "lamp": {"at": pos(LP), "to": pos(LD), "joints": [pos(j) for j in J]},
+         "lanes": [{"pitch": l["pitch"], "s": l["s"], "at": [pos(q) for q in l["at"]], **({"every": l["every"]} if "every" in l else {})} for l in sh.lanes], "boats": [[*pos((b[0], b[1], 0)), b[2], b[3]] for b in sh.boats],
+         "cards": [[c[0], *pos(c[1:4]), c[4], c[5]] for c in sh.cards], "bodies": [{**b, "o": pos(b["o"]), "right": pos(b["right"])} for b in sh.bodies + stills], "bars": [{**b, "at": [pos(q) for q in b["at"]]} for b in bars],
+         "lamp": {"at": pos(LP), "to": pos(LD), "after": {"at": pos(env2["LP"]), "to": pos(env2["LD"])}}, "spouts": [round(float(env["Hx"](-420 + 120 * i)), 1) for i in range(8)],
          "near": [[*pos(p), e, r, *(c[0] if c else (1, .55, .2))] for p, e, r, *c in env["NL"]], "views": {k: [pos(v[0]), pos(v[1]), v[2]] for k, v in env["EYES"].items()}}
 if not AFTER:
     OUT.mkdir(parents=True, exist_ok=True); (WORK / "world.bin").write_bytes(b"".join(blobs)); (OUT / "world.json").write_text(json.dumps(world, separators=(",", ":")))
@@ -180,7 +207,7 @@ g.put(g.n("OutputMaterial").inputs["Surface"], g.n("AddShader", g.n("BsdfDiffuse
 im = bpy.data.images.new("light", ATLAS, HEIGHT, float_buffer=True, alpha=False); im.colorspace_settings.name = "Non-Color"; t = mat.node_tree.nodes.new("ShaderNodeTexImage"); t.image = im; mat.node_tree.nodes.active = t
 # The design's own lights and sky.
 import ast
-E = env2 if AFTER else env; bpy.ops.preferences.addon_enable(module="cycles"); E["scene"] = scene; E["VIEWS"] = ["great"]
+E = env2 if AFTER else env; bpy.ops.preferences.addon_enable(module="cycles"); E["scene"] = scene; E["VIEWS"] = ["after"] if AFTER else ["great", "ribs"]; E["NL"] = env["NL"]
 code = SRC.read_text(encoding="utf8"); tail = code[code.index(shapes.SCENE):]
 for node in ast.parse(tail).body:
     s = ast.get_source_segment(tail, node)

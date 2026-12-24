@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Quaternion, Vector3, WebGLRenderer } from 'three';
 import { airFor, QUALITY } from '../../src/render/hours';
 import { type PassName, Pipeline } from '../../src/render/pipeline';
-import { pose } from '../../src/voyager/pose';
+import { pose, type VoyagerPose } from '../../src/voyager/pose';
 import { ARCHIVE_AIR } from '../../src/worlds/archive/hours';
 import { ArchiveStage } from '../../src/worlds/archive/stage';
 
@@ -47,6 +47,7 @@ let across = 60;
 const free = { pos: new Vector3(), yaw: 0, pitch: 0 };
 function look() {
   camera.position.copy(free.pos);
+  camera.position.y += stage.lift;
   camera.rotation.set(free.pitch, free.yaw, 0, 'YXZ');
   camera.fov = (2 * Math.atan(Math.tan((across * Math.PI) / 360) / camera.aspect) * 180) / Math.PI;
   camera.updateProjectionMatrix();
@@ -96,13 +97,32 @@ function walk(dt: number) {
 let time = Number(params.get('t') ?? 20);
 let auto = !params.has('script');
 const water = pose({ water: 1 });
-const craft = { x: 0, y: -50, z: 0 };
+const flight = pose({ flight: 1 });
+/** Where the design put the Voyager in each of its views, and how it goes there. */
+interface Craft {
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  pitch: number;
+  bank: number;
+  pose: VoyagerPose;
+}
+const HIDDEN: Craft = { x: 0, y: -50, z: 0, heading: 0, pitch: 0, bank: 0, pose: water };
+const CRAFT: Record<string, Craft> = {
+  canal: { ...HIDDEN, x: 32, y: 0.62, z: 3221, heading: 0.13 },
+  far: { ...HIDDEN, x: -969.8, y: 756.5, z: -2522.2, heading: -2.784, pitch: -0.056, bank: -0.42, pose: flight },
+  ribs: { ...HIDDEN, x: -94, y: 421.9, z: 428.7, heading: 0, pitch: 0.993, pose: flight },
+  cost: { ...HIDDEN, x: 1048, y: 0.62, z: 437.5, heading: -Math.PI / 2 },
+};
+let craft = HIDDEN;
 
 function frame(dt: number) {
   time += dt;
   if (auto) walk(dt);
-  stage.update({ time, after, voyager: { ...craft, heading: 0, pitch: 0, bank: 0, pose: water } }, camera.position);
-  pipeline.render(camera, time, dt, { x: craft.x, z: craft.z, heading: 0, onWater: false, halfLength: 2.5 });
+  stage.update({ time, after, voyager: craft }, camera.position);
+  look();
+  pipeline.render(camera, time, dt, { x: craft.x, z: craft.z, heading: craft.heading, onWater: craft.y > 0 && craft.y < 2, halfLength: 2.5 });
 }
 
 let last = performance.now();
@@ -121,7 +141,10 @@ const api = {
     return pipeline.ready;
   },
   views: Object.keys(VIEWS),
-  view: (name: string) => frameView(VIEWS[name]!),
+  view(name: string) {
+    craft = CRAFT[name] ?? HIDDEN;
+    frameView(VIEWS[name]!);
+  },
   /** Puts the eye at a place, looking at another. */
   eye: (eye: Point, to: Point, fov = 70) => frameView({ eye, look: to, fov }),
   after(x: number) {

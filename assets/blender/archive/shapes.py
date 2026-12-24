@@ -116,3 +116,16 @@ def listen(env, sh):
 
     return {"quads": quads, "boxes": boxes, "grid": grid, "skiff": skiff, "lane": lane, "boat": boat, "body": body, "sea": lambda _: lambda: None, "wake": lambda _: lambda p, d: None,
             "beam_mesh": lambda _: lambda *a: None, "poses": lambda _: lambda: None, "cards": lambda _: lambda name, c, w, h: sh.cards.append([name, *map(float, c), float(w), float(h)]), "card": lambda _: lambda *a: None}
+
+
+def bars(env):
+    """The bars the people live on: where they swing along, where they hang still, and the slanted one where they pass cans."""
+    V, UP = env["V3"], env["UP"]; out = []
+    x = env["CUT"] + env["CW"] - 6.5 - 3.05; out.append({"group": "canal", "kind": "swing", "at": [(x, -3252, 7.9), (x, -3130, 7.9)]})
+    y = env["PY"] + 3.05; out.append({"group": "pumps", "kind": "swing", "at": [(990, y, 7.9), (1086, y, 7.9)]})
+    env["stand"]("great"); L, RT = env["L_"], env["RT"]; top = [L(-4.6 - 8 * a ** 2, -2 + 34 * a, 1.7) for a in np.linspace(-.25, 1, 26)]
+    out += [{"group": "great", "kind": "swing", "at": [tuple(p + RT * o) for p in top]} for o in (0, 1.5)]
+    env["stand"]("ribs"); L = env["L_"]; out.append({"group": "ribs", "kind": "swing", "at": [tuple(L(-9, 6, 3.1)), tuple(L(14, 11, 4.6))]})
+    cx, cz = env["CX_"], env["CZ_"]; y = float(env["wy"](cx)) - (env["NT"] - 5) * env["STEP"] - 3.1; out.append({"group": "quiet", "kind": "still", "at": [(cx - 34, y, cz + 6.1), (cx + 178, y, cz + 6.1)]})
+    out.append({"group": "cost", "kind": "chain", "at": [(1040, -424.5, 5.4), (1040, -401.5, 13.0)]})
+    return out

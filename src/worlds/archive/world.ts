@@ -17,7 +17,7 @@ export const BASE = `${import.meta.env.BASE_URL}archive/`;
 type Triple = [number, number, number];
 
 /** A drawing of many boxes, or a mesh, that stands together and can be left out together. */
-interface Part {
+export interface Part {
   group: string;
   at: Triple;
   r: number;
@@ -35,6 +35,13 @@ export interface Hanging {
   load: number | null;
 }
 
+/** A bar the people live on: they swing along it, hang still from it, or pass cans up it. */
+export interface Bar {
+  group: string;
+  kind: 'swing' | 'still' | 'chain';
+  at: Triple[];
+}
+
 /** What assets/blender/archive/export.py writes beside world.bin. Engine axes, metres. */
 export interface WorldInfo {
   atlas: [number, number];
@@ -44,15 +51,18 @@ export interface WorldInfo {
   meshes: (Part & { verts: number; tris: number; min: Triple; step: Triple; uvMin: [number, number]; uvStep: [number, number] })[];
   lamps: { group: string; count: number }[];
   lampNames: string[];
-  lanes: { pitch: number; s: number; at: Triple[] }[];
-  /** Place, heading, size. */
-  cars: number[][];
+  /** Lines of craft: the places they started from. On a cableway only every so many of the places holds a car. */
+  lanes: { pitch: number; s: number; at: Triple[]; every?: number }[];
   /** Place, turn, length. */
   boats: number[][];
   /** Name, place, width, height. */
   cards: [string, number, number, number, number, number][];
   bodies: Hanging[];
-  lamp: { at: Triple; to: Triple; joints: Triple[] };
+  bars: Bar[];
+  /** The one lamp, now and when the ending has turned it. */
+  lamp: { at: Triple; to: Triple; after: { at: Triple; to: Triple } };
+  /** Height of the back under each of the eight spouts. */
+  spouts: number[];
   /** Small lamps near an eye: place, watts, radius, colour. */
   near: number[][];
   views: Record<string, [Triple, Triple, number]>;
@@ -189,6 +199,14 @@ export async function loadWorld(): Promise<World & { light: { before: Texture; a
     o += count * 32;
     return { group, rows };
   });
+  // Last, where the ending leaves each corner of the lamp's arm.
+  const arm = meshes.find((m) => m.group === 'arm');
+  if (arm) {
+    arm.geometry.setAttribute('aThen', new BufferAttribute(new Float32Array(bin.slice(o, o + arm.verts * 12)), 3));
+    o += arm.verts * 12;
+    arm.geometry.setAttribute('aThenNormal', new BufferAttribute(new Int8Array(bin.slice(o, o + arm.verts * 4)), 4, true));
+    o += arm.verts * 4;
+  }
   if (o !== bin.byteLength) throw new Error(`world.bin does not match world.json: read ${o} of ${bin.byteLength} bytes`);
   return { info, boxes, meshes, lamps, light: { before, after } };
 }

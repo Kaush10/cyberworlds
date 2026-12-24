@@ -125,7 +125,7 @@ export function cloud3D(): Data3DTexture {
     }
   }
   const rms = Math.sqrt(data.reduce((s, v) => s + v * v, 0) / data.length);
-  const t = new Data3DTexture(Uint8Array.from(data, (v) => Math.max(0, Math.min(255, 127.5 + (v / rms) * 0.115 * 255))), N, N, N);
+  const t = new Data3DTexture(Uint8Array.from(data, (v) => Math.max(0, Math.min(255, 127.5 + (v / rms) * 0.085 * 255))), N, N, N);
   t.format = RGFormat;
   t.wrapS = t.wrapT = t.wrapR = RepeatWrapping;
   t.magFilter = LinearFilter;
@@ -167,12 +167,20 @@ attribute vec3 iAt;         // middle of the base
 attribute vec4 iSize;       // across, along, up, and the turn
 attribute vec2 iTile;
 attribute vec4 iKind;       // pattern offsets, matter, texels a face
+#ifdef LIFT
+uniform float uTime;
+#endif
 #else
 attribute vec4 aPos;        // three of place, then the matter
 attribute vec4 aNormal;
 attribute vec2 aUv;
 attribute vec2 aLight;
 uniform vec3 uMin; uniform vec3 uStep; uniform vec2 uUvMin; uniform vec2 uUvStep;
+#ifdef SWINGS
+attribute vec3 aThen;       // where the ending leaves it
+attribute vec4 aThenNormal;
+uniform float uSwing;
+#endif
 #endif
 void main() {
 #ifdef BOXES
@@ -200,13 +208,24 @@ void main() {
   float co = cos(yaw), si = sin(yaw);
   l.xy = vec2(l.x * co - l.y * si, l.x * si + l.y * co);
   n.xy = vec2(n.x * co - n.y * si, n.x * si + n.y * co);
-  vec4 w = modelMatrix * vec4(iAt + vec3(l.x, l.z, -l.y), 1.0);
+  vec3 at = iAt;
+#ifdef LIFT
+  // The cages of one tower ride together, up one tower and down the next, and go round out of sight.
+  float way = fract(sin(dot(floor(iAt.xz), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  at.y = mod(iAt.y + sign(way) * (3.0 + 4.0 * abs(way)) * uTime + 24.0, 556.0) - 24.0;
+#endif
+  vec4 w = modelMatrix * vec4(at + vec3(l.x, l.z, -l.y), 1.0);
   vN = vec3(n.x, n.z, -n.y);
   vMat = int(iKind.z);
   vLight = (iTile + vec2(float(face) * iKind.w, 0.0) + 0.5 + q * (iKind.w - 1.0)) / uAtlas;
 #else
-  vec4 w = modelMatrix * vec4(uMin + aPos.xyz * uStep, 1.0);
+  vec3 at = uMin + aPos.xyz * uStep;
   vN = aNormal.xyz;
+#ifdef SWINGS
+  at = mix(at, aThen, uSwing);
+  vN = mix(vN, aThenNormal.xyz, uSwing);
+#endif
+  vec4 w = modelMatrix * vec4(at, 1.0);
   vMat = int(aPos.w);
   vUv = uUvMin + aUv * uUvStep;
   vLight = aLight * 0.125 / uAtlas;
@@ -272,7 +291,7 @@ vec3 rooms(vec2 u, vec2 px, vec2 lv, vec4 g, vec2 cell, vec3 where) {
   float spark = max(1.0 - dot(d, d) * 0.55, 0.0);
   // What the joined rooms give, spread over the spark.
   float give = count * p / on * (3.1 * 0.21 * 0.31 * cell.x * cell.y) / (rad.x * rad.y * 2.85);
-  return lampColor(r.z) * spark * give * (0.55 + 1.1 * r.y) * 0.85 * g.y;
+  return lampColor(r.z) * spark * give * (0.55 + 1.1 * r.y) * 1.2 * g.y;
 }
 vec3 homes(vec2 u, vec2 px, vec4 g, vec2 cell, vec3 where) {
   if (g.w > 0.5) g.x *= mix(rng(n3(where * 0.0032 * 1.0), 0.42, 0.52, 0.06, 1.0), 1.0, clamp(uLive - 1.0, 0.0, 1.0));
@@ -327,9 +346,23 @@ vec3 writing(vec2 u, vec2 px, vec3 col, float k) {
 }
 `;
 
+/** The way through the air, with the haze over what stands at the far end made thicker or thinner. */
+const BANKS = /* glsl */ `
+vec3 airBanks(vec3 col, vec3 p, float bank) {
+  if (uReflect > 0.5) return airPath(col, p);
+  vec3 d = p - cameraPosition;
+  float t = length(d);
+  vec3 low = uB0 * odLayer(cameraPosition.y, d.y / t, t, uH0);
+  vec3 veil = uB1 * t;
+  vec3 T = exp(-low * bank - veil);
+  return col * T + (low * uGlow0 + veil * uGlow1) / max(low + veil, vec3(1e-9)) * (1.0 - T);
+}
+`;
+
 const SURFACE_FRAG = /* glsl */ `
 ${AIR}
 ${PATH}
+${BANKS}
 ${TOOLS}
 ${LIGHTS}
 uniform sampler2D uLightA;
@@ -337,6 +370,7 @@ uniform sampler2D uLightB;
 uniform float uAfter;
 uniform vec4 uMatter[MATTERS * 5];
 uniform float uBake;
+uniform float uLift;       // metres the picture stands above its own zero, because the flood under it has sunk
 varying vec2 vLight;
 flat varying int vMat;
 
@@ -358,7 +392,7 @@ void main() {
   vec4 A = uMatter[vMat * 5], B = uMatter[vMat * 5 + 1], C = uMatter[vMat * 5 + 2], D = uMatter[vMat * 5 + 3], E = uMatter[vMat * 5 + 4];
   int mode = int(C.w);
   vec2 px = max(vec2(length(vec2(dFdx(vUv.x), dFdy(vUv.x))), length(vec2(dFdx(vUv.y), dFdy(vUv.y)))), 1e-4);
-  vec3 q = vec3(p.x, -p.z, p.y);
+  vec3 q = vec3(p.x, -p.z, p.y - uLift);
   bool side = abs(n.y) < 0.5;
   vec3 glow = vec3(0.0);
   if (mode == 1 && side) glow = homes(vUv, px, D, E.xy, q);
@@ -393,16 +427,17 @@ void main() {
   vec3 alb = mix(A.rgb, mix(B.rgb, B.rgb * vec3(0.45, 0.4, 0.4), fine), rf);
   if (size < 2.9) alb = mix(alb, vec3(0.05, 0.085, 0.075), rng(n3(st * 0.5 + 1.7), 0.6, 0.75) * 0.5);
   alb = mix(alb, A.rgb, h.y * 0.35);
-  alb = mix(alb, vec3(0.006, 0.005, 0.005), seam);
   float rough = rng(n3(q * 0.05 / size), 0.35, 0.65, 0.22, 0.5) + rf * 0.22;
   float top = rng(n.y, 0.55, 0.85);
   float pool = rng(m3(q * 0.03 / size), 0.42, 0.6, 0.12, 0.4);
-  alb = mix(alb, mode == 1 ? vec3(0.03, 0.026, 0.025) : vec3(0.075, 0.078, 0.08), top * 0.6);
-  rough = mix(rough, pool, top);
+  alb = mix(alb, mode == 1 ? vec3(0.03, 0.026, 0.025) : vec3(0.06, 0.062, 0.064), top * 0.6);
+  rough = mix(rough, pool, top) + seam * 0.4;
+  alb = mix(alb, vec3(0.006, 0.005, 0.005), seam * (1.0 - 0.45 * top));
   float metal = C.z * (1.0 - rf);
-  // The tide's crust on what stands in the canals.
-  float crust = (1.0 - smoothstep(1.5, 8.5, q.z)) * smoothstep(0.44, 0.6, n3(vec3(q.xy * 0.5, q.z * 0.9))) * float(side) * (1.0 - smoothstep(0.5, 3.0, max(px.x, px.y)));
-  alb = mix(alb, vec3(0.17, 0.16, 0.15), crust * 0.6);
+  // Salt in thin lines where three floods stood.
+  vec3 tide = clamp((0.35 - abs(vec3(q.z) - vec3(3.4, 5.5, 8.0))) / 0.12, 0.0, 1.0);
+  float crust = max(tide.x, max(tide.y, tide.z)) * rng(n3(q * 0.9), 0.45, 0.62) * float(side) * (1.0 - smoothstep(0.1, 0.6, px.y));
+  alb = mix(alb, vec3(0.17, 0.16, 0.15), crust * 0.35);
 
   vec3 light = baked(vLight);
   vec3 F0 = mix(vec3(0.04), alb, metal);
@@ -414,19 +449,26 @@ void main() {
   float nv = max(dot(w, v), 0.0);
   vec3 F = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - nv, 5.0);
   // What the shine shows: the sky where the bake says the place is open to it, else the lit city.
-  float open = clamp(dot(light, vec3(0.1, 0.3, 0.9)) * 3.2, 0.0, 1.0);
+  float open = clamp(dot(light, vec3(0.1, 0.3, 0.9)) * 3.2, 0.0, 1.0) * mix(0.6, 1.0, top);
+  // What lies flat lies under the sky here, however dark the place.
+  open = mix(open, max(open, 0.7), top);
   vec3 above = skyThrough(panoAt(vec3(r.x, abs(r.y), r.z), 3.0 + rough * 4.0), p, vec3(r.x, abs(r.y), r.z));
-  vec3 env = mix(uGlow0 * 0.7 + light * 0.04, above, rng(r.y, -0.15, 0.25) * open);
+  vec3 env = mix(uGlow0 * 0.7 + light * 0.12, above, rng(r.y, -0.15, 0.25) * open);
   col += F * env;
   col += light * F0 * mix(0.5, 0.12, float(size > 2.9 && metal > 0.9));
-  col += glow * (uReflect > 0.5 ? 1.0 : 1.0);
-  gl_FragColor = vec4(airPath(col, p), 1.0);
+  // Lamps, signs and the insides of doors are light and nothing else.
+  col = mode == 3 || mode > 4 ? glow : col + glow;
+  // Slow banks in the low air, so the fog has shape.
+  float bank = rng(n3(q * 0.0016 * vec3(1.0, 1.0, 1.6) + vec3(uTime * 0.0012, 0.0, 0.0)), 0.36, 0.64, 0.5, 1.55);
+  gl_FragColor = vec4(airBanks(col, p, bank), 1.0);
 }
 `;
 
 export interface Surfaces {
   boxes: ShaderMaterial;
-  mesh(place: { min: RGB; step: RGB; uvMin: readonly [number, number]; uvStep: readonly [number, number] }): ShaderMaterial;
+  /** Boxes that ride in the lift towers. */
+  lifts: ShaderMaterial;
+  mesh(place: { min: RGB; step: RGB; uvMin: readonly [number, number]; uvStep: readonly [number, number] }, swings: boolean): ShaderMaterial;
 }
 
 /** One material for every still thing, told apart by the matter each vertex or box names. */
@@ -436,6 +478,7 @@ export function surfaces(shared: Shared, own: Shared, names: readonly string[], 
     new ShaderMaterial({ defines: { MATTERS: names.length, ...defines }, uniforms: { ...uniforms, ...extra }, vertexShader: SURFACE_VERT, fragmentShader: SURFACE_FRAG, side });
   return {
     boxes: make({ BOXES: 1 }, {}, FrontSide),
-    mesh: (m) => make({ TWO_SIDED: 1 }, { uMin: { value: m.min }, uStep: { value: m.step }, uUvMin: { value: m.uvMin }, uUvStep: { value: m.uvStep } }, DoubleSide),
+    lifts: make({ BOXES: 1, LIFT: 1 }, {}, FrontSide),
+    mesh: (m, swings) => make({ TWO_SIDED: 1, ...(swings ? { SWINGS: 1 } : {}) }, { uMin: { value: m.min }, uStep: { value: m.step }, uUvMin: { value: m.uvMin }, uUvStep: { value: m.uvStep } }, DoubleSide),
   };
 }
