@@ -1,5 +1,5 @@
-import { about, apply, compose, POSE0, qConj, qEuler, qMul, qRot, sub, v3, type Pose, type Quat, type Vec3 } from './space';
-import type { FreeBody, Part, PartId, Solid, WorldPlan } from './types';
+import { about, add, apply, compose, dot, POSE0, qConj, qEuler, qMul, qRot, scale, sub, turn, unapply, v3, type Pose, type Quat, type Vec3 } from './space';
+import type { FreeBody, Part, PartId, Shape, Solid, WorldPlan } from './types';
 
 /**
  * Where everything stands this instant, and what is solid there. Built once per plan; poses are refreshed
@@ -21,6 +21,15 @@ interface Box {
   cells?: { x0: number; x1: number; z0: number; z1: number };
   /** The last question that looked at it. */
   stamp: number;
+}
+
+/** A shape where it stands now. */
+interface Body {
+  part: PartId;
+  shape: Shape;
+  /** Undefined while its part is gone. */
+  pose: Pose | undefined;
+  wat: Vec3;
 }
 
 export interface Hit {
@@ -46,6 +55,8 @@ export class Frame {
   private grid = new Map<number, Box[]>();
   /** Boxes too long to file: every question asks them. */
   private tall: Box[] = [];
+  /** Shapes are few and smooth: every question asks all of them, by the ball that holds each. */
+  private bodies: Body[] = [];
   /** The pose each part was last filed at; undefined for a part that is gone. */
   private seen = new Map<PartId, Pose | undefined>();
   private stamp = 0;
@@ -56,7 +67,8 @@ export class Frame {
     const depth = (p: Part): number => (p.parent ? 1 + depth(this.byId.get(p.parent)!) : 0);
     this.order = [...plan.parts].sort((a, b) => depth(a) - depth(b));
     this.parents = this.order.map((p) => (p.parent ? this.order.findIndex((q) => q.id === p.parent) : -1));
-    for (const part of plan.parts)
+    for (const part of plan.parts) {
+      for (const shape of part.shapes ?? []) this.bodies.push({ part: part.id, shape, pose: POSE0, wat: shape.at });
       for (const solid of part.solids) {
         const half = v3(solid.size.x / 2, solid.size.y / 2, solid.size.z / 2);
         const box: Box = { part: part.id, solid, q: solid.rot ? qEuler(solid.rot) : { x: 0, y: 0, z: 0, w: 1 }, at: solid.at, half, wq: { x: 0, y: 0, z: 0, w: 1 }, wat: solid.at, radius: Math.hypot(half.x, half.y, half.z), stamp: 0 };
@@ -65,6 +77,7 @@ export class Frame {
         else this.byPart.set(part.id, [box]);
         if (box.radius > TALL) this.tall.push(box);
       }
+    }
   }
 
   /** What each part's pose was last worked out from, in `order`, and the map it was last written to. */
@@ -114,6 +127,7 @@ export class Frame {
       if (known && now && about && boxes && (i + this.calls) % LATE !== 0 && boxes.every((b) => b.radius >= 0 && Math.hypot(b.wat.x - about.x, b.wat.y - about.y, b.wat.z - about.z) > b.radius + FAR)) continue;
       this.seen.set(id, now);
       for (const box of boxes ?? []) this.file(box, now);
+      for (const b of this.bodies) if (b.part === id) (b.pose = now), now && (b.wat = apply(now, b.shape.at));
     }
   }
 
@@ -171,6 +185,17 @@ export class Frame {
     for (const box of this.tall) visit(box);
   }
 
+  /** Asks one shape how far off a world point is; more than `reach` is not worked out. */
+  private off(b: Body, at: Vec3, reach: number, normal: Vec3): number {
+    if (!b.pose) return Infinity;
+    const limit = b.shape.radius + reach;
+    if ((at.x - b.wat.x) ** 2 + (at.y - b.wat.y) ** 2 + (at.z - b.wat.z) ** 2 > limit * limit) return Infinity;
+    if (b.pose === POSE0) return b.shape.near(at, normal);
+    const d = b.shape.near(unapply(b.pose, at), normal);
+    Object.assign(normal, turn(b.pose, normal));
+    return d;
+  }
+
   /** Every box a sphere overlaps, with the push that frees it, deepest first. */
   push(at: Vec3, r: number, skip?: PartId): Hit[] {
     const hits: Hit[] = [];
@@ -201,6 +226,10 @@ export class Frame {
       }
       hits.push({ t: depth, normal: qRot(box.wq, n), part: box.part, point: at });
     });
+    for (const b of this.bodies) {
+      const normal = v3(), d = b.part === skip ? Infinity : this.off(b, at, r, normal);
+      if (d < r) hits.push({ t: r - d, normal, part: b.part, point: at });
+    }
     return hits.sort((a, b) => b.t - a.t);
   }
 
@@ -232,6 +261,10 @@ export class Frame {
       }
       if (d < best.t) best = { t: d, normal: qRot(box.wq, n), part: box.part, point: at };
     });
+    for (const b of this.bodies) {
+      const normal = v3(), d = this.off(b, at, Math.min(best.t, reach), normal);
+      if (d < best.t) best = { t: d, normal, part: b.part, point: at };
+    }
     return best;
   }
 
@@ -282,7 +315,22 @@ export class Frame {
       const n = qRot(box.wq, v3(axis === 0 ? sign : 0, axis === 1 ? sign : 0, axis === 2 ? sign : 0));
       best = { t, normal: n, part: box.part, point: v3(a.x + d.x * tin, a.y + d.y * tin, a.z + d.z * tin) };
     });
+    for (const b of this.bodies) if (!skip?.(b.part)) best = this.march(b, a, scale(d, 1 / length), best?.t ?? length) ?? best;
     return best;
+  }
+
+  /** Feels its way along a ray to a shape's skin. One that only grazes it for long meets nothing. */
+  private march(b: Body, a: Vec3, dir: Vec3, length: number): Hit | undefined {
+    if (!b.pose) return undefined;
+    const to = sub(b.wat, a), mid = dot(to, dir), aside = dot(to, to) - mid * mid, r = b.shape.radius;
+    if (aside > r * r) return undefined;
+    const half = Math.sqrt(r * r - aside), end = Math.min(length, mid + half), normal = v3();
+    for (let t = Math.max(0, mid - half), k = 0; t < end && k < 64; k++) {
+      const at = add(a, scale(dir, t)), d = this.off(b, at, Infinity, normal);
+      if (d < 0.03) return k === 0 ? undefined : { t, normal, part: b.part, point: at };
+      t += Math.max(d * 0.7, 0.02);
+    }
+    return undefined;
   }
 
   /** Highest surface under a point within `down` metres, looking from `up` metres above it. */

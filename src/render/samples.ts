@@ -119,6 +119,14 @@ ${kind === 'added' ? `  else gl_FragColor = vec4(c.rgb * c.a, min(dot(c.rgb, vec
     }
   }
 
+  /** Draws a mirror without what is too small to be made out in it. */
+  mirrored(draw: () => void) {
+    const small = [...this.materials].filter((m) => m.visible && m.userData.small);
+    for (const m of small) m.visible = false;
+    draw();
+    for (const m of small) m.visible = true;
+  }
+
   /** Added light is laid on as a screen, which keeps the sum below one, and covers nothing. */
   begin() {
     this.toned.value = 1;

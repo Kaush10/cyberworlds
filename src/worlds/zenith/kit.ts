@@ -4,6 +4,7 @@ import { AIR } from '../../render/optics';
 import { HAZE } from './air';
 import { STRENGTH } from './hours';
 import { PLACE, SEEN, sizeOf, TOOLS } from './matter';
+import { SHEER } from './wires';
 import { unpacked } from './world';
 
 const BASE = `${import.meta.env.BASE_URL}zenith/`;
@@ -11,7 +12,17 @@ const BASE = `${import.meta.env.BASE_URL}zenith/`;
 type Slice = [from: number, count: number];
 type Triple = [number, number, number];
 /** What assets/blender/zenith/kit.py writes. Metres, y up. */
-type KitInfo = Record<string, { box: [Triple, Triple]; matter: Record<string, [at: Slice, normal: Slice, shade: Slice, triangles: Slice, wide: boolean, base: Triple]> }>;
+type Parts = Record<string, { box: [Triple, Triple]; matter: Record<string, [at: Slice, normal: Slice, shade: Slice, triangles: Slice, wide: boolean, base: Triple]> }>;
+/** Four bunches of harps: the parts each is strung from, their places, turns about the upright, and sizes. */
+export interface Bunches {
+  wide: number;
+  tall: number;
+  made: [part: string, x: number, y: number, z: number, turn: number, size: number][][];
+}
+interface KitInfo {
+  parts: Parts;
+  bunches: Bunches;
+}
 
 /** How a matter takes light. through is what passes from behind, sway how far the wind carries it. */
 interface Look {
@@ -22,10 +33,15 @@ interface Look {
   /** Bone's own surface lies on it. */
   tile?: boolean;
   glow?: boolean;
+  /** Water that falls: streaks sliding down it. */
+  falls?: boolean;
+  /** Hair: each strand its own shade, dark where they stand close. */
+  strands?: boolean;
+  tint?: Triple;
 }
 const LOOKS: Record<string, Look> = {
   bone: { shine: 0.12, through: 0.1, tile: true },
-  deck: { shine: 0.5, tile: true },
+  deck: { shine: 1.1, tile: true, tint: [0.86, 0.87, 0.92] },
   hull: { shine: 0.4, tile: true },
   iron: { shine: 0.35, metal: true },
   worn: { shine: 0.7, metal: true },
@@ -34,12 +50,15 @@ const LOOKS: Record<string, Look> = {
   vein: { shine: 0.1 },
   tar: { shine: 0.8 },
   tine: { shine: 0.2, through: 0.45, sway: 0.12 },
-  fin: { shine: 0.25, through: 0.45, sway: 1 },
+  fin: { shine: 0.5, through: 0.55, sway: 1, tint: [0.86, 0.77, 0.66], strands: true },
   body: { shine: 0.35 },
-  stem: { shine: 0.3, through: 0.2 },
-  thread: { shine: 0.5, through: 0.4, sway: 0.4 },
+  stem: { shine: 0.3, through: 0.2, tint: [0.8, 0.72, 0.62] },
+  thread: { shine: 0.5, through: 0.9, sway: 0.4, tint: [0.72, 0.60, 0.50] },
   seed: { shine: 0.5, through: 0.6 },
   glow: { shine: 0, glow: true },
+  felt: { shine: 0.03, tint: [0.62, 0.5, 0.36] },
+  skin: { shine: 0.35, through: 0.7 },
+  water: { shine: 0.6, falls: true },
 };
 
 const VERT = /* glsl */ `
@@ -84,6 +103,7 @@ ${TOOLS}
 ${SEEN}
 uniform sampler2D uBone;
 uniform vec3 uBase;
+uniform vec3 uTint;
 uniform float uShine;
 uniform float uThrough;
 varying vec3 vOwn;
@@ -96,12 +116,15 @@ void main() {
 #else
   vec3 n = normalize(vN), d = eyeWay();
   if (!gl_FrontFacing) n = -n;
-  vec3 c = uBase * vShade.rgb;
+  vec3 c = uBase * vShade.rgb * uTint;
   float rough = 1.0;
 #ifdef TILE
   // The tile lies on it from three sides, four metres wide, and is gone by the time it would repeat to the eye.
   float px = length(fwidth(vOwn)), near = 1.0 - smoothstep(0.03, 0.22, px);
   c *= vec3(0.82, 0.80, 0.78);
+#ifndef TRODDEN
+  c *= mix(vec3(1.0), vec3(0.66, 0.60, 0.53), ramp(softAt(vOwn * vec3(0.055, 0.02, 0.055), max(log2(px * 1.8), 0.0)), 0.40, 0.62));
+#endif
   if (near > 0.0) {
     vec3 w = pow(abs(n), vec3(4.0)); w /= w.x + w.y + w.z;
     vec3 q = vOwn * 0.25;
@@ -112,6 +135,10 @@ void main() {
     n = normalize(n + t * 1.6 * near);
     rough = l;
   }
+#endif
+#ifdef STRANDS
+  float grain = softAt(vOwn * vec3(13.0, 0.3, 13.0), max(log2(length(fwidth(vOwn)) * 416.0), 0.0));
+  c *= pow(vShade.g, 2.6) * mix(vec3(0.80, 0.77, 0.73), vec3(1.10, 1.09, 1.06), ramp(grain, 0.34, 0.66));
 #endif
   vec3 sky = mix(uGround, uAmb, n.y * 0.5 + 0.5) * 0.60;
   float s = dot(n, uSunDir);
@@ -126,10 +153,21 @@ void main() {
 #else
   col += panoAt(vec3(r.x, abs(r.y), r.z), 4.0 + rough) * (0.035 + 0.6 * f) * uShine * smoothstep(-0.3, 0.3, r.y);
 #endif
+#ifdef FALLS
+  // Threads of it part and join as they go down, quicker than the eye can hold.
+  float streak = softAt(vec3(vOwn.xz * 3.2, vOwn.y * 0.10 + uTime * 1.9), 0.0) * 0.6 + softAt(vec3(vOwn.zx * 8.0, vOwn.y * 0.22 + uTime * 3.6), 0.0) * 0.4;
+  float a = vShade.a * smoothstep(0.36, 0.66, streak) * 0.62;
+  gl_FragColor = vec4(throughAir((sky * 0.9 + uSunCol * 0.05 * (0.4 + pow(max(dot(d, uSunDir), 0.0), 3.0))) * (0.7 + 0.6 * streak)) * a, a);
+#else
   gl_FragColor = vec4(throughAir(col), 1.0);
+#endif
 #endif
 }
 `;
+
+/** For the renderer: not worth laying its depth down first, and what no mirror needs to show. */
+export const ONCE = { depth: null };
+export const SMALL = { depth: null, small: true };
 
 /** One thing of the kit, drawn many times: a mesh for each matter in it, all with the same places. */
 export class Copies {
@@ -139,6 +177,7 @@ export class Copies {
   private n = 0;
 
   constructor(kit: Kit, name: string, private readonly room: number) {
+    this.group.name = name;
     this.own = new InstancedBufferAttribute(new Float32Array(room * 2), 2);
     this.own.setUsage(DynamicDrawUsage);
     for (const [shape, look] of kit.part(name)) {
@@ -189,20 +228,27 @@ export class Kit {
     private readonly shared: Shared,
     private readonly info: KitInfo,
     private readonly bin: ArrayBuffer,
-    private readonly bone: Texture,
+    readonly bone: Texture,
+    readonly harps: Texture,
   ) {}
+
+  get bunches(): Bunches {
+    return this.info.bunches;
+  }
 
   /** Fetches it all; the lights it stands in are given after. */
   static async load(): Promise<(shared: Shared) => Kit> {
-    const [info, bin, bone] = await Promise.all([fetch(`${BASE}kit.json`).then((r) => r.json() as Promise<KitInfo>), unpacked(`${BASE}kit.bin.gz`), new TextureLoader().loadAsync(`${BASE}bone.webp`)]);
+    const [info, bin, bone, harps] = await Promise.all([fetch(`${BASE}kit.json`).then((r) => r.json() as Promise<KitInfo>), unpacked(`${BASE}kit.bin.gz`), new TextureLoader().loadAsync(`${BASE}bone.webp`), new TextureLoader().loadAsync(`${BASE}harps.webp`)]);
+    harps.colorSpace = NoColorSpace;
+    harps.anisotropy = 4;
     bone.wrapS = bone.wrapT = RepeatWrapping;
     bone.colorSpace = NoColorSpace;
     bone.anisotropy = 8;
-    return (shared) => new Kit(shared, info, bin, bone);
+    return (shared) => new Kit(shared, info, bin, bone, harps);
   }
 
   part(name: string): [BufferGeometry, ShaderMaterial][] {
-    const p = this.info[name];
+    const p = this.info.parts[name];
     if (!p) throw new Error(`the kit has no ${name}`);
     const lo = new Vector3(...p.box[0]), box = { lo, size: new Vector3(...p.box[1]).sub(lo) };
     return Object.entries(p.matter).map(([matter, [at, normal, shade, triangles, wide, base]]) => {
@@ -216,10 +262,13 @@ export class Kit {
       if (!m) {
         const defines: Record<string, number> = {};
         if (look.tile) defines.TILE = 1;
+        if (matter === 'deck') defines.TRODDEN = 1;
         if (look.metal) defines.METAL = 1;
         if (look.glow) defines.GLOW = 1;
+        if (look.falls) defines.FALLS = 1;
+        if (look.strands) defines.STRANDS = 1;
         if (name === 'mouth_open') defines.FINGERS = 1;
-        m = new ShaderMaterial({ defines, uniforms: { ...this.shared, ...sizeOf(box), uBone: { value: this.bone }, uBase: { value: base }, uShine: { value: look.shine }, uThrough: { value: look.through ?? 0 }, uSway: { value: look.sway ?? 0 }, uGust: this.gust }, vertexShader: VERT, fragmentShader: FRAG, side: 2 });
+        m = new ShaderMaterial({ defines, uniforms: { ...this.shared, ...sizeOf(box), uBone: { value: this.bone }, uBase: { value: base }, uTint: { value: look.tint ?? (name.startsWith('mouth') && matter === 'bone' ? [0.62, 0.62, 0.67] : [1, 1, 1]) }, uShine: { value: look.shine }, uThrough: { value: look.through ?? 0 }, uSway: { value: look.sway ?? 0 }, uGust: this.gust }, vertexShader: VERT, fragmentShader: FRAG, side: 2, userData: name.startsWith('mouth') ? ONCE : SMALL, ...(look.falls ? SHEER : {}) });
         this.looks.set(key, m);
       }
       return [g, m];

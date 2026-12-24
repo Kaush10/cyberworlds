@@ -1,7 +1,8 @@
-import { Euler, Group, type InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
+import { Euler, Group, Matrix4, Quaternion, Vector3 } from 'three';
 import type { Lot } from './city';
 import { LEVEL } from './floor';
 import { Copies, type Kit } from './kit';
+import { sides, WALKS } from './walks';
 import { fromDesign, matrix, type World } from './world';
 
 const DESIGN = fromDesign(LEVEL);
@@ -18,7 +19,9 @@ type Pose = (typeof POSES)[number];
 const isPose = (s: string): s is Pose => (POSES as readonly string[]).includes(s);
 const HEIGHT = 3.4;
 /** How far off a person is still drawn in full, by half, and at all. */
-const NEAR = 25, MIDDLE = 90, FAR = 900;
+const NEAR = 32, MIDDLE = 90, FAR = 900;
+/** And how many at most in full. */
+const FULL = 30;
 
 interface Person {
   at: Vector3;
@@ -68,15 +71,11 @@ export class Near {
   private readonly people: Person[];
   private readonly crowd: Record<Pose, [Copies, Copies, Copies]>;
   private readonly carried: Copies;
-  private readonly open: Copies;
-  private readonly openFar: Copies;
-  private readonly shutFar: Copies;
+  /** In full, as from a kilometre, and thin. */
+  private readonly open: Copies[];
+  private readonly shut: Copies[];
   private readonly terraces: { copies: Copies; at: Vector3 }[];
-  private readonly none = new Matrix4().makeScale(0, 0, 0);
-  private hidden: number[] = [];
-
-  /** mouths are the empty couplings, jaws the plain iron that stands for them from far, lot the one a town still hangs from. */
-  constructor(private readonly kit: Kit, world: World, private readonly mouths: { from: Matrix4; at: Vector3; size: number }[], private readonly jaws: InstancedMesh, private readonly lot: number) {
+  constructor(private readonly kit: Kit, world: World, private readonly mouths: readonly Mouth[]) {
     const balcony = (name: string) => kitPlaced(matrix(world.info.balcony[name]!));
     this.terraces = ([['terrace_15', 'great'], ['terrace_24', 'cost']] as const).map(([part, name]) => {
       const m = balcony(name);
@@ -85,10 +84,9 @@ export class Near {
     const lamps = ([['great', 12.2, [-1.1, -0.33, 0.55, 1.25]], ['cost', 21.2, [-1.5, -0.75, 0.95, 1.6]]] as const).flatMap(([name, r, turns]) => turns.map((a) => balcony(name).multiply(new Matrix4().makeTranslation(r * Math.cos(a), 0, -r * Math.sin(a)))));
     const stands = new Copies(kit, 'lamp', lamps.length).put(lamps);
 
-    const paths = Object.fromEntries(['run', 'missing', 'waiting'].map((v) => {
-      const at = world.metres(`${v}/tile/v`, world.box(`${v}/tile`)), n = at.length / 6;
-      const side = (i: number) => new Vector3(at[i * 3]!, at[i * 3 + 1]!, at[i * 3 + 2]!).applyMatrix4(DESIGN);
-      return [v, new Path(Array.from({ length: n }, (_, i) => side(i).add(side(i + n)).multiplyScalar(0.5)))];
+    const paths = Object.fromEntries(WALKS.map((v) => {
+      const [left, right] = sides(world, v);
+      return [v, new Path(left.map((p, i) => p.clone().add(right[i]!).multiplyScalar(0.5)))];
     }));
     this.people = world.info.people.map(([view, x, y, z, h, yaw, lean, pose], i) => {
       // Those on a terrace are placed on it, those on a walk in the world.
@@ -97,7 +95,7 @@ export class Near {
       const at = new Vector3(x, y, z);
       if (own) at.applyMatrix4(own);
       at.applyMatrix4(DESIGN);
-      const path = paths[view], dice = (i * 0.618034) % 1;
+      const path: Path | undefined = paths[view], dice = (i * 0.618034) % 1;
       const p: Person = { at, size: h / HEIGHT, yaw, lean, pose: isPose(pose) ? pose : 'back', dice, walk: null, mourner: view === 'cost', lamp: dice < (LAMPS[view] ?? 0) };
       if (path && pose !== 'down') {
         const ahead = path.place(1, 0, new Vector3()).sub(path.place(0, 0, new Vector3()));
@@ -108,16 +106,16 @@ export class Near {
     const room = this.people.length;
     this.crowd = Object.fromEntries(POSES.map((p) => [p, [new Copies(kit, `person_${p}`, 90), new Copies(kit, `person_${p}_mid`, 120), new Copies(kit, `person_${p}_far`, room)]])) as unknown as typeof this.crowd;
     this.carried = new Copies(kit, 'lamp_carried', 80);
-    this.open = new Copies(kit, 'mouth_open', 2);
-    this.openFar = new Copies(kit, 'mouth_open_far', 4);
-    this.shutFar = new Copies(kit, 'mouth_closed_far', 1);
-    this.group.add(stands.group, this.carried.group, this.open.group, this.openFar.group, this.shutFar.group, ...this.terraces.map((t) => t.copies.group), ...Object.values(this.crowd).flatMap((l) => l.map((c) => c.group)));
+    const levels = (name: string) => [new Copies(kit, name, 1), new Copies(kit, `${name}_far`, 9), new Copies(kit, `${name}_thin`, mouths.length)];
+    this.open = levels('mouth_open');
+    this.shut = levels('mouth_closed');
+    this.group.add(stands.group, this.carried.group, ...[...this.open, ...this.shut].map((c) => c.group), ...this.terraces.map((t) => t.copies.group), ...Object.values(this.crowd).flatMap((l) => l.map((c) => c.group)));
   }
 
   update(eye: Vector3, time: number, lot: Lot) {
     // The wind is one for all: long and short breaths of it.
     this.kit.gust.value = 0.35 + 0.35 * Math.sin(time * 0.31) * Math.sin(time * 0.113 + 1) + (lot === 'gone' ? 0 : 0.9 * ease(16, 34, lot) * Math.exp(-Math.max(lot - 34, 0) / 14));
-    for (const t of this.terraces) t.copies.group.visible = t.at.distanceTo(eye) < 2500;
+    for (const t of this.terraces) t.copies.group.visible = t.at.distanceTo(eye) < 1500;
     this.walkers(eye, time, lot);
     this.iron(eye, lot);
   }
@@ -126,6 +124,7 @@ export class Near {
     const all = [...Object.values(this.crowd).flat(), this.carried];
     for (const c of all) c.begin();
     const m = new Matrix4(), turn = new Quaternion(), e = new Euler(), at = new Vector3(), size = new Vector3(), lamp = new Matrix4();
+    const reach = this.people.map((p) => p.at.distanceTo(eye)).sort((a, b) => a - b)[FULL] ?? NEAR, near = Math.min(NEAR, reach);
     for (const p of this.people) {
       let yaw = p.yaw;
       at.copy(p.at);
@@ -148,36 +147,47 @@ export class Near {
       e.set(0, yaw, -lean, 'YZX');
       turn.setFromEuler(e);
       m.compose(at, turn, size.setScalar(p.size));
-      this.crowd[p.pose][far < NEAR ? 0 : far < MIDDLE ? 1 : 2].add(m, p.dice);
+      this.crowd[p.pose][far < near ? 0 : far < MIDDLE ? 1 : 2].add(m, p.dice);
       if (p.lamp && far < 400) this.carried.add(lamp.makeTranslation(0.62, 1.7, 0.1).premultiply(m));
     }
     for (const c of all) c.end();
   }
 
+  /** Every coupling of the city: one in full, a handful as they are a kilometre off, the rest thin. */
   private iron(eye: Vector3, lot: Lot) {
-    const near = this.mouths.map((m, i) => ({ m, i, far: m.at.distanceTo(eye) / m.size })).filter((q) => q.far < 900 && q.i !== this.lot).sort((a, b) => a.far - b.far).slice(0, 4);
-    for (const c of [this.open, this.openFar, this.shutFar]) c.begin();
-    near.forEach(({ m, far }, k) => (k === 0 && far < 190 ? this.open : this.openFar).add(m.from));
-    const hidden = near.map((q) => q.i), own = this.mouths[this.lot]!;
-    if (lot !== 'gone') {
-      hidden.push(this.lot);
-      if (lot < -4 && own.at.distanceTo(eye) > 500) this.shutFar.add(own.from);
+    for (const c of [...this.shut, ...this.open]) c.begin();
+    const opening = lot !== 'gone' && lot >= -1 && lot < 4;
+    const all = this.mouths.map((m) => ({ m, far: m.own && opening ? 0 : m.at.distanceTo(eye) / m.size })).sort((a, b) => a.far - b.far);
+    all.forEach(({ m, far }, k) => {
+      const level = k === 0 && far < 260 ? 0 : k < 9 && far < 1500 ? 1 : 2;
+      if (m.shut || (m.own && lot !== 'gone' && lot < 0)) this.shut[level]!.add(m.from);
       // A second and a half, all fingers together, and a little spring at the end.
-      else this.open.add(own.from, 0, ease(0, 1.5, lot) + 0.05 * Math.sin(Math.max(lot - 1.5, 0) * 5) * Math.exp(-Math.max(lot - 1.5, 0)) * (lot > 1.5 ? 1 : 0));
-    }
-    for (const c of [this.open, this.openFar, this.shutFar]) c.end();
-    if (hidden.join() === this.hidden.join()) return;
-    for (const i of this.hidden) this.jaws.setMatrixAt(i, this.mouths[i]!.from.clone().multiply(this.mouths[i]!.size ? JAW : this.none));
-    for (const i of hidden) this.jaws.setMatrixAt(i, this.none);
-    this.jaws.instanceMatrix.needsUpdate = true;
-    this.hidden = hidden;
+      else this.open[level]!.add(m.from, 0, m.own && lot !== 'gone' ? ease(0, 1.5, lot) + 0.05 * Math.sin(Math.max(lot - 1.5, 0) * 5) * Math.exp(-Math.max(lot - 1.5, 0)) * (lot > 1.5 ? 1 : 0) : 1);
+    });
+    for (const c of [...this.shut, ...this.open]) c.end();
   }
 }
 
-/** The design's plain mouth is one unit wide: the kit's stands 94 metres to that, 32 lower, and with y up. */
-const GRIP = new Matrix4().makeScale(1 / 94, 1 / 94, 1 / 94).multiply(new Matrix4().makeTranslation(0, 0, -32)).multiply(UPRIGHT);
-const JAW = GRIP.clone().invert();
-export const mouthAt = (rows: number[]) => {
-  const jaw = DESIGN.clone().multiply(matrix(rows)), from = jaw.clone().multiply(GRIP);
-  return { from, at: new Vector3().setFromMatrixPosition(from), size: from.getMaxScaleOnAxis() };
-};
+export interface Mouth {
+  /** From the kit's metres to the world. */
+  from: Matrix4;
+  at: Vector3;
+  size: number;
+  /** A town hangs from it. */
+  shut: boolean;
+  /** The one that is let go. */
+  own: boolean;
+}
+/** The arm's end stays inside the collar. */
+const SUNK = 34;
+/** The design's plain mouth is one unit wide: the kit's stands 94 metres to that. */
+const OPEN = new Matrix4().makeScale(1 / 94, 1 / 94, 1 / 94).multiply(new Matrix4().makeTranslation(0, 0, -SUNK)).multiply(UPRIGHT);
+export const openMouth = (rows: number[]): Mouth => mouth(DESIGN.clone().multiply(matrix(rows)).multiply(OPEN), false);
+/** The mouth over a town, size 1 for a great one. */
+export const shutMouth = (rows: number[], size: number): Mouth =>
+  mouth(DESIGN.clone().multiply(new Matrix4().makeTranslation(0, 0, -SUNK * size)).multiply(matrix(rows)).multiply(new Matrix4().makeScale(size, size, size)).multiply(UPRIGHT), true);
+const mouth = (from: Matrix4, shut: boolean): Mouth => ({ from, at: new Vector3().setFromMatrixPosition(from), size: from.getMaxScaleOnAxis(), shut, own: false });
+/** How far below its arm's end a great town begins: the mouth fills the gap. */
+export const NECK = 130;
+/** What is left of the mouth on a town let go, in the town's own frame. */
+export const ROOT = new Matrix4().makeTranslation(0, 0, 96).multiply(UPRIGHT);

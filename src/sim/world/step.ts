@@ -2,7 +2,7 @@ import { earState, signalMemory, stepSignal, type SignalMemory } from '../signal
 import { SOUND } from '../signal/reach';
 import { Frame } from './frame';
 import { newVoyager, stepBody, type BodyCtx } from './body';
-import { add, apply, dist, POSE0, qAxis, qEuler, qMul, qRot, scale, sub, unapply, v3, type Vec3 } from './space';
+import { add, apply, approach, dist, POSE0, qAxis, qEuler, qMul, qRot, scale, sub, unapply, v3, type Vec3 } from './space';
 import type { FreeBody, Line, RunLine, Story, WorldPlan, WorldState } from './types';
 import type { Hands } from './voyager';
 
@@ -18,6 +18,14 @@ function edge(plan: WorldPlan, state: WorldState, dt: number): void {
   const push = Math.min(40, (d - b.radius) * 0.2) * dt;
   v.body.vx -= (dx / d) * push;
   v.body.vz -= (dz / d) * push;
+}
+
+/** Where air rises from below, it takes whatever has fallen into it up again, folded or not. */
+function rise({ rises }: WorldPlan, state: WorldState, dt: number): void {
+  const { body, mode } = state.voyager;
+  if (!rises || state.lulled.has(rises.id) || body.y >= rises.top || mode === 'adrift' || mode === 'seat' || mode === 'dive') return;
+  const pace = rises.speed * Math.min(1, (rises.top - body.y) / 120 + 0.15);
+  if (body.vy < pace) body.vy = approach(body.vy, pace, 1.6, dt);
 }
 
 /** The fixed clock every world runs on. */
@@ -113,6 +121,7 @@ export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt 
 
   stepBody(world.body, state as WorldState, hands, dt);
   edge(plan, state as WorldState, dt);
+  rise(plan, state as WorldState, dt);
   stepSignal(plan, frame, state as WorldState, world.signal, hands, story as Story<unknown>, dt);
 
   // Places.

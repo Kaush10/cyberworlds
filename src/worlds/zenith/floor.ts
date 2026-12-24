@@ -36,6 +36,8 @@ export const LEVEL = 2600;
 /** The square of cloud that is stored, metres a side, and the engine z of its middle. Past its edges it is mirrored. */
 const SPAN = 49152;
 const MIDDLE_Z = 4000;
+/** Texels along the cube of noise. */
+const CUBE = 128;
 /** Heights the stored picture runs between, metres over LEVEL. */
 const LOW = -700;
 const HIGH = 1600;
@@ -52,7 +54,7 @@ precision highp sampler3D;
 in vec2 vUv;
 `;
 
-/** Stored in bytes, the heights come in steps of nine metres: a soft blur runs them together again. */
+/** Stored in bytes, the heights come in steps of nine metres: a soft blur runs them together again, and the noise gives back what is finer. */
 const SMOOTH = /* glsl */ `
 ${HEAD}
 uniform sampler2D uFrom;
@@ -60,26 +62,27 @@ out vec4 color;
 void main() {
   vec2 e = 1.0 / vec2(textureSize(uFrom, 0));
   float s = 0.0, w = 0.0;
-  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
-    float k = exp(-0.7 * float(x * x + y * y));
+  for (int y = -5; y <= 5; y++) for (int x = -5; x <= 5; x++) {
+    float k = exp(-0.16 * float(x * x + y * y));
     s += texture(uFrom, vUv + vec2(x, y) * e).r * k; w += k;
   }
   color = vec4(mix(${LOW.toFixed(1)}, ${HIGH.toFixed(1)}, s / w));
 }
 `;
 
-/** Heaps in a cube that repeats: r rounded heaps of four sizes, g soft noise. */
+/** Noise in a cube that repeats: r torn crests of four sizes, folded through each other, g soft noise. */
 const BILLOW = /* glsl */ `
 ${HEAD}
 uniform float uZ;
 out vec4 color;
 vec3 h3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
-float cells(vec3 x, float n) {
-  x *= n; vec3 i = floor(x), f = x - i; float d = 1.0;
-  for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) for (int c = -1; c <= 1; c++) {
-    vec3 g = vec3(a, b, c); vec3 r = g + h3(mod(i + g, n) + n) - f; d = min(d, dot(r, r));
+float slope(vec3 x, float n) {
+  x *= n; vec3 i = floor(x), f = x - i, u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); float s = 0.0;
+  for (int k = 0; k < 8; k++) {
+    vec3 g = vec3(k & 1, (k >> 1) & 1, (k >> 2) & 1), w = mix(1.0 - u, u, g);
+    s += w.x * w.y * w.z * dot(normalize(h3(mod(i + g, n) + n * 7.0) - 0.5), f - g);
   }
-  return 1.0 - sqrt(d);
+  return s;
 }
 float soft(vec3 x, float n) {
   x *= n; vec3 i = floor(x), f = x - i; f = f * f * (3.0 - 2.0 * f); float s = 0.0;
@@ -88,9 +91,17 @@ float soft(vec3 x, float n) {
 }
 void main() {
   vec3 p = vec3(vUv, uZ);
-  float heap = cells(p, 4.0) * 0.52 + cells(p, 8.0) * 0.27 + cells(p, 16.0) * 0.14 + cells(p, 32.0) * 0.07;
+  // Each size is carried along by the one before it, as a wisp is by the heap it is torn from.
+  vec3 q = p + 0.055 * vec3(slope(p + 0.13, 3.0), slope(p + 0.47, 3.0), slope(p + 0.81, 3.0));
+  float s = 0.0, a = 0.5, n = 4.0;
+  for (int o = 0; o < 4; o++) {
+    float v = slope(q, n);
+    s += a * mix(v * 0.9, 0.42 - abs(v) * 1.5, 0.55);
+    q += 0.35 / n * vec3(v, slope(q + 0.31, n), v * 0.5);
+    a *= 0.64; n *= 2.0;
+  }
   float mist = soft(p, 4.0) * 0.5 + soft(p, 8.0) * 0.27 + soft(p, 16.0) * 0.15 + soft(p, 32.0) * 0.08;
-  color = vec4(clamp(heap * 1.5 - 0.25, 0.0, 1.0), mist, 0.0, 1.0);
+  color = vec4(clamp(0.42 + s * 0.98, 0.0, 1.0), mist, 0.0, 1.0);
 }
 `;
 
@@ -118,12 +129,15 @@ float topAt(vec2 xz, float lod) {
   float h = textureLod(uTops, cloudUv(xz), lod).r + ${LEVEL.toFixed(1)};
   return uSplash.w > 0.0 ? h + splashAt(xz) : h;
 }
-/** How much of the cloud is left by the hole: 1 all of it, 0 none. */
-float leftBy(vec3 p) {
-  if (uHole.w <= 0.0) return 1.0;
-  float r = distance(p.xz, uHole.xy) + (textureLod(uBillow, vec3(p.xz / 7800.0, 0.3), 0.0).g - 0.5) * 6800.0 * min(uHole.w * 2.0, 1.0) + (textureLod(uBillow, p / vec3(2300.0, 1500.0, 2300.0), 0.0).r - 0.5) * 1500.0;
-  return smoothstep(0.0, 700.0, r - uHole.z * uHole.w);
+/** Metres outside the edge of the hole, under 0 within it. */
+float outside(vec2 xz) {
+  if (uHole.w <= 0.0) return 1e6;
+  float big = textureLod(uBillow, vec3(xz / 7800.0, 0.3), 0.0).g - 0.5, small = textureLod(uBillow, vec3(xz.yx / 2700.0, 0.6), 0.0).g - 0.5;
+  return distance(xz, uHole.xy) + (big * 6800.0 + small * 2600.0) * min(uHole.w * 2.0, 1.0) - uHole.z * uHole.w;
 }
+/** The banks sink toward the hole, and what is left of them thins out over the edge. */
+float sinkAt(float o) { float k = 1.0 - smoothstep(-1500.0, 2600.0, o); return 620.0 * k * k; }
+float leftAt(float o) { return smoothstep(-1300.0, 1300.0, o); }
 `;
 
 const MARCH = /* glsl */ `
@@ -139,41 +153,60 @@ layout(location = 0) out vec4 color;   // light, and how much of what lies behin
 layout(location = 1) out vec4 reach;   // from what distance, to what distance the floor hides it; how far off the thin air before it is, and its share
 // The heart of the city lets its vapour go here, and it widens as it falls to the floor.
 const float POUR = ${(LEVEL + 2680).toFixed(1)};
-const float CEILING = ${(LEVEL + HIGH + 260).toFixed(1)};
+const float CEILING = ${(LEVEL + HIGH + 330).toFixed(1)};
 
-/** Thickness of the cloud at p, per metre. depth is how far p lies under the top, metres; cave how deep in a fold. */
-float thick(vec3 p, float t, float lod, out float depth, out float cave) {
+// The wind lies along this, and combs what it tears.
+const vec3 WIND = vec3(0.928, 0.0, 0.371);
+/** How far p lies under the top of the cloud, metres. cave: how deep in a fold, 0 to 1 and under 0 on a crest. */
+float under(vec3 p, float t, float lod, float o, out float cave) {
   float h = max(topAt(p.xz, lod), ${(LEVEL - 430).toFixed(1)});
+  // Between the heaps lies a sheet the wind has laid flat.
+  float torn = mix(0.13, 1.0, smoothstep(${(LEVEL - 420).toFixed(1)}, ${(LEVEL + 120).toFixed(1)}, h));
+  h -= sinkAt(o);
   cave = 0.0;
-  depth = h - p.y;
-  if (depth < -170.0) return 0.0;
-  float a = 1.0 - smoothstep(6000.0, 19000.0, t);
-  if (a > 0.0) {
-    vec3 q = p + vec3(uDrift, uDrift * 0.35, uDrift * 0.4);
-    float l = max(log2(max(t * uPx, 1.0) * 64.0 / 900.0), 0.0);
-    float n = textureLod(uBillow, q / vec3(900.0, 760.0, 900.0), l).r - 0.55;
-    h += n * 330.0 * a;
-    cave = -n * a;
-    float b = 1.0 - smoothstep(1800.0, 6000.0, t);
-    if (b > 0.0) { float m = textureLod(uBillow, q.zxy / 210.0 + 0.3, max(log2(max(t * uPx, 0.3) * 64.0 / 210.0), 0.0)).r - 0.55; h += m * 80.0 * b; cave -= m * 0.34 * b; }
-    depth = h - p.y;
+  float depth = h - p.y, a = torn * (1.0 - smoothstep(14000.0, 34000.0, t));
+  if (depth < -330.0 || a <= 0.0) return depth;
+  // Crests lean the way the wind goes, and are twice as long along it as across.
+  vec3 q = p + vec3(uDrift, uDrift * 0.35, uDrift * 0.4) + WIND * p.y * 0.55;
+  q -= WIND * dot(q, WIND) * 0.58;
+  float px = max(t * uPx, 0.3);
+  float n = textureLod(uBillow, q / 1250.0, max(log2(px * ${(CUBE / 1250).toFixed(5)}), 0.0)).r - 0.47;
+  float d = n * 460.0 * a;
+  cave = -n * 1.7 * a;
+  float b = torn * (1.0 - smoothstep(4000.0, 13000.0, t));
+  if (b > 0.0) {
+    float m = textureLod(uBillow, (q.zxy + n * 90.0) / 270.0 + 0.3, max(log2(px * ${(CUBE / 270).toFixed(5)}), 0.0)).r - 0.47;
+    d += m * 96.0 * b; cave -= m * 0.75 * b;
+    float c = torn * (1.0 - smoothstep(900.0, 3600.0, t));
+    if (c > 0.0) { float w = textureLod(uBillow, (q.yzx + m * 40.0) / 74.0, max(log2(px * ${(CUBE / 74).toFixed(5)}), 0.0)).r - 0.47; d += w * 24.0 * c; cave -= w * 0.5 * c; }
   }
-  return clamp(depth / max(EDGE, t * 0.0065), 0.0, 1.0) * THICK * leftBy(p) * smoothstep(${(LEVEL - 1500).toFixed(1)}, ${(LEVEL - 1000).toFixed(1)}, p.y);
+  return depth + d;
+}
+/** Thickness of the cloud, per metre. */
+float thick(vec3 p, float t, float depth, float o, float cave) {
+  // Toward the hole the floor is a sheet, open below and soft above, torn before it ends.
+  float bank = 1.0 - smoothstep(-1300.0, 3200.0, o), deep = 240.0 + 2600.0 * (1.0 - bank);
+  float left = leftAt(o - cave * 900.0) * (1.0 - smoothstep(deep * 0.55, deep, depth));
+  return clamp(depth / (max(EDGE, t * 0.0065) * (1.0 + 3.0 * bank)), 0.0, 1.0) * THICK * (1.0 - 0.72 * bank) * left * smoothstep(${(LEVEL - 1900).toFixed(1)}, ${(LEVEL - 1100).toFixed(1)}, p.y);
 }
 
-vec3 lightOn(vec3 p, float lod, float depth, float cave) {
+/** through: how much of the sun comes to p through the cloud beside it, 0 to 1. */
+vec3 lightOn(vec3 p, float lod, float depth, float cave, float through) {
   vec2 uv = cloudUv(p.xz);
   vec3 day = textureLod(uCloudDay, uv, lod).rgb;
   vec3 e = day * day * day * 0.4;
   // The stored light is that of a smooth skin: a heap this rough keeps less in its folds.
   float mid = dot(e, vec3(0.3333));
-  float x = clamp(mid / mix(0.095, 0.080, uDusk), 0.05, 4.0);
-  e = mix(e, vec3(mid), mix(0.5, 0.6, uDusk)) * mix(0.60, 0.52, uDusk) * (x < 1.0 ? pow(x, 2.9) : pow(x, 0.8)) * mix(vec3(1.03, 0.925, 1.0), vec3(1.0), uDusk);
+  float x = clamp(mid / 0.095, 0.05, 4.0);
+  e = mix(e, vec3(mid), 0.5) * 0.60 * (x < 1.0 ? pow(x, 1.95) : pow(x, 0.7)) * mix(vec3(1.22, 1.24, 1.66), vec3(1.10, 0.96, 0.96), smoothstep(0.30, 1.0, x));
   // Between the heaps the eye comes down on a lower, smoother sheet of mist.
   float low = smoothstep(${(LEVEL - 330).toFixed(1)}, ${(LEVEL - 480).toFixed(1)}, topAt(p.xz, lod)) * (1.0 - uDusk);
   if (low > 0.0) e = mix(e, mix(vec3(0.017, 0.016, 0.023), vec3(0.060, 0.047, 0.047), smoothstep(0.36, 0.62, textureLod(uBillow, vec3(p.xz / 3600.0, 0.7), 0.0).g)) * 1.3, low);
-  if (uDusk > 0.0) { vec3 b = textureLod(uCloudDusk, uv, lod).rgb; b = b * b * b * 0.355; float m = dot(b, vec3(0.3333)) / 0.088; e = mix(e, b * (m < 1.0 ? pow(m, 1.7) : 1.0) * vec3(0.98, 0.86, 0.94), uDusk); }
-  e *= mix(vec3(1.0), vec3(1.06, 1.0, 0.86), uDusk);
+  if (uDusk > 0.0) {
+    vec3 b = textureLod(uCloudDusk, uv, lod).rgb; b = b * b * b * 0.355;
+    float m = dot(b, vec3(0.3333)) / 0.088;
+    e = mix(e, b * (m < 1.0 ? pow(m, 1.15) : 1.0) * mix(vec3(1.50, 1.58, 1.42), vec3(1.48, 1.22, 1.14), smoothstep(0.25, 1.0, m)), uDusk);
+  }
   if (uSplash.w > 0.0 && distance(p.xz, uSplash.xy) < 6000.0) {
     // The stored light knows nothing of the splash: its sides turned to the sun catch it, the others and the pit lose it.
     vec2 s = normalize(uSunDir.xz) * 90.0;
@@ -183,9 +216,10 @@ vec3 lightOn(vec3 p, float lod, float depth, float cave) {
     float d = distance(p.xz, uSplash.xy), t = uSplash.z;
     e += vec3(0.115, 0.058, 0.021) * exp(-d * d / (2.0 * 300.0 * 300.0)) * smoothstep(-5.0, 3.0, t) * exp(-max(t - 3.0, 0.0) / 7.0) * smoothstep(-0.1, 0.25, cave + 0.15);
   }
-  // Folds too small for the stored light, and what lies deep: the light thins out and turns cold.
-  float shade = exp(-max(cave, 0.0) * 3.2 - max(depth, 0.0) * 0.0040) * (1.0 + 0.2 * max(-cave, 0.0));
-  return e * mix(vec3(shade * shade, shade, sqrt(shade)), vec3(shade), 0.78);
+  // Folds too small for the stored light, and what lies deep: the light thins out and turns blue. Thin edges let the sun through.
+  float shade = exp(-max(cave, 0.0) * 1.7 - max(depth, 0.0) * 0.0040);
+  e *= mix(vec3(shade * shade, shade, sqrt(shade)), vec3(shade), mix(0.45, 0.85, uDusk));
+  return e * mix(0.60, 1.12, through) + uSunCol * vec3(0.056, 0.043, 0.039) * through * through * (1.0 - uDusk * 0.8);
 }
 
 vec4 over(vec4 front, vec4 back) { return front + (1.0 - front.a) * back; }
@@ -210,7 +244,7 @@ vec4 pour(vec3 o, vec3 dir, float end, out float tp) {
     if (r > 1.6 || p.y > POUR) continue;
     // The noise falls with it, slower where it has spread.
     vec3 n = p + vec3(0.0, uTime * 38.0, 0.0);
-    float m = textureLod(uBillow, n / vec3(840.0, 1700.0, 840.0), max(log2(t * uPx * 64.0 / 840.0), 0.0)).g * 0.65 + textureLod(uBillow, n.zyx / vec3(310.0, 700.0, 310.0), max(log2(t * uPx * 64.0 / 310.0), 0.0)).r * 0.35;
+    float m = textureLod(uBillow, n / vec3(840.0, 1700.0, 840.0), max(log2(t * uPx * ${CUBE.toFixed(1)} / 840.0), 0.0)).g * 0.65 + textureLod(uBillow, n.zyx / vec3(310.0, 700.0, 310.0), max(log2(t * uPx * ${CUBE.toFixed(1)} / 310.0), 0.0)).r * 0.35;
     float k = clamp((0.85 - r - (0.5 - m) * 1.9) / 0.7, 0.0, 1.0) * mix(0.009, 0.0022, f) * smoothstep(0.0, 0.01, f);
     float took = open * (1.0 - exp(-k * ds));
     vec3 e = mix(uGround, uAmb, 0.45 + 0.4 * m) * 0.62 + uSunCol * 0.028 * smoothstep(1.2, 0.1, r + (0.5 - m)) * (1.0 - uDusk);
@@ -234,7 +268,7 @@ vec4 veil(vec3 o, vec3 dir, float end, out float tv) {
   }
   if (tv > end || tv <= 0.0) return vec4(0.0);
   vec2 w = q + uDrift * vec2(2.0, 0.7);
-  float l = max(log2(tv * uPx / max(abs(dir.y), 0.03) * 64.0 / 9000.0), 0.0);
+  float l = max(log2(tv * uPx / max(abs(dir.y), 0.03) * ${CUBE.toFixed(1)} / 9000.0), 0.0);
   float n = textureLod(uBillow, vec3(w / 21000.0, 0.62), l).g * 0.62 + textureLod(uBillow, vec3(w.yx / 7000.0, 0.2), l).g * 0.38;
   float od = 0.15 * smoothstep(0.55, 0.74, n) * (1.0 - smoothstep(16000.0, 42000.0, tv)) / max(abs(dir.y), 0.16) * smoothstep(0.0, 700.0, tv);
   float a = 1.0 - exp(-od);
@@ -256,35 +290,54 @@ void main() {
   vec3 sum = vec3(0.0);
   float open = 1.0, before = 0.0, t0 = 0.0, at = 0.0;
   float slope = 1.0 / (1.25 * length(dir.xz) + max(-dir.y, 0.0) + 0.02);
-  float last = t;
+  float last = t, stride = 0.0, was = -1.0;
+  bool within = false;
   for (int i = 0; i < STEPS; i++) {
     if (t >= end || open < 0.02) break;
     vec3 p = o + dir * t;
     float lod = max(log2(t * uPx * inversesqrt(max(abs(dir.y), 0.05)) / 24.0), 0.0);
-    float depth, cave;
-    float k = thick(p, t, lod, depth, cave);
-    float ds = t - last;
-    float od = 0.5 * (k + before) * ds;
+    float cave, out_ = outside(p.xz), depth = under(p, t, lod, out_, cave);
+    if (depth > 0.0 && !within) {
+      within = true; before = 0.0; stride = 0.3 * max(EDGE, t * 0.0065);
+      if (i > 0 && was < 0.0) {
+        // Where the ray comes in is solved for, and the strides are counted from there. Taken where they happen to fall,
+        // they would meet the cloud a little deeper from row to row, and every steep face would carry level ripples.
+        float a = last, b = t, da = was, db = depth;
+        for (int k = 0; k < 4; k++) {
+          float m = mix(a, b, clamp(da / (da - db), 0.12, 0.88)); vec3 q = o + dir * m;
+          float dm = under(q, m, lod, outside(q.xz), cave);
+          if (dm > 0.0) { b = m; db = dm; } else { a = m; da = dm; }
+        }
+        t = mix(a, b, da / (da - db)); last = t; was = 0.0; t += stride;
+        continue;
+      }
+    }
+    was = depth;
+    float k = depth > 0.0 ? thick(p, t, depth, out_, cave) : 0.0, od = 0.5 * (k + before) * (t - last);
     before = k; last = t;
     if (od > 0.0) {
-      float pass_ = exp(-od), took = open * (1.0 - pass_);
-      sum += took * hazeCloud(lightOn(p, lod, depth, cave), dir, t);
+      float pass_ = exp(-od), took = open * (1.0 - pass_), c;
+      float through = 0.0;
+      if (took > 0.01) { vec3 q = p + uSunDir * 130.0; through = exp(-max(under(q, t, lod, 1e6, c), 0.0) / 60.0); }
+      sum += took * hazeCloud(lightOn(p, lod, depth, cave, through), dir, t);
       if (open > 0.9 && open * pass_ <= 0.9) t0 = t;
       at += took * t;
       open *= pass_;
     }
-    float clear = -depth - 60.0;
-    if (uHole.w > 0.0) clear = max(clear, (uHole.z * uHole.w - 3400.0 * min(uHole.w * 2.0, 1.0) - distance(p.xz, uHole.xy)) * 0.8);
+    if (depth > 0.0) { t += stride; stride *= 1.25; continue; }
+    within = false;
+    float clear = -depth - 300.0;
+    if (uHole.w > 0.0) clear = max(clear, (uHole.z * uHole.w - 4700.0 * min(uHole.w * 2.0, 1.0) - 900.0 - distance(p.xz, uHole.xy)) * 0.8);
     // The sides of the splash are steeper than any heap.
     bool steep = uSplash.w > 0.0 && distance(p.xz, uSplash.xy) < 1500.0;
-    t += max(clear * slope * (steep ? 0.45 : 1.0), steep ? 11.0 : 16.0 + t * 0.0045);
+    t += max(clear * slope * (steep ? 0.45 : 1.0), max((steep ? 11.0 : 15.0 + t * 0.003), -depth * 0.35 * slope));
   }
   // Past what was walked the floor runs on to the horizon.
   if (dir.y < 0.0 && open > 0.0 && t < (${(LEVEL - 1500).toFixed(1)} - o.y) / dir.y) {
     float far = max((${(LEVEL - 100).toFixed(1)} - o.y) / dir.y, t);
     vec3 p = o + dir * min(far, 9e4);
-    float took = open * leftBy(p);
-    sum += took * hazeCloud(lightOn(p, 4.0, 0.0, 0.0), dir, far);
+    float took = open * leftAt(outside(p.xz));
+    sum += took * hazeCloud(lightOn(p, 4.0, 0.0, 0.0, 0.3), dir, far);
     at += took * far;
     open -= took;
   }
@@ -402,7 +455,7 @@ export class CloudFloor {
     const smooth = new WebGLRenderTarget(size.width, size.height, { type: HalfFloatType, format: RedFormat, wrapS: MirroredRepeatWrapping, wrapT: MirroredRepeatWrapping, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true, depthBuffer: false });
     new FullPass(SMOOTH, { uFrom: { value: tops } }).draw(renderer, smooth);
     tops.dispose();
-    const N = 64;
+    const N = CUBE;
     const cube = new WebGL3DRenderTarget(N, N, N, { type: UnsignedByteType, format: RGFormat, wrapS: RepeatWrapping, wrapT: RepeatWrapping, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: false, depthBuffer: false });
     cube.texture.wrapR = RepeatWrapping;
     const z = { value: 0 };

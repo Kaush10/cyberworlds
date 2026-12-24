@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Quaternion, Vector3, WebGLRenderer } from 'three';
+import { Frustum, InstancedBufferGeometry, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Quaternion, Vector3, WebGLRenderer } from 'three';
 import { airFor, QUALITY } from '../../src/render/hours';
 import { type PassName, Pipeline } from '../../src/render/pipeline';
 import { pose, type VoyagerPose } from '../../src/voyager/pose';
@@ -200,7 +200,7 @@ const api = {
   views: Object.keys(VIEWS),
   view(name: string) {
     craft = craftIn(name);
-    lot = name === 'cost' ? 8.33 : 'gone';
+    lot = name === 'cost' ? 7.8 : 'gone';
     after = name === 'after' ? 1 : 0;
     frameView(VIEWS[name]!);
   },
@@ -219,6 +219,17 @@ const api = {
   /** Advances the world clock by `seconds` in steps of `dt`, rendering each step. */
   step(seconds: number, dt = 1 / 60) {
     for (let t = 0; t < seconds - 1e-6; t += dt) frame(dt);
+  },
+  /** Triangles in view now, by what they belong to, most first. */
+  who(): [string, number, number][] {
+    const seen = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)), all = new Map<string, [number, number]>();
+    stage.scenery.group.traverseVisible((o) => {
+      if (!(o instanceof Mesh) || !o.layers.test(camera.layers) || (o.frustumCulled && !seen.intersectsObject(o))) return;
+      const g = o.geometry, drawn = Math.min(g.drawRange.count, g.index ? g.index.count : g.getAttribute('position').count) / 3;
+      const n = drawn * (o instanceof InstancedMesh ? o.count : g instanceof InstancedBufferGeometry ? g.instanceCount : 1), name = o.name || o.parent?.name || '?', was = all.get(name) ?? [0, 0];
+      all.set(name, [was[0] + n, was[1] + 1]);
+    });
+    return [...all].map(([k, [n, draws]]): [string, number, number] => [k, Math.round(n), draws]).sort((a, b) => b[1] - a[1]);
   },
   /** Renders `frames` frames back to back and returns the median GPU time of each pass in ms. */
   async profile(frames = 60) {

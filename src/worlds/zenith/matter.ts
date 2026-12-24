@@ -1,4 +1,4 @@
-import { DoubleSide, FrontSide, ShaderMaterial } from 'three';
+import { DoubleSide, FrontSide, ShaderMaterial, type Texture } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { HAZE } from './air';
@@ -65,7 +65,7 @@ ${AIR}
 ${HAZE}
 ${TOOLS}
 ${SEEN}
-uniform vec3 uTint;
+uniform sampler2D uGrain;   // the kit's bone, four metres wide: its tilt in red and green, how light it is in blue
 uniform float uPxPerRad;
 varying vec3 vOwn;
 varying vec3 vN;
@@ -90,7 +90,21 @@ void main() {
   world -= n * dot(world, n);
   vec3 way = normalize(vec3(uSunDir.x, 0.75, uSunDir.z));
   float tilt = clamp(1.0 - dot(world, way) * 2.6, 0.5, 1.6);
-  vec3 col = c * uTint * vLight * tilt * 0.7;
+  // Up close it is laid down in fibres, with pits and healed cracks.
+  float close = 1.0 - smoothstep(0.02, 0.16, px);
+  if (close > 0.0) {
+    vec3 w = pow(abs(n), vec3(5.0)); w /= w.x + w.y + w.z;
+    vec3 q = vP * 0.25 + (a - 0.5) * 0.35;
+    vec3 t0 = texture(uGrain, q.zy).rgb, t1 = texture(uGrain, q.zx * 1.07).rgb, t2 = texture(uGrain, q.xy * 0.93).rgb;
+    float l = t0.b * w.x + t1.b * w.y + t2.b * w.z;
+    c *= mix(1.0, pow(l / 0.793, 2.2), close);
+    vec3 g3 = vec3(0.0, t0.g - 0.5, t0.r - 0.5) * w.x + vec3(t1.g - 0.5, 0.0, t1.r - 0.5) * w.y + vec3(t2.r - 0.5, t2.g - 0.5, 0.0) * w.z;
+    g3 -= n * dot(g3, n);
+    tilt = clamp(tilt * (1.0 + dot(g3, way) * 1.9 * close), 0.35, 1.9);
+    // Skin has a dull sheen where the low sun grazes it.
+    tilt += close * 0.25 * pow(max(dot(reflect(-v, normalize(n + g3 * 0.8)), uSunDir), 0.0), 14.0);
+  }
+  vec3 col = c * vLight * tilt * 0.7;
   // Light that has come through.
   col += vec3(0.95, 0.8, 0.62) * vLight * 0.12 * pow(1.0 - max(dot(n, v), 0.0), 2.0);
   gl_FragColor = vec4(throughAir(col), 1.0);
@@ -126,6 +140,7 @@ varying vec3 vLight;
 varying vec3 vRoom;
 varying float vRound;
 flat varying vec2 vTown;
+varying vec3 vWay;          // from the eye, in the town's own frame
 void main() {
   vOwn = uLo + position.xyz * uSize;
   mat4 m = modelMatrix;
@@ -143,6 +158,7 @@ void main() {
   vTown.x = fract(vTown.x + float(gl_InstanceID) * 0.618);
 #endif
 #endif
+  vWay = transpose(mat3(m)) * ((m * vec4(vOwn, 1.0)).xyz - cameraPosition);
   vRoom = aRoom.xyz;
   vRound = aRound;
   place(m * vec4(vOwn, 1.0));
@@ -180,7 +196,15 @@ vec3 sparks(vec2 at, float lean, vec2 px, vec2 lv) {
     vec2 half_ = vec2(0.38, 0.34) * CELL, w = max(half_, 0.6 * px);
     vec2 d = abs(f - vec2(0.5, 0.46) * CELL);
     vec2 cover = clamp((w - d) / px + 0.5, 0.0, 1.0);
-    return paneColor(r.z) * e * cover.x * cover.y * (half_.x * half_.y) / (w.x * w.y);
+    float all = cover.x * cover.y, close = 1.0 - smoothstep(0.25, 0.6, max(px.x, px.y));
+    if (close > 0.0) {
+      // An opening is as its people are: an upright eye, bowed out at the middle and pointed at both ends. The lamp hangs high in it.
+      float y = min(d.y / 2.45, 1.0), bow = 1.32 * (1.0 - pow(y, 1.8));
+      float eye = clamp((bow - d.x) / (px.x * (1.0 + y)) + 0.5, 0.0, 1.0) * step(d.y, 2.45);
+      float lit = 0.75 + 0.85 * exp(-dot(vec2(f.x - 1.8, f.y - 4.0), vec2(f.x - 1.8, f.y - 4.0)) * 0.9);
+      all = mix(all, eye * lit * 1.2, close);
+    }
+    return paneColor(r.z) * e * all * (half_.x * half_.y) / (w.x * w.y);
   }
   float on = 1.0 - pow(1.0 - p, count);
   if (r.x > on) return vec3(0.0);
@@ -210,36 +234,49 @@ ${TOOLS}
 ${SEEN}
 ${WINDOWS}
 uniform float uGlow;
+uniform vec4 uShape;         // half widths of the town, how far it curls, how long it is
+varying vec3 vWay;
 varying vec3 vOwn;
 varying vec3 vN;
 varying vec3 vLight;
+float curl(float t) { return t * (1.55 - 1.75 * t); }
 void main() {
   if (uReflect > 0.5 && vP.y < 0.0) discard;
-  vec3 n = normalize(vN), d = eyeWay();
+  vec3 n = normalize(vN);
   vec2 u = vec2(vRoom.x * vRound, -vRoom.y * 6.0);
   vec3 flat_ = normalize(vec3(n.x, 0.0, n.z) + vec3(1e-5, 0.0, 0.0)), along = vec3(-flat_.z, 0.0, flat_.x);
   // Of the two ways the surface runs across the screen, the mix that goes one metre up and not aside.
   vec2 ux = dFdx(u), uy = dFdy(u); float hx = dot(dFdx(vP), along), hy = dot(dFdy(vP), along);
   float D = ux.y * hy - uy.y * hx, lean = abs(D) > 1e-9 ? clamp((ux.x * hy - uy.x * hx) / D, -2.0, 2.0) : 0.0;
   vec2 px = max(vec2(length(vec2(dFdx(u.x), dFdy(u.x))), length(vec2(dFdx(u.y), dFdy(u.y)))), 1e-3);
-  vec3 lip = vec3(0.72, 0.68, 0.61), back = vec3(0.16, 0.13, 0.10), leaf = vec3(0.035, 0.065, 0.02);
+  vec3 lip = vec3(0.72, 0.68, 0.61), back = vec3(0.16, 0.13, 0.10), leaf = vec3(0.016, 0.021, 0.009);
   float green = vRoom.z;
   lip = mix(lip, leaf * 1.6, green);
   // From far off the rooms burn brighter than the air between would leave them, as lit rooms do to an eye at dusk.
-  float glow = uGlow * mix(1.0, 4.0, smoothstep(3000.0, 13000.0, distance(vP, cameraPosition)));
+  // Where a garden hangs before them fewer lights get through.
+  float glow = uGlow * mix(1.0, 0.3, smoothstep(0.1, 0.7, green)) * mix(1.0, 4.0, smoothstep(3000.0, 13000.0, distance(vP, cameraPosition)));
   vec3 near = vec3(0.0), far = vec3(0.0);
   float away = smoothstep(1.2, 2.6, px.y);
   if (away < 1.0) {
     float y = mod(u.y, 6.0);
     float edge = clamp((y - 4.9) / px.y + 0.5, 0.0, 1.0) * clamp((6.0 - y) / px.y + 0.5, 0.0, 1.0);
-    // The way in: to the back wall, the floor or the ceiling, whichever the eye meets first.
-    float into = max(-dot(d, flat_), 0.04), rise = d.y;
-    float tw = 7.0 / into, tv = rise > 0.0 ? (4.9 - min(y, 4.9)) / max(rise, 1e-3) : y / max(-rise, 1e-3);
+    // The way in: to the back wall, the floor or the ceiling, whichever the eye meets first. However the town slopes and
+    // curls, each storey's back wall is one upright ring seven metres in from where the lip lies at its middle height.
+    vec3 w = normalize(vWay);
+    float mid = (floor(u.y / 6.0) + 0.5) * 6.0;
+    vec2 c = vOwn.xy - vec2(uShape.z * curl(-mid / uShape.w), 0.0), o = c / uShape.xy, out_ = normalize(o / uShape.xy), v = w.xy / uShape.xy;
+    float hx = dot(dFdx(vOwn.xy), vec2(-out_.y, out_.x)), hy = dot(dFdy(vOwn.xy), vec2(-out_.y, out_.x)), D = dFdx(vOwn.z) * hy - dFdy(vOwn.z) * hx;
+    float ring = length(o), per = abs(D) > 1e-9 ? (mid - u.y) / D : 0.0, lipAt = ring + clamp((dFdx(ring) * hy - dFdy(ring) * hx) * per, -0.1, 0.1);
+    float into = max(-dot(w.xy, out_), 0.04), rise = w.z;
+    float aa = dot(v, v), bb = dot(o, v), back_ = max(lipAt - 7.0 * length(out_ / uShape.xy), 0.0), root = bb * bb - aa * (ring * ring - back_ * back_);
+    float tw = root > 0.0 ? max((-bb - sqrt(root)) / aa, 0.0) : 1e4, tv = rise > 0.0 ? (4.9 - min(y, 4.9)) / max(rise, 1e-3) : y / max(-rise, 1e-3);
     float t = min(tw, tv);
     float deep = min(t * into / 7.0, 1.0);
     vec3 dim = vLight * mix(1.0, 0.22, sqrt(deep));
     if (tw <= tv) {
-      near = back * dim + windows(u + vec2(dot(d, along) * tw * sign(ux.x * hx + uy.x * hy), rise * tw), lean, px) * glow;
+      vec3 q = vOwn + w * tw;
+      float cells = max(floor((vRound + clamp((dFdx(vRound) * hy - dFdy(vRound) * hx) * per, -24.0, 24.0)) / CELL.x), 8.0);
+      near = back * dim + windows(vec2(atan(q.y / uShape.y, (q.x - uShape.z * curl(-mid / uShape.w)) / uShape.x) / 6.2831853 * cells * CELL.x, q.z), 0.0, px) * glow;
     } else {
       vec3 warm = vec3(1.0, 0.55, 0.22) * uGlow * 0.045 * deep * vTown.y;
       near = mix(lip * 0.8, leaf, green * step(rise, 0.0)) * (dim + warm);
@@ -282,6 +319,7 @@ ${SEEN}
 uniform vec3 uAlbedo;
 uniform float uShine;
 uniform float uRings;
+uniform sampler2D uGrain;
 varying vec3 vN;
 varying vec3 vOwn;
 varying vec3 vLight;
@@ -299,7 +337,10 @@ void main() {
     float r = soft(vec3(vP.xz * 0.10, 0.5)) * 90.0 + soft(vec3(vP.xz * 0.8, 1.5)) * 1.1;
     float f = abs(fract(r) - 0.5), lw = fwidth(r);
     float line = smoothstep(0.33, 0.5, f) * (1.0 - smoothstep(0.15, 0.5, lw));
-    c *= 1.0 - 0.3 * line;
+    c *= 1.0 - 0.09 * line;
+    // The same pits and cracks as in all the bone here, trodden smooth.
+    float close = 1.0 - smoothstep(0.03, 0.25, px);
+    if (close > 0.0) c *= mix(1.0, pow(texture(uGrain, vP.xz * 0.21).b / 0.793, 2.0), close);
     float wet = smoothstep(0.42, 0.58, soft(vec3(vP.xz * 0.22, 2.5)));
     rough = 1.0 - wet;
     vec2 g = vec2(soft(vec3(vP.xz * 0.9, 3.5)), soft(vec3(vP.zx * 0.9, 4.5))) - 0.5;
@@ -312,24 +353,11 @@ void main() {
 }
 `;
 
-const LAMP_FRAG = /* glsl */ `
-${AIR}
-${HAZE}
-${SEEN}
-uniform vec3 uAlbedo;
-void main() {
-  if (uReflect > 0.5 && vP.y < 0.0) discard;
-  gl_FragColor = vec4(throughAir(uAlbedo), 1.0);
-}
-`;
-
 export const sizeOf = (box: Box) => ({ uLo: { value: box.lo }, uSize: { value: box.size } });
 
-export const boneMaterial = (shared: Shared, box: Box, tint: readonly [number, number, number] = [1, 1, 1]) => new ShaderMaterial({ uniforms: { ...shared, ...sizeOf(box), uTint: { value: tint } }, vertexShader: BONE_VERT, fragmentShader: BONE_FRAG, side: FrontSide });
+export const boneMaterial = (shared: Shared, box: Box, grain: Texture) => new ShaderMaterial({ uniforms: { ...shared, ...sizeOf(box), uGrain: { value: grain } }, vertexShader: BONE_VERT, fragmentShader: BONE_FRAG, side: FrontSide });
 
 export const roomsMaterial = (shared: Shared, box: Box, own: Shared, merged = false) => new ShaderMaterial({ defines: merged ? { MERGED: 1 } : {}, uniforms: { ...shared, ...sizeOf(box), ...own }, vertexShader: ROOMS_VERT, fragmentShader: ROOMS_FRAG, side: DoubleSide });
 
-export const plainMaterial = (shared: Shared, box: Box, look: { albedo: readonly [number, number, number]; shine: number; rings?: boolean; light?: number }) =>
-  new ShaderMaterial({ uniforms: { ...shared, ...sizeOf(box), uAlbedo: { value: look.albedo }, uShine: { value: look.shine }, uRings: { value: look.rings ? 1 : 0 }, uFlat: { value: [look.light ?? 0.8, look.light ?? 0.8, look.light ?? 0.8] } }, vertexShader: PLAIN_VERT, fragmentShader: PLAIN_FRAG, side: DoubleSide });
-
-export const lampMaterial = (shared: Shared, box: Box, color: readonly [number, number, number]) => new ShaderMaterial({ uniforms: { ...shared, ...sizeOf(box), uAlbedo: { value: color }, uFlat: { value: [1, 1, 1] } }, vertexShader: PLAIN_VERT, fragmentShader: LAMP_FRAG });
+export const plainMaterial = (shared: Shared, box: Box, look: { albedo: readonly [number, number, number]; shine: number; floor?: Texture; light?: number }) =>
+  new ShaderMaterial({ uniforms: { ...shared, ...sizeOf(box), uAlbedo: { value: look.albedo }, uShine: { value: look.shine }, uRings: { value: look.floor ? 1 : 0 }, uGrain: { value: look.floor ?? null }, uFlat: { value: [look.light ?? 0.8, look.light ?? 0.8, look.light ?? 0.8] } }, vertexShader: PLAIN_VERT, fragmentShader: PLAIN_FRAG, side: DoubleSide });

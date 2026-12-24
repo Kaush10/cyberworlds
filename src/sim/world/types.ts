@@ -30,6 +30,16 @@ export interface Solid {
   is?: string;
 }
 
+/** A solid too smooth for boxes: a hull, a limb. It stands as its part does with every angle at zero, and says how far off a point is. */
+export interface Shape {
+  /** A ball that holds all of it. */
+  at: Vec3;
+  radius: number;
+  is?: string;
+  /** Metres from its skin to a point of the part's space, under 0 inside; the way out is written to `out`. */
+  near(p: Vec3, out: Vec3): number;
+}
+
 export interface Part {
   id: PartId;
   parent?: PartId;
@@ -37,6 +47,7 @@ export interface Part {
   /** Angle about the pivot at the start, radians. */
   angle?: number;
   solids: Solid[];
+  shapes?: Shape[];
 }
 
 /** The signal runs along links between parts at 5000 m/s. A broken link stops it dead. */
@@ -141,6 +152,10 @@ export interface WorldPlan {
   /** The world's edge: past this far from `at`, across the ground, a steady push turns the Voyager back. */
   bound?: { at: Vec3; radius: number };
   dive?: Dive;
+  /** Air that rises everywhere below a height, `speed` m/s at most: nothing that falls stays under it while it blows. */
+  rises?: { id: string; top: number; speed: number };
+  /** Metres up at which the air ends; 3,500 if not given. */
+  airless?: number;
   /** Unit vector toward the sun. */
   sun: Vec3;
 }
