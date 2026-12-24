@@ -149,9 +149,9 @@ function climb(rock: Rock, t: number, n: number, stump: Shape): RunLine {
 }
 
 /**
- * One water, as two rides. On the mountain, from its spring down its slope to the brink of the torn edge, and a few
- * metres out over it. Then from the brink down through the air, the gap and the stump's face, to run out over the lake.
- * Both ends are met level, as a body comes to them; the drop between belongs to the second ride alone.
+ * One water, as two rides. On the mountain, from a few metres out past the brink of its torn edge up its slope to the
+ * spring, where it slows and stops. Then from the brink down through the air, the gap and the stump's face, to run out
+ * over the lake. Both ends are met level, as a body comes to them; the drop between belongs to the second ride alone.
  */
 function fall(rock: Rock, i: number, shapes: { mountain: Shape; stump: Shape }): RunLine[] {
   const pts = rock.info.falls[i]!.pts;
@@ -165,14 +165,8 @@ function fall(rock: Rock, i: number, shapes: { mountain: Shape; stump: Shape }):
   // Out from the stump's middle: the torn faces stand square to it, and lean out as they go down.
   const out = norm(v3(pts[lip]![0]! - MIDDLE.x, 0, MIDDLE.y - pts[lip]![1]!));
   const every = (from: number, to: number, n: number) => pts.slice(from, to).filter((_, k, a) => k % n === 0 || k === a.length - 1).map(place);
-  // At the spring it lifts off the slope, so whoever runs up past its end is thrown out into the air, clear of the stone.
-  const first = place(pts[0]!);
-  const spring = add(first, add(scale(norm(sub(first, place(pts[6]!))), 30), scale(outOf([shapes.mountain])(first), 14)));
-
-  // Down the faces, far enough out in front of the water to bend over the brink without a jolt, and to stay clear of
-  // the mountain's face when it is lifted; to a few metres over the lake, then out across it.
-  const OUT = 18;
   const stone = [shapes.mountain, shapes.stump];
+  // Room round a point: from the stone as it is, and from the mountain lifted as high as it goes.
   const room = (p: Vec3) => Math.min(nearest(stone, p, v3()), shapes.mountain.near(add(p, v3(0, -RISE, 0)), v3()));
   const march = (p: Vec3, clear: number) => {
     for (let k = 0; k < 80 && room(p) < clear; k++) p = add(p, scale(out, 2));
@@ -180,27 +174,32 @@ function fall(rock: Rock, i: number, shapes: { mountain: Shape; stump: Shape }):
   };
   // The rides meet past the brink, as far out as the face would stand there were the mountain lifted.
   const over = march(add(top, scale(out, 8)), CLEAR);
-  const high = through([spring, ...every(0, brink + 1, 9), over], 8, [shapes.mountain]);
+  // At the spring it lifts off the slope, so whoever runs up past its end is thrown out into the air, clear of the stone.
+  const first = place(pts[0]!);
+  const spring = add(first, add(scale(norm(sub(first, place(pts[6]!))), 30), scale(outOf([shapes.mountain])(first), 14)));
+  const high = through([spring, ...every(0, brink + 1, 9), over], 8, [shapes.mountain], 3).reverse();
+  // Down the faces, far enough out in front of the water to bend over the brink without a jolt, to a few metres over
+  // the lake, then out across it.
   const down = every(brink + 2, pts.length, 4)
     .filter((p) => p.y > 30)
-    .map((p) => march(p, OUT));
+    .map((p) => march(p, 18));
   const foot = down.at(-1) ?? over;
   const lake = [[18, 9], [44, 3], [80, 2], [130, 1.8]].map(([m, y]) => add(v3(foot.x, y!, foot.z), scale(out, m!)));
   const low = through([over, ...down, ...lake], 6, stone, 3);
-  // As wide as the water, but narrow where one ride hands over to the other, so neither has to pull a body across.
+  // As wide as the water, but narrow at the brink where one ride hands over to the other, so neither pulls a body across.
   const wide = (p: number[]) => clamp(p[4]! * 0.35, 3, 22);
-  const sway = (line: Vec3[], from: number, to: number, join: number) => {
+  const sway = (line: Vec3[], from: number, to: number) => {
     let gone = 0;
     const along = line.map((p, k) => (gone += k ? dist(p, line[k - 1]!) : 0));
     return line.map((_, k) => {
       const w = wide(pts[Math.round(from + ((to - from) * k) / Math.max(line.length - 1, 1))]!);
-      return 1 + (w - 1) * clamp(Math.abs(along[k]! - along[join < 0 ? line.length - 1 : 0]!) / 80, 0, 1);
+      return 1 + (w - 1) * clamp(along[k]! / 80, 0, 1);
     });
   };
   const sight = v3(MIDDLE.x, 300, 0);
   return [
-    { id: `fall-${i}-high`, part: MOUNTAIN, points: high, width: 18, up: ups(high, (p) => norm(add(outOf([shapes.mountain])(p), v3(0, 3 * clamp(1 - dist(p, over) / 60, 0, 1), 0)))), sway: sway(high, 0, brink, -1), sight },
-    { id: `fall-${i}-low`, part: STUMP, points: low, width: 18, up: ups(low, () => norm(add(out, v3(0, 1, 0)))), sway: sway(low, brink, pts.length - 1, 0), sight },
+    { id: `fall-${i}-high`, part: MOUNTAIN, points: high, width: 18, stop: true, up: ups(high, (p) => norm(add(outOf([shapes.mountain])(p), v3(0, 3 * clamp(1 - dist(p, over) / 60, 0, 1), 0)))), sway: sway(high, brink, 0), sight },
+    { id: `fall-${i}-low`, part: STUMP, points: low, width: 18, up: ups(low, () => norm(add(out, v3(0, 1, 0)))), sway: sway(low, brink, pts.length - 1), sight },
   ];
 }
 
