@@ -70,7 +70,7 @@ if (rib !== undefined) {
 if (dives) {
   const [a, b] = [bayPoint(uOfX(700), 14, 7), bayPoint(uOfX(700), 74, 7)];
   placeVoyager(state.voyager, a, 'skim', Math.atan2(a.x - b.x, a.z - b.z));
-  const presses = [1.2, 3, ...(Number(params.get('dive')) ? [Number(params.get('dive'))] : [])];
+  const presses = [1.2, 2.2, ...(Number(params.get('dive')) ? [Number(params.get('dive'))] : [])];
   let t = 0;
   pilot = {
     name: 'a dive',
