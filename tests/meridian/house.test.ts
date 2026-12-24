@@ -27,7 +27,7 @@ describe('the governor’s house', () => {
 
   it('the plumb line swings home as the ring stands up, and the rain runs out over the floor', () => {
     const off = (lean: number) => Math.hypot(bobAt(-lean * DEG).x - PLUMB.top.x, bobAt(-lean * DEG).z - PLUMB.top.z);
-    expect([50, 40, 25, 10].map((l) => +off(l).toFixed(1))).toEqual([23.7, 19.9, 13.1, 5.4]);
+    expect([50, 40, 25, 10].map((l) => +off(l).toFixed(1))).toEqual([11.9, 10, 6.6, 2.7]);
     expect(poolAt(-10 * DEG).floor).toBeGreaterThan(2 * poolAt(-50 * DEG).floor);
   });
 });

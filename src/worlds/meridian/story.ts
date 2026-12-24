@@ -130,19 +130,19 @@ function byRim(deg: number, out: number, off: number): Vec3 {
   return ringAt(r * Math.sin(deg * DEG), 500 + r * Math.cos(deg * DEG), off, TILT_AFTER);
 }
 /**
- * The restart, by its own seconds, each stretch cut to the next. The blades come true, seen from the crown down the
- * glass. Then from the quay among the people, as the roof of the bay lifts and the first light comes in under it. Then
+ * The restart, by its own seconds, each stretch cut to the next. The blades come true, seen from beside the hanging
+ * glass, with the evening past its edge. Then from the quay among the people, as the roof of the bay lifts and the first light comes in under it. Then
  * from the sea where the Voyager woke: the whole ring standing up against the sunset. Then inside the house, carried by
  * the ring: the room turns round a plumb line that does not, and the Voyager in the seat. The bay again, open. The ring come
  * to rest. The lamps, counted. Then the eye is back in the seat, for the last call.
  */
 const QUAY_EYE = bayPoint(UC + 22, 40, QUAY + 3.2);
 const TELLING: { from: number; keys: Key[]; carried?: true }[] = [
-  { from: 9.5, keys: [key(9, v3(60, 1362, -1452), v3(120, 380, -420), 64), key(25, v3(-60, 1370, -1436), v3(260, 330, -380), 66)] },
+  { from: 9.5, keys: [key(9, v3(900, 890, -1310), v3(-200, 690, -900), 66), key(25, v3(850, 915, -1335), v3(-250, 740, -960), 68)] },
   { from: 24, keys: [key(24, QUAY_EYE, v3(QUAY_EYE.x - 100, 34, QUAY_EYE.z - 34), 86), key(46, v3(QUAY_EYE.x - 4, QUAY_EYE.y + 1, QUAY_EYE.z), v3(QUAY_EYE.x - 100, 46, QUAY_EYE.z - 44), 88)] },
   { from: 45, keys: [key(45, v3(2360, 34, 1700), v3(-60, 640, -900), 62), key(62, v3(2230, 43, 1590), v3(20, 725, -760), 66)] },
   // In the ring's own axes, as it carries them.
-  { from: 61, carried: true, keys: [key(61, inHouse(-36, 12, 1), inHouse(-4, 13.5, -13), 48), key(75, inHouse(-34, 12, 1), inHouse(-4, 13, -11), 46)] },
+  { from: 61, carried: true, keys: [key(61, inHouse(18.5, 14, -11), inHouse(-9, 8, -7), 56), key(75, inHouse(17, 14.5, -9), inHouse(-8, 8, -7), 54)] },
   { from: 74, keys: [key(74, v3(QUAY_EYE.x - 6, QUAY_EYE.y, QUAY_EYE.z + 2), v3(QUAY_EYE.x - 100, 56, QUAY_EYE.z - 52), 88), key(90, v3(QUAY_EYE.x - 12, QUAY_EYE.y + 2, QUAY_EYE.z), v3(QUAY_EYE.x - 100, 66, QUAY_EYE.z - 60), 88)] },
   { from: 89, keys: [key(89, v3(1720, 60, -1500), v3(0, 760, -40), 74), key(109, v3(1560, 74, -1560), v3(0, 860, -40), 74)] },
   { from: 108, keys: [key(108, byRim(76, 40, -220), byRim(103, 0, -61), 60), key(113, byRim(89, 20, -210), byRim(103, 0, -61), 56), key(127, byRim(94, 20, -190), byRim(102, 0, -61), 54)] },

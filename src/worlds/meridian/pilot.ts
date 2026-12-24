@@ -212,7 +212,7 @@ const PHASES: Phase[] = [
   },
   { name: 'the rim', run: (p) => (p.v.run ? { ...idle(), throttle: 1 } : p.v.since > 0.5 ? 'next' : idle()) },
   // In over the still water, and from it straight up to the seat.
-  { name: 'into the house', run: (p) => p.walk([p.on('governor', overPool(2, -9))], 'pool', 0.4, 3) },
+  { name: 'into the house', run: (p) => p.walk([p.on('governor', overPool(1, -1))], 'pool', 0.4, 2) },
   {
     name: 'up to the seat',
     run: (p) => {
