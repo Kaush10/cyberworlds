@@ -5,6 +5,7 @@ import { pose, type VoyagerPose } from '../../src/voyager/pose';
 import type { Lot } from '../../src/worlds/zenith/city';
 import { LEVEL } from '../../src/worlds/zenith/floor';
 import { ZENITH_AIR } from '../../src/worlds/zenith/hours';
+import { buildZenith } from '../../src/worlds/zenith/plan';
 import { ZenithStage } from '../../src/worlds/zenith/stage';
 
 /**
@@ -21,7 +22,7 @@ const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.autoClear = false;
 const pipeline = new Pipeline(renderer, quality);
-const stage = await ZenithStage.load(renderer, pipeline.shared, medium ? { share: 0.5, steps: 40 } : { share: 0.5, steps: 72 });
+const stage = await ZenithStage.load(renderer, pipeline.shared, medium ? { share: 0.5, steps: 40 } : { share: 0.5, steps: 72 }, buildZenith().listening);
 const camera = new PerspectiveCamera(52, innerWidth / innerHeight, 0.15, 160000);
 
 type Point = readonly [number, number, number];
@@ -45,6 +46,8 @@ const VIEWS: Record<string, View> = {
 
 let after = Number(params.get('after') ?? 0);
 let lot: Lot = 'gone';
+/** What listens, when nobody calls. */
+const DIM = { wells: Array<number>(8).fill(0.1), row: Array<number>(8).fill(0.1) };
 const DUSK = airFor(ZENITH_AIR, 'dusk', null);
 pipeline.setWorld(airFor(ZENITH_AIR, 'sunset', null), stage.scenery);
 
@@ -126,7 +129,7 @@ let craft = HIDDEN;
 function frame(dt: number) {
   time += dt;
   if (auto) walk(dt);
-  stage.update({ time, after, lot, voyager: craft }, camera.position);
+  stage.update({ time, after, lot, lit: DIM, voyager: craft }, camera.position);
   pipeline.turn(DUSK.sky, stage.dusk, 1);
   stage.voyager.light(renderer, pipeline.scene);
   pipeline.render(camera, time, dt, { x: craft.x, z: craft.z, heading: craft.heading, onWater: false, halfLength: 2.5 });
