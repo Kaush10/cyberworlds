@@ -260,6 +260,8 @@ export const SPREAD = 2.2
  * low lights level with each other, going down as one, would be a pair of eyes. */
 export const CLOSE = 10
 export const AFTER = 2.5
+/** Turned away they stay so at least this long, seconds, however soon the Voyager is gone: to go down takes them half of it. */
+const DOWN = 36
 
 // ---------------------------------------------------------------- helpers
 
@@ -968,7 +970,7 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
   if (b.mood !== 'free' && plan.stays) {
     // It keeps to what it was doing; only its lamp goes low with the others'.
     if (b.mood === 'noticed' && t - Math.max(b.moodSince, b.heardTo) >= NOTICE_HOLD) setMood(b, 'away', t)
-    if (b.mood === 'away' && (!v || near > LEAVE) && t - b.moodSince > 20) setMood(b, 'free', t)
+    if (b.mood === 'away' && (!v || near > LEAVE) && t - b.moodSince > DOWN) setMood(b, 'free', t)
     runDay(b, plan, dt, t, aim)
     return
   }
@@ -1000,7 +1002,7 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
       if (b.lie <= 0) hold(b, LEAN.walk)
       toSeat(b, plan, dt, t, ahead(b, 10, 0.2))
     } else {
-      // It turns its back to the Voyager, and then sinks level, low, and stays so.
+      // It turns its back to the Voyager, near enough, for that may be moving; and then sinks level, low, and stays so, wherever that goes.
       const back = v ? Math.atan2(b.z - v.z, b.x - v.x) : b.heading
       if (!b.ember && !b.startled && t - b.moodSince < AFTER) {
         hold(b, LEAN.tall)
@@ -1011,7 +1013,7 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
       // No room to come down: the one in front, once nearly round, steps on, away from the Voyager, until there is.
       const front = err < 0.35 && hemmed(b) && crowd.every((o) => o.id === b.id || dist2(o, b) > 5 || (o.x - b.x) * Math.cos(b.heading) + (o.z - b.z) * Math.sin(b.heading) < 0)
       if (front) walkTo(b, toWorld(b.x, b.z, b.heading, { x: 2, z: 0 }), dt, t, 1.2)
-      else if (err < 1e-3 || (b.want === LEAN.sunk.tilt && b.gait === 'stand' && err < 0.5)) {
+      else if (err < 0.04 || (b.want === LEAN.sunk.tilt && b.gait === 'stand')) {
         hold(b, LEAN.sunk)
         rest(b, dt, t)
       } else {
@@ -1021,7 +1023,7 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
       }
       b.look = ahead(b, 9, -0.5)
     }
-    if ((!v || near > LEAVE) && t - b.moodSince > 20) {
+    if ((!v || near > LEAVE) && t - b.moodSince > DOWN) {
       setMood(b, 'free', t)
       b.taskSince = t
     }

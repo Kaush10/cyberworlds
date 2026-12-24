@@ -343,6 +343,20 @@ describe('together', () => {
     expect(Math.abs(down[0]! - down[1]!)).toBeGreaterThan(1)
   })
 
+  it('goes down once and stays down while the Voyager drives past and away', () => {
+    const plan: BeingPlan = { id: 1, start: { x: 0, z: 0 }, heading: 0, day: [{ kind: 'wait', seconds: 999 }] }
+    let down = -1, up = -1
+    // It stands 20 m off for 14 s, then goes by along the quay and off.
+    run([plan], 50, (t) => ({ ...quiet(), voyager: { x: 17 * Math.max(0, t - 14) - 5, y: 0, z: -20 } }), (st) => {
+      const b = st.beings[0]!
+      if (down < 0 && b.base < 0.05 && b.tilt < 0.3) down = st.time
+      if (down >= 0 && up < 0 && b.base > 0.1) up = st.time
+    })
+    expect(down).toBeGreaterThan(0)
+    expect(down).toBeLessThan(32)
+    expect(up === -1 || up > 42).toBe(true)
+  })
+
   it('a small one keeps behind a large one', () => {
     const big: BeingPlan = { id: 1, start: { x: 0, z: 0 }, heading: 0, size: 1.1, day: [{ kind: 'walk', to: { x: 20, z: 4 } }, { kind: 'wait', seconds: 6 }, { kind: 'walk', to: { x: 0, z: 0 } }, { kind: 'wait', seconds: 6 }] }
     const small: BeingPlan = { id: 2, start: { x: -6, z: 0 }, heading: 0, size: 0.75, day: [{ kind: 'follow', id: 1, gap: 5.5, seconds: 999 }] }

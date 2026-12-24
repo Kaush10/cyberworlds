@@ -37,8 +37,8 @@ export function newDescendants(when: 'found' | 'risen' | 'returned' = 'found'): 
   return { people, tended: initTended(LAMPS) };
 }
 
-/** Whether they have turned their backs on what came, and gone down: nearly all of them, for a few never do. */
-export const haveTurned = ({ people }: Descendants): boolean => people.beings.filter((b) => b.mood === 'away' && b.base < 0.1).length > 0.7 * people.beings.length;
+/** Whether they have turned their backs on what came, and gone down: most of them, for a few never do. */
+export const haveTurned = ({ people }: Descendants): boolean => people.beings.filter((b) => b.mood === 'away' && b.base < 0.1).length > 0.6 * people.beings.length;
 
 export function stepDescendants({ people, tended }: Descendants, state: WorldState<MeridianScene>, dt: number): Descendants {
   const { scene: s, voyager: v, time } = state;
