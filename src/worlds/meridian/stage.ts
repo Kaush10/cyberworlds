@@ -36,6 +36,7 @@ import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
 import { Curtain } from './curtain';
 import { Lakes } from './lakes';
+import { Life } from './life';
 import { rowAt } from './ring';
 import { lensGlass, type Places } from './starglass';
 
@@ -268,6 +269,7 @@ export class MeridianStage {
   readonly scenery: Scenery;
   private ears: Points;
   private readonly curtain: Curtain;
+  private readonly life: Life;
   private lean = NaN;
   private readonly warm = new Color();
 
@@ -287,8 +289,9 @@ export class MeridianStage {
     deep: RingInfo['deep'],
   ) {
     this.ears = lampPoints(shared, [], 3, EAR);
-    group.add(this.ears);
     group.add((this.curtain = new Curtain(shared)).object);
+    this.life = new Life(shared);
+    group.add(this.ears, this.life.group);
     this.scenery = {
       group,
       bounds: new Sphere(new Vector3(0, 600, -400), 2300),
@@ -397,6 +400,8 @@ export class MeridianStage {
     o.position.set(v.x, v.y, v.z);
     o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');
     this.voyager.apply(v.pose);
+    this.life.update(state.time);
+    this.harbour.setTime(state.time);
     this.sun.target.position.copy(o.position);
     const under = this.cover(o.position);
     this.sky.color.copy(this.shared.uAmb!.value as Color).multiplyScalar(1 - 0.8 * under).add(this.warm.copy(this.shared.uSunCol!.value as Color).multiplyScalar(0.12 * under));
