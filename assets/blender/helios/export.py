@@ -34,7 +34,7 @@ def clear(C):
     rest = polar(2750.5, math.radians(168), 0)[:2]
     q &= ~((np.linalg.norm(C[:, :2] - rest, axis=1) < 230) & (r > 2640) & (r < 2782) & (C[:, 2] > 744))
     q &= ~((np.linalg.norm(C[:, :2] - rest, axis=1) < 70) & (r >= 2782) & (r < 2830) & (C[:, 2] > 744))
-    q &= ~((r > 2200) & (r < 2995) & (np.linalg.norm(C[:, :2] - lip, axis=1) < 900) & (C[:, 2] > 640))
+    q &= ~((r > 2200) & (r < 2995) & (np.linalg.norm(C[:, :2] - lip, axis=1) < 900) & (C[:, 2] > 942 - .4 * (3037 - r)))      # only what would rise over the parapet there
     return q
 
 
