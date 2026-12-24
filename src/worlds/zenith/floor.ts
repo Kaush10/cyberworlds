@@ -106,23 +106,23 @@ uniform float uDusk;
 const float EDGE = 55.0;
 const float THICK = 0.022;
 vec2 cloudUv(vec2 xz) { return vec2(xz.x, xz.y - ${MIDDLE_Z.toFixed(1)}) / ${SPAN.toFixed(1)} + 0.5; }
+/** What the falling town does to the top: pushed down and out, heaped up in a ring that runs away from the place, closed over it. */
+float splashAt(vec2 xz) {
+  float d = distance(xz, uSplash.xy), t = max(uSplash.z, 0.0);
+  float pit = exp(-d * d / (2.0 * 330.0 * 330.0)) * smoothstep(0.0, 7.0, t) * (1.0 - smoothstep(10.0, 27.0, t));
+  float r = d - 260.0 - 46.0 * t;
+  return uSplash.w * (-900.0 * pit + 420.0 * exp(-r * r / (2.0 * 210.0 * 210.0)) * smoothstep(0.0, 6.0, t) * exp(-t / 26.0) + 520.0 * exp(-d * d / (2.0 * 260.0 * 260.0)) * smoothstep(17.0, 31.0, t) * exp(-max(t - 31.0, 0.0) / 30.0));
+}
 /** Metres the cloud's top stands over the marsh. */
 float topAt(vec2 xz, float lod) {
   float h = textureLod(uTops, cloudUv(xz), lod).r + ${LEVEL.toFixed(1)};
-  if (uSplash.w > 0.0) {
-    // The cloud is pushed down and out, heaps up in a ring that runs away from the place, and closes over it.
-    float d = distance(xz, uSplash.xy), t = max(uSplash.z, 0.0);
-    float pit = exp(-d * d / (2.0 * 330.0 * 330.0)) * smoothstep(0.0, 9.0, t) * (1.0 - smoothstep(18.0, 60.0, t));
-    float r = d - 260.0 - 46.0 * t;
-    h += uSplash.w * (-900.0 * pit + 420.0 * exp(-r * r / (2.0 * 210.0 * 210.0)) * smoothstep(0.0, 6.0, t) * exp(-t / 26.0) + 520.0 * exp(-d * d / (2.0 * 260.0 * 260.0)) * smoothstep(26.0, 44.0, t) * exp(-max(t - 44.0, 0.0) / 40.0));
-  }
-  return h;
+  return uSplash.w > 0.0 ? h + splashAt(xz) : h;
 }
 /** How much of the cloud is left by the hole: 1 all of it, 0 none. */
 float leftBy(vec3 p) {
   if (uHole.w <= 0.0) return 1.0;
-  float r = distance(p.xz, uHole.xy) + (textureLod(uBillow, vec3(p.xz / 7800.0, 0.3), 0.0).g - 0.5) * 6800.0 * min(uHole.w * 2.0, 1.0);
-  return smoothstep(0.0, 1500.0, r - uHole.z * uHole.w);
+  float r = distance(p.xz, uHole.xy) + (textureLod(uBillow, vec3(p.xz / 7800.0, 0.3), 0.0).g - 0.5) * 6800.0 * min(uHole.w * 2.0, 1.0) + (textureLod(uBillow, p / vec3(2300.0, 1500.0, 2300.0), 0.0).r - 0.5) * 1500.0;
+  return smoothstep(0.0, 700.0, r - uHole.z * uHole.w);
 }
 `;
 
@@ -147,7 +147,7 @@ float thick(vec3 p, float t, float lod, out float depth, out float cave) {
   cave = 0.0;
   depth = h - p.y;
   if (depth < -170.0) return 0.0;
-  float a = 1.0 - smoothstep(9000.0, 26000.0, t);
+  float a = 1.0 - smoothstep(6000.0, 19000.0, t);
   if (a > 0.0) {
     vec3 q = p + vec3(uDrift, uDrift * 0.35, uDrift * 0.4);
     float l = max(log2(max(t * uPx, 1.0) * 64.0 / 900.0), 0.0);
@@ -155,7 +155,7 @@ float thick(vec3 p, float t, float lod, out float depth, out float cave) {
     h += n * 330.0 * a;
     cave = -n * a;
     float b = 1.0 - smoothstep(1800.0, 6000.0, t);
-    if (b > 0.0) { float m = textureLod(uBillow, q.zxy / 210.0 + 0.3, max(log2(max(t * uPx, 0.3) * 64.0 / 210.0), 0.0)).r - 0.55; h += m * 90.0 * b; cave -= m * 0.45 * b; }
+    if (b > 0.0) { float m = textureLod(uBillow, q.zxy / 210.0 + 0.3, max(log2(max(t * uPx, 0.3) * 64.0 / 210.0), 0.0)).r - 0.55; h += m * 80.0 * b; cave -= m * 0.34 * b; }
     depth = h - p.y;
   }
   return clamp(depth / EDGE, 0.0, 1.0) * THICK * leftBy(p) * smoothstep(${(LEVEL - 1500).toFixed(1)}, ${(LEVEL - 1000).toFixed(1)}, p.y);
@@ -168,15 +168,24 @@ vec3 lightOn(vec3 p, float lod, float depth, float cave) {
   // The stored light is that of a smooth skin: a heap this rough keeps less in its folds.
   float mid = dot(e, vec3(0.3333));
   float x = clamp(mid / mix(0.095, 0.080, uDusk), 0.05, 4.0);
-  e = mix(e, vec3(mid), mix(0.35, 0.55, uDusk)) * 0.62 * (x < 1.0 ? pow(x, 2.4) : pow(x, 0.7));
+  e = mix(e, vec3(mid), mix(0.5, 0.6, uDusk)) * mix(0.60, 0.52, uDusk) * (x < 1.0 ? pow(x, 2.9) : pow(x, 0.8)) * mix(vec3(1.03, 0.925, 1.0), vec3(1.0), uDusk);
   // Between the heaps the eye comes down on a lower, smoother sheet of mist.
   float low = smoothstep(${(LEVEL - 330).toFixed(1)}, ${(LEVEL - 480).toFixed(1)}, topAt(p.xz, lod)) * (1.0 - uDusk);
   if (low > 0.0) e = mix(e, mix(vec3(0.017, 0.016, 0.023), vec3(0.060, 0.047, 0.047), smoothstep(0.36, 0.62, textureLod(uBillow, vec3(p.xz / 3600.0, 0.7), 0.0).g)) * 1.3, low);
-  if (uDusk > 0.0) { vec3 b = textureLod(uCloudDusk, uv, lod).rgb; e = mix(e, b * b * b * 0.355, uDusk); }
+  if (uDusk > 0.0) { vec3 b = textureLod(uCloudDusk, uv, lod).rgb; b = b * b * b * 0.355; float m = dot(b, vec3(0.3333)) / 0.088; e = mix(e, b * (m < 1.0 ? pow(m, 1.7) : 1.0) * vec3(0.98, 0.86, 0.94), uDusk); }
   e *= mix(vec3(1.0), vec3(1.06, 1.0, 0.86), uDusk);
+  if (uSplash.w > 0.0 && distance(p.xz, uSplash.xy) < 6000.0) {
+    // The stored light knows nothing of the splash: its sides turned to the sun catch it, the others and the pit lose it.
+    vec2 s = normalize(uSunDir.xz) * 90.0;
+    float rise = (splashAt(p.xz + s) - splashAt(p.xz - s)) / 180.0, sunk = max(-splashAt(p.xz), 0.0);
+    e *= clamp(1.0 - 1.1 * rise, 0.3, 2.6) * exp(-sunk / 520.0);
+    // The town goes down with its lights on, and for a while the cloud over it is lit from within.
+    float d = distance(p.xz, uSplash.xy), t = uSplash.z;
+    e += vec3(0.115, 0.058, 0.021) * exp(-d * d / (2.0 * 300.0 * 300.0)) * smoothstep(-5.0, 3.0, t) * exp(-max(t - 3.0, 0.0) / 7.0) * smoothstep(-0.1, 0.25, cave + 0.15);
+  }
   // Folds too small for the stored light, and what lies deep: the light thins out and turns cold.
-  float shade = exp(-max(cave, 0.0) * 3.2 - max(depth, 0.0) * 0.0040) * (1.0 + 0.35 * max(-cave, 0.0));
-  return e * mix(vec3(shade * shade, shade, sqrt(shade)), vec3(shade), 0.55);
+  float shade = exp(-max(cave, 0.0) * 3.2 - max(depth, 0.0) * 0.0040) * (1.0 + 0.2 * max(-cave, 0.0));
+  return e * mix(vec3(shade * shade, shade, sqrt(shade)), vec3(shade), 0.78);
 }
 
 vec4 over(vec4 front, vec4 back) { return front + (1.0 - front.a) * back; }
@@ -205,7 +214,7 @@ vec4 pour(vec3 o, vec3 dir, float end, out float tp) {
     float k = clamp((0.85 - r - (0.5 - m) * 1.9) / 0.7, 0.0, 1.0) * mix(0.009, 0.0022, f) * smoothstep(0.0, 0.01, f);
     float took = open * (1.0 - exp(-k * ds));
     vec3 e = mix(uGround, uAmb, 0.45 + 0.4 * m) * 0.62 + uSunCol * 0.028 * smoothstep(1.2, 0.1, r + (0.5 - m)) * (1.0 - uDusk);
-    sum += took * hazeOver(e, dir, t); tp += took * t; open *= 1.0 - took / max(open, 1e-4);
+    sum += took * hazeCloud(e, dir, t); tp += took * t; open *= 1.0 - took / max(open, 1e-4);
     if (open < 0.02) break;
   }
   float al = 1.0 - open; tp /= max(al, 1e-4);
@@ -229,7 +238,7 @@ vec4 veil(vec3 o, vec3 dir, float end, out float tv) {
   float n = textureLod(uBillow, vec3(w / 21000.0, 0.62), l).g * 0.62 + textureLod(uBillow, vec3(w.yx / 7000.0, 0.2), l).g * 0.38;
   float od = 0.15 * smoothstep(0.55, 0.74, n) * (1.0 - smoothstep(16000.0, 42000.0, tv)) / max(abs(dir.y), 0.16) * smoothstep(0.0, 700.0, tv);
   float a = 1.0 - exp(-od);
-  return a < 0.004 ? vec4(0.0) : vec4(hazeOver(mix(uGround, uAmb, 0.6) * 0.62 + uSunCol * 0.018, dir, tv) * a, a);
+  return a < 0.004 ? vec4(0.0) : vec4(hazeCloud(mix(uGround, uAmb, 0.6) * 0.62 + uSunCol * 0.018, dir, tv) * a, a);
 }
 
 void main() {
@@ -259,21 +268,23 @@ void main() {
     before = k; last = t;
     if (od > 0.0) {
       float pass_ = exp(-od), took = open * (1.0 - pass_);
-      sum += took * hazeOver(lightOn(p, lod, depth, cave), dir, t);
+      sum += took * hazeCloud(lightOn(p, lod, depth, cave), dir, t);
       if (open > 0.9 && open * pass_ <= 0.9) t0 = t;
       at += took * t;
       open *= pass_;
     }
     float clear = -depth - 60.0;
     if (uHole.w > 0.0) clear = max(clear, (uHole.z * uHole.w - 3400.0 * min(uHole.w * 2.0, 1.0) - distance(p.xz, uHole.xy)) * 0.8);
-    t += max(clear * slope, 16.0 + t * 0.0045);
+    // The sides of the splash are steeper than any heap.
+    bool steep = uSplash.w > 0.0 && distance(p.xz, uSplash.xy) < 1500.0;
+    t += max(clear * slope * (steep ? 0.45 : 1.0), steep ? 11.0 : 16.0 + t * 0.0045);
   }
   // Past what was walked the floor runs on to the horizon.
-  if (dir.y < 0.0 && t < end) {
+  if (dir.y < 0.0 && open > 0.0 && t < (${(LEVEL - 1500).toFixed(1)} - o.y) / dir.y) {
     float far = max((${(LEVEL - 100).toFixed(1)} - o.y) / dir.y, t);
     vec3 p = o + dir * min(far, 9e4);
     float took = open * leftBy(p);
-    sum += took * hazeOver(lightOn(p, 4.0, 0.0, 0.0), dir, far);
+    sum += took * hazeCloud(lightOn(p, 4.0, 0.0, 0.0), dir, far);
     at += took * far;
     open -= took;
   }

@@ -112,7 +112,7 @@ interface Craft {
 }
 const HIDDEN: Craft = { x: 0, y: -50, z: 0, heading: 0, pitch: 0, bank: 0, pose: flight };
 /** Where the design put the Voyager: ahead of the eye, to the right, below, and how it lies. */
-const AHEAD: Record<string, readonly [ahead: number, right: number, down: number, bank: number]> = { arrive: [95, 13, 17, -0.16] };
+const AHEAD: Record<string, readonly [ahead: number, right: number, down: number, bank: number]> = { arrive: [95, 13, 17, -0.16], run: [24, -5.5, 3, 0.3] };
 function craftIn(name: string): Craft {
   const a = AHEAD[name], v = VIEWS[name];
   if (!a || !v) return HIDDEN;
@@ -140,6 +140,56 @@ function loop(now: number) {
 }
 requestAnimationFrame(loop);
 
+const mixed = (a: number, b: number, k: number) => a + (b - a) * k;
+const ease = (a: number, b: number, x: number) => {
+  const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+};
+/** Puts the Voyager on a way through the world, and the eye behind it. at gives places in the design's axes. */
+function follow(at: (t: number) => Point, t: number, seat: { back: number; up: number; aside: number; fov: number; bank: number }) {
+  const here = engine(at(t)), next = engine(at(t + 0.2)), later = engine(at(t + 1)), way = next.clone().sub(here).normalize();
+  const turn = Math.atan2(later.x - next.x, later.z - next.z) - Math.atan2(way.x, way.z);
+  craft = { x: here.x, y: here.y, z: here.z, heading: Math.atan2(-way.x, -way.z), pitch: Math.asin(way.y) * 0.7, bank: Math.atan2(Math.sin(turn), Math.cos(turn)) * seat.bank + 0.05 * Math.sin(t * 1.1), pose: flight };
+  // The eye comes a little late, so the Voyager drifts in the frame as it turns.
+  const was = engine(at(t - 0.5)), wayWas = here.clone().sub(was).normalize(), side = new Vector3(-wayWas.z, 0, wayWas.x).normalize();
+  free.pos.copy(here).addScaledVector(wayWas, -seat.back).addScaledVector(side, seat.aside);
+  free.pos.y += seat.up;
+  const to = here.clone().addScaledVector(way, 60).sub(free.pos).normalize();
+  free.yaw = Math.atan2(-to.x, -to.z);
+  free.pitch = Math.asin(to.y);
+  across = seat.fov;
+  look();
+}
+const CUT_AT = 6.5;
+/** Fifteen seconds: over the tops of the cloud toward the city, through one of them, then between the towns beside a busy walk. */
+function film(t: number, dt: number) {
+  auto = false;
+  [lot, after] = ['gone', 0];
+  if (t < CUT_AT) follow((s) => [mixed(-1500, -1130, s / 6.5) + 40 * Math.sin(s * 0.7), -9000 + 190 * s, 985 + 45 * Math.sin(s * 0.8 + 0.6) + 14 * s], t, { back: 21, up: 3.4, aside: 3, fov: 78, bank: 1.4 });
+  else follow((s) => [-1905 + 41 * s + 9 * Math.sin(s * 0.5), -1005 + 18.2 * s + 9 * Math.cos(s * 0.6), 3960 + 1.5 * Math.sin(s * 0.9)], t - CUT_AT, { back: 17, up: 3.2, aside: 5.5, fov: 82, bank: 1.6 });
+  frame(dt);
+}
+/** The lot, from the terrace: nine seconds before the mouth opens to the closing of the cloud, in one take. */
+function fall(t: number, dt: number) {
+  auto = false;
+  [craft, after, lot] = [HIDDEN, 0, t - 9];
+  // The eye leaves the terrace after the town, over the heads of the crowd, and goes down with it to where the cloud takes it.
+  const v = VIEWS.cost!, k = ease(13, 36, t), j = 1 - k, turn = ease(15, 31, t);
+  const over: Point = [-960, -4080, 4230], out: Point = [-640, -3900, 3700], low: Point = [-900, -4150, 2350], pit: Point = [100, -2069, 750];
+  const eye = [0, 1, 2].map((i) => j ** 3 * v.eye[i]! + 3 * j * j * k * over[i]! + 3 * j * k * k * out[i]! + k ** 3 * low[i]!) as [number, number, number];
+  const to = [0, 1, 2].map((i) => mixed(eye[i]! + (v.look[i]! - v.eye[i]!) * 22, pit[i]!, turn)) as [number, number, number];
+  frameView({ eye, look: to, fov: v.fov });
+  frame(dt);
+}
+/** The ending: the cloud opens over the marsh, in one take. */
+function ending(t: number, dt: number) {
+  auto = false;
+  [craft, lot, after] = [HIDDEN, 'gone', Math.min(1, Math.max(0, (t - 1) / 13))];
+  const v = VIEWS.after!, k = ease(0, 15, t);
+  frameView({ eye: [v.eye[0] - 260 * (1 - k), v.eye[1] - 500 * (1 - k), v.eye[2] + 60 * (1 - k)], look: v.look, fov: v.fov });
+  frame(dt);
+}
+
 const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]! : 0);
 
 const api = {
@@ -161,6 +211,10 @@ const api = {
   lot(x: Lot) {
     lot = x;
   },
+  /** One frame of a film, t seconds into it. */
+  film,
+  fall,
+  ending,
   /** Advances the world clock by `seconds` in steps of `dt`, rendering each step. */
   step(seconds: number, dt = 1 / 60) {
     for (let t = 0; t < seconds - 1e-6; t += dt) frame(dt);

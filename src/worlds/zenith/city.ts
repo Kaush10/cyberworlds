@@ -21,6 +21,9 @@ import { LEVEL } from './floor';
 import { crownMaterial, type Gardens, gardens, type Plants, vineMaterial } from './garden';
 import { STRENGTH } from './hours';
 import { boneMaterial, lampMaterial, plainMaterial, roomsMaterial } from './matter';
+import type { Kit as NearKit } from './kit';
+import { mouthAt, Near } from './near';
+import { Shoals } from './shoal';
 import { type Lamp, lamps, type Wire, wires } from './wires';
 import { type Box, fromDesign, type Kind, KINDS, matrix, type Rows, type World } from './world';
 
@@ -196,9 +199,9 @@ class Town {
     this.look.uTown.value[1] = p;
   }
 
-  update(eye: Vector3, time: number, still = false) {
+  update(eye: Vector3, time: number, swing: number) {
     const s = this.swing, w = (time * Math.PI * 2) / s.period + s.phase;
-    const k = still ? 0 : s.reach;
+    const k = s.reach * swing;
     this.sway.makeRotationFromEuler(Town.turn.set(k * (Math.sin(w) + 0.35 * Math.sin(w * 0.37 + 1)), k * 0.7 * Math.sin(w * 0.83 + 2), 0));
     this.object.matrix.multiplyMatrices(this.base, this.sway);
     this.object.matrixWorldNeedsUpdate = true;
@@ -208,7 +211,7 @@ class Town {
     this.rooms.forEach((m, i) => (m.visible = i === (far < 4200 ? 0 : 1)));
     const share = far < 700 ? 1 : Math.max(0.3, 700 / far);
     this.look.uWiden.value = Math.sqrt(1 / share);
-    this.crowns.forEach((m, i) => (m.visible = i === (far < 350 ? 0 : far < 1600 ? 1 : 2) && far < 9000));
+    this.crowns.forEach((m, i) => (m.visible = i === (far < 180 ? 0 : far < 1600 ? 1 : 2) && far < 9000));
     this.vines.visible = far < 7000;
     for (const { geometry: g } of [...this.crowns, this.vines]) g.instanceCount = Math.ceil(g.getAttribute('iPlant').count * share);
   }
@@ -230,9 +233,12 @@ export class City {
   /** Where the town that is let go hangs, in the engine's places. */
   readonly mouth = new Vector3();
   readonly signal = { value: 0 };
+  private readonly jolt = { value: 0 };
+  private readonly near: Near;
+  private readonly shoals: Shoals;
 
-  constructor(shared: Shared, world: World) {
-    const { info } = world, all: Shared = { ...shared, uSignal: this.signal };
+  constructor(shared: Shared, world: World, near: NearKit, traffic: number) {
+    const { info } = world, all: Shared = { ...shared, uSignal: this.signal, uJolt: this.jolt };
     const atlas = wallLights(world);
     const kits = Object.fromEntries(
       KINDS.map((kind): [Kind, Kit] => {
@@ -291,7 +297,11 @@ export class City {
     // The great town of the lot, and how it lies some seconds into its fall, as the design has it.
     const [, , cost] = info.props.find(([v]) => v === 'cost')!;
     const gone = placed(cost), at = new Vector3().setFromMatrixPosition(gone);
-    const own = info.empty.map(([, rows]) => placed(rows)).sort((a, b) => flat(a, at) - flat(b, at))[0]!;
+    const mouths = info.empty.map(([, rows]) => mouthAt(rows)), empty = info.empty.map(([, rows]) => placed(rows));
+    const own = [...empty].sort((a, b) => flat(a, at) - flat(b, at))[0]!;
+    this.near = new Near(near, world, mouths, jaws, empty.indexOf(own));
+    this.shoals = new Shoals(all, near, this.towns.map((t) => new Vector3().setFromMatrixPosition(t.base)), traffic);
+    this.group.add(this.near.group, this.shoals.group);
     own.decompose(this.from.at, this.from.turn, new Vector3());
     // The mouth itself may be turned any way about its own axis: the town's claw points out from the crown.
     const out = new Vector3(this.from.at.x, 0, this.from.at.z).normalize();
@@ -422,8 +432,12 @@ export class City {
   }
 
   /** Moves everything to the moment. deep is how far the cloud below has opened, 0 to 1. */
-  update(eye: Vector3, time: number, lot: Lot, deep: number) {
-    for (const t of this.towns) t.update(eye, time);
+  update(eye: Vector3, time: number, lot: Lot, deep: number, voyager: { x: number; y: number; z: number }) {
+    // Letting go of a town sets all the others swinging.
+    this.jolt.value = lot === 'gone' || lot < 0 ? 0 : 5 * Math.min(lot / 2, 1) * Math.exp(-lot / 30);
+    for (const t of this.towns) t.update(eye, time, 1 + this.jolt.value);
+    this.near.update(eye, time, lot);
+    this.shoals.update(eye, time, voyager);
     const r = Math.max(Math.hypot(eye.x, eye.z) - 1800, Math.abs(eye.y - LEVEL - 4600) - 700, 0);
     this.arms.forEach((m, i) => (m.visible = i === (r < 1600 ? 0 : r < 9000 ? 1 : 2)));
     for (const m of this.marsh) m.visible = deep > 0;
@@ -439,7 +453,7 @@ export class City {
     f.hang(new Matrix4().compose(new Vector3(this.from.at.x, this.from.at.y - down, this.from.at.z), turn, new Vector3(1, 1, 1)));
     // Its lights go out street by street before the mouth opens. As it falls they are on again.
     f.power = lot < -14 ? 1 : lot < 0 ? Math.max(0, Math.min(1, (-lot - 6) / 8)) : Math.min(1, lot / 1.6);
-    f.update(eye, time, lot >= 0);
+    f.update(eye, time, lot >= 0 ? 0 : 1);
   }
 }
 

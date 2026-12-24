@@ -23,6 +23,7 @@ const VERT = /* glsl */ `
 uniform float uReflect;
 uniform float uPxPerRad;
 uniform float uTime;
+uniform float uJolt;
 attribute vec4 aSide;      // the way it runs, and which edge
 attribute vec4 aKind;      // half its width, metres along, matter, how far it swings here
 varying vec3 vP;
@@ -35,7 +36,7 @@ flat varying int vKind;
 void main() {
   vec3 p = (modelMatrix * vec4(position, 1.0)).xyz, run = normalize(mat3(modelMatrix) * aSide.xyz);
   float w0 = sin(uTime * 0.63 + p.x * 0.0021 + p.z * 0.0013) + 0.4 * sin(uTime * 1.31 + p.z * 0.004);
-  p += vec3(0.8, 0.25, -0.5) * w0 * aKind.w;
+  p += vec3(0.8, 0.25, -0.5) * w0 * aKind.w * (1.0 + uJolt);
   vec3 to = p - cameraPosition;
   float dist = length(to);
   // Never under a pixel and a quarter: thinner than that it stays as wide and dims.
@@ -78,7 +79,7 @@ void main() {
   vec3 c;
   if (vKind == 0) {
     vec3 r = reflect(d, n);
-    c = vec3(0.55, 0.55, 0.57) * (0.55 * e + 0.6 * panoAt(vec3(r.x, abs(r.y), r.z), 5.0)) + uSunCol * 0.10 * max(dot(n, uSunDir), 0.0);
+    c = vec3(0.55, 0.55, 0.57) * (0.55 * e + 0.6 * panoAt(vec3(r.x, abs(r.y), r.z), 5.0)) + uSunCol * (0.12 * max(dot(n, uSunDir), 0.0) + 0.5 * pow(max(dot(r, uSunDir), 0.0), 8.0));
   } else if (vKind == 1 || vKind == 2 || vKind == 5) c = vec3(0.70, 0.66, 0.58) * (0.85 * e + uSunCol * 0.2 * max(dot(n, uSunDir), 0.0));
   else if (vKind == 3) {
     float f = soft(vec3(vAcross * 1.7 + vAlong * 0.01, vP.y * 0.05 + uTime * 0.9, vP.x * 0.02)) * 0.6 + soft(vec3(vAcross * 5.0, vP.y * 0.14 + uTime * 1.7, vP.z * 0.05)) * 0.4;

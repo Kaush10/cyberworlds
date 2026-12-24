@@ -16,5 +16,7 @@ vec3 hazeColor(vec3 dir, float t) {
   float under = max(-dir.y, 0.0);
   return far > 0.0 ? mix(c, panoAt(vec3(dir.x, abs(dir.y) * 0.7, dir.z), min(0.5 + under * 60.0, 5.0)), far) : c;
 }
+// The floor of cloud makes its own light: the air hardly shows before it until the horizon.
+vec3 hazeCloud(vec3 col, vec3 dir, float t) { return mix(hazeColor(dir, t), col, exp(-t * uHazeK * 0.18) * (1.0 - smoothstep(42000.0, 125000.0, t))); }
 vec3 hazeOver(vec3 col, vec3 dir, float t) { return mix(hazeColor(dir, t), col, exp(-t * uHazeK) * (1.0 - smoothstep(70000.0, 160000.0, t))); }
 `;

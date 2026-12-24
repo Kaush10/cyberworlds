@@ -44,7 +44,7 @@ const VIEWS_OF: Record<Stored, (b: ArrayBuffer, at: number, n: number) => Number
   f32: (b, at, n) => new Float32Array(b, at, n),
 };
 
-async function unpacked(url: string): Promise<ArrayBuffer> {
+export async function unpacked(url: string): Promise<ArrayBuffer> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: ${res.status}`);
   const raw = await res.arrayBuffer();

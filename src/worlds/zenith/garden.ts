@@ -56,21 +56,21 @@ void main() {
   if (uReflect > 0.5 && vP.y < 0.0) discard;
   // Five strands side by side, each a zigzag of leaves that thin to a point.
   float x = vUv.x * vSize.x, y = clamp(0.5 - vUv.y * 0.5, 0.0, 1.0) * vSize.y;
-  float cell = vSize.x * 0.4, i = floor(x / cell + 0.5);
+  float cell = vSize.x * 0.29, i = floor(x / cell + 0.5);
   vec3 h = hash33(vec3(i, vSize.z * 91.0, 3.0));
   float f = y / vSize.y / mix(0.45, 1.0, h.x);
   if (f > 1.0) discard;
-  float leaf = 1.45 * (1.15 - 0.75 * f), row = y / 2.4, j = floor(row);
+  float leaf = 0.62 * (1.2 - 0.75 * f), row = y / 0.95, j = floor(row);
   vec3 k = hash33(vec3(j, i, vSize.z * 57.0));
-  vec2 q = vec2(x - i * cell - (h.y - 0.5) * cell * 0.5 - (k.x - 0.5) * 1.5, (row - j - 0.5) * 2.4 - (k.y - 0.5) * 0.7);
+  vec2 q = vec2(x - i * cell - (h.y - 0.5) * cell * 0.5 - (k.x - 0.5) * 1.1, (row - j - 0.5) * 0.95 - (k.y - 0.5) * 0.4);
   float turn = (k.z - 0.5) * 1.8;
   q = vec2(q.x * cos(turn) - q.y * sin(turn), q.x * sin(turn) + q.y * cos(turn));
   float d = length(q * vec2(1.7, 1.0)) - leaf;
   float one = clamp(0.5 - d / max(vPx * 1.5, 0.05), 0.0, 1.0);
   // A cord holds them together. Smaller than a pixel it is all one thin green shade.
   float cord = clamp(0.5 - (abs(q.x) - 0.08) / max(vPx, 0.05), 0.0, 1.0) * min(0.16 / vPx, 1.0) * (1.0 - smoothstep(0.3, 1.5, vPx));
-  float a = mix(max(one, cord), 0.62 * (1.0 - 0.75 * f) * (1.0 - vUv.x * vUv.x * 0.6), smoothstep(0.7, 2.2, vPx));
-  vec3 c = mix(vec3(0.02, 0.055, 0.016), vec3(0.11, 0.18, 0.04), k.x * 0.8);
+  float a = mix(max(one, cord), 0.62 * (1.0 - 0.75 * f) * (1.0 - vUv.x * vUv.x * 0.6), smoothstep(0.35, 1.1, vPx));
+  vec3 c = mix(vec3(0.012, 0.034, 0.013), vec3(0.060, 0.098, 0.032), k.x * 0.8);
   float up = 0.35 + 0.5 * k.y;
   if (a < 0.02) discard;
   gl_FragColor = vec4(throughAir(c * vLight * mix(0.4, 1.5, up)) * a, a);
@@ -114,7 +114,7 @@ void main() {
   float g = softAt(vP * 0.55, l1), f = softAt(vP * 2.1, l2);
   float leaf = clamp(1.0 + (g - 0.5) * 3.2 + (f - 0.5) * 3.6, 0.12, 2.2);
   float up = (0.5 + 0.5 * n.y) * mix(0.35, 1.0, clamp(vPod.x * 0.9 + 0.1, 0.0, 1.0));
-  vec3 c = mix(vec3(0.016, 0.046, 0.016), vec3(0.085, 0.15, 0.034), clamp(0.15 + 0.5 * vPod.y + (g - 0.5) * 1.6, 0.0, 1.0));
+  vec3 c = mix(vec3(0.010, 0.029, 0.012), vec3(0.048, 0.082, 0.026), clamp(0.15 + 0.5 * vPod.y + (g - 0.5) * 1.6, 0.0, 1.0));
   vec3 col = c * vLight * leaf * mix(0.35, 1.45, up);
   // The low sun comes through the thin ones.
   col += vec3(0.16, 0.22, 0.035) * uSunCol * 0.030 * pow(max(dot(eyeWay(), uSunDir), 0.0), 3.0) * leaf;
@@ -144,7 +144,7 @@ function crown(pods: number, make: () => BufferGeometry, seed: number): BufferGe
   g.setAttribute('normal', new Float32BufferAttribute(normal, 3));
   return g;
 }
-const CROWNS = [crown(8, () => new IcosahedronGeometry(1, 0), 11), crown(4, () => new OctahedronGeometry(1, 0), 12), crown(1, () => new OctahedronGeometry(1, 0), 13)];
+const CROWNS = [crown(6, () => new IcosahedronGeometry(1, 0), 11), crown(4, () => new OctahedronGeometry(1, 0), 12), crown(1, () => new OctahedronGeometry(1, 0), 13)];
 
 export type Plants = InstancedBufferGeometry;
 export interface Gardens {

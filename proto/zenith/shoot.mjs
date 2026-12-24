@@ -1,7 +1,7 @@
 // Frames and GPU cost of World III in the game's renderer, headless on the real GPU.
 //
 //   node proto/zenith/shoot.mjs <out folder> [--views great,arrive] [--q high|medium] [--size 1440x900] [--dpr 2] [--profile]
-//                                [--film name.mp4 --seconds 15 --fps 30 --of film|ending]  [--after] [--t 20] [--at "x,y,z>x,y,z>fov;..."]
+//                                [--film name.mp4 --seconds 15 --fps 30 --of film|fall|ending]  [--after] [--t 20] [--moments fall:0,9,17] [--at "x,y,z>x,y,z>fov;..."]
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -18,6 +18,7 @@ const { values, positionals } = parseArgs({
     size: { type: 'string', default: '1440x900' },
     dpr: { type: 'string', default: '2' },
     t: { type: 'string', default: '20' },
+    moments: { type: 'string', default: '' },
     after: { type: 'boolean', default: false },
     profile: { type: 'boolean', default: false },
     film: { type: 'string', default: '' },
@@ -67,6 +68,13 @@ try {
   for (const v of values.views.split(',').filter(Boolean)) {
     await page.evaluate((v) => window.zenith.view(v), v);
     await shot(v);
+  }
+  const [of, times] = values.moments.split(':');
+  for (const t of (times ?? '').split(',').filter(Boolean)) {
+    await page.evaluate(([of, t]) => { for (let i = 3; i >= 0; i--) window.zenith[of](t - i / 60, 1 / 60); }, [of, Number(t)]);
+    await page.waitForFunction(() => window.zenith.ready);
+    await page.screenshot({ path: path.join(out, `${of}-${t}.png`) });
+    console.log(path.join(out, `${of}-${t}.png`));
   }
   let i = 0;
   for (const s of values.at.split(';').filter(Boolean)) {

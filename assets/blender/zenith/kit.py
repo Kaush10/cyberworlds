@@ -3,12 +3,14 @@
     python assets/blender/zenith/kit.py <kit folder> <public/zenith>
 
 kit.bin.gz holds arrays end to end; kit.json says where each lies: for a part its box and, for each matter in it, corners
-(three shares of the box and one empty), normals, shade (COLOR_0, light through it or wetness in the fourth) and triangles.
+(three shares of the box and one empty), normals, shade (COLOR_0; the fourth is 1 on a mouth's fingers, which swing) and triangles, and its base colour.
+bone.webp is the bone's surface, a tile of four metres: its tilt in red and green, how light it is in blue.
 Axes as in the glb: y up.
 """
 import gzip, json, struct, sys
 from pathlib import Path
 import numpy as np
+from PIL import Image
 
 SRC, OUT = map(Path, sys.argv[1:3])
 POSES = ("back", "wide", "up", "down", "fwd", "hang")
@@ -23,7 +25,7 @@ def node(n):
     M = np.eye(4); x, y, z, w = n.get("rotation", (0, 0, 0, 1)); s = n.get("scale", (1, 1, 1))
     M[:3, :3] = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]) * s; M[:3, 3] = n.get("translation", (0, 0, 0)); return M
 def read(name):
-    raw = (SRC / f"{name}.glb").read_bytes(); n = struct.unpack("<I", raw[12:16])[0]; J = json.loads(raw[20:20 + n]); B = raw[20 + n + 8:]; got = {}
+    raw = (SRC / f"{name}.glb").read_bytes(); n = struct.unpack("<I", raw[12:16])[0]; J = json.loads(raw[20:20 + n]); B = raw[20 + n + 8:]; got, base = {}, {}
     def acc(i):
         a = J["accessors"][i]; v = J["bufferViews"][a["bufferView"]]; k = np.dtype(KIND[a["componentType"]]); w = WIDE[a["type"]]; step = v.get("byteStride", k.itemsize * w); o = v.get("byteOffset", 0) + a.get("byteOffset", 0)
         x = np.frombuffer(B, np.uint8, count=(a["count"] - 1) * step + k.itemsize * w, offset=o); x = np.lib.stride_tricks.as_strided(x, (a["count"], k.itemsize * w), (step, 1)); return np.frombuffer(x.tobytes(), k).reshape(a["count"], w), bool(a.get("normalized"))
@@ -34,18 +36,20 @@ def read(name):
                 V = acc(p["attributes"]["POSITION"])[0].astype(float) @ M[:3, :3].T + M[:3, 3]; N = acc(p["attributes"]["NORMAL"])[0].astype(float) @ np.linalg.inv(M[:3, :3]); N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
                 C = np.ones((len(V), 4))
                 if "COLOR_0" in p["attributes"]: c, norm = acc(p["attributes"]["COLOR_0"]); C[:, :c.shape[1]] = c / np.iinfo(c.dtype).max if norm else c
-                T = acc(p["indices"])[0].reshape(-1, 3).astype(np.int64); m = J["materials"][p["material"]]["name"] if "material" in p else "bone"; got.setdefault(m, []).append((V, N, C, T))
+                C[:, 3] = nd.get('name', '').startswith('finger')
+                T = acc(p["indices"])[0].reshape(-1, 3).astype(np.int64); m = J["materials"][p["material"]]["name"] if "material" in p else "bone"; base[m] = J['materials'][p['material']].get('pbrMetallicRoughness', {}).get('baseColorFactor', [1, 1, 1, 1])[:3] if 'material' in p else [1, 1, 1]; got.setdefault(m, []).append((V, N, C, T))
         for c in nd.get("children", ()): walk(c, M)
     for r in J["scenes"][J.get("scene", 0)]["nodes"]: walk(r, np.eye(4))
     out = {}
-    for m, ps in got.items(): s = np.cumsum([0] + [len(p[0]) for p in ps]); out[m] = [np.concatenate([p[k] for p in ps]) for k in range(3)] + [np.concatenate([p[3] + o for p, o in zip(ps, s)])]
+    for m, ps in got.items(): s = np.cumsum([0] + [len(p[0]) for p in ps]); out[m] = [np.concatenate([p[k] for p in ps]) for k in range(3)] + [np.concatenate([p[3] + o for p, o in zip(ps, s)]), base[m]]
     return out
 info = {}
 for name in PARTS:
     P = read(name); lo = np.min([p[0].min(0) for p in P.values()], 0) - .01; hi = np.max([p[0].max(0) for p in P.values()], 0) + .01; tris = 0
     info[name] = {"box": [np.round(lo, 4).tolist(), np.round(hi, 4).tolist()], "matter": {}}
-    for m, (V, N, C, T) in P.items():
+    for m, (V, N, C, T, B) in P.items():
         tris += len(T); wide = len(V) >= 65536
-        info[name]["matter"][m] = [put(np.column_stack([(V - lo) / (hi - lo) * 65535 + .5, np.zeros(len(V))]).astype("<u2")), put(np.column_stack([np.round(N * 127), np.zeros(len(V))]).astype("i1")), put(np.clip(np.round(C * 255), 0, 255).astype("u1")), put(T.astype("<u4" if wide else "<u2").ravel()), wide]
+        info[name]["matter"][m] = [put(np.column_stack([(V - lo) / (hi - lo) * 65535 + .5, np.zeros(len(V))]).astype("<u2")), put(np.column_stack([np.round(N * 127), np.zeros(len(V))]).astype("i1")), put(np.clip(np.round(C * 255), 0, 255).astype("u1")), put(T.astype("<u4" if wide else "<u2").ravel()), wide, [round(float(b), 4) for b in B]]
     print(name, tris, list(P))
+n, c = (np.asarray(Image.open(SRC / f"bone_{k}.png").convert("RGB")) for k in ("normal", "color")); Image.fromarray(np.dstack([n[..., :2], c.mean(-1).astype("u1")])).save(OUT / "bone.webp", quality=90, method=6); print("bone", (OUT / "bone.webp").stat().st_size, "mean", c.mean((0, 1)))
 raw = b"".join(blobs); gz = gzip.compress(raw, 9, mtime=0); (OUT / "kit.bin.gz").write_bytes(gz); (OUT / "kit.json").write_text(json.dumps(info, separators=(",", ":"))); print("raw", len(raw), "gz", len(gz))

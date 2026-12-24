@@ -90,7 +90,7 @@ void main() {
   world -= n * dot(world, n);
   vec3 way = normalize(vec3(uSunDir.x, 0.75, uSunDir.z));
   float tilt = clamp(1.0 - dot(world, way) * 2.6, 0.5, 1.6);
-  vec3 col = c * uTint * vLight * tilt * 0.8;
+  vec3 col = c * uTint * vLight * tilt * 0.7;
   // Light that has come through.
   col += vec3(0.95, 0.8, 0.62) * vLight * 0.12 * pow(1.0 - max(dot(n, v), 0.0), 2.0);
   gl_FragColor = vec4(throughAir(col), 1.0);
@@ -289,7 +289,7 @@ void main() {
   if (uReflect > 0.5 && vP.y < 0.0) discard;
   vec3 n = normalize(vN), v = -eyeWay();
   if (dot(n, v) < 0.0) n = -n;
-  vec3 e = mix(uGround, uAmb, n.y * 0.5 + 0.5) * vLight + uSunCol * 0.32 * max(dot(n, uSunDir), 0.0);
+  vec3 e = mix(uGround, uAmb, n.y * 0.5 + 0.5) * vLight * 0.6 + uSunCol * 0.2 * max(dot(n, uSunDir), 0.0);
   float px = length(fwidth(vP));
   vec3 c = uAlbedo * mix(0.72, 1.22, softAt(vP * 0.9, max(log2(px * 14.0), 0.0)));
   vec3 w = n;
@@ -307,8 +307,8 @@ void main() {
   }
   vec3 r = reflect(-v, w);
   float fres = 0.04 + 0.96 * pow(1.0 - max(dot(w, v), 0.0), 5.0);
-  vec3 env = panoAt(vec3(r.x, abs(r.y), r.z), 3.0 + rough * 3.0);
-  gl_FragColor = vec4(throughAir(c * e + env * uShine * fres * mix(0.75, 0.2, rough)), 1.0);
+  vec3 env = panoAt(vec3(r.x, abs(r.y), r.z), 3.0 + rough * 2.0);
+  gl_FragColor = vec4(throughAir(c * e + env * uShine * fres * mix(0.5, 0.33, rough) + uSunCol * uShine * uRings * 0.5 * mix(0.6, 0.12, rough) * pow(max(dot(r, uSunDir), 0.0), mix(420.0, 60.0, rough))), 1.0);
 }
 `;
 

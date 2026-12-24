@@ -6,6 +6,7 @@ import type { VoyagerPose } from '../../voyager/pose';
 import { City, type Lot, TOUCH } from './city';
 import { CloudFloor, type CloudQuality, COVER, LEVEL } from './floor';
 import { DUSK, type Haze, STRENGTH, SUNSET, ZENITH_AIR } from './hours';
+import { Kit } from './kit';
 import { World } from './world';
 
 /** All the picture needs to know of the world at one moment. */
@@ -51,8 +52,9 @@ export class ZenithStage {
   static async load(renderer: WebGLRenderer, shared: Shared, quality: CloudQuality): Promise<ZenithStage> {
     const own: Own = { uCool: { value: new Color() }, uWarm: { value: new Color() }, uHazeK: { value: 0 } };
     const all = { ...shared, ...own };
-    const [voyager, cloud, world] = await Promise.all([Voyager.load(), CloudFloor.load(renderer, all, quality), World.load()]);
-    const city = new City({ ...all, ...cloud.uniforms }, world), group = city.group;
+    const [voyager, cloud, world, near] = await Promise.all([Voyager.load(), CloudFloor.load(renderer, all, quality), World.load(), Kit.load()]);
+    const lit = { ...all, ...cloud.uniforms };
+    const city = new City(lit, world, near(lit), 1), group = city.group;
     voyager.detail = 'near';
     const sun = new DirectionalLight(new Color(1, 0.62, 0.36).multiplyScalar(7 * STRENGTH));
     const sky = new HemisphereLight(new Color(1, 0.92, 1.12).multiplyScalar(3.6 * STRENGTH), new Color(0.72, 0.6, 0.72).multiplyScalar(2.6 * STRENGTH));
@@ -70,7 +72,7 @@ export class ZenithStage {
     this.own.uWarm.value.setRGB(haze.warm[0]!, haze.warm[1]!, haze.warm[2]!);
     this.own.uHazeK.value = haze.k;
     this.cloud.set({ time, dusk: this.dusk, hole: smooth(0.2, 1, after), splash: lot === 'gone' ? [0, 0, 0, 0] : [this.city.mouth.x, this.city.mouth.z, lot - TOUCH, 1] });
-    this.city.update(eye, time, lot, after);
+    this.city.update(eye, time, lot, after, v);
     // Far out, where the five cities are first seen, the sun stands further round: it walks to its place as one comes in.
     const day = 1 - this.dusk, { sun, ambient, ground } = ZENITH_AIR;
     this.shared.uSunCol!.value.setRGB(...sun.color).multiplyScalar(0.22 + 0.78 * day);
