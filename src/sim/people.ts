@@ -127,6 +127,8 @@ export interface BeingState {
   riseAt: number
   /** its lamp, 0..1 of its full brightness */
   glow: number
+  /** whether, turned away, it is the one that keeps its lamp faintly lit, for itself and those close by it */
+  ember: boolean
   /** when it came to rest at its meeting place, or -1 */
   metAt: number
   /** since when it has been held up by another body, or -1; and the point it is stepping round by */
@@ -254,6 +256,10 @@ const patience = (b: BeingState) => (crowd.some((o) => o.id < b.id && (o.blocked
 export const MEET_BREATH = 7
 /** they come up one after another: the last this many seconds after the first */
 export const SPREAD = 2.2
+/** Of those turned away that stand closer than this only one keeps an ember, and the others stay up so much longer: two
+ * low lights level with each other, going down as one, would be a pair of eyes. */
+export const CLOSE = 10
+export const AFTER = 2.5
 
 // ---------------------------------------------------------------- helpers
 
@@ -419,7 +425,7 @@ export function initPeople(plans: readonly BeingPlan[], at: Lean = LEAN.rest): P
         id: p.id, x: p.start.x, z: p.start.z, heading: p.heading, size: p.size ?? 1, lamp: p.lamp ?? 1, speed: 0, rate: 0, odo: 0,
         act: 'stand', since: 0, mood: 'free', moodSince: 0, stepped: 0, call: -1, heardAt: -1e9, heardTo: -1e9, startled: false, calm: 0, task: 0, taskSince: 0, via: join(p.start, p.day[0]), trail: [], lie: 0,
         feet: [], lift: [0, 0, 0], from: [], look: { x: 0, y: 0, z: 0 }, turnSign: 1, spun: 0,
-        gait: 'stand', prepEnd: 0, glow: 1,
+        gait: 'stand', prepEnd: 0, glow: 1, ember: false,
         tilt: at.tilt, tiltV: 0, want: at.tilt, base: at.base, wantBase: at.base,
         prop: propFor(at.tilt), propTo: propFor(at.tilt), propT: 1,
         poise: still(), brace: 0, hurry: false, pass: 0, goal: at.tilt, going: false, riseAt: -1, metAt: -1, blockedSince: -1, detour: null,
@@ -678,6 +684,7 @@ function setAct(b: BeingState, act: Act, t: number) {
 
 function setMood(b: BeingState, mood: Mood, t: number) {
   if (b.mood !== mood) {
+    b.ember = mood === 'away' && !crowd.some((o) => o.id !== b.id && o.mood === 'away' && o.ember && dist2(o, b) < CLOSE)
     b.mood = mood
     b.moodSince = t
   }
@@ -869,7 +876,7 @@ function stepBeing(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: bo
   b.rate = rate
   if (b.mood === 'away' && !(input.rise! > 0)) {
     // They all noticed in the same moment, so every lamp goes low in the same moment.
-    aim.glow = 0.08
+    aim.glow = b.ember ? 0.08 : 0
     aim.tau = 0.5
   }
   // A lamp that has heard a call goes low and comes up again, whatever else its bearer does.
@@ -995,6 +1002,11 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
     } else {
       // It turns its back to the Voyager, and then sinks level, low, and stays so.
       const back = v ? Math.atan2(b.z - v.z, b.x - v.x) : b.heading
+      if (!b.ember && !b.startled && t - b.moodSince < AFTER) {
+        hold(b, LEAN.tall)
+        toRest(b, dt, t)
+        return
+      }
       const err = Math.abs(wrap(back - b.heading))
       // No room to come down: the one in front, once nearly round, steps on, away from the Voyager, until there is.
       const front = err < 0.35 && hemmed(b) && crowd.every((o) => o.id === b.id || dist2(o, b) > 5 || (o.x - b.x) * Math.cos(b.heading) + (o.z - b.z) * Math.sin(b.heading) < 0)

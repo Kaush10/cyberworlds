@@ -331,6 +331,18 @@ describe('together', () => {
     expect(overlap).toBeGreaterThan(-0.02)
   })
 
+  it('of a pair that has turned away only one keeps its lamp lit, and the other goes down after it', () => {
+    const down: number[] = [0, 0]
+    let both = 0
+    run(pairAt(0), 75, (t) => ({ ...quiet(), voyager: t > 45 ? { x: -4, y: 0, z: -16 } : null }), (st) => {
+      st.beings.forEach((b, i) => { if (!down[i] && b.mood === 'away' && b.base < 0.05) down[i] = st.time })
+      if (st.beings.every((b) => b.mood === 'away' && st.time - b.moodSince > 2)) both = Math.max(both, Math.min(...st.beings.map((b) => b.glow)))
+    })
+    expect(both).toBeLessThan(0.02)
+    expect(Math.min(...down)).toBeGreaterThan(0)
+    expect(Math.abs(down[0]! - down[1]!)).toBeGreaterThan(1)
+  })
+
   it('a small one keeps behind a large one', () => {
     const big: BeingPlan = { id: 1, start: { x: 0, z: 0 }, heading: 0, size: 1.1, day: [{ kind: 'walk', to: { x: 20, z: 4 } }, { kind: 'wait', seconds: 6 }, { kind: 'walk', to: { x: 0, z: 0 } }, { kind: 'wait', seconds: 6 }] }
     const small: BeingPlan = { id: 2, start: { x: -6, z: 0 }, heading: 0, size: 0.75, day: [{ kind: 'follow', id: 1, gap: 5.5, seconds: 999 }] }
