@@ -122,7 +122,7 @@ export class Sound {
         this.body.goes({ speed: Math.hypot(v.vel.x, v.vel.y, v.vel.z), on: under ? 'under' : v.mode === 'run' ? 'line' : v.mode !== 'skim' ? 'air' : v.touch.medium === 'water' ? 'water' : 'ground', calls: v.signal.carrier ? 1 : 0 }, now);
         this.air(air, now);
         follow(master.tone, under ? UNDER : OPEN, now, 0.12);
-        this.band.soar = v.mode === 'lift' ? 1 : 0;
+        this.band.soar = v.body.glide.value;
         this.band.breathless = v.mode === 'fold';
         this.grow(state);
         own?.frame(camera, dt);
@@ -176,6 +176,7 @@ export class Sound {
     this.song = song;
     this.home = 0;
     this.ensemble = ALONE;
+    bed.setAwaken(0, ctx.currentTime);
     band.setLevels([0, 0, 0], ctx.currentTime);
     bed.release(ctx.currentTime);
     bed.setScore(song, ctx.currentTime);
@@ -215,7 +216,8 @@ export class Sound {
     if (water === this.ensemble.water && resonance === this.ensemble.resonance && all === this.ensemble.sky) return;
     this.ensemble = all ? ALL : { ...ALONE, water, resonance };
     const now = this.ctx.currentTime;
-    this.band.setLevels([water, resonance, all].map(Number), now);
+    // Leave room for the last stem to rise above the two already playing.
+    this.band.setLevels(all ? [0.84, 0.9, 1] : [Number(water), Number(resonance), 0], now);
     this.bed.setAwaken(all ? 1 : resonance ? 0.6 : water ? 0.3 : 0, now);
   }
 }

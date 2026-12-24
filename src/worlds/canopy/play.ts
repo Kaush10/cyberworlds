@@ -55,10 +55,16 @@ export function garden(land: Land) {
         const u = Math.min(1, t / 18);
         v.mode = 'adrift';
         v.at = lerpV(start, FIRST, u * (2 - u));
-        v.at.y += 95 * Math.sin(Math.PI * u) ** 2;
+        // Bank west of the trunk above the landing and come level over the mere.
+        const bend = Math.sin(Math.PI * u) ** 2;
+        const rate = Math.PI / 18 * Math.sin(2 * Math.PI * u);
+        v.at.x -= 170 * bend;
+        v.at.y += 95 * bend;
         v.vel = scale(sub(FIRST, start), (1 - u) / 9);
-        const position = add(v.at, v3(6, 5, 25));
-        state.shot = { position, gaze: norm(lerpV(v3(0, 0.23, -1), v3(-0.7, -0.1, -1), smooth((u - 0.65) / 0.35))), fov: 58 };
+        v.vel.x -= 170 * rate;
+        v.vel.y += 95 * rate;
+        const position = add(v.at, v3(6, 5, 29));
+        state.shot = { position, gaze: norm(lerpV(v3(-0.07 + 0.28 * bend, 0.17, -1), v3(-0.7, -0.1, -1), smooth((u - 0.65) / 0.35))), fov: 58 };
         if (u < 1) return;
         placeVoyager(v, FIRST, 'skim', 0.76);
         delete state.shot;

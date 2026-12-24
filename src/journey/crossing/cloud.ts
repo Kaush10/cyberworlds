@@ -172,7 +172,7 @@ void main() {
   col = mix(col, thick, veil);
   // It opens from the middle, along its own billows, and the edge of each is thin enough to shine.
   float field = 0.46 * length(p) / length(vec2(uAspect, 1.0)) + 0.54 * form;
-  float edge = uGone * 1.14 - 0.16;
+  float edge = mix(-0.16, 1.01, uGone * (1.3 - 0.3 * uGone));
   float left = smoothstep(edge, edge + 0.16, field);
   col += uSun * 0.25 * left * (1.0 - left) * step(0.001, uGone);
   vec3 c = toSrgb(agx(col, 1.18));

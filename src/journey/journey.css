@@ -79,11 +79,21 @@ button {
   z-index: 2;
   left: var(--edge);
   bottom: calc(var(--safe-b) + 9vh);
-  max-width: min(44vw, 620px);
+  max-width: min(38vw, 620px);
+  text-wrap: balance;
   font: 400 clamp(19px, 1.75vw, 27px) / 1.4 var(--display);
   text-shadow: var(--halo);
   opacity: 0;
   pointer-events: none;
+}
+
+.said::before,
+.keys::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -42px -58px;
+  background: radial-gradient(ellipse closest-side, rgb(var(--ink) / 0.48), transparent);
 }
 
 .keys {
@@ -221,7 +231,8 @@ button {
 
 @media (max-aspect-ratio: 4/5) {
   .said {
-    bottom: calc(var(--safe-b) + 34vh);
+    top: calc(var(--safe-t) + 12vh);
+    bottom: auto;
     max-width: 86vw;
   }
 }

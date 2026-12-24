@@ -180,8 +180,10 @@ export class Follow {
     stepSpring(this.lead, clamp(this.turning.value * f.lead, -0.5, 0.5), 2.5, dt);
 
     const shot = (k: keyof Shot) => lerp(f.close[k], f.run[k], run);
-    stepSpring(this.distance, shot('distance') + air * 3, 1.4, dt);
-    stepSpring(this.fov, shot('fov') + air * 4, 1.2, dt);
+    // Give the skyline more room only where the boom is free to draw back.
+    const vista = this.towering_ * (1 - v.engage.value) * (1 - run) * this.clear.value * (1 - this.below);
+    stepSpring(this.distance, shot('distance') + air * 3 + 4.5 * vista, 1.4, dt);
+    stepSpring(this.fov, shot('fov') + air * 4 + 4 * vista + 0.45 * v.surge, 1.2, dt);
     stepSpring(this.ahead, shot('ahead'), 1.2, dt);
 
     // Under a towering face it tips up by itself, gently, and drops the eye so the Voyager stays in frame.

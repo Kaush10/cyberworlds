@@ -9,7 +9,7 @@ import { pose as form } from '../../voyager/pose';
 import { beacon, relays } from '../relays';
 import { ending } from './ending';
 import { CONTINUUM_AIR } from './hours';
-import { passage, PASSAGES, sanctuary, sanctuaryState } from './play';
+import { course, passage, PASSAGES, sanctuary, sanctuaryState } from './play';
 import { ContinuumStage } from './stage';
 import { BASIN } from './weir';
 
@@ -23,7 +23,7 @@ export const open: OpenRealm = async (renderer, fineness, saved) => {
   const lamps = relays(stage.scenery.group, world.plan.ears, '#ffb46c');
   const lights = PASSAGES.map((m, i) => {
     const light = beacon(passage(m), 136, WORLDS[i]!.hues[0]);
-    light.group.rotation.y = Math.PI / 2 - m / 4450;
+    light.group.rotation.y = Math.PI / 2 - course(m);
     stage.scenery.group.add(light.group);
     return light;
   });
