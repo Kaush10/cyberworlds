@@ -63,8 +63,11 @@ export function garden(land: Land) {
         v.vel = scale(sub(FIRST, start), (1 - u) / 9);
         v.vel.x -= 170 * rate;
         v.vel.y += 95 * rate;
-        const position = add(v.at, v3(6, 5, 29));
-        state.shot = { position, gaze: norm(lerpV(v3(-0.07 + 0.28 * bend, 0.17, -1), v3(-0.7, -0.1, -1), smooth((u - 0.65) / 0.35))), fov: 58 };
+        // Keep the chase springs with the scripted flight so they meet the skiff at the water.
+        const landing = smooth((u - 0.65) / 0.35);
+        Object.assign(v.body, v.at, { vx: v.vel.x, vy: v.vel.y, vz: v.vel.z, yaw: 0.76 * landing });
+        const position = add(v.at, v3(6 + 10 * landing, 5, 29 - 6 * landing));
+        state.shot = { position, gaze: norm(lerpV(v3(-0.07 + 0.28 * bend, 0.17, -1), v3(-0.7, -0.1, -1), landing)), fov: 58 };
         if (u < 1) return;
         placeVoyager(v, FIRST, 'skim', 0.76);
         delete state.shot;
