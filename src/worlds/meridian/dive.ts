@@ -96,8 +96,8 @@ const nearestHall = (x: number): number => clamp(Math.round((x - ROOTS[0]! - 31)
 /** Where the hall opens under the quay's edge, and where the water north of it is open to the air. */
 export const quayFoot = (x: number): number => -footNorth(uOfX(clamp(x, BAY.x0, BAY.x1)));
 
-const FAST = 40;
-const SLOW = 10;
+const FAST = 44;
+const SLOW = 11.5;
 const SINKS = 17;
 const RISES = 24;
 /** Depth at which idle hands let it hang among them. */
@@ -181,8 +181,8 @@ export class DeepDive implements Dive {
     if (Math.abs(hands.steer) > 0.1) d.steered = true;
     // Left alone it turns along the wall, toward the longer side of it.
     const along = at.x < 930 ? -Math.PI / 2 - 0.12 : Math.PI / 2 + 0.12;
-    const turn = d.steered ? -hands.steer * 0.75 : clamp(wrap(along - v.yaw) * 0.55, -0.4, 0.4);
-    d.turning += (turn - d.turning) * Math.min(1, 1.8 * dt);
+    const turn = d.steered ? -hands.steer * 0.75 : clamp(wrap(along - v.yaw) * 0.8, -0.62, 0.62);
+    d.turning += (turn - d.turning) * Math.min(1, 2.4 * dt);
     const fwd = v3(-Math.sin(v.yaw), 0, -Math.cos(v.yaw));
     const on = 5.5 + 12 * Math.max(hands.throttle, 0);
     const sinks = hands.throttle < -0.1 ? 2.1 * SINKS : at.y > LINGERS ? SINKS * (0.3 + 0.7 * smoothstep(LINGERS, LINGERS + 40, at.y)) : 0.3 * SINKS;
