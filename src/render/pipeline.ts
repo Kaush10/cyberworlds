@@ -364,7 +364,10 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   // The sun's own width softens the edge of a shadow this long; close by, what throws it stands near.
   vec3 reach = normalize(vec3(L.x, 1e-5, L.z)) * min(tW * 0.12, 130.0);
   float vis = 0.0;
-  for (int k = 0; k < 5; k++) vis += 0.2 * shadowVis(W + reach * ((float(k) + jit) * 0.5 - 1.0));
+  for (int k = -4; k <= 4; k++) {
+    float t = float(k) / 5.0;
+    vis += (1.0 - t * t) * (1.0 - t * t) * 0.1875 * shadowVis(W + reach * t);
+  }
   vec3 sky = skyAt(W, vec3(0.0, 1.0, 0.0));
   vec3 spec = vec3(0.0);
   if (L.y > -0.02) {
