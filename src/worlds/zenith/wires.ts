@@ -125,6 +125,7 @@ export function wires(shared: Shared, all: readonly Wire[]): Mesh {
   g.setAttribute('aKind', new BufferAttribute(kind, 4));
   g.setIndex(index);
   const mesh = new Mesh(g, new ShaderMaterial({ uniforms: shared, vertexShader: VERT, fragmentShader: FRAG, ...SHEER }));
+  mesh.name = 'wires';
   mesh.frustumCulled = false;
   mesh.renderOrder = 20;
   return mesh;
@@ -188,6 +189,7 @@ export function lamps(shared: Shared, all: readonly Lamp[]): Mesh {
   g.setAttribute('iColor', new InstancedBufferAttribute(new Float32Array(all.flatMap((l) => [...l.color, 0])), 4));
   g.instanceCount = all.length;
   const mesh = new Mesh(g, new ShaderMaterial({ uniforms: shared, vertexShader: DOT_VERT, fragmentShader: DOT_FRAG, ...SHEER }));
+  mesh.name = 'dots';
   mesh.frustumCulled = false;
   mesh.renderOrder = 21;
   return mesh;

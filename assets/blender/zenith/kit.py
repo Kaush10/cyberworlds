@@ -66,7 +66,7 @@ info = {}
 FELT = {"felt": "shelf", "felt_far": "shelf_far"}; THIN = {"mouth_open_thin": "mouth_open_far", "mouth_closed_thin": "mouth_closed_far"}
 for name in PARTS + list(FELT) + list(THIN):
     if name in FELT: P = {"felt": read(FELT[name])["felt"]}
-    elif name in THIN: P = thinned(joined(read(THIN[name]), IRON), 19.0)
+    elif name in THIN: P = thinned(joined(read(THIN[name]), IRON), 27.0)
     else: P = read(name)
     if name.startswith("mouth") and name.endswith("_far"): P = joined(P, IRON)
     elif name.startswith("harp"): P = joined(P, PLANT)

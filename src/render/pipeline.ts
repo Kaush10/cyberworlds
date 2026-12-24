@@ -1234,7 +1234,7 @@ export class Pipeline {
       r.setRenderTarget(this.refl);
       r.clear(true, true, false);
       this.scenery!.group.visible = camera.position.y < (this.scenery!.mirrorBelow ?? Infinity);
-      r.render(this.scene, camera);
+      this.samples.mirrored(() => r.render(this.scene, camera));
       this.scenery!.group.visible = true;
       this.weather?.drawMirror(r, camera, time, this.refl);
       this.smear(this.refl, this.talls[0]!);

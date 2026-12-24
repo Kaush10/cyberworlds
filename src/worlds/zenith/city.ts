@@ -1,4 +1,5 @@
 import {
+  Box3,
   BufferAttribute,
   BufferGeometry,
   DataTexture,
@@ -12,6 +13,7 @@ import {
   Quaternion,
   RGBAFormat,
   type ShaderMaterial,
+  Sphere,
   UnsignedByteType,
   Vector3,
 } from 'three';
@@ -20,7 +22,7 @@ import { LEVEL } from './floor';
 import { feltMaterial, type Gardens, gardens, harpMaterial, NearGarden, type Plants } from './garden';
 import { STRENGTH } from './hours';
 import { boneMaterial, plainMaterial, roomsMaterial } from './matter';
-import { Copies, type Kit as NearKit } from './kit';
+import { Copies, type Kit as NearKit, ONCE } from './kit';
 import { type Mouth, NECK, Near, openMouth, ROOT, shutMouth } from './near';
 import { Shoals } from './shoal';
 import { Walks, WALKS } from './walks';
@@ -195,6 +197,7 @@ class Town {
     this.felts = kit.garden.felts.map((g) => plants(g, matted));
     this.harps = plants(kit.garden.harps, harpMaterial(shared, own, near));
     this.harps.renderOrder = 11;
+    for (const [name, all] of Object.entries({ bone: this.bones, rooms: this.rooms, felt: this.felts, harps: [this.harps] })) all.forEach((m, i) => (m.name = `town ${name}${i}`));
     this.object.add(...this.bones, ...this.rooms, ...this.felts, this.harps);
     this.object.matrixAutoUpdate = false;
     const L = kit.length;
@@ -218,7 +221,8 @@ class Town {
     this.look.uTown.value[1] = p;
   }
 
-  update(eye: Vector3, time: number, swing: number) {
+  /** fine under 1 draws it more simply: the marsh below shows all of it a second time. */
+  update(eye: Vector3, time: number, swing: number, fine: number) {
     const s = this.swing, w = (time * Math.PI * 2) / s.period + s.phase;
     const k = s.reach * swing;
     this.sway.makeRotationFromEuler(Town.turn.set(k * (Math.sin(w) + 0.35 * Math.sin(w * 0.37 + 1)), k * 0.7 * Math.sin(w * 0.83 + 2), 0));
@@ -227,14 +231,14 @@ class Town {
     const far = Math.max(this.middle.distanceTo(eye) - this.length * 0.5, 0);
     const [half, , curl, long] = this.kit.form, at = Town.at.copy(eye).applyMatrix4(Town.back.copy(this.object.matrix).invert()), t = Math.min(1, Math.max(0, -at.z / long));
     const beside = Math.hypot(at.x - curl * t * (1.55 - 1.75 * t), at.y, at.z + t * long) - half;
-    if (beside < ROUND && !this.round) this.object.add((this.round = this.close()));
+    if (beside < ROUND && !this.round) this.object.add((this.round = Object.assign(this.close(), { name: 'town round' })));
     if (this.round) this.round.visible = beside < ROUND;
-    const level = beside < ROUND ? -1 : far < 900 ? 0 : far < 5200 ? 1 : 2;
+    const level = beside < ROUND ? -1 : far < 900 * fine ? 0 : far < 5200 * fine ? 1 : 2;
     this.bones.forEach((m, i) => (m.visible = i === level));
     this.rooms.forEach((m, i) => (m.visible = i === (far < 4200 ? 0 : 1)));
     const share = far < 420 ? 1 : Math.max(0.3, 420 / far);
     this.look.uWiden.value = Math.sqrt(1 / share);
-    this.felts.forEach((m, i) => (m.visible = i === (far < 300 ? 0 : far < 1600 ? 1 : 2) && far < 9000));
+    this.felts.forEach((m, i) => (m.visible = i === (far < 600 * fine ? 0 : 1) && far < 9000));
     this.harps.visible = far < 7000;
     for (const { geometry: g } of [...this.felts, this.harps]) g.instanceCount = Math.ceil(g.getAttribute('iPlant').count * share);
   }
@@ -249,7 +253,8 @@ export const TOUCH = 23.75;
 export class City {
   readonly group = new Group();
   private readonly towns: Town[] = [];
-  private readonly arms: Mesh[];
+  /** The crown cut into eight, each drawn as finely as it is near. */
+  private readonly arms: { middle: Vector3; r: number; levels: Mesh[] }[];
   private readonly falling: Town;
   private readonly from = { at: new Vector3(), turn: new Quaternion(), tilted: new Quaternion() };
   private readonly marsh: Object3D[] = [];
@@ -295,20 +300,25 @@ export class City {
       this.group.add(t.object);
     });
 
-    const still = (g: BufferGeometry, m: ShaderMaterial, at: Matrix4 = DESIGN) => {
+    const still = (name: string, g: BufferGeometry, m: ShaderMaterial) => {
       const mesh = new Mesh(g, m);
       mesh.matrixAutoUpdate = false;
-      mesh.matrix.copy(at);
+      mesh.matrix.copy(DESIGN);
+      mesh.name = name;
       this.group.add(mesh);
       return mesh;
     };
     const armLook = boneMaterial(all, world.box('arms'), near.bone);
-    this.arms = [0, 1, 2].map((i) => still(world.lit(world.shape(`arms/bone${i}`, 'arms').geometry, 'arms', i ? world.numbers(`arms/bone${i}/near`) : undefined), armLook));
-    still(world.lit(world.shape('props/bare/bone', 'props/bare/bone').geometry, 'bare'), boneMaterial(all, world.box('props/bare/bone'), near.bone));
+    const levels = [0, 1, 2].map((i) => eighths(world.lit(world.shape(`arms/bone${i}`, 'arms').geometry, 'arms', i ? world.numbers(`arms/bone${i}/near`) : undefined), world.box('arms')));
+    this.arms = levels[0]!.map((g, k) => {
+      const { center, radius } = g.boundingSphere!;
+      return { middle: center.clone().applyMatrix4(DESIGN), r: radius, levels: levels.map((l, i) => still(`arms${i}`, l[k]!, armLook)) };
+    });
+    still('bare', world.lit(world.shape('props/bare/bone', 'props/bare/bone').geometry, 'bare'), boneMaterial(all, world.box('props/bare/bone'), near.bone));
     const iron = { albedo: [0.05, 0.048, 0.05], shine: 0.22 } as const;
     for (const name of ['props/city/iron', 'props/bare/iron']) {
       const { geometry, box } = world.shape(name, name);
-      still(geometry, plainMaterial(all, box, iron));
+      still(name, geometry, plainMaterial(all, box, iron));
     }
 
     this.walks = new Walks(near, world);
@@ -316,7 +326,7 @@ export class City {
     for (const v of WALKS) {
       const { geometry, box } = world.shape(`${v}/tile`, `${v}/tile`);
       if (v === 'missing') geometry.setDrawRange(0, Math.floor((geometry.getIndex()!.count / 6) * this.walks.torn) * 6);
-      still(geometry, plainMaterial(all, box, { albedo: [0.62, 0.58, 0.51], shine: 1, floor: near.bone }));
+      still(`walk ${v}`, geometry, plainMaterial(all, box, { albedo: [0.62, 0.58, 0.51], shine: 1, floor: near.bone }));
     }
 
     const far = this.others(all, world, near);
@@ -354,13 +364,16 @@ export class City {
       const own: Shared = { uTown: { value: [0.21, 1] }, uTile: { value: atlas.tiles[light]! }, uWallDay: atlas.uWallDay, uWallDusk: atlas.uWallDusk, uGlow: { value: GLOW * 1.6 }, uShape: { value: kit.form } };
       const standing = (geometry: BufferGeometry, look: ShaderMaterial) => {
         const m = new InstancedMesh(geometry, look, places.length);
+        m.name = 'marsh';
         places.forEach((p, i) => m.setMatrixAt(i, p));
         m.computeBoundingSphere();
         this.marsh.push(m);
         return m;
       };
-      standing(kit.walls[1]!, roomsMaterial(all, kit.box, own));
-      this.sunk.push([1, 2].map((i) => standing(world.lit(kit.bone[i]!.shape, `bone${light}`, kit.bone[i]!.near), kit.boneLook)));
+      const rooms = roomsMaterial(all, kit.box, own), bone = boneMaterial(all, kit.box, near.bone);
+      rooms.userData = bone.userData = ONCE;
+      standing(kit.walls[1]!, rooms);
+      this.sunk.push([1, 2].map((i) => standing(world.lit(kit.bone[i]!.shape, `bone${light}`, kit.bone[i]!.near), bone)));
     }
     const boats = world.numbers('boats');
     this.marsh.push(lamps(all, points(boats, 9, [LAMP[0] * 3, LAMP[1] * 3.2, LAMP[2] * 3.8])));
@@ -397,11 +410,13 @@ export class City {
     walls.setAttribute('aTown', new BufferAttribute(new Float32Array(town), 2));
     const box: Box = { lo: new Vector3(), size: new Vector3(1, 1, 1) };
     const boneLook = boneMaterial(shared, box, near.bone), roomLook = roomsMaterial(shared, box, { uGlow: { value: GLOW }, uShape: { value: [1, 1, 0, 1] }, uTown: { value: [0, 1] }, uTile: { value: [0, 0, 1, 1] }, uWallDay: { value: null }, uWallDusk: { value: null } }, true);
+    for (const look of [boneLook, roomLook]) look.userData = ONCE;
     return info.cities.flatMap((rows, c) =>
       ([[bone, boneLook, 'bone'], [walls, roomLook, 'wall']] as const).map(([g, look, name]) => {
         const own = world.lit(g, `far${c}/${name}`);
         for (const a of ['aRoom', 'aRound', 'aTown']) if (g.hasAttribute(a)) own.setAttribute(a, g.getAttribute(a));
         const mesh = new Mesh(own, look);
+        mesh.name = `far ${name}`;
         mesh.matrixAutoUpdate = false;
         mesh.matrix.copy(placed(rows));
         return mesh;
@@ -471,12 +486,14 @@ export class City {
   update(eye: Vector3, time: number, lot: Lot, deep: number, voyager: { x: number; y: number; z: number }) {
     // Letting go of a town sets all the others swinging.
     this.jolt.value = lot === 'gone' || lot < 0 ? 0 : 5 * Math.min(lot / 2, 1) * Math.exp(-lot / 30);
-    for (const t of this.towns) t.update(eye, time, 1 + this.jolt.value);
+    for (const t of this.towns) t.update(eye, time, 1 + this.jolt.value, deep > 0 ? 0.35 : 1);
     this.near.update(eye, time, lot);
     this.walks.update(eye);
     this.shoals.update(eye, time, voyager);
-    const r = Math.max(Math.hypot(eye.x, eye.z) - 1800, Math.abs(eye.y - LEVEL - 4600) - 700, 0);
-    this.arms.forEach((m, i) => (m.visible = i === (r < 1600 ? 0 : r < 9000 ? 1 : 2)));
+    for (const { middle, r, levels } of this.arms) {
+      const far = middle.distanceTo(eye) - r, level = far < 250 ? 0 : far < 6000 ? 1 : 2;
+      levels.forEach((m, i) => (m.visible = i === level));
+    }
     for (const m of this.marsh) m.visible = deep > 0;
     const high = eye.y > 3200;
     for (const levels of this.sunk) levels.forEach((m, i) => (m.visible = deep > 0 && (i === 1) === high));
@@ -498,8 +515,26 @@ export class City {
     f.hang(new Matrix4().compose(new Vector3(this.from.at.x, this.from.at.y - down, this.from.at.z), turn, new Vector3(1, 1, 1)));
     // Its lights go out street by street before the mouth opens. As it falls they are on again.
     f.power = lot < -14 ? 1 : lot < 0 ? Math.max(0, Math.min(1, (-lot - 6) / 8)) : Math.min(1, lot / 1.6);
-    f.update(eye, time, lot >= 0 ? 0 : 1);
+    f.update(eye, time, lot >= 0 ? 0 : 1, 1);
   }
+}
+
+/** Cuts the crown into eight round its thread, all on the same corners. */
+function eighths(from: BufferGeometry, box: Box): BufferGeometry[] {
+  const at = from.getAttribute('position').array, index = from.getIndex()!.array, parts: number[][] = Array.from({ length: 8 }, () => []);
+  const x = (i: number) => box.lo.x + (at[i * 4]! / 65535) * box.size.x, y = (i: number) => box.lo.y + (at[i * 4 + 1]! / 65535) * box.size.y, z = (i: number) => box.lo.z + (at[i * 4 + 2]! / 65535) * box.size.z;
+  for (let t = 0; t < index.length; t += 3) {
+    const i = index[t]!, turn = Math.atan2(y(i), x(i)) / (Math.PI / 4);
+    parts[((Math.round(turn) % 8) + 8) % 8]!.push(i, index[t + 1]!, index[t + 2]!);
+  }
+  return parts.map((own) => {
+    const g = new BufferGeometry(), bounds = new Box3(), p = new Vector3();
+    for (const [name, a] of Object.entries(from.attributes)) g.setAttribute(name, a);
+    g.setIndex(own);
+    for (const i of own) bounds.expandByPoint(p.set(x(i), y(i), z(i)));
+    g.boundingSphere = bounds.getBoundingSphere(new Sphere());
+    return g;
+  });
 }
 
 const flat = (m: Matrix4, p: Vector3) => Math.hypot(m.elements[12]! - p.x, m.elements[14]! - p.z);

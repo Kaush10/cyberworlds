@@ -115,7 +115,7 @@ export class Near {
   update(eye: Vector3, time: number, lot: Lot) {
     // The wind is one for all: long and short breaths of it.
     this.kit.gust.value = 0.35 + 0.35 * Math.sin(time * 0.31) * Math.sin(time * 0.113 + 1) + (lot === 'gone' ? 0 : 0.9 * ease(16, 34, lot) * Math.exp(-Math.max(lot - 34, 0) / 14));
-    for (const t of this.terraces) t.copies.group.visible = t.at.distanceTo(eye) < 2500;
+    for (const t of this.terraces) t.copies.group.visible = t.at.distanceTo(eye) < 1500;
     this.walkers(eye, time, lot);
     this.iron(eye, lot);
   }

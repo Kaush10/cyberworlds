@@ -68,7 +68,8 @@ export class Samples {
       shader.uniforms.uToned = this.toned;
       shader.uniforms.uFirst = this.first;
       const shade = shader.fragmentShader.replace(/void\s+main\s*\(\s*(void)?\s*\)/, 'void shade()');
-      const early = m.transparent || !m.depthWrite || !m.depthTest || m.alphaTest > 0 ? null : endsEarly(shade);
+      // Small things by the thousand cost more to lay down twice than they hide.
+      const early = m.userData.once || m.transparent || !m.depthWrite || !m.depthTest || m.alphaTest > 0 ? null : endsEarly(shade);
       if (early) this.solid.add(m);
       shader.fragmentShader = `uniform float uFirst;
 ${early ?? shade}
@@ -100,6 +101,14 @@ void main() {
       draw(first);
       for (const m of shown) set(m, first, false);
     }
+  }
+
+  /** Draws a mirror without what is too small to be made out in it. */
+  mirrored(draw: () => void) {
+    const small = [...this.materials].filter((m) => m.visible && m.userData.small);
+    for (const m of small) m.visible = false;
+    draw();
+    for (const m of small) m.visible = true;
   }
 
   /** Added light is laid on as a screen, which keeps the sum below one, and covers nothing. */

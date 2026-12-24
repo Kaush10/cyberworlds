@@ -2,7 +2,7 @@ import { type BufferGeometry, Float32BufferAttribute, InstancedBufferAttribute, 
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { HAZE } from './air';
-import { Copies, type Kit } from './kit';
+import { Copies, type Kit, SMALL } from './kit';
 import { PLACE, SEEN, STORED, TOOLS, WALL_LIGHT } from './matter';
 import { SHEER } from './wires';
 import type { Kind, World } from './world';
@@ -123,11 +123,11 @@ function felt(steps: number, profile: readonly (readonly [out: number, up: numbe
   return g;
 }
 const ROLL = [[-6, 0.7], [-1.5, 1.8], [1.6, 1.4], [2.7, -0.6], [1.9, -3.2], [0.3, -4.4]] as const;
-const FELTS = [felt(9, ROLL), felt(5, [ROLL[0], ROLL[2], ROLL[3], ROLL[5]]), felt(3, [ROLL[0], ROLL[2], ROLL[5]])];
+const FELTS = [felt(5, [ROLL[0], ROLL[2], ROLL[3], ROLL[5]]), felt(3, [ROLL[0], ROLL[2], ROLL[5]])];
 
 export type Plants = InstancedBufferGeometry;
 export interface Gardens {
-  /** The same shelves at three distances. */
+  /** The same shelves at two distances. */
   felts: Plants[];
   harps: Plants;
 }
@@ -164,13 +164,13 @@ export function gardens(world: World, kind: Kind): Gardens {
   return { felts: FELTS.map((c) => planted(c, trees)), harps: planted(new PlaneGeometry(1, 1), hung) };
 }
 
-export const feltMaterial = (shared: Shared, own: Shared) => new ShaderMaterial({ uniforms: { ...shared, ...own, uLo: { value: [0, 0, 0] }, uSize: { value: [1, 1, 1] } }, vertexShader: FELT_VERT, fragmentShader: FELT_FRAG, side: 2 });
+export const feltMaterial = (shared: Shared, own: Shared) => new ShaderMaterial({ uniforms: { ...shared, ...own, uLo: { value: [0, 0, 0] }, uSize: { value: [1, 1, 1] } }, vertexShader: FELT_VERT, fragmentShader: FELT_FRAG, side: 2, userData: SMALL });
 export const harpMaterial = (shared: Shared, own: Shared, kit: Kit) =>
-  new ShaderMaterial({ uniforms: { ...shared, ...own, uHarps: { value: kit.harps }, uBunch: { value: [kit.bunches.wide, kit.bunches.tall] } }, vertexShader: HARP_VERT, fragmentShader: HARP_FRAG, ...SHEER });
+  new ShaderMaterial({ uniforms: { ...shared, ...own, uHarps: { value: kit.harps }, uBunch: { value: [kit.bunches.wide, kit.bunches.tall] } }, vertexShader: HARP_VERT, fragmentShader: HARP_FRAG, userData: SMALL, ...SHEER });
 
 interface Spot { far: number; town: Matrix4; plants: Plants; i: number }
 /** How many of each stand near the eye at once, and from how far. */
-const SHELVES = 44, FULL = 5, SHELF_FAR = 170, BUNCHES = 9, BUNCH_FAR = 62;
+const SHELVES = 60, FULL = 5, SHELF_FAR = 170, BUNCHES = 9, BUNCH_FAR = 62;
 
 /** The gardens within reach of the eye, made of the kit's own felt, harps and falling water. */
 export class NearGarden {
