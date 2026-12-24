@@ -1,0 +1,491 @@
+import { DoubleSide, FrontSide, type IUniform, ShaderMaterial, type Side } from 'three';
+import type { Shared } from '../../render/matter';
+import { AIR } from '../../render/optics';
+
+/** The uniforms only this world has, shared by every shader in it. */
+export type Forge = Shared;
+
+/** Every matter there is, in the order export.py lists it. The kit's files name theirs from here. The first twelve are plated iron and stone. */
+const MATTER = ['iron', 'wall', 'tread', 'plate', 'rib', 'under', 'steel', 'chestwall', 'slab', 'block', 'city', 'slot', 'tile', 'chest', 'lit', 'rod', 'grease', 'spill', 'body', 'lamp', 'bar', 'arc', 'hot', 'pour', 'melt', 'water'] as const;
+export type Matter = (typeof MATTER)[number];
+export function matter(name: string): number {
+  const i = (MATTER as readonly string[]).indexOf(name);
+  if (i < 0) throw new Error(`World VI has no matter called "${name}". There are: ${MATTER.join(', ')}.`);
+  return i;
+}
+const is = (name: Matter) => `vMat == ${matter(name)}`;
+
+/** Lamps close enough to light what stands about them. */
+export const NEAR_LAMPS = 8;
+/** Seconds of one beat. Hammers, files, trains and lamps all count it. */
+export const BEAT = 1.5;
+
+/**
+ * The light and air of the forge. The sun is behind the ball: what reaches a place is the thin ring round it, the slab
+ * that comes through the seam, and, outside the ball's own shadow, the glow the smoke throws back.
+ */
+export const FORGE = /* glsl */ `
+#ifndef FORGE_GLSL
+#define FORGE_GLSL
+uniform float uBeat;       // beats since the world began; its fraction is the beat itself
+uniform float uWork;       // 1 while the hammers work, 0 when they have stopped
+uniform vec3 uBall;        // the ball's middle
+uniform vec2 uGapHalf;     // half the seam's width, and the ball's radius
+uniform vec3 uRake;        // where the smoke's glow stands for this eye
+uniform float uRakeK;
+uniform float uSeamK;
+uniform float uRingK;
+uniform vec3 uSkyLit;      // the sky about the hidden sun
+uniform vec3 uSunWay;      // toward the sun, hidden or not
+uniform float uWindows;
+uniform vec4 uLampAt[${NEAR_LAMPS}];
+uniform vec3 uLampCol[${NEAR_LAMPS}];
+
+/** 0 inside the shadow the ball throws down the bowl, 1 clear of it. */
+float clearOfBall(vec3 p) {
+  vec3 d = p - uBall;
+  float along = dot(d, uSunWay);
+  float off = length(d - uSunWay * along);
+  return along > 0.0 ? 1.0 : smoothstep(560.0, 900.0, off);
+}
+
+/** The lamps of the bowl hang on the hammers' line: each blow draws them down, and the dip runs out through the steel. */
+float pulse(vec3 p) {
+  float late = distance(p, vec3(-600.0, 14.0, 560.0)) / 5000.0 / ${BEAT.toFixed(1)};
+  float f = fract(uBeat - late);
+  return 1.0 - 0.32 * uWork * exp(-f * 7.0) * smoothstep(0.0, 0.03, f);
+}
+
+/** Irradiance over pi from the seam: a slab of light as wide as the gap, with the lips' own soft edges. */
+float seamAt(vec3 p) {
+  float a = abs(p.x - uBall.x);
+  float D = abs(p.z - uBall.z);
+  float k = D / max(D - uGapHalf.y, 1.0);
+  float edge = D > uGapHalf.y ? a + (uGapHalf.x - a) * k : (a < uGapHalf.x ? 1e4 : -1e4);
+  return clamp((min(uGapHalf.x, edge) + uGapHalf.x) / (2.0 * uGapHalf.x), 0.0, 1.0);
+}
+
+struct Lit { vec3 e; vec3 s; };
+
+void addLight(inout Lit o, vec3 n, vec3 v, float a2, vec3 L, vec3 c) {
+  float nl = dot(n, L);
+  if (nl <= 0.0) return;
+  o.e += c * nl;
+  vec3 h = normalize(L + v);
+  float ndh = max(dot(n, h), 0.0);
+  float d = ndh * ndh * (a2 - 1.0) + 1.0;
+  o.s += c * nl * a2 / (4.0 * d * d * max(max(dot(n, v), nl), 0.12));
+}
+
+/** All the light at a place, in radiance a white face would give back, and its gleam for one roughness. */
+Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
+  Lit o;
+  float up = dot(n, uSunWay) * 0.5 + 0.5;
+  o.e = mix(uGround, mix(uAmb, uSkyLit, up * up * up), n.y * 0.5 + 0.5) * open;
+  // Ten million lamps light the smoke, and the smoke what faces it: a little from everywhere, most from below.
+  o.e += vec3(0.075, 0.076, 0.079) * (0.62 - 0.38 * n.y) * uWindows * open;
+  o.s = vec3(0.0);
+  float a2 = max(rough * rough, 0.02); a2 *= a2;
+  vec3 b = uBall - p;
+  float d2 = dot(b, b);
+  vec3 L = b * inversesqrt(d2);
+  if (uSeamK > 0.0 && d2 < 384400.0) {
+    // Between the lips the white is all there is: a whole wall of it, on the sun's side.
+    float in_ = 1.0 - smoothstep(20.0, 110.0, abs(p.x - uBall.x));
+    float face = dot(n, uSunWay);
+    o.e += vec3(1.0, 0.98, 0.95) * in_ * 1.6 * max(0.0, face * 0.75 + 0.25) * step(0.0, face + 0.3333);
+    float graze = max(dot(reflect(-v, n), uSunWay), 0.0);
+    o.s += vec3(1.0, 0.98, 0.95) * in_ * 2.6 * smoothstep(0.5, 1.0, graze);
+  } else if (uSeamK > 0.0) {
+    float face = abs(dot(L, vec3(0.0, 0.0, 1.0)));
+    addLight(o, n, v, a2, L, vec3(1.0, 0.98, 0.95) * (uSeamK * seamAt(p) * face + uRingK) / max(d2, 9e4));
+    vec3 r = uRake - p;
+    float r2 = dot(r, r);
+    addLight(o, n, v, a2, r * inversesqrt(r2), vec3(0.93, 0.96, 1.0) * uRakeK * clearOfBall(p) / max(r2, 4e5) * mix(0.35, 1.0, open));
+  }
+  for (int i = 0; i < ${NEAR_LAMPS}; i++) {
+    if (uLampAt[i].w <= 0.0) continue;
+    vec3 l = uLampAt[i].xyz - p;
+    float l2 = dot(l, l);
+    addLight(o, n, v, a2, l * inversesqrt(l2), uLampCol[i] / max(l2, 0.4));
+  }
+  if (uSunCol.g > 0.0) {
+    vec3 ps = p + n * 2.5;
+    addLight(o, n, v, a2, uSunDir, uSunCol * shadowVis(ps));
+  }
+  return o;
+}
+
+/** The bowl's air between two places: the shared haze, thicker and thinner in slow banks of smoke. */
+vec3 smoke(vec3 col, vec3 from, vec3 to) {
+  vec3 d = to - from;
+  float t = length(d);
+  if (t < 1.0) return col;
+  float bank = noise2(to.xy * 0.0021 + vec2(uTime * 0.004, to.z * 0.0011)) * 0.62 + noise2(to.zy * 0.0047 + vec2(3.7 - uTime * 0.006, to.x * 0.0017)) * 0.38;
+  vec3 T, I;
+  hazeSeg(from, d / t, t * mix(0.5, 1.75, smoothstep(0.3, 0.7, bank)), T, I);
+  return col * T + I;
+}
+#endif
+`;
+
+/** Toward the eye, straight or by way of the water. */
+export const SIGHT = /* glsl */ `
+uniform float uReflect;
+varying vec3 vP;
+varying vec3 vMirror;
+vec3 sight(vec3 col, vec3 p) {
+  if (uReflect < 0.5) return smoke(col, cameraPosition, p);
+  float s = cameraPosition.y / max(cameraPosition.y - vMirror.y, 1e-3);
+  vec3 w = cameraPosition + (vMirror - cameraPosition) * s;
+  return smoke(smoke(col, w, p), cameraPosition, w);
+}
+vec3 toEye() { return normalize(cameraPosition - (uReflect > 0.5 ? vMirror : vP)); }
+`;
+
+const VERT = /* glsl */ `
+uniform float uReflect;
+uniform float uPxPerRad;
+uniform float uBeat;
+attribute vec2 aInfo;
+varying vec3 vP;
+varying vec3 vN;
+varying vec3 vMirror;
+varying vec2 vUv;
+varying float vFoot;
+varying float vThin;
+flat varying int vMat;
+flat varying float vRnd;
+#ifdef BOX
+attribute vec3 iAt;
+attribute vec3 iSize;
+attribute vec4 iQuat;
+vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+#endif
+#ifdef PART
+attribute vec3 iAt;
+attribute vec3 iSize;
+attribute vec4 iQuat;
+attribute float iOwn;
+vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+#endif
+#ifdef BODY
+attribute vec3 iAt;
+attribute vec4 iQuat;
+attribute vec4 iBody;      // size, how far it has rolled, 1 if it wears its tile, its own number
+attribute vec4 iWarm;      // the hot load near it, and how much of one
+attribute vec4 color;
+attribute vec2 _limb;      // which limb a point belongs to (3 the core's socket, which hangs level), and how much it is its pad
+varying vec3 vTint;
+varying vec4 vWarm;
+varying vec3 vOwnP;
+vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+vec2 spin(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
+#endif
+#ifdef TRAIN
+attribute vec3 iAt;        // the head's angle, the rail's radius, its height; or x, y, z of a straight one
+attribute vec3 iCar;       // its place in the train, its way round, and 1 where the rail is a ring
+/** Two wagon lengths on every beat, with a surge as the blow lands. */
+float gone(float beat) { float f = fract(beat); return (floor(beat) + mix(f, 1.0 - pow(1.0 - f, 3.0), 0.55)) * 38.0; }
+#endif
+/** Metres along a face, and its own patch of the pattern. */
+vec2 onFace(vec3 l, vec3 n, vec3 size) {
+  vec3 c = l + size * 0.5;
+  vec3 a = abs(n);
+  return a.x > 0.5 ? vec2(c.z + 35.0 * (n.x > 0.0 ? 1.0 : 3.0), c.y) : a.y > 0.5 ? vec2(c.x + 35.0 * (n.y > 0.0 ? 4.0 : 5.0), c.z) : vec2(c.x + (n.z > 0.0 ? 0.0 : 70.0), c.y);
+}
+void main() {
+  vMat = int(aInfo.x + 0.5);
+  vRnd = aInfo.y / 255.0;
+  vThin = 1.0;
+  vFoot = 1e3;
+  vec3 n = normal;
+  vec3 l = position;
+#ifdef BOX
+  vec3 size = iSize;
+  // What is thinner than a pixel is drawn a pixel wide: lights keep their energy by dimming.
+  vec3 mid = (modelMatrix * vec4(iAt, 1.0)).xyz;
+  if (uReflect > 0.5) mid.y = -mid.y;
+  float px = 0.9 * distance(mid, cameraPosition) / uPxPerRad;
+  size = max(size, vec3(px));
+  vThin = sqrt(min(1.0, (iSize.x * iSize.y * iSize.z) / (size.x * size.y * size.z)));
+  // The box's own axes are along, across, up; the unit box here is x, y, z, turned as its maker turned it.
+  l = position * size;
+  vec3 b = vec3(iSize.x, iSize.z, iSize.y);
+  vUv = onFace(vec3(l.x, l.z, l.y), vec3(n.x, n.z, n.y), b) + floor(vRnd * 255.0) * 5.0;
+  l = turn(iQuat, l) + iAt;
+  n = turn(iQuat, n);
+#endif
+#ifdef PART
+  l = turn(iQuat, position * iSize) + iAt;
+  n = turn(iQuat, normal / iSize);
+  vRnd = fract(vRnd + iOwn);
+  vUv = uv;
+#endif
+#ifdef BODY
+  // A limb that comes under the core sets its pad flat on the ground and leaves it there until the body has gone over it.
+  vOwnP = l;
+  if (iBody.y != 0.0 && _limb.x < 2.5) {
+    float a = 1.5707963 + _limb.x * 2.0943951;
+    float d = mod(a + iBody.y - 4.7123890 + 3.1415927, 6.2831853) - 3.1415927;
+    float flat_ = -clamp(d, -1.0471976, 1.0471976) * (1.0 - smoothstep(1.0471976, 1.6, abs(d))) * _limb.y;
+    vec2 pad = 1.62 * vec2(cos(a), sin(a));
+    l.xy = spin(spin(l.xy - pad, flat_) + pad, iBody.y);
+    n.xy = spin(n.xy, flat_ + iBody.y);
+  }
+  if (iBody.z < 0.5 && vMat == ${matter('chest')}) l *= 0.0;
+  l = turn(iQuat, l * iBody.x) + iAt;
+  n = turn(iQuat, n);
+  vRnd = iBody.w;
+  vUv = uv + iBody.w * 60.0;
+  vTint = color.rgb;
+  vWarm = iWarm;
+#endif
+#ifdef TRAIN
+  vUv = onFace(l, n, vec3(17.0, 0.0, 5.5)) + floor(iCar.x) * 23.0;
+  vRnd = fract(iCar.x * 0.618 + iAt.x);
+  float run = gone(uBeat) * iCar.y - iCar.x * 19.0 * iCar.y;
+  if (iCar.z > 0.5) {
+    float a = iAt.x + run / iAt.y;
+    vec2 t = vec2(cos(a), sin(a));
+    l = vec3(l.x * t.x + (iAt.y + l.z) * t.y, l.y + iAt.z, l.x * t.y - (iAt.y + l.z) * t.x);
+    n = vec3(n.x * t.x + n.z * t.y, n.y, n.x * t.y - n.z * t.x);
+  } else {
+    l += vec3(mod(iAt.x + run + 1500.0, 3000.0) - 1500.0, iAt.y, iAt.z);
+  }
+#endif
+#ifdef MESHED
+  vUv = uv;
+#endif
+  vec4 w = modelMatrix * vec4(l, 1.0);
+  vMirror = w.xyz;
+  vP = w.xyz;
+  vN = normalize(mat3(modelMatrix) * n);
+  if (uReflect > 0.5) { vP.y = -vP.y; vN.y = -vN.y; }
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+
+/** The first of MATTER, in its order. Colours are the design's: dark, light, plate size, seam, metal, streaks, roughness. */
+const LOOKS = [
+  ['iron', [0.014, 0.015, 0.017], [0.07, 0.073, 0.078], [12, 6, 0.12], [0.35, 1, 0]],
+  ['wall', [0.012, 0.013, 0.015], [0.062, 0.066, 0.073], [24, 15, 0.3], [0.35, 1, 0]],
+  ['tread', [0.012, 0.013, 0.014], [0.05, 0.052, 0.056], [9, 9, 0.15], [0.35, 1, 0]],
+  ['plate', [0.026, 0.027, 0.029], [0.14, 0.144, 0.15], [14, 14, 0.25], [0.55, 0.6, 0]],
+  ['rib', [0.03, 0.031, 0.033], [0.12, 0.12, 0.122], [18, 9, 0.2], [0.35, 1, 0]],
+  ['under', [0.003, 0.003, 0.003], [0.01, 0.01, 0.011], [40, 40, 0.4], [0.35, 1, 0]],
+  ['steel', [0.32, 0.33, 0.35], [0.6, 0.61, 0.63], [60, 60, 0.4], [0.9, 0.5, 0.3]],
+  ['chestwall', [0.02, 0.02, 0.022], [0.07, 0.07, 0.074], [6, 4, 0.05], [0.35, 1, 0]],
+  ['slab', [0.018, 0.019, 0.021], [0.085, 0.088, 0.094], [46, 31, 0.4], [0.3, 1.5, 0]],
+  ['block', [0.016, 0.017, 0.019], [0.075, 0.076, 0.08], [17, 11, 0.14], [0.3, 1.2, 0]],
+  ['city', [0.016, 0.017, 0.019], [0.075, 0.076, 0.08], [15, 12, 0.12], [0.3, 1, 0]],
+  ['slot', [0.016, 0.017, 0.019], [0.075, 0.076, 0.08], [15, 12, 0.12], [0.3, 1, 0]],
+] as const;
+
+const v3 = (c: readonly number[]) => `vec3(${c.map((x) => x.toFixed(4)).join(', ')})`;
+
+const FRAG = /* glsl */ `
+${AIR}
+${FORGE}
+${SIGHT}
+varying vec3 vN;
+varying vec2 vUv;
+varying float vFoot;
+varying float vThin;
+flat varying int vMat;
+flat varying float vRnd;
+#ifdef BODY
+varying vec3 vTint;
+varying vec4 vWarm;
+varying vec3 vOwnP;
+#endif
+const vec3 LO[12] = vec3[12](${LOOKS.map((l) => v3(l[1])).join(', ')});
+const vec3 HI[12] = vec3[12](${LOOKS.map((l) => v3(l[2])).join(', ')});
+const vec3 PLATE[12] = vec3[12](${LOOKS.map((l) => v3(l[3])).join(', ')});
+const vec3 SORT[12] = vec3[12](${LOOKS.map((l) => v3(l[4])).join(', ')});
+
+/** Share of a pixel, w wide about x, that lies inside a..b. */
+float cover(float x, float w, float a, float b) { return clamp(min(b, x + w * 0.5) - max(a, x - w * 0.5), 0.0, w) / w; }
+/** A repeating noise that fades to its mean before it is finer than a pixel. */
+float grain(vec2 q, float foot) { return mix(noise2(q), 0.5, smoothstep(0.35, 1.1, foot)); }
+
+/** Where the city is up and where it sleeps: whole quarters, 0 to 1. */
+float awake(vec3 p) {
+  float a = noise2(vec2(p.x + p.z * 0.35, p.y * 1.4 - p.z * 0.6) * 0.0075) * 0.6 + noise2(vec2(p.z - p.x * 0.4, p.y * 1.4 + p.x * 0.5) * 0.016 + 4.0) * 0.4;
+  return smoothstep(0.38, 0.66, a);
+}
+/** One size of window: x how much light, y how much of the pixel is glass, z how warm. */
+vec3 pane(vec2 uv, vec2 fw, vec2 cell, vec2 id0, float lit) {
+  vec2 g = uv / cell;
+  vec2 id = floor(g);
+  vec2 f = g - id;
+  vec2 w = fw / cell * 1.3;
+  float glass = cover(f.x, w.x, 0.16, 0.84) * cover(f.y, w.y, 0.38, 0.70);
+  vec2 h = hash22(id + id0);
+  float row = hash12(vec2(id.y * 1.7 + 3.0, id0.x + id0.y));
+  float on = step(h.x, (0.15 + 1.5 * row) * lit);
+  return vec3(glass * on * (0.3 + row * row), glass, h.y);
+}
+
+/**
+ * The windows of a wall. Where a window would be finer than the picture can hold, several give way to one of the same
+ * share of light, a level at a time, so the far wall stays a field of steady sparks at any distance.
+ */
+vec3 windows(vec2 uv, vec2 cell, float seed, float lit) {
+  vec2 fw = max(vec2(length(vec2(dFdx(uv.x), dFdy(uv.x))), length(vec2(dFdx(uv.y), dFdy(uv.y)))), vec2(1e-3));
+  vec2 level = max(log2(fw * vec2(2.6, 3.4) / cell), 0.0);
+  vec2 k = floor(level);
+  vec2 f = smoothstep(0.0, 1.0, level - k);
+  vec2 c = cell * exp2(k);
+  vec2 id = vec2(seed * 911.0, seed * 353.0) + k * 17.0;
+  vec3 o = pane(uv, fw, c, id, lit) * (1.0 - f.x) * (1.0 - f.y);
+  if (f.x > 0.0) o += pane(uv, fw, c * vec2(2.0, 1.0), id + vec2(17.0, 0.0), lit) * f.x * (1.0 - f.y);
+  if (f.y > 0.0) o += pane(uv, fw, c * vec2(1.0, 2.0), id + vec2(0.0, 17.0), lit) * (1.0 - f.x) * f.y;
+  if (f.x * f.y > 0.0) o += pane(uv, fw, c * 2.0, id + 17.0, lit) * f.x * f.y;
+  return o;
+}
+
+void main() {
+  vec3 p = vP;
+  if (uReflect > 0.5 && p.y < -0.05) discard;
+  float beam = pulse(p) * uWindows;
+  // Lights first: they need no light of their own.
+  if (vMat >= ${matter('lamp')}) {
+    vec3 c = ${is('lamp')} ? vec3(1.0, 0.72, 0.42) * 14.0 * beam : ${is('bar')} ? vec3(1.0, 0.86, 0.66) * 11.0 * beam : ${is('arc')} ? vec3(0.8, 0.9, 1.0) * 60.0 : ${is('hot')} ? vec3(1.0, 0.84, 0.62) * 16.0 : vec3(1.0, 0.84, 0.62) * 45.0;
+    if (${is('melt')}) {
+      float d = length(p.xz);
+      float n = fbm2(p.xz * 0.045 + uTime * vec2(0.05, 0.03));
+      float t = clamp(0.75 * (1.0 - d / 125.0) + (n - 0.5) * 1.8, 0.0, 1.0);
+      c = mix(vec3(1.0, 0.22, 0.05), vec3(1.0, 0.74, 0.45), t) * pow(t, 1.8) * 26.0 * mix(0.03, 1.0, uWork) + 0.01;
+    }
+    if (${is('hot')} || ${is('pour')}) c *= mix(0.02, 1.0, uWork);
+    gl_FragColor = vec4(sight(c * vThin, p), 1.0);
+    return;
+  }
+  if (${is('lit')}) {
+    // A slit of light in a block: which of them burn changes from copy to copy and from quarter to quarter.
+    vec2 h = hash22(vec2(vRnd * 91.0, vRnd * 57.0));
+    float bright = hash12(vec2(vRnd * 37.0, 2.0));
+    float on = step(h.x, (0.12 + 0.88 * awake(p)) * 0.8);
+    vec3 c = mix(vec3(1.0, 0.52, 0.2), vec3(1.0, 0.8, 0.56), h.y) * on * (0.3 + bright * bright) * 7.0 * beam;
+    gl_FragColor = vec4(sight(c + 0.004, p), 1.0);
+    return;
+  }
+  vec3 n = normalize(vN);
+  vec3 v = toEye();
+#ifndef BODY
+  if (dot(n, v) < 0.0) n = -n;
+#endif
+  vec2 uv = vUv;
+  float far = max(length(dFdx(uv)), length(dFdy(uv)));
+  float open = mix(0.4, 1.0, smoothstep(0.0, 26.0, vFoot));
+  vec3 albedo;
+  vec3 glow = vec3(0.0);
+  float rough = 0.55;
+  float metal = 0.0;
+  if (vMat < 12) {
+    vec3 plate = PLATE[vMat];
+    vec3 sort = SORT[vMat];
+    float row = floor(uv.y / plate.y);
+    float gx = uv.x / plate.x + mod(row, 2.0) * 0.5;
+    vec2 f = vec2(fract(gx) * plate.x, fract(uv.y / plate.y) * plate.y);
+    float w = max(far, 0.01);
+    float seam = max(cover(f.x, w, 0.0, plate.z), cover(f.y, w, 0.0, plate.z));
+    float own = mix(hash12(vec2(floor(gx), row) + 3.0), 0.5, smoothstep(0.2, 0.7, far / plate.y));
+    float big = noise2(vec2(p.x + p.y * 0.7, p.z - p.y * 0.4) * 0.03) * 0.6 + noise2(vec2(p.x - p.z * 0.3, p.y + p.z * 0.6) * 0.085 + 5.0) * 0.4;
+    float streak = grain(uv * vec2(0.6, 0.045), far * 0.6) * 0.6 + grain(uv * vec2(1.7, 0.09) + 3.0, far * 1.7) * 0.4;
+    float fine = grain(uv * 1.3, far * 1.3) * 0.6 + grain(uv * 4.1, far * 4.1) * 0.4;
+    float t = own * 0.28 + big * 0.5 + streak * 0.55 * sort.y + (vRnd - 0.5) * 0.3 + fine * 0.2;
+    albedo = mix(LO[vMat], HI[vMat], clamp((t - 0.45) / 0.7, 0.0, 1.0));
+    albedo = mix(albedo, vec3(0.004), seam * 0.75);
+    albedo = mix(albedo, vec3(0.06, 0.032, 0.02), 0.3 * smoothstep(0.56, 0.75, noise2(uv * 0.21 + 9.0)) * (${is('steel')} ? 0.2 : 1.0));
+    rough = sort.z > 0.0 ? sort.z : mix(0.38, 0.72, clamp((t - 0.4) / 0.7, 0.0, 1.0));
+    metal = sort.x;
+    // Hammered faces, only near enough to be seen.
+    float near = 1.0 - smoothstep(0.02, 0.25, far);
+    if (near > 0.0) {
+      vec2 e = vec2(0.12, 0.0);
+      float h0 = noise2(uv * 1.3) + 0.4 * noise2(uv * 4.1);
+      vec2 slope = vec2(noise2((uv + e.xy) * 1.3) + 0.4 * noise2((uv + e.xy) * 4.1) - h0, noise2((uv + e.yx) * 1.3) + 0.4 * noise2((uv + e.yx) * 4.1) - h0);
+      vec3 tx = normalize(cross(vec3(0.0, 1.0, 0.0) + n.yzx * 0.01, n));
+      n = normalize(n - (tx * slope.x + cross(n, tx) * slope.y) * 0.2 * near);
+    }
+    if (vMat >= ${matter('city')} && abs(vN.y) < 0.4) {
+      float busy = 0.05 + 0.95 * awake(p);
+      bool slot = ${is('slot')};
+      vec3 win = slot ? windows(uv, vec2(4.0, 6.0), vRnd, busy * 0.55) : windows(uv, vec2(5.0, 6.0), vRnd, busy * 0.3);
+      glow = mix(vec3(1.0, 0.52, 0.2), vec3(1.0, 0.8, 0.56), win.z) * win.x * (slot ? 7.0 : 5.0) * beam;
+      albedo = mix(albedo, vec3(0.005), win.y);
+    }
+  } else if (${is('tile')}) {
+    // The tally: a pale fired tile for each person given to the work. Here and there one is missing.
+    vec2 cell = vec2(2.2, 1.6);
+    vec2 g = uv / cell;
+    vec2 w = vec2(max(far, 0.01)) / cell;
+    float h = hash12(floor(g) + 2.0);
+    float face = cover(fract(g.x), w.x, 0.1, 1.0) * cover(fract(g.y), w.y, 0.12, 1.0) * step(0.08, h);
+    float mean = smoothstep(0.35, 0.9, max(w.x, w.y));
+    face = mix(face, 0.72, mean);
+    float soot = 0.35 + 0.65 * smoothstep(0.3, 0.75, noise2(uv * vec2(0.5, 0.03)) * 0.6 + noise2(uv * vec2(1.3, 0.05)) * 0.4);
+    albedo = mix(vec3(0.012), vec3(0.62, 0.6, 0.55) * soot * mix(0.65 + 0.35 * h, 0.82, mean), face);
+    rough = 0.42;
+  } else if (${is('rod')}) {
+    // Bright steel, stained by heat along its length: clean, then straw, then blue, then burnt.
+    float t = vRnd + (grain(uv * vec2(0.6, 0.02), far * 0.6) - 0.5) * 0.8;
+    albedo = mix(vec3(0.52, 0.53, 0.55), vec3(0.33, 0.28, 0.21), smoothstep(0.05, 0.3, t));
+    albedo = mix(albedo, vec3(0.1, 0.108, 0.135), smoothstep(0.35, 0.6, t));
+    albedo = mix(albedo, vec3(0.035, 0.033, 0.034), smoothstep(0.7, 0.95, t));
+    rough = mix(0.24, 0.5, clamp(t, 0.0, 1.0));
+    metal = 0.95;
+  } else if (${is('grease')}) {
+    if (grain(uv * vec2(0.42, 0.035), 0.0) < 0.46) discard;
+    albedo = vec3(0.006, 0.0055, 0.005);
+    rough = 0.42;
+  } else if (${is('spill')}) {
+    float a = noise2(p.xz * 1.1 + 3.0) - 0.5;
+    float b = noise2(p.xz * 2.3 + 8.0) - 0.5;
+    float crack = (1.0 - smoothstep(0.0, 0.05, min(abs(a), abs(b) * 1.4))) * smoothstep(0.45, 0.65, noise2(p.xz * 0.45));
+    albedo = mix(vec3(0.012, 0.011, 0.011), vec3(0.045, 0.042, 0.04), noise2(p.xz * 1.9));
+    glow = vec3(1.0, 0.72, 0.46) * crack * 5.0 * uWork;
+#ifdef BODY
+  } else if (${is('body')}) {
+    vec3 q = vOwnP * 1.7;
+    float mottle = noise2(q.xy * 2.9 + q.z + vRnd * 9.0) * 0.55 + noise2(q.zy * 6.1 + q.x + vRnd * 5.0) * 0.45;
+    albedo = vTint * (0.55 + 0.9 * mottle) * mix(0.7, 1.25, fract(vRnd * 7.0));
+    rough = mix(0.78, 0.55, smoothstep(0.02, 0.09, vTint.g));
+#endif
+  } else {
+    albedo = mix(vec3(0.6, 0.575, 0.52), vec3(0.26, 0.245, 0.22), smoothstep(0.35, 0.75, noise2(uv * 2.0 + vRnd * 50.0) * 0.6 + noise2(p.xy * 5.0) * 0.4));
+    rough = 0.3;
+  }
+  Lit o = light(p, n, v, rough, open);
+#ifdef BODY
+  // The billet in the fork lights the limbs that hold it.
+  if (vWarm.w > 0.0) {
+    vec3 w = vWarm.xyz - p;
+    float w2 = dot(w, w);
+    addLight(o, n, v, max(rough * rough * rough * rough, 0.02), w * inversesqrt(w2), vec3(1.0, 0.72, 0.42) * 5.0 * vWarm.w * uWork / (w2 + 0.35));
+  }
+#endif
+  vec3 f0 = mix(vec3(0.04), albedo, metal);
+  float fres = pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  vec3 r = reflect(-v, n);
+  float ru = dot(r, uSunWay) * 0.5 + 0.5;
+  vec3 back = mix(uGround, mix(uAmb, uSkyLit, ru * ru * ru), smoothstep(-0.2, 0.4, r.y)) * open;
+  back += vec3(0.075, 0.076, 0.079) * (0.62 - 0.38 * r.y) * uWindows * open;
+  vec3 col = albedo * (1.0 - metal) * o.e + f0 * o.s + (f0 + (max(vec3(1.0 - rough), f0) - f0) * fres) * back;
+  gl_FragColor = vec4(sight(col + glow, p), 1.0);
+}
+`;
+
+export type Kind = 'BOX' | 'PART' | 'BODY' | 'TRAIN' | 'MESHED';
+
+/** How each kind throws its shadow: the same places, nothing but depth. */
+export function forgeShadow(shared: Shared, forge: Forge, kind: Kind): ShaderMaterial {
+  return new ShaderMaterial({ defines: { [kind]: 1 }, uniforms: { ...shared, ...forge } as Record<string, IUniform>, vertexShader: VERT, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', side: DoubleSide });
+}
+
+/** The one material of the forge's iron, stone, windows and lamps; matter and random number ride on the geometry. */
+export function forgeMaterial(shared: Shared, forge: Forge, kind: Kind, side: Side = FrontSide): ShaderMaterial {
+  return new ShaderMaterial({ defines: { [kind]: 1 }, uniforms: { ...shared, ...forge } as Record<string, IUniform>, vertexShader: VERT, fragmentShader: FRAG, side });
+}
