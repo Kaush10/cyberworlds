@@ -625,8 +625,9 @@ void main() {
 }
 `;
 
-export type PassName = 'wake' | 'reflection' | 'floor' | 'main' | 'volume' | 'composite' | 'weather' | 'bloom+grade';
-const PASSES: PassName[] = ['wake', 'reflection', 'floor', 'main', 'volume', 'composite', 'weather', 'bloom+grade'];
+/** `shell` is the Voyager's picture of what stands round it, which whoever draws the frame asks for: `voyager.light`. */
+export type PassName = 'shell' | 'wake' | 'reflection' | 'floor' | 'main' | 'volume' | 'composite' | 'weather' | 'bloom+grade';
+const PASSES: PassName[] = ['shell', 'wake', 'reflection', 'floor', 'main', 'volume', 'composite', 'weather', 'bloom+grade'];
 
 /** GPU time per pass from EXT_disjoint_timer_query_webgl2, kept as rolling samples. */
 class Timers {

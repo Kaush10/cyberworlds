@@ -171,7 +171,8 @@ def build():
         t = math.tau * (i + 0.5) / 6
         block("wheel", Vector(((WHEEL_R - 3.3) * math.cos(t), 0, (WHEEL_R - 3.3) * math.sin(t))), 2.6, 3.4, 3.4, Matrix.Rotation(-t, 3, "Y"))
     # the plumb's bob, hung from its line's end
-    tube("bob", [p(0, 0, z) for z in (1.6, 1.0, 0.2, -0.8, -2.0, -2.9)], [0.12, 0.8, 1.05, 0.9, 0.45, 0.03], 24)
+    down = [i / 22 for i in range(23)]
+    tube("bob", [p(0, 0, 1.6 - 4.5 * t) for t in down], [0.03 + 1.03 * math.sin(math.pi * t ** 0.72) ** 0.8 for t in down], 40)
 
 
 def iron(mat):
