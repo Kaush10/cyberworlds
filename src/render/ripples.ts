@@ -77,7 +77,7 @@ export class Wake implements WakeState {
   readonly origin = new Vector2();
   private targets: [WebGLRenderTarget, WebGLRenderTarget];
   private material: ShaderMaterial;
-  private scene = new Scene();
+  readonly scene = new Scene();
   private camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private cell: number;
   private accumulator = 0;

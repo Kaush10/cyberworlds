@@ -188,6 +188,8 @@ addEventListener('keydown', (e) => {
 
 let time = Number(params.get('t') ?? 0);
 let auto = !params.has('script');
+let whole = auto;
+if (!auto) void pipeline.whole().then(() => (whole = true));
 
 function frame(dt: number) {
   time += dt;
@@ -224,7 +226,7 @@ declare global {
 
 window.meridian = {
   get ready() {
-    return pipeline.ready;
+    return whole && pipeline.ready;
   },
   views: Object.keys(VIEWS),
   pipeline,

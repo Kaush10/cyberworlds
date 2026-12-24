@@ -2,7 +2,6 @@ import {
   BoxGeometry,
   BufferGeometry,
   CircleGeometry,
-  ClampToEdgeWrapping,
   Color,
   CylinderGeometry,
   DirectionalLight,
@@ -12,7 +11,6 @@ import {
   HemisphereLight,
   InstancedBufferAttribute,
   InstancedMesh,
-  LinearMipmapLinearFilter,
   type Material,
   Matrix3,
   Matrix4,
@@ -22,11 +20,12 @@ import {
   Quaternion,
   Sphere,
   type Texture,
-  TextureLoader,
   Vector3,
   Vector4,
 } from 'three';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { arrive } from '../../render/arrivals';
 import { type AirSettings, sunVector } from '../../render/hours';
 import { type Harbour, loadHarbour } from '../../render/harbour';
 import { discMaterial, glassMaterial, lampPoints, type Shared, type Stone, stoneMaterial } from '../../render/matter';
@@ -100,16 +99,8 @@ const rand = (seed: number) => {
   return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
 };
 
-function loadLightmap(name: string): Promise<Texture> {
-  return new TextureLoader().loadAsync(BASE + name).then((t) => {
-    t.flipY = false;
-    t.wrapS = t.wrapT = ClampToEdgeWrapping;
-    t.minFilter = LinearMipmapLinearFilter;
-    t.anisotropy = 8;
-    t.needsUpdate = true;
-    return t;
-  });
-}
+/** The light traced with the ring risen is `late`: nobody sees it before the restart. */
+const lightmap = (name: string, late = false): Texture => arrive(BASE + name, { anisotropy: 8, late }).texture;
 
 /** The harbour owns the bay, x 440 to 1,390 north of the axle; the ring's saddles stand outside it. */
 const HARBOUR_SPAN = (x: number, z: number) => x > 430 && x < 1400 && z < -60;
@@ -291,18 +282,18 @@ export class MeridianStage {
 
   /** Loads the bake, the harbour and the Voyager, and builds the set. */
   static async load(shared: Shared): Promise<MeridianStage> {
-    const loader = new GLTFLoader();
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const [moduleGltf, feetGltf, crownGltf, harbour, info, lmRing, lmRing10, lmFeet, lmFeet10, lmCrown, voyager] = await Promise.all([
       loader.loadAsync(BASE + 'module.glb'),
       loader.loadAsync(BASE + 'feet.glb'),
       loader.loadAsync(BASE + 'crown.glb'),
       loadHarbour(HARBOUR, shared),
       fetch(BASE + 'ring.json').then((r) => r.json() as Promise<RingInfo>),
-      loadLightmap('lm-ring.webp'),
-      loadLightmap('lm-ring-10.webp'),
-      loadLightmap('lm-feet.webp'),
-      loadLightmap('lm-feet-10.webp'),
-      loadLightmap('lm-crown.webp'),
+      lightmap('lm-ring.webp'),
+      lightmap('lm-ring-10.webp', true),
+      lightmap('lm-feet.webp'),
+      lightmap('lm-feet-10.webp', true),
+      lightmap('lm-crown.webp'),
       Voyager.load(),
     ]);
     const look = (name: string, bake: NonNullable<Stone['bake']>): Material =>

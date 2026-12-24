@@ -10,7 +10,6 @@ import {
   type IUniform,
   InstancedBufferAttribute,
   InstancedMesh,
-  LinearMipmapLinearFilter,
   type Material,
   Matrix4,
   Mesh,
@@ -18,12 +17,11 @@ import {
   RepeatWrapping,
   ShaderMaterial,
   type Texture,
-  SRGBColorSpace,
-  TextureLoader,
   TorusGeometry,
 } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { type Arrival, arrive } from './arrivals';
 import { type AirSettings } from './hours';
 import { lampPoints, PATH, type Shared, SURFACE_VERT, WET_FLOOR } from './matter';
 import { AIR } from './optics';
@@ -275,21 +273,14 @@ const BAKE_SKY = 0.467;
 
 /** Loads the bay from `base` (public/harbour/) and builds it with its materials. */
 export async function loadHarbour(base: string, shared: Shared): Promise<Harbour> {
-  const tex = (name: string, srgb = false) =>
-    new TextureLoader().loadAsync(base + name).then((t) => {
-      t.flipY = false;
-      t.minFilter = LinearMipmapLinearFilter;
-      t.anisotropy = 8;
-      if (srgb) t.colorSpace = SRGBColorSpace;
-      return t;
-    });
+  const tex = (name: string, srgb = false, late: Arrival = {}) => arrive(base + name, { anisotropy: 8, srgb, ...late }).texture;
   const [gltf, meta, lm0, lm1, colour, grain] = await Promise.all([
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(base + 'bay.glb'),
     fetch(base + 'harbour.json').then((r) => r.json() as Promise<Meta>),
     tex('lm-50.webp'),
-    tex('lm-10.webp'),
+    tex('lm-10.webp', false, { late: true }),
     tex('albedo.webp', true),
-    tex('grain.webp'),
+    tex('grain.webp', false, { late: true, blank: 128 }),
   ]);
   grain.wrapS = grain.wrapT = RepeatWrapping;
   const own: Record<string, IUniform> = { uRisen: { value: 0 }, uTraced: { value: [1, 1] }, uBakeSun: { value: new Color(...meta.sunTint['50']!) } };

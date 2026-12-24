@@ -321,9 +321,13 @@ export class WeatherLayer {
     this.plumes = weather.plumes.length ? new Plumes(shared, weather.plumes) : null;
   }
 
+  get scenes(): Scene[] {
+    return [this.falls?.scene, this.plumes?.scene].filter((s) => s !== undefined);
+  }
+
   dispose() {
-    for (const scene of [this.falls?.scene, this.plumes?.scene])
-      scene?.traverse((o) => {
+    for (const scene of this.scenes)
+      scene.traverse((o) => {
         if (o instanceof Mesh) {
           o.geometry.dispose();
           (o.material as ShaderMaterial).dispose();

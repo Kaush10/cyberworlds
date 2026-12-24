@@ -176,6 +176,8 @@ function draw(dt: number) {
 }
 
 const auto = !params.has('script');
+let whole = auto;
+if (!auto) void pipeline.whole().then(() => (whole = true));
 let last = performance.now();
 function loop(now: number) {
   const dt = Math.min(Math.max(now - last, 0) / 1000, 0.1);
@@ -200,7 +202,7 @@ function read() {
 }
 window.play = {
   get ready() {
-    return pipeline.ready;
+    return whole && pipeline.ready;
   },
   read,
   /** Moves the world on by `seconds` without drawing. */

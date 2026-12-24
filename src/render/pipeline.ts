@@ -5,6 +5,7 @@ import {
   FloatType,
   Group,
   HalfFloatType,
+  InstancedMesh,
   LinearFilter,
   LinearMipmapLinearFilter,
   MathUtils,
@@ -14,11 +15,9 @@ import {
   NearestFilter,
   OrthographicCamera,
   PlaneGeometry,
-  RepeatWrapping,
   RGBAFormat,
   Scene,
   ShaderMaterial,
-  TextureLoader,
   Vector2,
   Vector3,
   Vector4,
@@ -29,6 +28,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
+import { arrive, greatView, onArrival, theRest } from './arrivals';
 import { chopTexture } from './chop';
 import { type AirSettings, type Quality, sunVector } from './hours';
 import { DUST, type Shared } from './matter';
@@ -642,6 +642,9 @@ export class Pipeline {
   private scenery: Scenery | null = null;
   private weather: WeatherLayer | null = null;
   private loading = 0;
+  private beginning: Promise<void> | null = null;
+  private begun = false;
+  private shadowStale = false;
   private generation = 0;
   private textures = new Map<string, Promise<Texture>>();
   private width = 1;
@@ -662,6 +665,13 @@ export class Pipeline {
     readonly quality: Quality,
   ) {
     renderer.autoClear = false;
+    onArrival((t) => {
+      t.anisotropy = Math.min(t.anisotropy, quality.surface);
+      renderer.initTexture(t);
+      const { width, height } = t.image as ImageBitmap;
+      (t.image as ImageBitmap).close();
+      t.image = { width, height };
+    });
     this.timers = new Timers(renderer.getContext() as WebGL2RenderingContext);
     this.shadow = new WebGLRenderTarget(quality.shadowMap, quality.shadowMap, { depthBuffer: true });
     this.shadow.depthTexture = new DepthTexture(quality.shadowMap, quality.shadowMap, FloatType);
@@ -778,21 +788,39 @@ export class Pipeline {
   private texture(file: string): Promise<Texture> {
     let p = this.textures.get(file);
     if (!p) {
-      p = new TextureLoader().loadAsync(import.meta.env.BASE_URL + file).then((t) => {
-        t.wrapS = RepeatWrapping;
-        t.minFilter = LinearMipmapLinearFilter;
-        t.generateMipmaps = true;
-        t.needsUpdate = true;
-        return t;
-      });
+      p = arrive(import.meta.env.BASE_URL + file, { flipY: true, repeat: 'across' }).come;
       this.textures.set(file, p);
     }
     return p;
   }
 
-  /** True once the stored sky of the current hour is on the GPU. */
+  /** True once the great view can be drawn whole and the stored sky of the current hour is there. */
   get ready() {
-    return this.loading === 0;
+    return this.begun && this.loading === 0;
+  }
+
+  /** Fetches the near things too, for a camera that takes one picture and must not miss them. */
+  async whole() {
+    await this.beginning;
+    await theRest();
+  }
+
+  /**
+   * Builds every shader of the world at once, while its pictures are still on their way: the card's driver does many
+   * side by side, and one after another only when each is first drawn with. Nothing is drawn before.
+   */
+  private async begin() {
+    const r = this.renderer;
+    const eye = new PerspectiveCamera();
+    this.samples.adopt(this.scene);
+    const shadows = new Scene().add(new Mesh(new PlaneGeometry(), this.shadowDepth), new InstancedMesh(new PlaneGeometry(), this.shadowDepth, 1));
+    const passes = [this.volume, this.composite, this.tall, this.down, this.up, ...(this.quality.scale < 1 ? [this.final] : [])];
+    r.setRenderTarget(this.shadow);  // any but the screen, whose shaders differ
+    const built = [this.scene, shadows, this.wake.scene, ...(this.weather?.scenes ?? []), ...passes.map((p) => p.scene)].map((s) => r.compileAsync(s, eye));
+    r.setRenderTarget(null);
+    built.push(r.compileAsync((this.quality.scale < 1 ? this.upscale : this.final).scene, eye));
+    await Promise.all([...built, greatView()]);
+    this.begun = true;
   }
 
   setSize(width: number, height: number) {
@@ -884,10 +912,16 @@ export class Pipeline {
     f.uHighTint!.value.setRGB(...gr.highlights);
     f.uVignette!.value = gr.vignette;
     this.reshadow();
+    this.beginning ??= this.begin();
   }
 
-  /** Draws the sun's shadow of every caster again: once per world and hour, and whenever the structure moves. */
+  /** Has the sun's shadow of every caster drawn again: once per world and hour, and whenever the structure moves. */
   reshadow() {
+    this.shadowStale = true;
+  }
+
+  private drawShadow() {
+    this.shadowStale = false;
     const b = this.scenery!.bounds;
     const dir = (this.shared.uSunDir!.value as Vector3).clone();
     const cam = this.shadowCam;
@@ -979,6 +1013,7 @@ export class Pipeline {
       gl.deleteSync(this.shown);
       this.shown = null;
       performance.mark('first view');
+      void theRest();
     }
   }
 
@@ -1000,6 +1035,8 @@ export class Pipeline {
 
   render(camera: PerspectiveCamera, time: number, dt: number, craft: { x: number; z: number; heading: number; onWater: boolean; halfLength: number }) {
     const s = this.shared as Record<string, { value: any }>;
+    if (!this.begun) return;
+    if (this.shadowStale) this.drawShadow();
     const r = this.renderer;
     const gl = r.getContext() as WebGL2RenderingContext;
     s.uTime!.value = time;

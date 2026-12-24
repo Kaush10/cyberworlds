@@ -16,6 +16,8 @@ is exported standing; the engine leans it. The bake sees it leaning.
 
 import json
 import math
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -478,7 +480,10 @@ def main():
     instances = [(i, a, (n % grid, n // grid)) for n, (i, a) in enumerate(present)]
     ring = tiled_ring(mod, instances, grid, inset=0.004)
     export([mod], OUT / "module.glb")
-    export([feet], OUT / "feet.glb")
+    export([feet], WORK / "feet.glb")
+    # A sixth of the size; places keep to about 2 cm at the far foot.
+    flags = ["-cc", "-kn", "-km", "-kv", "-vtf", "-vt", "16", "-vpf", "-vp", "16", "-vn", "10"]
+    subprocess.run([shutil.which("npx"), "gltfpack", "-i", str(WORK / "feet.glb"), "-o", str(OUT / "feet.glb"), *flags], check=True, cwd=ROOT)
     export([crown_ob], OUT / "crown.glb")
     # what rides the ring is exported standing; the bake sees it leaning
     for o in (ring, crown_ob, lens_ob):
