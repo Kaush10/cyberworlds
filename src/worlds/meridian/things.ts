@@ -275,4 +275,3 @@ export class MeridianThings {
     o.material.uniforms.uPower!.value = power;
   }
 }
-
