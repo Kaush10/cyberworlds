@@ -1,7 +1,7 @@
-import { CircleGeometry, CustomBlending, DstColorFactor, type Group, Quaternion, ShaderMaterial, Vector3, ZeroFactor, BoxGeometry, BufferAttribute } from 'three';
+import { CircleGeometry, CustomBlending, DstColorFactor, type Group, type InstancedBufferGeometry, Mesh, Quaternion, ShaderMaterial, Vector3, ZeroFactor, BoxGeometry, BufferAttribute } from 'three';
 import type { Shared } from '../../render/matter';
 import { Copies, type Fields, type Gaze, type Kit, PLACED } from './kit';
-import { type Forge, forgeMaterial, matter } from './matter';
+import { type Forge, forgeMaterial, matter, thrownShadow } from './matter';
 import type { FileOfPeople, SetName, WorldInfo } from './shape';
 
 export const POSES = ['turn', 'stand', 'cup', 'strike', 'haul', 'bow', 'sit', 'lean', 'open'] as const;
@@ -11,7 +11,7 @@ const DETAIL = [['', 42], ['_far', 240], ['_dot', 2600]] as const;
 export const PEOPLE_FILES = POSES.flatMap((p) => DETAIL.map(([d]) => `person_${p}${d}`));
 
 /** A body: where, its turn, its size, how far it has rolled, whether it wears its tile, its own number, and the hot load near it. */
-const BODY: Fields = { iAt: 3, iQuat: 4, iBody: 4, iWarm: 4 };
+const BODY: Fields = { iAt: 3, iQuat: 4, iBody: 4, iWarm: 4, iFoot: 1 };
 
 const LIMB = 1.62;                       // core to the middle of a pad
 const SOLE = 0.34;                       // that middle above the ground when the pad stands flat
@@ -39,6 +39,7 @@ export function rolled(sixths: number): { gone: number; up: number; turn: number
 /** Everyone in the forge: the files that walk on the beat with their loads, those who keep it on the spot, and those at work or at rest. */
 export class Crowd {
   private readonly bodies = new Map<PoseName, Copies[]>();
+  private readonly thrown: Mesh[] = [];
   private readonly loads: Copies;
   private readonly shade: Copies;
   private readonly here: { pose: PoseName | 'mark'; set: SetName; at: Vector3; q: Quaternion; yaw: number; k: number; tile: number; own: number; i: number }[];
@@ -51,12 +52,21 @@ export class Crowd {
     private readonly info: Pick<WorldInfo, 'people' | 'files'>,
   ) {
     const material = forgeMaterial(shared, forge, 'BODY');
+    const thrown = thrownShadow(shared, forge);
     const walkers = info.files.reduce((n, f) => n + count(f), 0) + 60;
     for (const p of POSES) {
       const room = p === 'turn' ? walkers : info.people.filter((o) => o.pose === p || (p === 'open' && o.pose === 'mark')).length + 1;
       const each = DETAIL.map(([d]) => new Copies(kit.part(`person_${p}${d}`), material, room, BODY));
       this.bodies.set(p, each);
       group.add(...each.map((c) => c.mesh));
+      for (const c of each.slice(0, 2)) {
+        const laid = new Mesh(c.mesh.geometry, thrown);
+        laid.frustumCulled = false;
+        laid.renderOrder = 6;
+        laid.visible = false;
+        this.thrown.push(laid);
+        group.add(laid);
+      }
     }
     const billet = new BoxGeometry(1.8, 0.8, 0.9);
     const n = billet.getAttribute('position').count;
@@ -94,6 +104,7 @@ export class Crowd {
       } else this.put(p.pose, gaze, x, y, z, 0, p.q, p.k, 0, p.tile, p.own);
     }
     for (const c of all) c.send();
+    for (const m of this.thrown) m.visible = after && (m.geometry as InstancedBufferGeometry).instanceCount > 0;
   }
 
   private walk(f: FileOfPeople, beat: number, gaze: Gaze) {
@@ -139,7 +150,7 @@ export class Crowd {
     const d = Math.hypot(x - gaze.eye.x, y - gaze.eye.y, z - gaze.eye.z);
     const i = DETAIL.findIndex(([, reach]) => d < reach);
     if (i < 0 || !gaze.sees(x, y + 2, z, 4)) return;
-    this.bodies.get(pose)![i]!.add(x, y + core, z, q.x, q.y, q.z, q.w, k, turn, tile, own, warm[0]!, warm[1]!, warm[2]!, warm[3]!);
+    this.bodies.get(pose)![i]!.add(x, y + core, z, q.x, q.y, q.z, q.w, k, turn, tile, own, warm[0]!, warm[1]!, warm[2]!, warm[3]!, y);
     if (d < 260 && q.x === 0 && q.z === 0) this.shade.add(x, y + 0.05, z, 2.7 * k);
   }
 }

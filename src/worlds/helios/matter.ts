@@ -1,4 +1,4 @@
-import { DoubleSide, FrontSide, type IUniform, ShaderMaterial, type Side } from 'three';
+import { CustomBlending, DoubleSide, DstColorFactor, FrontSide, type IUniform, LessDepth, ShaderMaterial, type Side, ZeroFactor } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 
@@ -162,6 +162,7 @@ vec3 toEye() { return normalize(cameraPosition - (uReflect > 0.5 ? vMirror : vP)
 `;
 
 const VERT = /* glsl */ `
+uniform vec3 uSunDir;
 uniform float uReflect;
 uniform float uPxPerRad;
 uniform float uBeat;
@@ -191,6 +192,7 @@ vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w 
 attribute vec3 iAt;
 attribute vec4 iQuat;
 attribute vec4 iBody;      // size, how far it has rolled, 1 if it wears its tile, its own number
+attribute float iFoot;     // the height of the floor under it
 attribute vec4 iWarm;      // the hot load near it, and how much of one
 attribute vec4 color;
 attribute vec2 _limb;      // which limb a point belongs to (3 the core's socket, which hangs level), and how much it is its pad
@@ -254,6 +256,10 @@ void main() {
   }
   if (iBody.z < 0.5 && vMat == ${matter('chest')}) l *= 0.0;
   l = turn(iQuat, l * iBody.x) + iAt;
+#ifdef THROWN
+  // Laid along the sun's light on to the floor it stands on.
+  l += uSunDir * (iFoot + 0.03 - l.y) / uSunDir.y;
+#endif
   n = turn(iQuat, n);
   vRnd = iBody.w;
   vUv = uv + iBody.w * 60.0;
@@ -417,7 +423,7 @@ void main() {
     float t = own * 0.28 + big * 0.5 + streak * 0.55 * sort.y + (vRnd - 0.5) * 0.3 + fine * 0.2;
     albedo = mix(LO[vMat], HI[vMat], clamp((t - 0.45) / 0.7, 0.0, 1.0));
     albedo = mix(albedo, vec3(0.004), seam * 0.75);
-    albedo = mix(albedo, vec3(0.06, 0.032, 0.02), 0.3 * smoothstep(0.56, 0.75, noise2(uv * 0.21 + 9.0)) * (${is('steel')} ? 0.2 : 1.0));
+    albedo = mix(albedo, vec3(0.06, 0.036, 0.025), 0.16 * smoothstep(0.56, 0.75, noise2(uv * 0.21 + 9.0)) * (${is('steel')} ? 0.2 : 1.0));
     rough = sort.z > 0.0 ? sort.z : mix(0.38, 0.72, clamp((t - 0.4) / 0.7, 0.0, 1.0));
     metal = sort.x;
     // Hammered faces, only near enough to be seen.
@@ -518,4 +524,33 @@ export function forgeShadow(shared: Shared, forge: Forge, kind: Kind): ShaderMat
 /** The one material of the forge's iron, stone, windows and lamps; matter and random number ride on the geometry. */
 export function forgeMaterial(shared: Shared, forge: Forge, kind: Kind, side: Side = FrontSide): ShaderMaterial {
   return new ShaderMaterial({ defines: { [kind]: 1 }, uniforms: { ...shared, ...forge } as Record<string, IUniform>, vertexShader: VERT, fragmentShader: FRAG, side });
+}
+
+/**
+ * The shadow a body throws on its floor under an open sun: the body itself, laid flat. Every point of the floor has one
+ * depth, worked out from the pixel, so where limbs cross their shadows do not darken twice.
+ */
+export function thrownShadow(shared: Shared, forge: Forge): ShaderMaterial {
+  return new ShaderMaterial({
+    defines: { BODY: 1, THROWN: 1 },
+    uniforms: { ...shared, ...forge } as Record<string, IUniform>,
+    vertexShader: VERT.replace('void main() {', 'flat varying float vFloor;\nvoid main() {\n  vFloor = iFoot + 0.03;'),
+    fragmentShader: `${AIR}
+uniform mat4 projectionMatrix;
+flat varying float vFloor;
+varying vec3 vP;
+void main() {
+  vec3 d = vP - cameraPosition;
+  vec3 at = cameraPosition + d * (vFloor - cameraPosition.y) / d.y;
+  vec4 c = projectionMatrix * viewMatrix * vec4(at, 1.0);
+  gl_FragDepth = uReversed > 0.5 ? c.z / c.w : c.z / c.w * 0.5 + 0.5;
+  gl_FragColor = vec4(mix(vec3(1.0), vec3(0.2, 0.23, 0.28), shadowVis(at)), 1.0);
+}`,
+    side: DoubleSide,
+    transparent: true,
+    blending: CustomBlending,
+    blendSrc: DstColorFactor,
+    blendDst: ZeroFactor,
+    depthFunc: LessDepth,
+  });
 }
