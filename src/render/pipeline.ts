@@ -38,6 +38,18 @@ import { Wake } from './ripples';
 import { Samples, TONED } from './samples';
 import { WeatherLayer } from './weather';
 
+/** Metered once a frame, at the corners: how bright the whole frame is. */
+const METER_VERT = /* glsl */ `
+uniform sampler2D uMeter;
+varying vec2 vUv;
+flat out float vMet;
+void main() {
+  vUv = uv;
+  vMet = 0.0;
+  for (int i = 0; i < 24; i++) vMet += min(dot(textureLod(uMeter, vec2(float(i % 6) + 0.5, float(i / 6) + 0.5) / vec2(6.0, 4.0), 0.0).rgb, vec3(0.2126, 0.7152, 0.0722)), 2.0) / 24.0;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
 const FULL_VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
 /** A full-screen pass. */
@@ -45,8 +57,8 @@ class Pass {
   readonly scene = new Scene();
   readonly material: ShaderMaterial;
   private static camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  constructor(fragmentShader: string, uniforms: Shared) {
-    this.material = new ShaderMaterial({ uniforms, vertexShader: FULL_VERT, fragmentShader, depthTest: false, depthWrite: false });
+  constructor(fragmentShader: string, uniforms: Shared, vertexShader = FULL_VERT) {
+    this.material = new ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false });
     const quad = new Mesh(new PlaneGeometry(2, 2), this.material);
     quad.frustumCulled = false;
     this.scene.add(quad);
@@ -61,11 +73,12 @@ class Pass {
 }
 
 const SKY_VERT = /* glsl */ `
+uniform float uReversed;
 varying vec3 vDir;
 void main() {
   vec4 v = inverse(projectionMatrix) * vec4(position.xy, 1.0, 1.0);
   vDir = mat3(inverse(viewMatrix)) * (v.xyz / v.w);
-  gl_Position = vec4(position.xy, 1.0, 1.0);
+  gl_Position = vec4(position.xy, 1.0 - uReversed, 1.0);  // as far as depth goes
 }
 `;
 
@@ -172,26 +185,26 @@ uniform float uFar;        // 1 where the whole structure is seen from outside, 
 varying vec2 vUv;
 
 vec3 worldAt(vec2 uv, float z) { vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, clipZ(z), 1.0); return w.xyz / w.w; }
-float distAt(vec2 uv) { float z = texture(uDepth, uv).r; return isOpen(z) ? 1e9 : distance(worldAt(uv, z), uCam); }
+float distAt(vec2 uv) { float z = textureLod(uDepth, uv, 0.0).r; return isOpen(z) ? 1e9 : distance(worldAt(uv, z), uCam); }
 
 float wakeHeight(vec2 xz, out vec2 grad) {
   vec2 uv = (xz - uWakeInfo.xy) / uWakeInfo.z + 0.5;
   grad = vec2(0.0);
   if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return 0.0;
   float e = uWakeInfo.w;
-  float h = texture(uWake, uv).r;
-  float hl = texture(uWake, uv - vec2(e, 0.0)).r;
-  float hr = texture(uWake, uv + vec2(e, 0.0)).r;
-  float hd = texture(uWake, uv - vec2(0.0, e)).r;
-  float hu = texture(uWake, uv + vec2(0.0, e)).r;
+  float h = textureLod(uWake, uv, 0.0).r;
+  float hl = textureLod(uWake, uv - vec2(e, 0.0), 0.0).r;
+  float hr = textureLod(uWake, uv + vec2(e, 0.0), 0.0).r;
+  float hd = textureLod(uWake, uv - vec2(0.0, e), 0.0).r;
+  float hu = textureLod(uWake, uv + vec2(0.0, e), 0.0).r;
   float fade = smoothstep(0.0, 0.12, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
   grad = vec2(hr - hl, hu - hd) / (2.0 * uWakeInfo.z * e) * fade;
   return h * fade;
 }
 
 /** How hard the wind touches the water here: rough patches that drift, and glassy slicks between them. */
-float gusts(vec2 x) {
-  float g = noise2(x / uGust + vec2(uTime * 0.006, uTime * 0.002)) * 0.65 + noise2(x / (uGust * 0.27) - uTime * 0.012) * 0.35;
+float gusts(vec2 x, float foot) {
+  float g = noiseAt(x / uGust + vec2(uTime * 0.006, uTime * 0.002), foot / uGust) * 0.65 + noiseAt(x / (uGust * 0.27) - uTime * 0.012, foot / (uGust * 0.27)) * 0.35;
   return 0.35 + 1.15 * smoothstep(0.3, 0.7, g);
 }
 
@@ -250,17 +263,17 @@ vec2 slope(vec2 x, vec2 dx, vec2 dy, float foot, float paws, out float lost) {
 }
 
 /** Depth of the bed: the basin, 1,100 m and black, cut into a shallow sea a few metres deep. */
-float bedDepth(vec2 xz) {
+float bedDepth(vec2 xz, float foot) {
   float bd = length(vec2(max(abs(xz.x) - uBasin.x, 0.0), xz.y - uBasin.z)) - uBasin.y;
-  float shallow = uBasin.w + 2.0 * (noise2(xz * 0.004) - 0.5) * 2.0;
+  float shallow = uBasin.w + 2.0 * (noiseAt(xz * 0.004, foot * 0.004) - 0.5) * 2.0;
   return mix(1100.0, shallow, smoothstep(0.0, 24.0, bd));
 }
 
 /** Dark salt stone with the foundations' ribs every 140 m, lit by the sun through the water above it. */
-vec3 bedLight(vec2 xz, float d, float vis, vec3 sky) {
+vec3 bedLight(vec2 xz, float foot, float d, float vis, vec3 sky) {
   vec2 rib = abs(fract(xz / 140.0 + 0.5) - 0.5) * 140.0;
-  float ribs = 1.0 - smoothstep(2.5, 3.5 + fwidth(rib.x) * 1.5, min(rib.x, rib.y));
-  vec3 stone = vec3(0.2, 0.2, 0.18) * (0.75 + 0.5 * noise2(xz * 0.05)) * (1.0 + 0.35 * ribs);
+  float ribs = 1.0 - smoothstep(2.5, 3.5 + foot * 1.5, min(rib.x, rib.y));
+  vec3 stone = vec3(0.2, 0.2, 0.18) * (0.75 + 0.5 * noiseAt(xz * 0.05, foot * 0.05)) * (1.0 + 0.35 * ribs);
   float down = max(uSunDir.y, 0.12);
   vec3 sunIn = uSunCol * down * vis * exp(-uAbsorb * d / down);
   return stone * (sunIn + sky * exp(-uAbsorb * d * 1.4));
@@ -285,7 +298,7 @@ vec2 hullWake(vec2 x, float foot, inout vec2 g, inout float lost) {
     float arm = exp(-edge * edge) * age;
     float lane = 2.0 + 0.03 * astern;
     calm = max(calm, exp(-off * off / (lane * lane)) * age);
-    float churned = (1.2 + 0.012 * astern) * (0.7 + 0.6 * noise2(x * 0.35));
+    float churned = (1.2 + 0.012 * astern) * (0.7 + 0.6 * noiseAt(x * 0.35, foot * 0.35));
     foam += exp(-off * off / (churned * churned)) * exp(-astern / 110.0) * smoothstep(8.0, 20.0, astern);
     float k = 0.72;
     vec2 way = d * 0.819 + side * sign(off) * 0.574;
@@ -301,7 +314,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   float roughen = 0.0;
   vec2 hg_ = vec2(0.0);
   vec2 hulls = hullWake(W.xz, foot, hg_, roughen);
-  float paws = gusts(W.xz) * (1.0 - 0.75 * hulls.x);
+  float paws = gusts(W.xz, foot) * (1.0 - 0.75 * hulls.x);
   vec2 g = slope(W.xz, dx, dy, foot, paws, lost) + hg_;
   lost += roughen;
   vec2 wg;
@@ -387,9 +400,9 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   if (tR < tW) { uvR = vUv; tR = distAt(vUv); }
   float cosE = sqrt(max(1.0 - dir.y * dir.y, 0.0));
   float cosT = sqrt(max(1.0 - (cosE / 1.333) * (cosE / 1.333), 0.05));
-  float bed = bedDepth(W.xz + dir.xz / max(cosT, 0.2) * 2.0);
+  float bed = bedDepth(W.xz + dir.xz / max(cosT, 0.2) * 2.0, foot);
   float depth = min(max(tR - tW, 0.0) * -dir.y, bed);
-  vec3 floorCol = depth < bed - 0.01 ? untoned(texture(uScene, uvR).rgb) : bedLight(W.xz, bed, vis, sky);
+  vec3 floorCol = depth < bed - 0.01 ? untoned(textureLod(uScene, uvR, 0.0).rgb) : bedLight(W.xz, foot, bed, vis, sky);
   vec3 Tw = exp(-uAbsorb * min(depth / cosT, 1e4));
   // Under the glass the low sky still comes in from the sides.
   vec3 body = uScatter * (sky + 0.35 * uAmb * roofCover(W, vec3(0.0, 1.0, 0.0)) + uSunCol * max(L.y, 0.0) * vis) / max(uAbsorb, vec3(0.01));
@@ -493,7 +506,7 @@ uniform float uBloomMix;
 uniform vec4 uGlare;         // the sun on the screen, the shape of the frame, how much it dazzles
 uniform float uExposure;
 uniform float uBright;
-uniform sampler2D uMeter;
+flat in float vMet;
 uniform float uContrast;
 uniform float uSat;
 uniform vec3 uShadowTint;
@@ -506,11 +519,9 @@ void main() {
   vec3 c = texture(uHdr, vUv).rgb;
   vec3 b = texture(uBloom, vUv).rgb;
   // Exposed for the light: looking into the sunset the whole frame is stopped down, so the sky keeps its colour.
-  float met = 0.0;
-  for (int i = 0; i < 24; i++) met += min(dot(textureLod(uMeter, vec2(float(i % 6) + 0.5, float(i / 6) + 0.5) / vec2(6.0, 4.0), 0.0).rgb, vec3(0.2126, 0.7152, 0.0722)), 2.0) / 24.0;
   // Near the sun its light spills over every edge, and fades with distance from it.
   float glare = uGlare.w * exp(-length((vUv - uGlare.xy) * vec2(uGlare.z, 1.0)) / 0.11);
-  c = (mix(c, b, uBloomMix) + b * glare) * uExposure * pow(min(uBright / max(met, 1e-3), 1.0), 1.5);
+  c = (mix(c, b, uBloomMix) + b * glare) * uExposure * pow(min(uBright / max(vMet, 1e-3), 1.0), 1.5);
   vec2 q = vUv - 0.5;
   c *= 1.0 - uVignette * dot(q, q) * 1.6;
   c = neutral(max(c, 0.0));
@@ -564,6 +575,9 @@ class Timers {
       this.gl.deleteQuery(query);
       this.pending.shift();
     }
+  }
+  get waiting() {
+    return this.pending.length > 0;
   }
   reset() {
     for (const p of PASSES) this.samples[p] = [];
@@ -675,10 +689,10 @@ export class Pipeline {
     (this.shared.uPano!.value as DataTexture).needsUpdate = true;
     this.sky = new Mesh(
       new PlaneGeometry(2, 2),
-      new ShaderMaterial({ uniforms: { ...this.shared, uPx: { value: 0.001 } }, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, depthTest: false, depthWrite: false }),
+      new ShaderMaterial({ uniforms: { ...this.shared, uPx: { value: 0.001 } }, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, depthWrite: false }),
     );
     this.sky.frustumCulled = false;
-    this.sky.renderOrder = -1000;
+    this.sky.renderOrder = 1000;  // after all that is solid, so it is worked out only where it shows
     this.scene.add(this.sky, this.mirror);
     this.volume = new Pass(VOLUME, {
       ...this.shared,
@@ -731,7 +745,7 @@ export class Pipeline {
       uHighTint: { value: new Color(1, 1, 1) },
       uVignette: { value: 0.3 },
       uRes: { value: new Vector2() },
-    });
+    }, METER_VERT);
     this.wake = new Wake(quality.wakeCells, quality.wakeCells === 512 ? 384 : 256);
   }
 
@@ -869,6 +883,48 @@ export class Pipeline {
     this.scene.overrideMaterial = null;
     this.sky.visible = true;
     this.renderer.setRenderTarget(null);
+  }
+
+  /**
+   * What a frame costs, drawn `frames` times by `draw`: the median GPU time of each pass, and the time from one frame to
+   * the next, which with the browser's frame limit off is all of it: the page, the card and showing the picture. As in
+   * play, the page may be one frame ahead of the card and no more.
+   */
+  async profile(draw: () => void, frames = 60) {
+    const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]! : 0);
+    const next = () => new Promise<number>((r) => requestAnimationFrame(r));
+    this.timers.enabled = true;
+    this.timers.reset();
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const between: number[] = [];
+    let fence: WebGLSync | null = null;
+    await next();
+    let last = performance.now();
+    for (let i = 0; i < frames; i++) {
+      draw();
+      const drawn = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+      gl.flush();
+      await next();
+      while (fence && gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) await next();
+      if (fence) gl.deleteSync(fence);
+      fence = drawn;
+      const now = performance.now();
+      between.push(now - last);
+      last = now;
+    }
+    for (let i = 0; i < 600 && this.timers.waiting; i++) {
+      await next();
+      this.timers.poll();
+    }
+    this.timers.enabled = false;
+    const ms = Object.fromEntries(PASSES.map((p) => [p, +median(this.timers.samples[p]).toFixed(3)])) as Record<PassName, number>;
+    const total = +Object.values(ms).reduce((a, b) => a + b, 0).toFixed(3);
+    const { info } = this.renderer;
+    info.autoReset = false;
+    info.reset();
+    draw();
+    info.autoReset = true;
+    return { available: this.timers.available, ms: { ...ms, total }, frame: +median(between).toFixed(2), calls: info.render.calls, triangles: info.render.triangles };
   }
 
   /** Turns the world over in a level mirror at height y, or sets it upright again. */
