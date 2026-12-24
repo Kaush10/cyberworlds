@@ -872,7 +872,13 @@ export class Pipeline {
     cam.updateProjectionMatrix();
     const s = this.shared as Record<string, { value: any }>;
     s.uShadowBias!.value = 3 / far;
-    this.scene.overrideMaterial = this.shadowDepth;
+    // A caster whose own shader places it says how to draw its shadow, as three has it: customDepthMaterial.
+    const worn: [Mesh, Mesh['material']][] = [];
+    this.scene.traverse((o) => {
+      if (!(o instanceof Mesh) || !o.layers.isEnabled(CASTS)) return;
+      worn.push([o, o.material]);
+      o.material = o.customDepthMaterial ?? this.shadowDepth;
+    });
     this.sky.visible = false;
     this.scene.updateMatrixWorld(true);
     this.renderer.setRenderTarget(this.shadow);
@@ -881,7 +887,7 @@ export class Pipeline {
     this.renderer.render(this.scene, cam);
     const z = s.uReversed!.value ? [1, 0] : [0.5, 0.5];
     s.uShadowMat!.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, z[0], z[1], 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
-    this.scene.overrideMaterial = null;
+    for (const [o, material] of worn) o.material = material;
     this.sky.visible = true;
     this.renderer.setRenderTarget(null);
   }
