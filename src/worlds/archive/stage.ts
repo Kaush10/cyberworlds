@@ -5,14 +5,15 @@ import type { Scenery } from '../../render/pipeline';
 import { shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
-import { boats, spouts } from './boats';
 import { ARCHIVE_AIR, PLACES, type Place } from './hours';
-import { lampBoxes, traffic } from './lights';
-import { cloud3D, ROUND, surfaces } from './matter';
-import { type People, people } from './people';
+import { Kit } from './kit';
+import { lampBoxes, lanes, traffic } from './lights';
+import { cloud3D, MATTERS, ROUND, surfaces } from './matter';
 import { breaker, ropes } from './organs';
 import { FLOOD, PUMP } from './plan';
 import { type RedSea, redSea } from './sea';
+import type { ArchiveFiles } from './solids';
+import { spouts } from './spouts';
 import { bursts } from './surge';
 import { type Beam, beam, falls, steam } from './veils';
 import { loadWorld, type Part, type WorldInfo } from './world';
@@ -86,20 +87,19 @@ export class ArchiveStage {
   lift = 0;
   /** How far the city's own light, its sky and its rain have gone from the storm to the calm after it. */
   city = 0;
-  private last = -1;
 
   private constructor(
     private readonly group: Group,
     readonly voyager: Voyager,
     readonly info: WorldInfo,
     /** The packed shapes themselves, for the rules to stand on. */
-    readonly bin: ArrayBuffer,
+    readonly files: ArchiveFiles,
     private readonly air: AirUniforms,
     private readonly own: Own,
-    private readonly parts: { near: { object: Object3D; at: Vector3; r: number }[]; after: Object3D[]; before: Object3D[]; spouts: Object3D; boats: { update(time: number): void }; breaker: ReturnType<typeof breaker>; afloat: Object3D },
+    private readonly parts: { near: { object: Object3D; at: Vector3; r: number }[]; after: Object3D[]; before: Object3D[]; spouts: Object3D; breaker: ReturnType<typeof breaker>; afloat: Object3D },
     private readonly beam: Beam,
     private readonly sea: RedSea,
-    private readonly people: People,
+    private readonly kit: Kit,
   ) {
     // One canal and one flood: no basin, and nobody up on the wall can read the mirror in the water.
     this.scenery = { group, bounds: new Sphere(new Vector3(0, 400, 0), 7000), basin: [0, 1e9, 0, 26], mirrorBelow: 130 };
@@ -117,6 +117,7 @@ export class ArchiveStage {
       uLift: { value: 0 },
       uSunk: { value: 0 },
       uWheels: { value: new Vector4() },
+      uGuest: { value: new Vector3() },
       uDraw: { value: new Vector4(PUMP.at.x, PUMP.at.z, PUMP.draws, 0) },
       uRing: { value: [new Vector4(), new Vector4()] },
       uRung: { value: new Vector2() },
@@ -133,45 +134,46 @@ export class ArchiveStage {
       if (part.group === 'after') after.push(object);
       if (part.group.startsWith('veil:')) before.push(object);
     };
-    const matter = surfaces(shared, own, world.info.matter, world.info.atlas, world.light);
+    // The shapes name their matter by number in their own list; the kit's come after them.
+    const names = [...world.info.matter, ...MATTERS.filter((m) => !world.info.matter.includes(m))];
+    const matter = surfaces(shared, own, names, world.info.atlas, world.light);
     for (const b of world.boxes) {
-      if (b.group.startsWith('kit:')) continue;
       const mesh = new Mesh(b.geometry, b.group === 'lift' ? matter.lifts : matter.boxes);
       if (b.group === 'lift') mesh.frustumCulled = false;
       place(mesh, b);
     }
     for (const m of world.meshes) {
-      if (m.group.startsWith('kit:')) continue;
       const mesh = m.group.startsWith('veil:') ? falls(shared, own, m) : new Mesh(m.geometry, matter.mesh(m.place, m.group === 'arm' ? 'SWINGS' : m.group === 'near:pumps' ? 'WHEELS' : undefined));
       if (m.group === 'arm') mesh.frustumCulled = false;
       place(mesh, m);
     }
     for (const l of world.lamps) {
-      if (l.group.startsWith('kit:')) continue;
       const mesh = lampBoxes(shared, own, l);
       group.add(mesh);
       if (l.group === 'after') after.push(mesh);
     }
-    const fleet = boats(shared, own, world);
-    group.add(...traffic(shared, own.uCity, world.info), steam(shared, own, world.info), fleet.mesh);
+    const flown = lanes(world.info);
+    const lamps = { uLampAt: { value: [] as Vector4[] }, uLampHue: { value: [] as Vector3[] } };
+    // The people's thin limbs and the wall's split plates show both sides; a house never does.
+    const kit = new Kit(world.kit, world.info, flown, names, (part, box) => matter.kit(part, box, lamps, !part.name.startsWith('block')));
+    lamps.uLampAt.value = kit.lampAt;
+    lamps.uLampHue.value = kit.lampHue;
+    group.add(kit.object, traffic(shared, flown), steam(shared, own, world.info));
     const jets = spouts(shared, own, world.info);
     const shaft = beam(shared, own, new Vector3(0.8, 0.544, 0.256));
     const sea = redSea(shared, own);
-    const folk = people(shared, own, world.info);
     const lever = breaker(shared, own);
     const lines = ropes(shared, own);
-    group.add(lever.object, lines.moored, lines.afloat, jets, shaft.mesh, sea.mesh, bursts(shared, own, sea.uCalm), folk.object);
+    group.add(lever.object, lines.moored, lines.afloat, jets, shaft.mesh, sea.mesh, bursts(shared, own, sea.uCalm));
 
     group.add(voyager.object, shellSea(shared));
-    return new ArchiveStage(group, voyager, world.info, world.bin, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets, boats: fleet, breaker: lever, afloat: lines.afloat }, shaft, sea, folk);
+    return new ArchiveStage(group, voyager, world.info, { info: world.info, bin: world.bin, kit: world.kit.info, places: world.kit.places }, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets, breaker: lever, afloat: lines.afloat }, shaft, sea, kit);
   }
 
   /** Puts the picture at the state. The structure never moves here, so its shadow never needs drawing again. */
   update(state: StageState, eye: Vector3): boolean {
     const { own, parts, info } = this;
     const { time, after, voyager: v } = state;
-    const dt = this.last < 0 ? 0 : Math.min(Math.max(time - this.last, 0), 0.1);
-    this.last = time;
 
     // The ending, in the order it is seen: the wall goes dark, the pumps turn and the flood falls, the city lights, the lamp swings out.
     const dark = smooth(0, 0.35, after), pumps = smooth(0.25, 0.6, after), city = smooth(0.4, 0.8, after), swing = smooth(0.62, 1, after);
@@ -230,9 +232,9 @@ export class ArchiveStage {
     o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');
     this.voyager.apply(v.pose);
     for (const n of parts.near) n.object.visible = n.at.distanceTo(own3) - n.r < NEAR_SEEN;
-    parts.boats.update(time);
     this.sea.update(time, own3, city);
-    this.people.update(dt, time, own3, o.position, after);
+    own.uGuest.value.copy(o.position).setY(o.position.y + this.lift);
+    this.kit.update(own3, time, after);
     return false;
   }
 }
@@ -247,6 +249,7 @@ type Own = {
   uLift: { value: number };
   uSunk: { value: number };
   uWheels: { value: Vector4 };
+  uGuest: { value: Vector3 };
   uDraw: { value: Vector4 };
   uRing: { value: Vector4[] };
   uRung: { value: Vector2 };

@@ -2,13 +2,13 @@ import { createWorld, newState, type World } from '../../sim/world/step';
 import type { WorldState } from '../../sim/world/types';
 import { type ArchivePlan, buildArchive } from './plan';
 import { type ArchiveScene, archiveStory } from './story';
-import type { WorldInfo } from './world';
+import type { ArchiveFiles } from './solids';
 
 export type ArchiveWorld = World<ArchiveScene> & { plan: ArchivePlan };
 export type ArchiveState = WorldState<ArchiveScene>;
 
-export function createArchive(info: WorldInfo, bin: ArrayBuffer): ArchiveWorld {
-  const plan = buildArchive(info, bin);
+export function createArchive(files: ArchiveFiles): ArchiveWorld {
+  const plan = buildArchive(files);
   return createWorld(plan, archiveStory(plan)) as ArchiveWorld;
 }
 

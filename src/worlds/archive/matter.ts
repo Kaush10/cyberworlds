@@ -24,6 +24,9 @@ type Glow =
   | { kind: 'archive'; k: number; empty?: boolean }
   | { kind: 'slot' }
   | { kind: 'cell' }
+  /** Hide in folds, and the ridged inside of the ring that sees and speaks. */
+  | { kind: 'skin' }
+  | { kind: 'gill' }
   | { kind: 'flat'; color: RGB }
   | { kind: 'sign'; color: RGB; k: number };
 
@@ -41,6 +44,7 @@ interface Matter {
 const none: Glow = { kind: 'none' };
 const rust = (amount: number, plate: readonly [number, number], size: number, dark: RGB = [0.03, 0.027, 0.025], rustColor: RGB = [0.2, 0.07, 0.026], metal = 0.35): Matter => ({ amount, plate, size, dark, rust: rustColor, metal, glow: none });
 const lit = (glow: Glow, amount: number, plate: readonly [number, number], size = 1): Matter => ({ ...rust(amount, plate, size, [0.026, 0.023, 0.021], [0.15, 0.062, 0.03], 0.3), glow });
+const none_: Matter = rust(0, [90, 90], 1);
 const CELL = [4.2, 8.4] as const;
 const SMALL = [3.4, 7.6] as const;
 
@@ -54,7 +58,7 @@ const MATTER: Readonly<Record<string, Matter>> = {
   block: lit({ kind: 'homes', fill: 0.16, k: 4, cell: SMALL, seed: 3 }, 0.25, [6.8, 38]),
   dead: lit({ kind: 'homes', fill: 0.035, k: 2.5, cell: [6, 4.6], seed: 12 }, 0.6, [6.8, 38]),
   wall: rust(0.22, [15, 75], 2.2, [0.034, 0.032, 0.031], [0.2, 0.07, 0.026], 0.15),
-  wallb: rust(0.5, [6, 40], 1.4),
+  wallb: rust(0.5, [17, 23], 1),
   butt: rust(0.3, [400, 6], 1.6, [0.036, 0.033, 0.031], [0.2, 0.07, 0.026], 0.15),
   armour: rust(0.74, [43, 30], 2.6, [0.035, 0.03, 0.027], [0.22, 0.085, 0.04]),
   rib: rust(0.5, [40, 18], 2, [0.03, 0.027, 0.025], [0.17, 0.07, 0.035]),
@@ -71,15 +75,28 @@ const MATTER: Readonly<Record<string, Matter>> = {
   cell: { ...rust(0, [90, 90], 1), glow: { kind: 'cell' } },
   lamp: { ...rust(0, [90, 90], 1), glow: { kind: 'flat', color: [160, 128, 80] } },
   lamp3: { ...rust(0, [90, 90], 1), glow: { kind: 'flat', color: [2.6, 1.3, 0.36] } },
+  foot: rust(0.5, [8.4, 16], 1, [0.026, 0.023, 0.021], [0.15, 0.062, 0.03], 0.3),
+  saltiron: rust(0.16, [3.1, 9.3], 0.14, [0.07, 0.073, 0.074], [0.1, 0.055, 0.035], 0.1),
+  skin2: rust(0.25, [9, 9], 0.22, [0.055, 0.046, 0.038], [0.12, 0.065, 0.03], 0),
+  weed: rust(0.1, [30, 30], 0.2, [0.03, 0.04, 0.022], [0.06, 0.035, 0.02], 0),
+  water: rust(0, [90, 90], 0.3, [0.008, 0.009, 0.011], [0.02, 0.012, 0.01], 0),
+  skin: { ...none_, glow: { kind: 'skin' } },
+  gill: { ...none_, glow: { kind: 'gill' } },
+  lampw: { ...none_, glow: { kind: 'flat', color: [5, 2.1, 0.55] } },
+  lamp2: { ...none_, glow: { kind: 'flat', color: [9, 5, 1.8] } },
+  red: { ...none_, glow: { kind: 'flat', color: [18, 0.6, 0.5] } },
   tealc: { ...rust(0, [90, 90], 1), glow: { kind: 'flat', color: [0.21, 1.6, 1.43] } },
   magenta: { ...rust(0, [90, 90], 1), glow: { kind: 'sign', color: [0.9, 0.008, 0.11], k: 0.75 } },
   tealsign: { ...rust(0, [90, 90], 1), glow: { kind: 'sign', color: [0.012, 0.5, 0.38], k: 0.5 } },
   amber: { ...rust(0, [90, 90], 1), glow: { kind: 'sign', color: [1, 0.36, 0.05], k: 1.3 } },
 };
 
-const MODE = { none: 0, homes: 1, archive: 2, slot: 3, cell: 4, flat: 5, sign: 6 } as const satisfies Record<Glow['kind'], number>;
+const MODE = { none: 0, homes: 1, archive: 2, slot: 3, cell: 4, flat: 5, sign: 6, skin: 7, gill: 8 } as const satisfies Record<Glow['kind'], number>;
 
 /** Five vectors a matter, in the order the shapes file names them. */
+/** Every matter there is, for the near kit's shapes, which name their own. */
+export const MATTERS: readonly string[] = Object.keys(MATTER);
+
 function table(names: readonly string[]): Vector4[] {
   return names.flatMap((name) => {
     const m = MATTER[name];
@@ -154,7 +171,25 @@ uniform float uTime;
 attribute vec4 aPos;        // three of place, then the matter
 attribute vec4 aNormal;
 attribute vec2 aUv;
+#ifdef KIT
+attribute vec4 aSkin;       // a body's own colour
+attribute vec4 iP;          // where the part stands, and a number of its own
+attribute vec4 iQ;          // how it is turned
+attribute vec4 iS;          // its size, and how it moves: 0 not, 1 it hangs, 2 it goes along a bar, 3 it flies, 4 it floats
+attribute vec4 iT;          // its place in the light, texels a face; or its bar's length, and where on it
+uniform float uTime;
+uniform vec3 uBoxAt;
+uniform vec3 uBoxSize;
+varying vec3 vBox;          // where in the part's own box, 0..1
+varying vec3 vSide;         // which way it faces there
+varying vec3 vSkin;
+varying vec3 vOwn;
+flat varying vec3 vTile;
+flat varying float vSeed;
+vec3 spin(vec4 q, vec3 v) { vec3 t = 2.0 * cross(q.xyz, v); return v + q.w * t + cross(q.xyz, t); }
+#else
 attribute vec2 aLight;
+#endif
 uniform vec3 uMin; uniform vec3 uStep; uniform vec2 uUvMin; uniform vec2 uUvStep;
 #ifdef SWINGS
 attribute vec3 aThen;       // where the ending leaves it
@@ -205,6 +240,50 @@ void main() {
   vN = vec3(n.x, n.z, -n.y);
   vMat = int(iKind.z);
   vLight = (iTile + vec2(float(face) * iKind.w, 0.0) + 0.5 + q * (iKind.w - 1.0)) / uAtlas;
+#elif defined(KIT)
+  vec3 l = uMin + aPos.xyz * uStep;
+  int own = int(aPos.w);
+  vMat = own & 255;
+  vSeed = iP.w;
+  vBox = (l - uBoxAt) / uBoxSize;
+  vSide = aNormal.xyz;
+  vTile = iT.xyz;
+  vSkin = aSkin.rgb * aSkin.rgb * aSkin.rgb;
+  vOwn = l + float(own >> 8) * 0.37;
+  vUv = uUvMin + aUv * uUvStep;
+  // Each copy has its own rooms lit: the pattern goes over by whole cells.
+  if (iS.w < 0.5) vUv += floor(vec2(fract(iP.w * 7.13), fract(iP.w * 3.71)) * 60.0) * vec2(4.2, 8.4);
+  vSpan = vec4(-1e6, -1e6, 1e6, 1e6);
+  float size = 1.0;
+  if (iS.w > 0.5 && iS.w < 2.5) {
+    // What hangs swings about its bar; what holds the bar stays there.
+    float holds = smoothstep(-1.3, -0.15, l.y);
+    float along = 0.0;
+    float beat = uTime * (0.75 + 0.3 * iP.w) + iP.w * 40.0;
+    float ang = sin(beat) * 0.035, lean = sin(beat * 0.61 + 1.0) * 0.03;
+    if (iS.w > 1.5) {
+      // Hand over hand: the hand in front goes on, the body swings after it, the other follows.
+      float t = uTime / 1.35 + iP.w * 9.0, n = floor(t), f = t - n;
+      float hand = l.z < 0.0 ? smoothstep(0.0, 0.42, f) : smoothstep(0.5, 0.94, f);
+      float up = l.z < 0.0 ? sin(3.14159 * smoothstep(0.0, 0.42, f)) : sin(3.14159 * smoothstep(0.5, 0.94, f));
+      float body = smoothstep(0.1, 1.0, f);
+      along = mix(body, hand, holds) * 0.8;
+      l.y += holds * up * 0.17;
+      lean += sin(6.2832 * (f - 0.2)) * 0.09;
+      float gone = mod(iT.y + n * 0.8, iT.x);
+      size = smoothstep(0.0, 1.5, gone) * (1.0 - smoothstep(iT.x - 2.5, iT.x - 1.0, gone));
+      along += gone / iS.z;
+    }
+    l.x -= l.y * ang * (1.0 - holds * 0.5);
+    l.z -= l.y * lean * (1.0 - holds * 0.5);
+    l = mix(vec3(0.0, 0.0, l.z), l, size) * vec3(1.0, 1.0, size);
+    l.z -= along;
+  }
+  vec3 at = iP.xyz + spin(iQ, l * iS.xyz);
+  vN = normalize(spin(iQ, aNormal.xyz / iS.xyz));
+  vec4 w = modelMatrix * vec4(at, 1.0);
+  // The city goes up with the picture, but what floats stays on the water.
+  if (iS.w > 3.5) w.xyz = at;
 #else
   vec3 at = uMin + aPos.xyz * uStep;
   vN = aNormal.xyz;
@@ -378,6 +457,9 @@ ${PATH}
 ${BANKS}
 ${TOOLS}
 ${LIGHTS}
+#ifdef KIT
+${DYNAMIC}
+#endif
 uniform sampler2D uLightA;
 uniform sampler2D uLightB;
 uniform float uAfter;
@@ -387,6 +469,18 @@ uniform vec4 uShelter;
 uniform float uLift;       // metres the picture stands above its own zero, because the flood under it has sunk
 varying vec2 vLight;
 flat varying int vMat;
+#ifdef KIT
+varying vec3 vBox;
+varying vec3 vSide;
+varying vec3 vSkin;
+varying vec3 vOwn;
+flat varying vec3 vTile;
+flat varying float vSeed;
+uniform vec2 uAtlas;
+uniform vec4 uLampAt[LAMPS];
+uniform vec3 uLampHue[LAMPS];
+uniform vec3 uGuest;
+#endif
 
 vec3 baked(vec2 at) {
   vec3 a = texture(uLightA, at).rgb;
@@ -394,6 +488,24 @@ vec3 baked(vec2 at) {
   if (uAfter > 0.0) { vec3 b = texture(uLightB, at).rgb; e = mix(e, b * b * b, uAfter); }
   return e * 16.0 * uBake;
 }
+
+#ifdef KIT
+vec3 face(float k, vec2 u) { return baked((vTile.xy + vec2(k * vTile.z, 0.0) + 0.5 + clamp(u, 0.0, 1.0) * (vTile.z - 1.0)) / uAtlas); }
+/** The light on a part. What stands has a box in the bake, and each of its faces says what falls on that side; what moves has the sky, the city and the lamps near it. */
+vec3 lightHere(vec3 p, vec3 n) {
+  if (vTile.z > 0.5) {
+    vec3 s = normalize(vSide), w = s * s, b = vBox;
+    return w.x * face(s.x > 0.0 ? 0.0 : 1.0, b.zy) + w.y * face(s.y > 0.0 ? 2.0 : 3.0, b.xz) + w.z * face(s.z > 0.0 ? 4.0 : 5.0, b.xy);
+  }
+  vec3 e = lightOn(p, n) * 0.9;
+  for (int i = 0; i < LAMPS; i++) {
+    vec3 d = uLampAt[i].xyz - vec3(p.x, p.y - uLift, p.z);
+    float r2 = dot(d, d);
+    if (r2 < 2500.0) e += uLampHue[i] * uLampAt[i].w / (r2 + 1.2) * clamp(dot(n, d) / sqrt(r2 + 1e-4) * 0.8 + 0.2, 0.0, 1.0);
+  }
+  return e;
+}
+#endif
 
 void main() {
   vec3 p = vP;
@@ -407,6 +519,10 @@ void main() {
   int mode = int(C.w);
   vec2 px = max(vec2(length(vec2(dFdx(vUv.x), dFdy(vUv.x))), length(vec2(dFdx(vUv.y), dFdy(vUv.y)))), 1e-4);
   vec3 q = vec3(p.x, -p.z, p.y - uLift);
+#ifdef KIT
+  // What moves takes its rust along.
+  if (vTile.z < 0.5) q = vOwn + vSeed * 40.0;
+#endif
   bool side = abs(n.y) < 0.5;
   vec3 glow = vec3(0.0);
   if (mode == 1 && side) glow = homes(vUv, px, D, E.xy, q) * share(q);
@@ -448,7 +564,26 @@ void main() {
   rough = mix(rough, pool, top) + seam * 0.4;
   alb = mix(alb, vec3(0.006, 0.005, 0.005), seam * (1.0 - 0.45 * top));
   float metal = C.z * (1.0 - rf);
+#ifdef KIT
+  vec3 light = lightHere(p, n);
+  if (mode == 7) {
+    // Wet hide: ridges that run round each limb, deep where the file says so.
+    float line = clamp(abs(fract(vUv.x * 11.0 + (n3(vOwn * 4.0) - 0.5) * 1.3) * 2.0 - 1.0), 0.0, 1.0);
+    line = mix(0.6, line, 1.0 - smoothstep(0.02, 0.06, fwidth(vUv.x)));
+    alb = max(dot(vSkin, vSkin) < 1e-6 ? vec3(0.06, 0.068, 0.07) : vSkin, vec3(0.016, 0.02, 0.02)) * mix(0.8, 1.2, n3(vOwn * 9.0));
+    alb = mix(alb, vec3(0.005, 0.006, 0.007), (1.0 - line) * vUv.y * 0.55);
+    rough = rng(n3(vOwn * 3.0), 0.35, 0.65, 0.2, 0.46);
+    metal = 0.0; top = 0.0;
+  } else if (mode == 8) {
+    float f = pow(abs(fract(vUv.y * 5.0 + (n3(vOwn * 7.0) - 0.5) * 0.7) * 2.0 - 1.0), 1.5);
+    f = mix(f, 0.4, smoothstep(0.03, 0.12, fwidth(vUv.y)));
+    alb = vec3(0.26, 0.10, 0.025); rough = 0.38; metal = 0.0; top = 0.0;
+    // They see with it, and it is brighter toward whatever they look at.
+    glow = vec3(1.0, 0.34, 0.05) * (0.16 + 1.7 * f * rng(n3(vOwn * 2.2), 0.3, 0.7, 0.55, 1.3)) * (1.25 + 1.3 * (1.0 - smoothstep(12.0, 34.0, distance(p, uGuest))));
+  }
+#else
   vec3 light = baked(vLight);
+#endif
   // Standing water on the flats gives back more than wet iron does.
   vec3 F0 = mix(vec3(0.04 + 0.07 * top * rng(rough, 0.45, 0.15)), alb, metal);
   vec3 col = alb * light * (1.0 - metal);
@@ -468,17 +603,22 @@ void main() {
   bool polished = size > 2.9 && metal > 0.9;
   col += light * F0 * (polished ? 0.05 : 0.3);
   // Lamps, signs and the insides of doors are light and nothing else.
-  col = mode == 3 || mode > 4 ? glow : col + glow;
+  col = mode == 3 || (mode > 4 && mode < 7) ? glow : col + glow;
   // Slow banks in the low air, so the fog has shape.
   float bank = rng(n3(q * 0.0016 * vec3(1.0, 1.0, 1.6) + vec3(uTime * 0.0012, 0.0, 0.0)), 0.36, 0.64, 0.5, 1.55);
   gl_FragColor = vec4(airBanks(col, p, bank), 1.0);
 }
 `;
 
+/** How many small lamps light what has no baked light. */
+export const LAMPS = 10;
+
 export interface Surfaces {
   boxes: ShaderMaterial;
   /** Boxes that ride in the lift towers. */
   lifts: ShaderMaterial;
+  /** A part of the near kit: its shape's own scale, and the box whose faces hold its light. */
+  kit(place: { min: RGB; step: RGB; uvMin: readonly [number, number]; uvStep: readonly [number, number] }, box: { min: readonly number[]; size: readonly number[] }, lamps: Shared, double: boolean): ShaderMaterial;
   mesh(place: { min: RGB; step: RGB; uvMin: readonly [number, number]; uvStep: readonly [number, number] }, moves?: 'SWINGS' | 'WHEELS'): ShaderMaterial;
 }
 
@@ -490,6 +630,8 @@ export function surfaces(shared: Shared, own: Shared, names: readonly string[], 
   return {
     boxes: make({ BOXES: 1 }, {}, FrontSide),
     lifts: make({ BOXES: 1, LIFT: 1 }, {}, FrontSide),
+    kit: (m, box, lamps, double) =>
+      make({ KIT: 1, LAMPS, ...(double ? { TWO_SIDED: 1 } : {}) }, { ...lamps, uBoxAt: { value: box.min }, uBoxSize: { value: box.size }, uMin: { value: m.min }, uStep: { value: m.step }, uUvMin: { value: m.uvMin }, uUvStep: { value: m.uvStep } }, double ? DoubleSide : FrontSide),
     mesh: (m, moves) => make({ TWO_SIDED: 1, ...(moves ? { [moves]: 1 } : {}) }, { uMin: { value: m.min }, uStep: { value: m.step }, uUvMin: { value: m.uvMin }, uUvStep: { value: m.uvStep } }, DoubleSide),
   };
 }

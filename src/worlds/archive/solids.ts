@@ -1,6 +1,15 @@
-import { cross, eulerOf, len, norm, scale, sub, v3, type Vec3 } from '../../sim/world/space';
+import { add, cross, eulerOf, len, norm, qRot, scale, sub, v3, type Vec3 } from '../../sim/world/space';
 import type { Solid } from '../../sim/world/types';
+import type { KitInfo, Placed } from './places';
 import type { WorldInfo } from './world';
+
+/** The picture's own files, which the rules read too. */
+export interface ArchiveFiles {
+  info: WorldInfo;
+  bin: ArrayBuffer;
+  kit: KitInfo;
+  places: readonly Placed[];
+}
 
 /** Bytes of one box and of one vertex, as export.py packs them. */
 export const BOX = 28;
@@ -35,7 +44,7 @@ export type SolidGroup = 'city' | 'feet' | 'arm' | 'armAfter';
  * What a body meets, read out of the picture's own file: every box as it is drawn, and every face of the machine, the
  * wall and the arm as a slab. So nothing is solid that is not seen, and a new export needs nothing here.
  */
-export function solidsOf(info: WorldInfo, bin: ArrayBuffer): Record<SolidGroup, Solid[]> {
+export function solidsOf({ info, bin, kit, places }: ArchiveFiles): Record<SolidGroup, Solid[]> {
   const out: Record<SolidGroup, Solid[]> = { city: [], feet: [], arm: [], armAfter: [] };
   const view = new DataView(bin);
   const within = (x: number, z: number) => Math.abs(x) < REACH.x && z > REACH.north && z < REACH.south;
@@ -94,8 +103,23 @@ export function solidsOf(info: WorldInfo, bin: ArrayBuffer): Record<SolidGroup, 
       if (solid) out[f.group].push(solid);
     }
   }
-  out.city.push(...back());
+  out.city = out.city.concat(back(), houses(kit, places));
   return out;
+}
+
+/** The near kit where a body meets it: each part's own few boxes, stood where the part stands. Those turn about the plumb line only. */
+function houses(kit: KitInfo, places: readonly Placed[]): Solid[] {
+  const boxes = new Map(kit.parts.map((p) => [p.name, p.solids ?? []]));
+  return places.flatMap(({ part, at, turn: [qx, qy, qz, qw], size }) => {
+    if (Math.abs(at[0]) > REACH.x || at[2] < REACH.north || at[2] > REACH.south) return [];
+    const rot = v3(0, 2 * Math.atan2(qy, qw), 0);
+    return (boxes.get(part) ?? []).map(([x, y, z, w, h, d]): Solid => ({
+      at: add(v3(...at), qRot({ x: qx, y: qy, z: qz, w: qw }, v3(x! * size[0], y! * size[1], z! * size[2]))),
+      size: v3(w! * size[0], h! * size[1], d! * size[2]),
+      rot,
+      is: part,
+    }));
+  });
 }
 
 /** The ground plan's great blocks in pieces: a question asked beside one then need not ask every other in the city. */

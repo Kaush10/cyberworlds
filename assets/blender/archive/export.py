@@ -4,17 +4,19 @@
 
 after=1 bakes the ending instead: the same places in the atlas under the ending's sky and lamp, the arm swung out to sea.
 Writes <out>/world.bin (records below) and <out>/world.json (what they are), and into <work> light-<hour>.npy, the traced
-light, which light.py packs. Engine axes in every record: x, z, -y of the design's.
+light, which light.py packs. <out>/kit.json must stand there already: kit.py writes it, and places.bin.gz says where its parts are. Engine axes in every record: x, z, -y of the design's.
 
 Every quad owns a tile of texels in one light atlas: two by two on a small box face, more on a great one, one a facet on a
 curved grid. A sample lies inside its quad and never on an edge, so corners do not go black.
 """
+import gzip
 import json
 import sys
 import time
 from pathlib import Path
 import bpy
 import numpy as np
+from mathutils import Matrix
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import shapes
@@ -58,7 +60,7 @@ def tiles(w, h):
 
 # ---------------------------------------------------------------- boxes
 def part_of(group):
-    if group.startswith(("near:", "kit:", "arm", "after", "lift")): return group
+    if group.startswith(("near:", "arm", "after", "lift")): return group
     return "cut" if group in ("cut", "fall", "doorway") else "city"
 G, M, B = [], [], []
 for g, name, a in sh.boxes:
@@ -98,6 +100,31 @@ def box_quads():
         j = (i + 1) % 4; P.append(np.stack([lo[:, i], lo[:, j], hi[:, j], hi[:, i]], 1) if i < 4 else hi if i == 4 else lo[:, [1, 0, 3, 2]]); U.append(bt[:, None] + (np.array((i, 0)) + unit)[None] * n[:, None, None])
     return np.concatenate(P), np.concatenate(U), np.tile(M, 6)
 
+# ---------------------------------------------------------------- the near kit
+KITS = {p["name"]: p for p in json.loads((OUT / "kit.json").read_text())["parts"]}
+# What each kind gives off as the bake sees it: a plain box as big as the part, whose faces also hold the part's light.
+GIVES = {"block": ("low", 4), "tear": ("dead", 4), "span": ("dark", 2), "trim": ("rust", 2)}
+SHRINK = {"block": np.array((.9, .92, .9)), "tear": np.array((.7, 1, 1))}
+put = [(n, m, 0) for n, m in env["PLACE"] if not n.startswith(("craft", "boat", "person"))] + [(n, m, 1 + k) for k, e in enumerate((env, env2)) for n, m in e["PLACE"] if n.startswith("person")]
+kinds = sorted({n for n, _, _ in put}); KM = np.array([np.array(m) for _, m, _ in put]); kn = np.array([GIVES.get(n.split("_")[0], (0, 0))[1] for n, _, _ in put]); kt = np.zeros((len(put), 2), np.int64)
+for k in (4, 2): q = kn == k; kt[q] = tiles(kn[q] * 6, kn[q])
+shelf["y"] += shelf["h"]; shelf["x"] = shelf["h"] = 0
+hour = np.array([h for _, _, h in put]); scale = np.linalg.norm(KM[:, :3, :3], axis=1); turn = KM[:, :3, :3] / scale[:, None]
+quat = np.array([Matrix(t.tolist()).to_quaternion() for t in turn])                       # w x y z, the design's axes
+places = np.zeros(len(put), np.dtype([("p", "<f4", 3), ("q", "<i2", 4), ("s", "<u2", 3), ("k", "u1", 2), ("t", "<u2", 2)]))
+places["p"] = to_engine(KM[:, :3, 3]); places["q"] = np.round(quat[:, [1, 3, 2, 0]] * (1, 1, -1, 1) * 32767); places["s"] = np.round(scale[:, [0, 2, 1]] * 8192); places["k"] = np.column_stack([[kinds.index(n) for n, _, _ in put], np.where(hour > 0, 250 + hour, kn)]); places["t"] = kt
+assert (np.linalg.det(turn) > .99).all(), "a part is mirrored"
+def kit_quads():
+    P, U, mt = [], [], []
+    for i, (name, _, _) in enumerate(put):
+        if not kn[i]: continue
+        k = name.split("_")[0]; a = KITS[name]; lo = np.array(a["min"]); hi = lo + np.array(a["step"]) * 65535; c, h = (lo + hi) / 2, (hi - lo) / 2 * SHRINK.get(k, 1); c[1] = lo[1] + h[1] if k == "block" else c[1]
+        v = np.array([[x, y, z] for z in (-1, 1) for y in (-1, 1) for x in (-1, 1)]) * h + c; v = np.column_stack([v[:, 0], -v[:, 2], v[:, 1]]) @ KM[i, :3, :3].T + KM[i, :3, 3]
+        # Faces in the engine's own axes: +x -x +y -y +z -z; across and up each face go the other two axes, as the shader reads them.
+        for f, ix in enumerate(((1, 5, 7, 3), (0, 4, 6, 2), (2, 3, 7, 6), (0, 1, 5, 4), (4, 5, 7, 6), (0, 1, 3, 2))): P.append(v[list(ix)]); U.append(kt[i] + (np.array(((0, 0), (1, 0), (1, 1), (0, 1))) + (f, 0)) * kn[i]); mt.append(NAMES.index("slot" if "door_lit" in name else GIVES[k][0]))
+    return np.array(P), np.array(U, float), np.array(mt)
+print("kit", len(put), "placed", flush=True)
+
 # ---------------------------------------------------------------- grids and loose quads
 V, meshes = {}, []
 sh.grids = [(g, n, np.where(np.isnan(P), 235.0, P), U) for g, n, P, U in sh.grids]          # the shell is not a number just past its foot
@@ -136,7 +163,7 @@ for i, (tx, ty) in zip(o, at):
     inner = np.stack([np.clip(T[..., 0], .5, TW - .5), np.clip(T[..., 1], .5, TH - .5)], -1); add(part_of(g), name, f(P), f(U), facets(P).reshape(A * W, 4, 3), f(inner) + (tx, ty))
     now = P
     if g == "arm": SWUNG.append((f(arms[i]), facets(arms[i]).reshape(A * W, 4, 3))); now = arms[i] if AFTER else P
-    if not g.startswith("kit:"): bake_P.append(f(now)); bake_U.append(f(T) + (tx, ty)); bake_M.append(np.full(A * W, NAMES.index(name)))
+    bake_P.append(f(now)); bake_U.append(f(T) + (tx, ty)); bake_M.append(np.full(A * W, NAMES.index(name)))
 shelf["y"] += shelf["h"]; shelf["x"] = shelf["h"] = 0
 for g, name, P, U in sh.loose:
     if name in SKIP: continue
@@ -146,7 +173,7 @@ for g, name, P, U in sh.loose:
     if g == "arm":
         Q = next(moved); assert Q.shape == P.shape, "the arm is built of the same parts in both hours"
         n2 = np.cross(Q[:, 2] - Q[:, 0], Q[:, 3] - Q[:, 1]); SWUNG.append((Q, np.repeat((n2 / np.maximum(np.linalg.norm(n2, axis=-1, keepdims=True), 1e-9))[:, None], 4, 1))); P = Q if AFTER else P
-    if not g.startswith("kit:"): bake_P.append(P); bake_U.append(t[:, None] + unit[None] * k[:, None, None]); bake_M.append(np.full(len(P), NAMES.index(name)))
+    bake_P.append(P); bake_U.append(t[:, None] + unit[None] * k[:, None, None]); bake_M.append(np.full(len(P), NAMES.index(name)))
 HEIGHT = int(np.ceil((shelf["y"] + shelf["h"]) / 64) * 64); print("atlas", ATLAS, HEIGHT, flush=True)
 
 vert = np.dtype([("p", "<u2", 3), ("m", "u1", 2), ("n", "i1", 4), ("uv", "<u2", 2), ("l", "<u2", 2)])
@@ -183,19 +210,18 @@ for y, z in ((-3060, 150), (-2960, 262), (-2850, 118), (-2740, 340), (-2600, 190
     c = env["arc"]((env["CUT"] - env["CW"], y, z - 5), (env["CUT"] + env["CW"], y + 50, z + 21), 12); sh.lanes.append({"pitch": 30, "s": .55, "at": c.tolist(), "every": 5})
 RD = np.random.default_rng(4)
 for i in range(26): yy = RD.uniform(250, 1700); sh.cards.append(["drift", -1000 + (2560 - yy) * .36 + RD.uniform(-.62, .62) * (2560 - yy), yy, 480 + RD.uniform(8, 34), RD.uniform(260, 620), RD.uniform(26, 62)])
-stills = [dict(b, group="after") for b in sh2.bodies]
 world = {"atlas": [ATLAS, HEIGHT], "matter": NAMES, "boxes": len(B), "chunks": chunks, "meshes": meshes, "lamps": lsets, "lampNames": lampn,
          "lanes": [{"pitch": l["pitch"], "s": l["s"], "at": [pos(q) for q in l["at"]], **({"every": l["every"]} if "every" in l else {})} for l in sh.lanes], "boats": [[*pos((b[0], b[1], 0)), b[2], b[3]] for b in sh.boats],
-         "cards": [[c[0], *pos(c[1:4]), c[4], c[5]] for c in sh.cards], "bodies": [{**b, "o": pos(b["o"]), "right": pos(b["right"])} for b in sh.bodies + stills], "bars": [{**b, "at": [pos(q) for q in b["at"]]} for b in bars],
+         "cards": [[c[0], *pos(c[1:4]), c[4], c[5]] for c in sh.cards], "places": kinds, "bars": [{**b, "at": [pos(q) for q in b["at"]]} for b in bars],
          "lamp": {"at": pos(LP), "to": pos(LD), "after": {"at": pos(env2["LP"]), "to": pos(env2["LD"])}}, "spouts": [round(float(env["Hx"](-420 + 120 * i)), 1) for i in range(8)],
          "near": [[*pos(p), e, r, *(c[0] if c else (1, .55, .2))] for p, e, r, *c in env["NL"]], "views": {k: [pos(v[0]), pos(v[1]), v[2]] for k, v in env["EYES"].items()}}
 if not AFTER:
-    OUT.mkdir(parents=True, exist_ok=True); (WORK / "world.bin").write_bytes(b"".join(blobs)); (OUT / "world.json").write_text(json.dumps(world, separators=(",", ":")))
+    (OUT / "places.bin.gz").write_bytes(gzip.compress(places.tobytes(), 9, mtime=0)); (WORK / "world.bin").write_bytes(b"".join(blobs)); (OUT / "world.json").write_text(json.dumps(world, separators=(",", ":")))
     print("bytes", [len(b) for b in blobs], "json", (OUT / "world.json").stat().st_size, "chunks", len(chunks), "meshes", [(m["group"], m["tris"]) for m in meshes], round(time.time() - T0, 1), flush=True)
 if "bake" not in OPT: sys.exit(0)
 
 # ---------------------------------------------------------------- the light
-P, U, mt = box_quads(); P = np.concatenate([P, *bake_P]).astype(np.float32); U = np.concatenate([U, *bake_U]) / (ATLAS, HEIGHT); mt = np.concatenate([mt, *bake_M]); q = len(P)
+P, U, mt = box_quads(); KP, KU, kmt = kit_quads(); P = np.concatenate([P, KP, *bake_P]).astype(np.float32); U = np.concatenate([U, KU, *bake_U]) / (ATLAS, HEIGHT); mt = np.concatenate([mt, kmt, *bake_M]); q = len(P)
 me = bpy.data.meshes.new("world"); me.vertices.add(q * 4); me.vertices.foreach_set("co", P.ravel()); me.loops.add(q * 4); me.loops.foreach_set("vertex_index", np.arange(q * 4, dtype=np.int32)); me.polygons.add(q); me.polygons.foreach_set("loop_start", np.arange(0, q * 4, 4, dtype=np.int32)); me.update()
 me.uv_layers.new(name="light").data.foreach_set("uv", U.astype(np.float32).ravel())
 alb = np.array([MATTER[k][0] for k in NAMES]); emi = np.array([np.broadcast_to(MATTER[k][1], 3) for k in NAMES])

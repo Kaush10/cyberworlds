@@ -2,7 +2,8 @@
 
 Runs world4.py statement by statement up to its scene and listens to its own drawing functions. What comes back:
 boxes (centre of the base, size, turn, pattern offset, matter) for instancing, grids and loose quads as meshes, and
-what lives: lanes of craft, boats, cable cars, veils of steam, and every hanging body with its hands.
+what lives: lanes of craft, boats, cable cars, veils of steam. Where the parts of the near kit stand is in the script's own
+list, PLACE.
 Blender axes throughout: x along the wall, +y out to sea, z up.
 """
 import ast
@@ -18,10 +19,8 @@ LAMPS = {"lampw", "lamp2", "red", "teal"}
 class Shapes:
     def __init__(s):
         s.boxes, s.grids, s.loose, s.lamps = [], [], [], []
-        s.lanes, s.cars, s.boats, s.cards, s.bodies = [], [], [], [], []
-        s.kits = {}
+        s.lanes, s.cars, s.boats, s.cards = [], [], [], []
         s.part = None          # a name for what the script draws without a function round it
-        s.taking = None        # while set, everything goes to this kit
 
 
 def run(src, views, after=False):
@@ -30,7 +29,7 @@ def run(src, views, after=False):
     code = src.read_text(encoding="utf8")
     sh = Shapes()
     argv = sys.argv
-    sys.argv = [argv[0], "--", "out=unused", "view=" + ",".join(views), "after=" + ("1" if after else "0")]
+    sys.argv = [argv[0], "--", "out=unused", "view=" + ",".join(views), "after=" + ("1" if after else "0"), "kit=1"]
     sys.path.insert(0, str(src.parent))
     env = {"__file__": str(src), "__name__": "world4"}
     swap = listen(env, sh)
@@ -57,7 +56,6 @@ def listen(env, sh):
             if file in ("world4", "near4") and fn != "<module>": names.append(fn)
             near = near or file == "near4"
             f = f.f_back
-        if sh.taking: return sh.taking
         for n in reversed(names):
             if n in NEAR: return "near:" + NEAR[n]
         return "near:great" if near else sh.part or (names[-1] if names else "loose")
@@ -84,13 +82,8 @@ def listen(env, sh):
             sh.grids.append((group(), name, P, np.broadcast_to(UV, (*P.shape[:2], 2))))
         return f
 
-    def kit(name, raw, *args):
-        if name in sh.kits: return
-        dice = env["R"].bit_generator.state; sh.taking = "kit:" + name; raw(*args); sh.taking = None; sh.kits[name] = True; env["R"].bit_generator.state = dice
-
     def skiff(raw):
         def f(p, d, s=1.0):
-            kit("skiff", raw, (0, 0, 0), (1, 0, 0), 1.0)
             (sh.lanes[-1]["at"] if sh.lanes and sh.lanes[-1]["open"] else sh.cars).append([*map(float, p), *map(float, d), s])
             dice(raw, p, d, s)
         def dice(raw, p, d, s):
@@ -104,17 +97,11 @@ def listen(env, sh):
 
     def boat(raw):
         def f(x, y, yaw, L=26):
-            kit("boat", raw, 0.0, 0.0, 0.0, 26.0); sh.boats.append([x, y, yaw, L])
+            sh.boats.append([x, y, yaw, L])
             keep = [list(q) for q in (sh.boxes, sh.lamps, sh.grids, sh.loose)]; raw(x, y, yaw, L); sh.boxes[:], sh.lamps[:], sh.grids[:], sh.loose[:] = keep
         return f
 
-    def body(_):
-        def f(o, right, hands, lean=0.0, s=1.0, turn=0.0, load=None, feet=True, m="skin"):
-            sh.bodies.append({"group": group(), "o": [*map(float, o)], "right": [*map(float, right)], "hands": [None if h is None else [*map(float, h), *([0.0] * (3 - len(h)))] for h in hands],
-                              "lean": float(lean), "s": float(s), "turn": float(turn), "load": load})
-        return f
-
-    return {"quads": quads, "boxes": boxes, "grid": grid, "skiff": skiff, "lane": lane, "boat": boat, "body": body, "sea": lambda _: lambda: None, "wake": lambda _: lambda p, d: None,
+    return {"quads": quads, "boxes": boxes, "grid": grid, "skiff": skiff, "lane": lane, "boat": boat, "sea": lambda _: lambda: None, "wake": lambda _: lambda p, d: None,
             "beam_mesh": lambda _: lambda *a: None, "poses": lambda _: lambda: None, "cards": lambda _: lambda name, c, w, h: sh.cards.append([name, *map(float, c), float(w), float(h)]), "card": lambda _: lambda *a: None}
 
 

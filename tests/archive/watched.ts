@@ -8,12 +8,18 @@ import { add, cross, len, norm, POSE0, scale, sub, v3, type Vec3 } from '../../s
 import { step, STEP } from '../../src/sim/world/step';
 import type { Hands } from '../../src/sim/world/voyager';
 import { archiveState, createArchive, type ArchiveState, type ArchiveWorld } from '../../src/worlds/archive/play';
+import { placed } from '../../src/worlds/archive/places';
 import { Steady } from '../../src/worlds/archive/steady';
 
-/** The world as the browser gets it: the same two files. */
-const info = JSON.parse(readFileSync('public/archive/world.json', 'utf8'));
-const packed = gunzipSync(readFileSync('public/archive/world.bin.gz'));
-export const archive = (): ArchiveWorld => createArchive(info, packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.byteLength) as ArrayBuffer);
+/** The world as the browser gets it: the same files. */
+const text = (name: string) => JSON.parse(readFileSync(`public/archive/${name}`, 'utf8'));
+const packed = (name: string): ArrayBuffer => {
+  const b = gunzipSync(readFileSync(`public/archive/${name}`));
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+};
+const info = text('world.json');
+export const archiveFiles = { info, bin: packed('world.bin.gz'), kit: text('kit.json'), places: placed(info.places, packed('places.bin.gz')) };
+export const archive = (): ArchiveWorld => createArchive(archiveFiles);
 
 /** A world past its opening, with the Voyager on a line `s` metres along it, already going the way asked. */
 export function on(world: ArchiveWorld, id: string, s: number, sense: 1 | -1): ArchiveState {

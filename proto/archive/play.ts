@@ -32,7 +32,7 @@ const stage = await ArchiveStage.load(pipeline.shared);
 const CALM = airFor(ARCHIVE_AIR, 'after', null);
 pipeline.setWorld(airFor(ARCHIVE_AIR, 'storm', null), stage.scenery);
 
-const world = createArchive(stage.info, stage.bin);
+const world = createArchive(stage.files);
 const state = archiveState(world);
 const pilot = params.has('pilot') ? new Pilot(world) : undefined;
 const camera = new PerspectiveCamera(58, 1, 0.3, 120000);

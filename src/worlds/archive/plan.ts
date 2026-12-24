@@ -2,7 +2,7 @@ import { Frame } from '../../sim/world/frame';
 import { add, clamp, cross, dist, dot, lerpV, norm, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
 import type { Ear, Line, Link, Part, Place, RunLine, Seat, Solid, WorldPlan } from '../../sim/world/types';
 import { type Barge, barges } from './barges';
-import { BACK, shellAt, solidsOf, wallLine } from './solids';
+import { BACK, shellAt, solidsOf, wallLine, type ArchiveFiles } from './solids';
 import type { WorldInfo } from './world';
 
 /**
@@ -240,8 +240,9 @@ const WORDS: Line[] = [
   { id: 'chose', text: 'Recorded: they chose to remember. It cost them the present.' },
 ];
 
-export function buildArchive(info: WorldInfo, bin: ArrayBuffer): ArchivePlan {
-  const solids = solidsOf(info, bin);
+export function buildArchive(files: ArchiveFiles): ArchivePlan {
+  const { info } = files;
+  const solids = solidsOf(files);
   const land = ground(solids.city);
   const w = (x: number) => wallLine(x);
   const fleet = barges(info.boats);
@@ -266,7 +267,7 @@ export function buildArchive(info: WorldInfo, bin: ArrayBuffer): ArchivePlan {
   const lines: RunLine[] = [
     ...RIBS.map((_, i) => limb(i, land)),
     arm('arm', 'arm', JOINTS.now, [v3(500, 591.1, -16.8), v3(501, 592.5, 14), v3(512, 594, 46), v3(545, 604, 88)]),
-    arm('arm-after', 'arm-after', JOINTS.after, [v3(640, 534, 292), v3(630, 578, 244), v3(619, 630, 200)]),
+    arm('arm-after', 'arm-after', JOINTS.after, [v3(640, 534, 292), v3(613, 540, 285), v3(599, 674, 192)]),
     ledge(),
     buttress('buttress-w', -1200, [v3(-1194, 120, w(1200) + 300), v3(-1172, 40, w(1200) + 336), v3(-1157, 6, w(1200) + 386), v3(-1155, 1.6, w(1200) + 450)]),
     buttress('buttress-e', 1200, [v3(1200, 130, w(1200) + 292), v3(1196, 52, w(1200) + 312), v3(1170, 9, w(1200) + 340), v3(1120, 1.6, w(1200) + 348), v3(1060, 1.6, w(1200) + 346)]),

@@ -1,7 +1,7 @@
 import { BoxGeometry, type BufferGeometry, CatmullRomCurve3, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, ShaderMaterial, SphereGeometry, TorusGeometry, TubeGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Shared } from '../../render/matter';
-import { BARE_FRAG } from './boats';
+import { BARE_FRAG } from './spouts';
 import { lampBoxes } from './lights';
 import { BREAKER, chain, feed, hawser, RIBS } from './plan';
 
