@@ -98,7 +98,7 @@ export class Meridian implements Realm {
     return saveMeridian(this.state, journey);
   }
 
-  voice(context: AudioContext, out: AudioNode) {
-    return new Score(this.world, this.state, context, out);
+  voice(context: BaseAudioContext, out: AudioNode) {
+    return new Score(this.state, context, out);
   }
 }

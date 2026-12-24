@@ -1,4 +1,4 @@
-import { CODA, PHRASE_STARTS, THEME, THEME_BARS, type ThemeNote } from './theme';
+import { BARS_PER_CHORD, CODA, PHRASE_STARTS, THEME, THEME_BARS, type ThemeNote } from './theme';
 import { chordLadder, createRng, hashSeed, pick, pitchClass, type Rng } from './theory';
 
 /**
@@ -68,8 +68,6 @@ interface BarContext {
   ensemble: Ensemble;
   seed: number;
 }
-
-const BARS_PER_CHORD = 3;
 
 /** Bars of the theme in which the melody is silent: where the realm is allowed to answer. */
 const GAPS = new Set([2, 5, 11]);

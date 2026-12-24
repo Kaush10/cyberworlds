@@ -1,0 +1,301 @@
+import './journey.css';
+import { WebGLRenderer } from 'three';
+import { PAD } from '../input/gamepad';
+import type { WorldSave } from '../sim/world/save';
+import { Atlas } from './atlas';
+import { Crossing } from './crossing';
+import { TouchDeck } from './deck';
+import { button, el } from './dom';
+import { JourneyFile } from './file';
+import { type Ask, PlayerHands } from './hands';
+import { Play } from './play';
+import type { Fineness } from './realm';
+import { Sound } from './sound';
+import { drawWordmark } from './wordmark';
+import { Words } from './words';
+import { WORLDS } from './worlds';
+
+/** Seconds of flight through the cloud at the least: at the very first, between two worlds, and back to one already begun. */
+const FLIES = { first: 10, between: 7, back: 4.5 };
+/** Seconds before its end at which the name of the world ahead comes. */
+const NAMED = 3.6;
+/** Seconds the keys stand in the corner at first. */
+const KEYS_STAND = 24;
+/** Frames drawn beneath the cloud before it tears, so that nothing is built in sight. */
+const WARM = 4;
+/** A frame longer than this, for as many as these on end, and the world is drawn with fewer pixels. */
+const LONG = 0.0215;
+const JUDGED = 100;
+const COARSEST = 1;
+
+const KEYS: Record<PlayerHands['device'], readonly (readonly [string, string])[]> = {
+  keyboard: [['W S', 'go, slow'], ['A D', 'turn'], ['Space', 'leap; in the air, fold and spread'], ['Shift', 'speak; hold to call'], ['Mouse', 'look'], ['M', 'atlas'], ['H', 'these keys']],
+  gamepad: [['Left stick', 'go, slow, turn'], ['A', 'leap; in the air, fold and spread'], ['X', 'speak; hold to call'], ['Right stick', 'look'], ['Start', 'atlas'], ['Y', 'these keys']],
+  touch: [['Left thumb', 'go and turn'], ['Upper key', 'leap; in the air, fold and spread'], ['Lower key', 'speak; hold to call'], ['Drag', 'look']],
+};
+
+/** One world and the card it is drawn on: both go together. */
+interface Held {
+  world: number;
+  play: Play;
+  renderer: WebGLRenderer;
+  canvas: HTMLCanvasElement;
+}
+
+/**
+ * The whole way, from the first cloud to the last world. One world is held at a time; the crossing's cloud lies between
+ * two, answers the hands while the next one is built beneath it, and tears open on it.
+ */
+export class Journey {
+  readonly file = new JourneyFile(WORLDS);
+  held: Held | undefined;
+  private readonly crossing: Crossing;
+  private readonly hands: PlayerHands;
+  private readonly atlas: Atlas;
+  private readonly words: Words;
+  private readonly name = el('div', 'name');
+  private readonly keys = el('dl', 'keys');
+  private readonly fineness: Fineness;
+  private keysUntil = 0;
+  /** Seconds of journey so far. */
+  private seconds = this.file.seconds;
+  /** A world is being left or come to. */
+  private between = false;
+  private last = performance.now();
+  private long = 0;
+  private kept = '';
+  private silent = false;
+  private audio: AudioContext | undefined;
+  private sound: Sound | undefined;
+  /** The world it is in, or on the way to. */
+  private bound = 0;
+
+  constructor(private readonly stage: HTMLElement) {
+    const start = this.file.next;
+    const touch = matchMedia('(pointer: coarse)').matches;
+    this.fineness = touch ? 'medium' : 'high';
+    this.crossing = new Crossing(WORLDS[start]!.light);
+    stage.append(this.crossing.canvas);
+    this.hands = new PlayerHands(stage, (ask) => this.asked(ask), () => this.wake());
+    const sound = button('Sound on', 'act act-minor', () => {
+      this.silent = !this.silent;
+      sound.textContent = this.silent ? 'Sound off' : 'Sound on';
+      if (this.sound) this.sound.on = !this.silent;
+    });
+    this.atlas = new Atlas((world, afresh) => (this.shut(), void this.go(world, afresh ? undefined : this.file.of(world))), () => this.shut(), sound, button('Close', 'act act-minor', () => this.shut()));
+    const said = el('div', 'said');
+    said.setAttribute('role', 'status');
+    this.words = new Words(said);
+    document.body.append(said, this.keys, this.name, this.atlas.node);
+    if (touch) {
+      const deck = new TouchDeck(() => this.asked('atlas'), () => this.wake());
+      this.hands.deck = deck;
+      document.body.append(deck.root);
+    }
+    addEventListener('resize', () => this.resize());
+    addEventListener('pagehide', () => this.keep());
+    document.addEventListener('visibilitychange', () => void (document.hidden ? this.audio?.suspend() : this.audio?.resume()));
+    const saved = this.file.of(start);
+    this.showKeys();
+    if (!this.seconds) {
+      this.call(drawWordmark());
+      this.keysUntil = KEYS_STAND;
+    }
+    requestAnimationFrame((now) => this.frame(now));
+    void this.come(start, saved, saved ? FLIES.back : FLIES.first);
+  }
+
+  /** Leaves the world the Voyager is in and crosses to another: from its beginning, or where a save left it. */
+  async go(world: number, saved?: WorldSave): Promise<void> {
+    if (this.between) return;
+    this.between = true;
+    this.keep();
+    if (this.held) {
+      await this.crossing.over(WORLDS[this.held.world]!.light);
+      this.drop();
+    }
+    await this.come(world, saved, saved ? FLIES.back : FLIES.between);
+  }
+
+  /** Builds a world beneath the cloud, and opens the cloud on it. */
+  private async come(world: number, saved: WorldSave | undefined, flies: number): Promise<void> {
+    this.between = true;
+    this.bound = world;
+    this.crossing.light(WORLDS[world]!.light);
+    this.sound?.towards(WORLDS[world]!);
+    const { numeral, name, line } = WORLDS[world]!;
+    const [held] = await Promise.all([
+      this.build(world, saved),
+      seconds(flies - NAMED).then(() => this.call(el('span', '', numeral), el('h1', '', name), el('p', '', line))),
+      seconds(flies),
+    ]);
+    await this.crossing.thicken();
+    this.stage.prepend(held.canvas);
+    this.held = held;
+    this.resize();
+    for (let i = 0; i < WARM; i++) {
+      held.play.draw(1 / 60);
+      await new Promise(requestAnimationFrame);
+    }
+    this.between = false;
+    this.voice();
+    this.name.classList.remove('is-shown');
+    if (!saved && world === 0) this.keysUntil = this.seconds + KEYS_STAND;
+    await this.crossing.part();
+  }
+
+  private async build(world: number, saved: WorldSave | undefined): Promise<Held> {
+    const canvas = document.createElement('canvas');
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      // The card was taken from under it: the world is built again as it stood.
+      if (this.held?.canvas === canvas) void this.go(world, this.held.play.realm.save(this.seconds));
+    });
+    const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, this.fineness === 'high' ? 2 : 1.5));
+    const { open } = await WORLDS[world]!.fetch!();
+    const realm = await open(renderer, this.fineness, saved);
+    while (!realm.ready) await new Promise(requestAnimationFrame);
+    return { world, play: new Play(realm), renderer, canvas };
+  }
+
+  /** Lets go of the world and of all it had on the card. */
+  private drop(): void {
+    const { play, renderer, canvas } = this.held!;
+    this.held = undefined;
+    play.voice?.stop();
+    renderer.dispose();
+    renderer.forceContextLoss();
+    canvas.remove();
+  }
+
+  private resize(): void {
+    if (!this.held) return;
+    const { play, renderer } = this.held;
+    const ratio = renderer.getPixelRatio();
+    renderer.setSize(innerWidth, innerHeight, false);
+    play.realm.pipeline.setSize(innerWidth * ratio, innerHeight * ratio);
+    play.camera.aspect = innerWidth / innerHeight;
+    if (this.atlas.open) play.draw(0);
+  }
+
+  private frame(now: number): void {
+    const passed = Math.max(now - this.last, 0) / 1000;
+    const dt = Math.min(passed, 0.1);
+    this.last = now;
+    const { held, hands, crossing } = this;
+    const nothing = { yaw: 0, pitch: 0 };
+    hands.poll(held?.play.glance ?? nothing, dt);
+    if (this.atlas.open) this.padOnAtlas();
+    else {
+      this.seconds += dt;
+      if (crossing.up) {
+        const now = hands.read();
+        crossing.hands(now);
+        if (!held) this.sound?.flies(now.signal);
+      }
+      if (held && !(this.between && !crossing.up)) this.live(held, dt, passed);
+      this.keys.classList.toggle('is-shown', this.seconds < this.keysUntil);
+      this.sound?.frame();
+    }
+    requestAnimationFrame((next) => this.frame(next));
+  }
+
+  private live({ world, play }: Held, dt: number, passed: number): void {
+    const { state } = play.realm;
+    play.advance(dt, () => this.hands.read());
+    play.draw(dt);
+    this.words.step(state.words?.line.text, dt);
+    if (this.between || this.crossing.up) return;
+    this.judge(passed);
+    const mark = `${state.story.act} ${state.story.beats.size}`;
+    if (mark !== this.kept) {
+      this.kept = mark;
+      this.keep();
+      if (state.story.act === 'after') void WORLDS[world + 1]?.fetch?.();
+    }
+    if (state.story.act === 'departed') void this.onward(world);
+  }
+
+  /** The world has let the Voyager go: to the next, or, after the last, to the open cloud and the chart of them all. */
+  private async onward(world: number): Promise<void> {
+    if (WORLDS[world + 1]?.fetch) return this.go(world + 1, this.file.of(world + 1));
+    this.between = true;
+    this.keep();
+    await this.crossing.over(WORLDS[world]!.light);
+    this.drop();
+    this.between = false;
+    this.asked('atlas');
+  }
+
+  private keep(): void {
+    if (this.held) this.file.keep(this.held.world, this.held.play.realm.save(this.seconds));
+  }
+
+  /** Too slow for this screen, the world is drawn with fewer pixels; one slow moment changes nothing. */
+  private judge(passed: number): void {
+    this.long = passed > LONG ? this.long + 1 : Math.max(0, this.long - 2);
+    const { renderer } = this.held!;
+    if (this.long < JUDGED || renderer.getPixelRatio() <= COARSEST) return;
+    this.long = 0;
+    renderer.setPixelRatio(Math.max(COARSEST, renderer.getPixelRatio() * 0.8));
+    this.resize();
+  }
+
+  private asked(what: Ask): void {
+    if (what === 'keys') {
+      this.showKeys();
+      this.keysUntil = this.keysUntil > this.seconds ? 0 : Infinity;
+    } else if (this.atlas.open) this.shut();
+    else if (!this.between && (this.held ? !this.crossing.up : true)) {
+      this.keep();
+      this.hands.release();
+      this.hands.on = false;
+      void this.audio?.suspend();
+      this.atlas.show({ worlds: WORLDS, standing: WORLDS.map((_, i) => this.file.standing(i)), here: this.held?.world });
+    }
+  }
+
+  private shut(): void {
+    this.atlas.hide();
+    this.hands.on = true;
+    void this.audio?.resume();
+  }
+
+  private padOnAtlas(): void {
+    const { pads } = this.hands;
+    if (pads.went(PAD.left)) this.atlas.step(-1);
+    if (pads.went(PAD.right)) this.atlas.step(1);
+    if (pads.went(PAD.a)) this.atlas.enter(false);
+    if (pads.went(PAD.b)) this.shut();
+  }
+
+  private showKeys(): void {
+    this.keys.replaceChildren(...KEYS[this.hands.device].flatMap(([key, does]) => [el('dt', '', key), el('dd', '', does)]));
+  }
+
+  /** Puts a name in the sky, in place of the last. */
+  private call(...what: Element[]): void {
+    this.name.classList.remove('is-shown');
+    this.name.replaceChildren(...what);
+    void this.name.offsetWidth;
+    this.name.classList.add('is-shown');
+  }
+
+  /** The first deliberate press: a browser lets nothing sound before it. */
+  private wake(): void {
+    if (this.audio) return;
+    this.audio = new AudioContext();
+    this.sound = new Sound(this.audio, this.audio.destination);
+    this.sound.on = !this.silent;
+    if (this.held) this.voice();
+    else this.sound.towards(WORLDS[this.bound]!);
+  }
+
+  private voice(): void {
+    const { held, sound } = this;
+    if (held && sound) held.play.voice ??= sound.enter(held.play.realm, WORLDS[held.world]!);
+  }
+}
+
+const seconds = (n: number) => new Promise<void>((done) => setTimeout(done, n * 1000));

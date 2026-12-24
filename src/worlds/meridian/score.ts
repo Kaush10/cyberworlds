@@ -1,5 +1,5 @@
 import type { Voice } from '../../journey/realm';
-import type { MeridianState, MeridianWorld } from './world';
+import type { MeridianState } from './world';
 
 interface Manifest {
   sampleRate: number;
@@ -10,24 +10,17 @@ interface Manifest {
 }
 
 const BASE = `${import.meta.env.BASE_URL}music/world-1/`;
-/** The world's own sounds as plain voices: pitch, seconds, wave. */
-const VOICES: Record<string, [number, number, OscillatorType]> = {
-  rib: [220, 6, 'sine'], groan: [48, 3, 'sawtooth'], creak: [140, 0.8, 'triangle'], tear: [70, 2.5, 'sawtooth'], clunk: [60, 0.6, 'square'], click: [900, 0.12, 'square'],
-  clack: [400, 0.3, 'square'], grind: [55, 2, 'sawtooth'], lamp: [880, 1.6, 'sine'], crack: [500, 0.5, 'triangle'], splash: [90, 1.4, 'triangle'], curtain: [40, 5, 'sawtooth'],
-};
-
-/** What World I sounds like: its score's stems by the act, and the world's sounds as plain tones. */
+/** World I's score, the only one recorded: its stems, by the act. */
 export class Score implements Voice {
-  private readonly tones;
+  readonly scored = true;
   private readonly sources: AudioBufferSourceNode[] = [];
   private readonly stems = new Map<string, GainNode>();
   private readonly out: GainNode;
   private manifest: Manifest | undefined;
   private once = false;
 
-  constructor(world: MeridianWorld, private readonly state: MeridianState, private readonly context: AudioContext, out: AudioNode) {
-    this.tones = new Map(world.plan.ears.map((e) => [e.id, e.tone ?? 660]));
-    this.out = new GainNode(context, { gain: 0.7 });
+  constructor(private readonly state: MeridianState, private readonly context: BaseAudioContext, out: AudioNode) {
+    this.out = new GainNode(context, { gain: 1.1 });
     this.out.connect(out);
     void this.load();
   }
@@ -59,31 +52,6 @@ export class Score implements Voice {
       }),
     );
     this.manifest = m;
-  }
-
-  private tone(freq: number, gain: number, seconds: number, type: OscillatorType = 'sine'): void {
-    const c = this.context;
-    const o = new OscillatorNode(c, { type, frequency: freq });
-    const g = new GainNode(c, { gain });
-    g.gain.setValueAtTime(gain, c.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + seconds);
-    o.connect(g).connect(this.out);
-    o.start();
-    o.stop(c.currentTime + seconds);
-  }
-
-  step(): void {
-    const { heard, events } = this.state;
-    for (const s of heard) {
-      const [f, d, type] = VOICES[s.kind] ?? [220, 1.2, 'sine' as OscillatorType];
-      // A rib is a great bar of stone: its note, and the bar's own second one above it.
-      this.tone(s.kind === 'groan' || s.kind === 'rib' ? (s.pitch ?? f) : f, (type === 'sine' ? 0.22 : 0.06) * (s.gain ?? 1), d, type);
-      if (s.kind === 'rib') this.tone((s.pitch ?? f) * 2.76, 0.08, 2.4);
-    }
-    for (const e of events) {
-      if (e.kind === 'signal') this.tone(e.carrier ? 330 : 520, 0.05, e.carrier ? 0.6 : 0.25);
-      if (e.kind === 'lit') this.tone(this.tones.get(e.ear)!, 0.03, 0.9);
-    }
   }
 
   /** Brings up the stems the act asks for. */

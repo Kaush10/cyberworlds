@@ -5,7 +5,9 @@ import { WebGLRenderer } from 'three';
 import { PlayerHands } from '../../src/journey/hands';
 import { Play, type Player } from '../../src/journey/play';
 import type { OpenRealm, Realm } from '../../src/journey/realm';
+import { Sound } from '../../src/journey/sound';
 import { Words } from '../../src/journey/words';
+import { WORLDS } from '../../src/journey/worlds';
 import type { WorldSave } from '../../src/sim/world/save';
 
 /** The keys, in the lower corner until the player has them. */
@@ -13,6 +15,8 @@ const KEYS = 'W / S go and slow &nbsp; A / D turn<br />Space leap; in the air, f
 const SHOWN_FOR = 25;
 
 export interface Shown<R extends Realm> {
+  /** Which of the seven, counted from 1. */
+  world: number;
   open: OpenRealm<R>;
   /** ?from=<name> wakes part way, where such a save would. */
   from?: Record<string, Partial<WorldSave> & { act: string }>;
@@ -26,7 +30,7 @@ export interface Shown<R extends Realm> {
  * One world played on a page of its own, as the journey plays it: ?q=medium for a slower machine, ?from=<name>, ?pilot
  * lets the scripted player show the way. `window.play` lets a script hold the clock (?script) and take frames.
  */
-export async function show<R extends Realm>({ open, from = {}, player, read: more }: Shown<R>): Promise<void> {
+export async function show<R extends Realm>({ world, open, from = {}, player, read: more }: Shown<R>): Promise<void> {
   const params = new URLSearchParams(location.search);
   document.body.insertAdjacentHTML('beforeend', `<canvas></canvas><div id="words" role="status"></div><div id="keys">${KEYS}</div>`);
   const canvas = document.querySelector('canvas')!;
@@ -39,11 +43,12 @@ export async function show<R extends Realm>({ open, from = {}, player, read: mor
   const play = new Play(realm);
 
   let helpUntil = SHOWN_FOR;
-  let context: AudioContext | undefined;
+  let sound: Sound | undefined;
   const wake = () => {
-    if (context || !realm.voice) return;
-    context = new AudioContext();
-    play.voice = realm.voice(context, context.destination);
+    if (sound) return;
+    const context = new AudioContext();
+    sound = new Sound(context, context.destination);
+    play.voice = sound.enter(realm, WORLDS[world - 1]!);
   };
   const hands = new PlayerHands(canvas, (what) => what === 'keys' && (helpUntil = helpUntil > state.time ? 0 : Infinity), wake);
   const words = new Words(document.getElementById('words')!);
@@ -75,6 +80,7 @@ export async function show<R extends Realm>({ open, from = {}, player, read: mor
       hands.poll(play.glance, dt);
       play.advance(dt, scripted ?? own);
       draw(dt);
+      sound?.frame();
     }
     requestAnimationFrame(loop);
   }

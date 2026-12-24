@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Follow } from '../src/sim/follow';
-import { STEP } from '../src/sim/game';
+import { STEP } from '../src/sim/world/step';
 import { extent, newShell, stepShell, type Mood, type Sight } from '../src/sim/shell';
 import { newHit } from '../src/sim/solids';
 import { FEELS } from '../src/sim/tunings';
@@ -10,7 +10,6 @@ import { flyVoyager, flyWallPass, openWater, wallAt } from '../proto/feel/flyers
 import { eyeJolts, type Sample } from '../proto/feel/measure';
 import { report } from '../proto/feel/metrics';
 import { FeelRun } from '../proto/feel/run';
-import { flyV1 } from '../proto/feel/v1';
 
 interface Flight {
   v: Voyager;
@@ -298,13 +297,11 @@ describe('the shell', () => {
 });
 
 describe('the camera', () => {
-  it('keeps level with or ahead of a held turn where version one trailed it, holds the horizon, and frames the Voyager at 12 to 18 % of the height', () => {
-    const v1 = report(flyV1);
-    expect(v1.cameraLead).toBeLessThan(-20);
+  it('keeps level with or ahead of a held turn, holds the horizon, and frames the Voyager at 12 to 18 % of the height', () => {
     for (let feel = 0; feel < 3; feel++) {
       const r = report(flyVoyager(feel));
       expect(r.cameraLead).toBeGreaterThan(0);
-      expect(r.firstCamera).toBeLessThan(v1.firstCamera);
+      expect(r.firstCamera).toBeLessThan(0.4);
       expect(r.size).toBeGreaterThan(0.12);
       expect(r.size).toBeLessThan(0.18);
       expect(r.horizonWorst).toBe(0);
@@ -313,13 +310,11 @@ describe('the camera', () => {
     }
   });
 
-  it('pulls in beside a wall with less than half the jolt of the camera before it', () => {
+  it('pulls in beside a wall without a jolt', () => {
     for (let feel = 0; feel < 3; feel++) {
       const pass = flyWallPass(feel);
       expect(pass.closest).toBeLessThan(2);
-      const now = eyeJolts(pass.now).jerk;
-      const before = eyeJolts(pass.before).jerk;
-      expect(now, FEELS[feel]!.tuning.name).toBeLessThan(before * 0.5);
+      expect(eyeJolts(pass.eye).jerk, FEELS[feel]!.tuning.name).toBeLessThan(1400);
     }
   });
 
@@ -385,14 +380,5 @@ describe('the camera', () => {
       // No edge of stone or surface it passes ever kicks the eye: the jolts that were there peaked near 4000.
       expect(eyeJolts(eye).jerk, name).toBeLessThan(1600);
     }
-  });
-});
-
-describe('the measure', () => {
-  it('reads version one as its owner felt it: fast, slow to show a turn, a camera that trails, a long coast', () => {
-    const v1 = report(flyV1);
-    expect(v1.topSpeed).toBeGreaterThan(30);
-    expect(v1.firstHeading).toBeGreaterThan(0.1);
-    expect(v1.coastDistance).toBeGreaterThan(100);
   });
 });

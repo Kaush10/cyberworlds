@@ -126,3 +126,10 @@ export function eyeJolts(samples: readonly Sample[]): { jerk: number; gazeAccel:
   const gazeSeries = ah.map((_, i) => (i < edge || i >= ah.length - edge ? 0 : Math.hypot(ah[i]!, ae[i]!)));
   return { jerk: Math.max(...jerkSeries), gazeAccel: Math.max(...gazeSeries), jerkSeries, gazeSeries };
 }
+
+/** Keys as functions of time: 1 held, 0 released, -1 the other way. */
+export interface Script {
+  steer(t: number): number;
+  throttle(t: number): number;
+  seconds: number;
+}

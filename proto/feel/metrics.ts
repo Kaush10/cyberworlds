@@ -1,8 +1,7 @@
 import { wrapAngle } from '../../src/sim/math';
-import { eyeJolts, firstPast, unwrap, type Sample } from './measure';
-import type { Script } from './v1';
+import { eyeJolts, firstPast, type Sample, type Script, unwrap } from './measure';
 
-/** Anything that flies a keyboard script and samples it: version one, or a tuning of the Voyager. */
+/** Anything that flies a keyboard script and samples it. */
 export type Flyer = (script: Script, warm?: number) => Sample[];
 
 const DEG = 180 / Math.PI;
