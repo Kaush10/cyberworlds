@@ -3,6 +3,7 @@
 //   node proto/meridian/shoot.mjs <out folder> [--views harbour,ledge,...] [--unplanned 3] [--every 4] [--q high|medium]
 //                                 [--size 1440x900] [--dpr 2] [--film 15] [--fps 30] [--profile] [--hour overcast]
 //                                 [--weather rain] [--lean 50] [--scatter 3 --seed 1] [--slide 12]
+//                                 [--chip strong|weak]
 //
 // --slide films each named view for 1.5 s while the eye drifts sideways at so many metres a second, without loss, so that
 // scripts/shimmer.py can count what crawls or sparkles.
@@ -13,7 +14,8 @@ import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createServer } from 'vite';
-import { launch, shut, watch } from '../../scripts/browser.mjs';
+import { shut, watch } from '../../scripts/browser.mjs';
+import { chipNamed, on } from '../../scripts/chips.mjs';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -34,6 +36,7 @@ const { values, positionals } = parseArgs({
     scatter: { type: 'string', default: '0' },
     seed: { type: 'string', default: '1' },
     slide: { type: 'string', default: '0' },
+    chip: { type: 'string', default: 'strong' },
   },
 });
 const out = path.resolve(positionals[0] ?? 'tmp/meridian');
@@ -41,11 +44,10 @@ await mkdir(out, { recursive: true });
 const [width, height] = values.size.split('x').map(Number);
 const server = await (await createServer({ logLevel: 'error', server: { port: 0, hmr: false, watch: null } })).listen();
 const { port } = server.httpServer.address();
-const browser = await launch();
+const { browser, page } = await on(chipNamed(values.chip), { width, height, dpr: Number(values.dpr) });
 const problems = [];
 const tag = [values.q, values.hour, values.weather, values.lean !== '50' ? `lean${values.lean}` : ''].filter(Boolean).join('-');
 try {
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: Number(values.dpr) });
   await watch(page, problems);
   page.on('console', (m) => m.type() === 'error' && console.log(`[page] ${m.text().slice(0, 1500)}`));
   const query = `q=${values.q}&script&lean=${values.lean}${values.hour ? `&hour=${values.hour}` : ''}${values.weather ? `&weather=${values.weather}` : ''}`;
