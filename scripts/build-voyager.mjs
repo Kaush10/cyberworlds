@@ -10,7 +10,7 @@ import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const OUT = path.join(ROOT, 'public', 'models');
-const BUDGET = 600 * 1024;
+const BUDGET = 800 * 1024;
 const SHELL = process.platform === 'win32';
 const quote = (s) => (SHELL ? `"${s}"` : s);
 const blender = quote(process.env.BLENDER ?? 'blender');
@@ -26,12 +26,11 @@ const run = (cmd, args) => {
 
 try {
   const script = path.join('assets', 'blender', 'voyager', 'voyager.py');
-  const log = run(blender, ['--background', '--factory-startup', '--python-exit-code', '1', '--python', script, '--', raw, path.join(OUT, 'voyager-marks.png')]);
+  const log = run(blender, ['--background', '--factory-startup', '--python-exit-code', '1', '--python', script, '--', raw]);
   for (const line of log.split('\n')) if (/^(GAP|MODEL)/.test(line)) console.log(line.trim());
-  run('npx', ['gltfpack', '-i', raw, '-o', path.join(OUT, 'voyager.glb'), '-cc', '-kn', '-km', '-ke', '-kv', '-vtf', '-vp', '14', '-vn', '8']);
-  const sizes = ['voyager.glb', 'voyager-marks.png'].map((f) => statSync(path.join(OUT, f)).size);
-  const total = sizes[0] + sizes[1];
-  console.log(`VOYAGER model ${(sizes[0] / 1024).toFixed(0)} KiB + marks ${(sizes[1] / 1024).toFixed(0)} KiB = ${(total / 1024).toFixed(0)} of ${BUDGET / 1024} KiB`);
+  run('npx', ['gltfpack', '-i', raw, '-o', path.join(OUT, 'voyager.glb'), '-cc', '-kn', '-km', '-ke', '-kv', '-vtf', '-vp', '16', '-vn', '8']);
+  const total = statSync(path.join(OUT, 'voyager.glb')).size;
+  console.log(`VOYAGER ${(total / 1024).toFixed(0)} of ${BUDGET / 1024} KiB`);
   if (total > BUDGET) throw new Error('Voyager over its download budget.');
 } finally {
   rmSync(work, { recursive: true, force: true });

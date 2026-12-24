@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-const sources = import.meta.glob<string>('../src/render/**/*.ts', { query: '?raw', import: 'default', eager: true });
+const sources = import.meta.glob<string>(['../src/render/**/*.ts', '../src/voyager/*.ts'], { query: '?raw', import: 'default', eager: true });
 
 const NAME = /(?<![\w.])[A-Za-z_][\w.]*(\[[^\]]*\])?!?/g;
 const names = (edge: string): string[] => edge.match(NAME) ?? [];
