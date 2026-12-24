@@ -1,14 +1,14 @@
 // One way to start Chromium for every script: headless, on the real GPU, watching for anything that goes wrong.
 import { chromium } from 'playwright';
 
-export const GPU = ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'];
-const platformArgs = process.platform === 'win32' ? GPU : ['--use-gl=angle', '--enable-gpu', '--ignore-gpu-blocklist'];
+const ANGLE = { win32: 'd3d11', darwin: 'metal' }[process.platform];
+export const GPU = [ANGLE ? `--use-angle=${ANGLE}` : '--use-gl=angle', '--enable-gpu', '--ignore-gpu-blocklist'];
 
 export const launch = (extra = []) =>
   chromium.launch({
     headless: true,
     channel: 'chromium',
-    args: [...platformArgs, '--mute-audio', '--enable-precise-memory-info', '--autoplay-policy=no-user-gesture-required', ...extra],
+    args: [...GPU, '--mute-audio', '--enable-precise-memory-info', '--autoplay-policy=no-user-gesture-required', ...extra],
   });
 
 /** A busy machine can leave Chromium's goodbye unanswered. The process is killed on exit either way, so stop waiting. */

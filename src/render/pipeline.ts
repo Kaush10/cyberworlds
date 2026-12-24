@@ -873,6 +873,8 @@ export class Pipeline {
   private picture: WebGLRenderTarget | null = null;
   private scenery: Scenery | null = null;
   private grade: AirSettings['grade'] | null = null;
+  /** How finely the sea is worked out. */
+  private readonly sea: { TAPS: number; SHADES: number };
   private readonly placeScene = new Scene();
   private readonly placeMirror = new Group();
   private weather: WeatherLayer | null = null;
@@ -991,7 +993,8 @@ export class Pipeline {
       uCam: { value: new Vector3() },
       uShaftSteps: { value: quality.shaftSteps },
     });
-    this.composite = new Pass(`#define TAPS ${quality.sea.mirror}\n#define SHADES ${quality.sea.shade}\n${COMPOSITE}`, {
+    this.sea = { TAPS: quality.sea.mirror, SHADES: quality.sea.shade };
+    this.composite = new Pass(COMPOSITE, {
       ...this.shared,
       uScene: { value: null },
       uDepth: { value: null },
@@ -1021,6 +1024,7 @@ export class Pipeline {
       uStreak: { value: 1 },
       uFar: { value: 0 },
     });
+    this.composite.material.defines = this.sea;
     this.tall = new Pass(TALL, { uSrc: { value: null }, uTexel: { value: 1 } });
     this.down = new Pass(DOWN, { uSrc: { value: null }, uTexel: { value: new Vector2() }, uKaris: { value: 0 } });
     this.up = new Pass(UP, { uSmall: { value: null }, uSame: { value: null }, uTexel: { value: new Vector2() }, uWeight: { value: 1 } });
@@ -1143,7 +1147,7 @@ export class Pipeline {
   private coverWith(cover: Cover | undefined) {
     const m = this.composite.material;
     if (cover) Object.assign(m.uniforms, cover.uniforms);
-    m.defines = cover ? { COVER: 1 } : {};
+    m.defines = { ...this.sea, ...(cover && { COVER: 1 }) };
     m.fragmentShader = COMPOSITE.replace('COVER_GLSL', cover?.glsl ?? '');
     m.needsUpdate = true;
     cover?.setSize(this.width, this.height);
