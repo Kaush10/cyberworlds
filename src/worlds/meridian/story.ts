@@ -4,6 +4,7 @@ import { track } from '../../sim/track';
 import type { Shot, Story, WorldEvent, WorldPlan, WorldState } from '../../sim/world/types';
 import type { Hands } from '../../sim/world/voyager';
 import { bayPoint, LANDING_X, QUAY, RIB_NOTES, ribHead, RIBS, TIERS, uOfX } from './bay';
+import { CROWN_LAMP } from './house';
 import { onRing as ringAt } from './ring';
 import { BAY_ROWS, GIMBAL, JAM, lampAt, LAMP_COUNT, LEAN_AFTER, LIT_NOW, SET_ANGLE, TILT_AFTER, TILT_NOW, type SlatInfo } from './plan';
 
@@ -122,9 +123,8 @@ const WATCHED = track([
   [174, 36, 92, -170, 0, 0, 1600, 62],
 ]);
 
-/** Where the eye rides when the Voyager leaves along the beam, metres from it; and the height of the crown's lamp over the gimbal. */
+/** Where the eye rides when the Voyager leaves along the beam, metres from it. */
 const LEAVES = { back: 30, over: 6, side: 11 };
-const LAMP_OVER = 56;
 
 export const keeperAt = (theta: number): Vec3 => v3(1476 * Math.sin(theta), 500 + 1476 * Math.cos(theta), -64);
 
@@ -253,8 +253,6 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       }
       const wobble = now - s.shudder < 1.2 ? Math.sin((now - s.shudder) * 40) * 0.0004 * (1.2 - (now - s.shudder)) : 0;
       state.angles.set('ring', s.tilt + wobble);
-      // The governor house hangs from its gimbal, level at any lean.
-      state.angles.set('governor', -(s.tilt + wobble));
 
       depart(plan, state, hands, dt);
     },
@@ -468,6 +466,8 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       }
     }
     if (rc >= 105) s.tilt = TILT_AFTER;
+    // The rain in the house's fold runs out over the floor as it comes level: nothing left to float on.
+    if (rc >= 31) state.gone.add('pool');
     if (rc >= 31 && once('walkway-torn')) {
       s.walkway = false;
       state.gone.add('walkway');
@@ -555,7 +555,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       delete v.on;
       delete v.seat;
       // Up into the lamp, and out along its beam.
-      const lamp = onRing(state, v3(GIMBAL.x, GIMBAL.y + LAMP_OVER, GIMBAL.z));
+      const lamp = onRing(state, CROWN_LAMP);
       const out = Math.max(0, t - 1.5);
       const ahead = 6 * out * out;
       const from = lerpV(s.departFrom!, lamp, smooth(t / 2.5));
@@ -608,7 +608,7 @@ export function afterRestart(plan: WorldPlan & { slats: SlatInfo[] }, state: Wor
   const s = state.scene;
   s.tilt = TILT_AFTER;
   state.angles.set('ring', TILT_AFTER);
-  state.angles.set('governor', -TILT_AFTER);
+  state.gone.add('pool');
   for (const info of plan.slats) state.angles.set(info.id, SET_ANGLE);
   for (const id of [TORN, ...restartFalls(plan.slats)]) {
     state.gone.add(id);

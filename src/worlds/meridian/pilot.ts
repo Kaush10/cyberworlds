@@ -2,6 +2,7 @@ import { earAt } from '../../sim/signal/reach';
 import { apply, clamp, DEG, norm, POSE0, qRot, sub, v3, wrap, type Vec3 } from '../../sim/world/space';
 import type { Hands } from '../../sim/world/voyager';
 import { bayPoint, RIBS, ROUTE_RIB } from './bay';
+import { overPool } from './house';
 import { EYE_AT, KEY, PINION_EYE, SEAT_AT, SET_ANGLE, stationTop, STATION } from './plan';
 import type { MeridianState, MeridianWorld } from './world';
 
@@ -200,12 +201,13 @@ const PHASES: Phase[] = [
     },
   },
   { name: 'the rim', run: (p) => (p.v.run ? { ...idle(), throttle: 1 } : p.v.since > 0.5 ? 'next' : idle()) },
+  // In over the still water, and from it straight up to the seat.
+  { name: 'into the house', run: (p) => p.walk([p.on('governor', overPool(2, -9))], 'pool', 0.4, 3) },
   {
-    name: 'into the house',
+    name: 'up to the seat',
     run: (p) => {
-      if (p.v.mode === 'seat') return 'next';
-      if (p.since > 40) return 'next';
-      return p.walk([p.on('governor', v3(SEAT_AT.x, SEAT_AT.y, SEAT_AT.z - 8)), p.on('governor', SEAT_AT)], 'house', 0.3, 3);
+      if (p.v.mode === 'seat' || p.since > 40) return 'next';
+      return p.v.run?.line === 'to-the-seat' ? { ...idle(), throttle: 1 } : p.steerTo(p.on('governor', SEAT_AT), 1);
     },
   },
   {

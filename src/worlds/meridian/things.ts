@@ -1,31 +1,29 @@
 import {
   AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, DoubleSide, Euler, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry,
-  Matrix3, Matrix4, Mesh, type Object3D, type Points, Quaternion, RingGeometry, type ShaderMaterial, ShaderMaterial as Shader, SphereGeometry, Vector2, Vector3,
+  Matrix3, Matrix4, Mesh, type Points, Quaternion, RingGeometry, type ShaderMaterial, ShaderMaterial as Shader, SphereGeometry, Vector2, Vector3,
 } from 'three';
 import { lampPoints, glassMaterial, type Shared, stoneMaterial } from '../../render/matter';
 import { CASTS } from '../../render/pipeline';
 import { DEG, POSE0, type Pose, type Vec3 } from '../../sim/world/space';
 import type { Solid } from '../../sim/world/types';
 import type { MeridianPicture } from './picture';
-import { GIMBAL, LIT_NOW, SLAT } from './plan';
+import { CROWN_LAMP } from './house';
+import { LIT_NOW, SLAT } from './plan';
 import { MULLIONS, tearEnd } from './ring';
 import { brokenBlade, type MeridianStage } from './stage';
 import type { MeridianPlan } from './world';
 
 /**
- * What the play moves and the stage does not draw: every blade of the lens where the world has it, the house on its
- * gimbal, the station, the shards, the people, the signal, the crown's lamp. All of it is read from the picture of one
+ * What the play moves and the stage does not draw: every blade of the lens where the world has it, the station, the shards, the people, the signal, the crown's lamp. All of it is read from the picture of one
  * instant; it decides nothing.
  */
 
 /** Boxes of the plan the stage has no shape for, and the matter each is of. The rest is the stage's own stone. */
-const MATTER: Record<string, 'iron' | 'stone'> = { station: 'stone', 'gimbal-arm': 'stone', walkway: 'iron', shoe: 'iron', 'fallen-lamp': 'iron', 'pinion-house': 'stone' };
+const MATTER: Record<string, 'iron' | 'stone'> = { station: 'stone', walkway: 'iron', shoe: 'iron', 'fallen-lamp': 'iron', 'pinion-house': 'stone' };
 /** The drawn blade is this deep where the solid one is 28: its frame closes the gaps the light would come through. */
 const DRAWN_DEPTH = 32;
 /** How wrong a blade lies until the restart sets it, radians either way. */
 const WRONG = 0.08;
-/** The crown house was modelled standing in the ring's plane, its floor at this height there. */
-const HOUSE_BASE = 1996;
 const SIGNAL = new Color(0.55, 0.9, 1.1);
 const LAMPLIGHT = new Color(9, 4.6, 1.5);
 
@@ -63,7 +61,6 @@ export class MeridianThings {
   private readonly group = new Group();
   private readonly blades: { mesh: InstancedMesh; list: readonly Blade[]; slat: InstancedBufferAttribute }[] = [];
   private readonly boxes: { mesh: InstancedMesh; list: { part: string; local: Matrix4 }[] }[] = [];
-  private readonly house: Object3D | undefined;
   private readonly people: InstancedMesh;
   private readonly keeper: Mesh;
   private readonly keeperLight: Points;
@@ -76,8 +73,6 @@ export class MeridianThings {
   private readonly poses = new Map<string, number>();
   private lampsLit = LIT_NOW;
   private set = -1;
-  /** The story's eye has come clear of the house. */
-  private out = false;
 
   constructor(stage: MeridianStage, shared: Shared, plan: MeridianPlan) {
     const root = stage.scenery.group;
@@ -122,17 +117,6 @@ export class MeridianThings {
       this.add(mesh, true);
     }
 
-    // The house at the crown hangs level: taken off the ring it was modelled on and hung from the gimbal.
-    this.house = root.getObjectByName('crown');
-    if (this.house) {
-      this.group.add(this.house);
-      this.house.matrixAutoUpdate = false;
-      // The light baked for its old place is wrong here, and its walls are single sheets that the player goes inside.
-      const wall = stoneMaterial(shared, { albedo: [0.42, 0.4, 0.36], grain: 0.8 });
-      wall.side = DoubleSide;
-      this.house.traverse((o) => o instanceof Mesh && (o.material = wall));
-    }
-
     // The rim's lamps, which the stage lights once: here they go out and come back one by one.
     const rim = root.getObjectByName('rim-lamps');
     if (rim) this.lamps = { discs: (rim.children[1] as InstancedMesh).geometry.getAttribute('aSlat') as InstancedBufferAttribute, halo: rim.children[2] as Points };
@@ -166,7 +150,7 @@ export class MeridianThings {
   }
 
   /** Puts everything where the picture says. `aim` is where a held signal goes. Returns true when something that throws a shadow moved. */
-  update(p: MeridianPicture, aim: Vec3, eye: Vec3, staged: boolean): boolean {
+  update(p: MeridianPicture, aim: Vec3): boolean {
     const m = new Matrix4();
     const t = new Matrix4();
     // A part that stands as it stood needs nothing: only the ones that moved are laid again.
@@ -210,11 +194,6 @@ export class MeridianThings {
       });
       if (any) b.mesh.instanceMatrix.needsUpdate = true;
     }
-    // While the story takes the eye up out of the house, the house is not in its way.
-    this.out = staged && (this.out || Math.hypot(eye.x - p.voyager.at.x, eye.y - p.voyager.at.y, eye.z - p.voyager.at.z) > 75);
-    if (this.house) this.house.visible = !staged || this.out;
-    this.house?.matrix.copy(place(m, p.parts.get('governor') ?? POSE0).multiply(t.makeTranslation(0, GIMBAL.y - 3.6 - HOUSE_BASE, GIMBAL.z)));
-
     const lit = p.lamps.filter((l) => l.lit).length;
     if (this.lamps && lit !== this.lampsLit) {
       this.lampsLit = lit;
@@ -241,7 +220,7 @@ export class MeridianThings {
     this.keeperLight.geometry.getAttribute('lit').needsUpdate = true;
 
     // The crown's lamp stands on the house, and sends along the line the lens sees.
-    const crown = new Vector3(0, GIMBAL.y + 56, GIMBAL.z).applyQuaternion(q).add(new Vector3(ring.p.x, ring.p.y, ring.p.z));
+    const crown = new Vector3(CROWN_LAMP.x, CROWN_LAMP.y, CROWN_LAMP.z).applyQuaternion(q).add(new Vector3(ring.p.x, ring.p.y, ring.p.z));
     this.crownLight.position.copy(crown);
     this.crownLight.geometry.getAttribute('lit').setX(0, p.crown.lamp);
     this.crownLight.geometry.getAttribute('lit').needsUpdate = true;

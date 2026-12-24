@@ -4,7 +4,8 @@ import { createWorld, newState, type World } from '../../sim/world/step';
 import { apply, v3 } from '../../sim/world/space';
 import type { WorldState } from '../../sim/world/types';
 import { bayPoint, LANDING_X, QUAY, uOfX } from './bay';
-import { buildMeridian, GIMBAL, stationTop, type SlatInfo } from './plan';
+import { LANDING } from './house';
+import { buildMeridian, stationTop, type SlatInfo } from './plan';
 import { afterRestart, meridianStory, returnTo, TORN, type MeridianScene } from './story';
 
 export type MeridianPlan = ReturnType<typeof buildMeridian>;
@@ -48,8 +49,8 @@ export function restoreMeridian(world: MeridianWorld, save: WorldSave, journeyNo
     afterRestart(plan, state);
     state.story.act = 'after';
     state.poses = world.frame.poses(state.angles, state.free, state.poses);
-    place(20, GIMBAL.y, GIMBAL.z, 'governor');
-  } else if (beats.has('seat') || beats.has('crown')) place(20, GIMBAL.y, GIMBAL.z, 'governor');
+    place(LANDING.x, LANDING.y, LANDING.z, 'governor');
+  } else if (beats.has('seat') || beats.has('crown')) place(LANDING.x, LANDING.y, LANDING.z, 'governor');
   else if (beats.has('wound') || beats.has('bays')) {
     const at = stationTop(1380);
     place(at.x, at.y, at.z, 'ring');

@@ -206,6 +206,19 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
     b.vz = v.vel.z + out.z;
   }
 
+  // A line that stops: at its end the body steps off onto the floor there and stands, rather than running on past it.
+  // Before the seat is asked, so a line that ends at a seat lays it in.
+  const ran = ctx.nearest;
+  if (b.mode === 'run' && ran?.stop) {
+    const n = nearestOnLine(ran, poseOf(state, ran.part), v3(b.x, b.y, b.z));
+    if (n.s >= lineLength(ran) - 1.5) {
+      Object.assign(b, { mode: 'skim', vx: 0, vy: 0, vz: 0, freed: 0 });
+      b.engage.value = 0;
+      b.runDir = undefined;
+      b.runPace = undefined;
+    }
+  }
+
   // The seat: slow, close, on the structure it belongs to, and it lies in it. A leap lets it go.
   if (v.mode === 'seat') {
     const seat = ctx.plan.seats.find((s) => s.id === v.seat)!;
@@ -226,18 +239,6 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
         state.events.push({ kind: 'seat', seat: seat.id });
         break;
       }
-    }
-  }
-
-  // A line that stops: at its end the body steps off onto the floor there and stands, rather than running on past it.
-  const ran = ctx.nearest;
-  if (b.mode === 'run' && ran?.stop) {
-    const n = nearestOnLine(ran, poseOf(state, ran.part), v3(b.x, b.y, b.z));
-    if (n.s >= lineLength(ran) - 1.5) {
-      Object.assign(b, { mode: 'skim', vx: 0, vy: 0, vz: 0, freed: 0 });
-      b.engage.value = 0;
-      b.runDir = undefined;
-      b.runPace = undefined;
     }
   }
 

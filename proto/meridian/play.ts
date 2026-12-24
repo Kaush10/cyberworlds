@@ -160,7 +160,7 @@ function draw(dt: number) {
   turn.setFromRotationMatrix(basis.makeBasis(right, new Vector3().crossVectors(back, right), back), 'YXZ');
   const ears = p.ears.filter((e) => e.lit > 0.02 || e.hearing || e.latched).map((e) => ({ at: [e.at.x, e.at.y, e.at.z] as const, ring: false, lit: Math.max(e.lit, e.hearing ? 0.8 : 0, e.latched ? 1 : 0) }));
   const leaned = stage.update({ time: p.time, lean: (-p.tilt * 180) / Math.PI, voyager: { ...at, heading: turn.y, pitch: turn.x, bank: turn.z, pose: fromShell(shell.pose) }, ears, curtain: p.curtain });
-  if (things.update(p, aim, eye.view.position, !!state.shot) || leaned) pipeline.reshadow();
+  if (things.update(p, aim) || leaned) pipeline.reshadow();
   const v = eye.view;
   camera.position.set(v.position.x, v.position.y, v.position.z);
   camera.up.set(v.up.x, v.up.y, v.up.z);

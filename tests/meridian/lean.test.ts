@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Frame } from '../../src/sim/world/frame';
 import { apply, cross, DEG, dot, eulerOf, norm, qEuler, qMul, qRot, sub, v3, type Quat, type Vec3 } from '../../src/sim/world/space';
 import type { Solid, WorldPlan } from '../../src/sim/world/types';
-import { buildMeridian, GIMBAL, LEAN_AFTER, LEAN_NOW, TILT_NOW } from '../../src/worlds/meridian/plan';
+import { buildMeridian, LEAN_AFTER, LEAN_NOW } from '../../src/worlds/meridian/plan';
 import { onRing, ringOf } from '../../src/worlds/meridian/ring';
 
 interface OBB {
@@ -88,17 +88,15 @@ describe('World I leans', () => {
     expect(hits.slice(0, 12)).toEqual([]);
   });
 
-  it('level floors are level in the world: the station now, and the governor house at both leans', () => {
+  it('level now: the station and the rain in the governor’s house, whose own floor leans as the ring does', () => {
     const plan = buildMeridian();
     const upOf = (lean: number, part: string, is: string) => {
-      const boxes = worldBoxes(plan, new Map([['ring', -lean], ['governor', lean]]), (p, s) => p === part && s.is === is);
+      const boxes = worldBoxes(plan, new Map([['ring', -lean]]), (p, s) => p === part && s.is === is);
       return boxes[0]!.axes[1]!.y;
     };
     expect(upOf(LEAN_NOW, 'ring', 'station')).toBeCloseTo(1, 6);
-    expect(upOf(LEAN_NOW, 'governor', 'house-floor')).toBeCloseTo(1, 6);
-    expect(upOf(LEAN_AFTER, 'governor', 'house-floor')).toBeCloseTo(1, 6);
-    // The way in runs along the gimbal's axis, which never moves, 1.6 m over the floor at any lean.
-    expect(ringOf(onRing(GIMBAL.x, GIMBAL.y, GIMBAL.z)).y).toBeCloseTo(GIMBAL.y, 6);
-    void TILT_NOW;
+    expect(upOf(LEAN_NOW, 'pool', 'house-pool')).toBeCloseTo(1, 6);
+    expect(upOf(LEAN_NOW, 'governor', 'house-floor')).toBeCloseTo(Math.cos(LEAN_NOW), 6);
+    expect(upOf(LEAN_AFTER, 'governor', 'house-floor')).toBeCloseTo(Math.cos(LEAN_AFTER), 6);
   });
 });

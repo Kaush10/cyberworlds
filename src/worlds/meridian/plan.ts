@@ -1,6 +1,7 @@
 import { add, DEG, rng, scale, v3, type Vec3 } from '../../sim/world/space';
 import type { Ear, Link, Part, Place, RunLine, Solid, WorldPlan } from '../../sim/world/types';
 import { BAY, bayPoint, baySolids, beamEnd, LANDING_X, QUAY, ribLines, ROUTE_RIB, uOfX, type Way } from './bay';
+import { EAR, FOLD, HOUSE, houseSolids, inHouse, poolSolid, SEAT, wayIn, wayToSeat } from './house';
 import { innerHalf, MULLIONS, onRing, RING, ringOf, rowAt, TEAR, tearEnd, TILT_NOW } from './ring';
 
 export { LEAN_AFTER, LEAN_NOW, levelAt, MULLIONS, onRing, RING, ringOf, ROW_PITCH, TILT_AFTER, TILT_NOW } from './ring';
@@ -30,13 +31,11 @@ export const JAM = { row: 1426, rest: 25 * DEG, open: 90 * DEG } as const;
 export const SET_ANGLE = 90 * DEG;
 /** The station on the tear's lower lip, level in the world: x from, x to, up the plane, off it. */
 export const STATION = { x0: 1290, x1: 1395, s: 616, n: 5 } as const;
-/** The governor house hangs from a gimbal off the crown and so stays level at any lean. Ring space. */
+/** A point over the crown, in ring space, that the story's eye is measured from as the ring stands up. */
 export const GIMBAL = v3(0, 2015, 80);
-/** The house's floor is this far under the gimbal's axis; the way in runs along the axis. */
-const FLOOR_UNDER = 1.6;
-/** In the house's own space (the ring's, upright): the lean-board seat facing south, and the governor's glass eye. */
-export const SEAT_AT = v3(0, GIMBAL.y - FLOOR_UNDER + 0.5, GIMBAL.z + 16);
-export const EYE_AT = v3(0, GIMBAL.y - FLOOR_UNDER + 3, GIMBAL.z + 27);
+/** In the house's own space, which is the ring's: the lean-board seat facing south, and the governor's glass eye. */
+export const SEAT_AT = inHouse(SEAT.x, SEAT.y + 0.9, SEAT.z - 1);
+export const EYE_AT = inHouse(EAR.x, EAR.y, EAR.z);
 /** The drive's ear on the pinion house on the east horn's north face, reached by water. */
 export const PINION_EYE = v3(1600, 16, -272);
 export const RAMP_PIVOT = v3(620, -0.5, -500);
@@ -95,6 +94,13 @@ function bezier(a: Vec3, b: Vec3, c: Vec3, d: Vec3, steps: number): Vec3[] {
   });
 }
 
+/** Cuts the corners off a path three times, keeping its ends. */
+function smoothed(path: Vec3[]): Vec3[] {
+  let p = path;
+  for (let k = 0; k < 3; k++) p = [p[0]!, ...p.slice(1).flatMap((b, i) => [add(scale(p[i]!, 0.75), scale(b, 0.25)), add(scale(p[i]!, 0.25), scale(b, 0.75))]), p[p.length - 1]!];
+  return p;
+}
+
 export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   const parts: Part[] = [];
   const links: Link[] = [];
@@ -118,29 +124,16 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
     const top = x === 1200 ? 640 : RING.centreY + h - 2;
     ring.push(box(v3(x, (bottom + top) / 2, 0), v3(x === 0 ? 14 : 6, top - bottom, 8), x === 0 ? 'spine' : 'mullion'));
   }
-  // The station on the tear's lip, level, and the arm the way into the governor house runs along.
+  // The station on the tear's lip, level.
   const station = v3((STATION.x0 + STATION.x1) / 2, STATION.s, STATION.n);
   ring.push(levelBox(station, v3(STATION.x1 - STATION.x0, 2, 14), 'station'));
-  ring.push(levelBox(above(v3(76, GIMBAL.y, GIMBAL.z), -FLOOR_UNDER - 1), v3(60, 2, 12), 'gimbal-arm'));
   parts.push({ id: 'ring', pivot: { at: v3(0, 0, 0), axis: v3(1, 0, 0) }, angle: TILT_NOW, solids: ring });
 
-  // The governor house, written upright in ring space about its gimbal; the story keeps it level.
-  const g = GIMBAL;
-  const floor = g.y - FLOOR_UNDER;
-  const house: Solid[] = [
-    box(v3(0, floor - 1, g.z), v3(90, 2, 60), 'house-floor'),
-    box(v3(0, floor + 40, g.z), v3(90, 2, 60), 'house-roof'),
-    box(v3(0, floor + 20, g.z - 29), v3(90, 40, 2), 'house-wall'),
-    box(v3(-44, floor + 20, g.z), v3(2, 40, 60), 'house-wall'),
-    box(v3(44, floor + 20, g.z - 20), v3(2, 40, 20), 'house-wall'),
-    box(v3(44, floor + 20, g.z + 20), v3(2, 40, 20), 'house-wall'),
-    box(v3(44, floor + 29, g.z), v3(2, 22, 20), 'house-wall'),
-    box(v3(-24, floor + 20, g.z + 29), v3(42, 40, 2), 'house-wall'),
-    box(v3(24, floor + 20, g.z + 29), v3(42, 40, 2), 'house-wall'),
-    box(v3(0, floor + 34, g.z + 29), v3(6, 12, 2), 'house-wall'),
-  ];
-  parts.push({ id: 'governor', parent: 'ring', pivot: { at: g, axis: v3(1, 0, 0) }, angle: -TILT_NOW, solids: house });
+  // The governor house leans with the ring, and the rain in its fold lies level.
+  parts.push({ id: 'governor', parent: 'ring', solids: houseSolids() });
   links.push({ a: 'ring', b: 'governor', metres: 0 });
+  parts.push({ id: 'pool', parent: 'ring', pivot: { at: FOLD, axis: v3(1, 0, 0) }, angle: -TILT_NOW, solids: [poolSolid()] });
+  lines.push(wayToSeat());
   ears.push({ id: 'governor', part: 'governor', at: EYE_AT, job: 'restart', latchSeconds: 8, hold: 14, seat: 'lean-board', tone: 196 });
 
   // The slats: a row every 32 m between mullions and the rim. The tear takes each row's east end, raggedly.
@@ -198,7 +191,7 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   const turnUp = Array.from({ length: 10 }, (_, i) => v3(900 + TURN * (1 - Math.sin(i * 10 * DEG)), keyRail.y + TURN * (1 - Math.cos(i * 10 * DEG)), 3.5 + (4 * i) / 9));
   const climb = [v3(1000, keyRail.y, keyRail.z), v3(950, keyRail.y, keyRail.z), ...turnUp, v3(900, mTop - 50, 7.5)];
   lines.push({ id: 'm900', part: 'ring', points: climb, faces: climb.map(() => v3(0, 0, 1)), width: 2 });
-  // The rim: up the inner face, over onto the sky face, along it to the crown, and in along the gimbal's axis.
+  // The rim: up the inner face, over onto the sky face, along it to the crown, and in through the house's round door.
   // It starts under the end of M+900's line, so the climb is handed on to it, and turns up the face and over its edge wide.
   const rim: Vec3[] = [v3(900, mTop - 90, 7.5)];
   // The eye's floor turns with it: the mullion, the rim's inner face, then level along the crown.
@@ -217,10 +210,10 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
     const t = (faces.length - 14) / (rim.length - 15);
     faces.push(norm3(v3(0, -(1 - t) + levelUp.y * t, 0.35 * Math.sin(Math.PI * t) + levelUp.z * t)));
   }
-  const off = 11.5;
+  const off = 13.5;
   for (let deg = from - 4; deg > off; deg -= 1) rim.push(onArc(deg));
-  // Off the crown and up beside the house's arm, level with its floor by the time it is over it.
-  rim.push(...bezier(onArc(off), v3(onArc(off).x - 98, onArc(off).y + 19.5, 63.5), v3(160, GIMBAL.y, GIMBAL.z), v3(112, GIMBAL.y, GIMBAL.z), 14), v3(18, GIMBAL.y, GIMBAL.z));
+  // Off the crown, over the rim's edge, through the door and down onto the still water inside.
+  rim.push(...smoothed(wayIn(onArc(off))));
   while (faces.length < rim.length) faces.push(levelUp);
   lines.push({ id: 'rim', part: 'ring', points: rim, faces, width: 4, stop: true });
 
@@ -296,7 +289,7 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
     { id: 'lamps', at: v3(1450, 60, -250), half: v3(100, 60, 120) },
     { id: 'wound', part: 'ring', at: station, half: v3(70, 25, 25) },
     { id: 'bays', part: 'ring', at: v3(1150, 562, 0), half: v3(250, 50, 30) },
-    { id: 'house', part: 'governor', at: v3(0, floor + 19, g.z), half: v3(44, 19, 29) },
+    { id: 'house', part: 'governor', at: inHouse(0, HOUSE.y / 2, 0), half: v3(HOUSE.x - 1, HOUSE.y / 2 - 1, HOUSE.z - 1) },
     { id: 'crown', part: 'ring', at: v3(0, 1990, 60), half: v3(170, 50, 80) },
   ];
 
