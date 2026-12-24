@@ -165,6 +165,9 @@ uniform float uReflSize;   // height of the mirror, pixels
 uniform float uStreak;     // screen heights per radian
 uniform float uFar;        // 1 where the whole structure is seen from outside, kilometres off
 varying vec2 vUv;
+#ifdef COVER
+COVER_GLSL
+#endif
 
 vec3 worldAt(vec2 uv, float z) { vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, clipZ(z), 1.0); return w.xyz / w.w; }
 float distAt(vec2 uv) { float z = texture(uDepth, uv).r; return isOpen(z) ? 1e9 : distance(worldAt(uv, z), uCam); }
@@ -405,6 +408,15 @@ void main() {
   float tScene = isOpen(z) ? 1e9 : distance(worldAt(vUv, z), uCam);
   vec4 scene = texture(uScene, vUv);
   vec3 col = scene.rgb;
+#ifdef COVER
+  // What hangs before the scene hides it here, and hides what is behind the scene below.
+  float tEdge = tScene;
+  if (isOpen(z) && scene.a > 0.002 && scene.a < 0.998) {
+    for (int i = 0; i < 4; i++) tEdge = min(tEdge, distAt((gl_FragCoord.xy + vec2(i < 2 ? i * 2 - 1 : 0, i < 2 ? 0 : i * 2 - 5)) / vec2(textureSize(uDepth, 0))));
+  }
+  vec4 before = coverAt(vUv, tEdge), all = coverAt(vUv, 1e9);
+  col = col * (1.0 - before.a) + toned(before.rgb / max(before.a, 1e-4)) * before.a * scene.a;
+#endif
   float tW = (uCam.y > 0.0 && dir.y < 0.0) ? uCam.y / -dir.y : 1e9;
   vec3 W = uCam + dir * min(tW, 5e5);
   vec2 dx = dFdx(W.xz);
@@ -426,7 +438,14 @@ void main() {
       }
       if (drowned > dry) { cover = 0.0; col = vec3(0.0); }
     }
+#ifdef COVER
+    if (cover < 0.998) {
+      vec3 sea = all.a > 0.995 ? vec3(0.0) : water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015));
+      col += toned(sea * (1.0 - all.a) + all.rgb) * (1.0 - cover);
+    }
+#else
     if (cover < 0.998) col += toned(water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015))) * (1.0 - cover);
+#endif
   }
   col = untoned(col);
   vec2 o = uVolTexel * 0.5;
@@ -525,8 +544,8 @@ void main() {
 }
 `;
 
-export type PassName = 'wake' | 'reflection' | 'floor' | 'main' | 'volume' | 'composite' | 'weather' | 'bloom+grade';
-const PASSES: PassName[] = ['wake', 'reflection', 'floor', 'main', 'volume', 'composite', 'weather', 'bloom+grade'];
+export type PassName = 'cover' | 'wake' | 'reflection' | 'floor' | 'main' | 'volume' | 'composite' | 'weather' | 'bloom+grade';
+const PASSES: PassName[] = ['cover', 'wake', 'reflection', 'floor', 'main', 'volume', 'composite', 'weather', 'bloom+grade'];
 
 /** GPU time per pass from EXT_disjoint_timer_query_webgl2, kept as rolling samples. */
 class Timers {
@@ -595,6 +614,18 @@ export interface Scenery {
   basin: readonly [number, number, number, number];
   /** A wet floor, the height it lies at and the ground it covers: from near it, it gets a mirror of its own. */
   floor?: { y: number; reach: Sphere };
+  cover?: Cover;
+}
+
+/**
+ * A body of cloud or fog that a world draws itself, before the frame is put together. `glsl` defines
+ * `vec4 coverAt(vec2 uv, float t)`: the light of it, premultiplied, and how much it hides, between the eye and t metres off.
+ */
+export interface Cover {
+  glsl: string;
+  uniforms: Shared;
+  setSize(width: number, height: number): void;
+  draw(renderer: WebGLRenderer, camera: PerspectiveCamera): void;
 }
 
 /** How much taller than the frame a floor's mirror looks: what hangs over the frame still shows underfoot. */
@@ -808,11 +839,23 @@ export class Pipeline {
       this.ups.push(new WebGLRenderTarget(w, h, { ...hf, depthBuffer: false }));
     }
     (this.composite.u.uVolTexel!.value as Vector2).set(1 / this.vol.width, 1 / this.vol.height);
+    this.scenery?.cover?.setSize(this.width, this.height);
+  }
+
+  /** Teaches the composite a world's own cover, or takes it out again. */
+  private coverWith(cover: Cover | undefined) {
+    const m = this.composite.material;
+    if (cover) Object.assign(m.uniforms, cover.uniforms);
+    m.defines = cover ? { COVER: 1 } : {};
+    m.fragmentShader = COMPOSITE.replace('COVER_GLSL', cover?.glsl ?? '');
+    m.needsUpdate = true;
+    cover?.setSize(this.width, this.height);
   }
 
   /** Puts a world in at an hour; call again with the same scenery whenever the hour or weather changes. */
   setWorld(air: AirSettings, scenery: Scenery) {
     if (this.scenery) this.mirror.remove(this.scenery.group);
+    if (this.scenery?.cover !== scenery.cover) this.coverWith(scenery.cover);
     this.scenery = scenery;
     this.mirror.add(scenery.group);
     const s = this.shared as Record<string, { value: any }>;
@@ -959,6 +1002,13 @@ export class Pipeline {
     this.timers.poll();
     this.samples.adopt(this.scene);
     r.setClearColor(0x000000, 1);
+
+    const cover = this.scenery?.cover;
+    if (cover) {
+      this.timers.begin('cover');
+      cover.draw(r, camera);
+      this.timers.end();
+    }
 
     this.timers.begin('wake');
     this.wake.update(r, dt, craft.x, craft.z, craft.heading, craft.halfLength, craft.onWater);
