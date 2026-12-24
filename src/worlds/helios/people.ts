@@ -7,7 +7,7 @@ import type { FileOfPeople, SetName, WorldInfo } from './shape';
 export const POSES = ['turn', 'stand', 'cup', 'strike', 'haul', 'bow', 'sit', 'lean', 'open', 'step', 'shove', 'prop'] as const;
 type PoseName = (typeof POSES)[number];
 /** Each body in three finenesses, and how far off each gives way to the next, metres. */
-const DETAIL = [['', 34], ['_far', 240], ['_dot', 2600]] as const;
+const DETAIL = [['', 24], ['_far', 240], ['_dot', 2600]] as const;
 export const PEOPLE_FILES = POSES.flatMap((p) => DETAIL.map(([d]) => `person_${p}${d}`));
 
 /** A body: where, its turn, its size, how far it has rolled, whether it wears its tile, its own number, and the hot load near it. */

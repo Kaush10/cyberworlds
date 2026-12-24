@@ -19,7 +19,7 @@ It checks every `.glb`, copies those that changed and lists them. A piece keeps 
 
 The `hammer_*` pieces share one origin, the pier's deck under the ram; the page lifts `hammer_ram` from 11 m to 57 m on the beat.
 
-People come at three finenesses, given way to at 34 and 240 m. `person_<pose>` and `_far` are the designer's. After new people,
+People come at three finenesses, given way to at 24 and 240 m. `person_<pose>` and `_far` are the designer's. After new people,
 run `assets/blender/helios/people.py` in Blender: it cuts each `_dot` from its `_far`, and casts `person_turn`, the body that
 walks, from the same clay. The walking body carries `_LIMB` (which limb, and how much a point is its pad), so that a pad lies
 flat until the body has gone over it. `split` is the tile in the crack over the core; whoever has given theirs shows it dark.
