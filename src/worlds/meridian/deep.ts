@@ -121,8 +121,14 @@ void main() {
   vec2 c = q * 0.24;
   float web = 1.0 - abs(noise2(c + uTime * 0.12) + noise2(c * 1.37 - uTime * 0.10 + 3.3) - 1.0) * 2.2;
   col += albedo * vec3(0.5, 1.5, 1.25) * pow(max(web, 0.0), 5.0) * exp(vP.y / 13.0) * (0.35 + 0.65 * max(n.y, 0.0)) * (vP.z < 12.0 && vP.y < -9.5 ? 0.45 : 0.9);
+  // A hall is lit from its two mouths, the one over the pit the brighter, and close about it by whoever goes through it.
+  float hall = smoothstep(14.0, 8.0, vP.z) * smoothstep(-9.0, -10.0, vP.y) * smoothstep(-200.0, -160.0, vP.z);
+  float mouths = 0.42 + 1.1 * exp((vP.z - 12.0) / 34.0) + 0.7 * exp(-max(vP.z + 170.0, 0.0) / 26.0);
+  col += albedo * vec3(0.10, 0.27, 0.235) * hall * mouths * (0.75 + 0.35 * n.y);
   vec3 v = uVoy.xyz - vP;
-  col += albedo * vec3(1.0, 0.62, 0.34) * uVoy.w * max(dot(n, normalize(v)), 0.0) / (dot(v, v) + 6.0);
+  float r2 = dot(v, v);
+  float faces = max(dot(n, normalize(v)), 0.0);
+  col += albedo * vec3(1.0, 0.62, 0.34) * uVoy.w * (faces / (r2 + 6.0) + hall * 1.6 * faces / (r2 + 90.0));
   gl_FragColor = vec4(through(col, vP, 1.0), 1.0);
 }
 `;
