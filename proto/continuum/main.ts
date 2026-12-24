@@ -70,6 +70,8 @@ const enter = (name: string) => {
   stage.prepare(hourOf(shown, MOMENTS[shown] ?? 0));
 };
 enter('before');
+// The flight begins in the morning, whatever was looked at before it.
+stage.prepare({ from: 'morning', to: 'morning', mix: 0 });
 
 const REST = { rest: 1 };
 const FLIES = pose({ water: 0.3, flight: 0.7 });
@@ -114,6 +116,9 @@ viewer.show({
       return { x: v.x, z: v.z, heading: 0, onWater: false, halfLength: 2.5 };
     }
     const e = EYES[shown];
+    // A free place is seen at the hour of the last view, not of the flight before it.
+    if (flying) pipeline.setWorld(atHour(CONTINUUM_AIR, e.hour), stage.scenery);
+    flying = false;
     since += dt;
     const start = MOMENTS[shown];
     const now = start === undefined ? null : ending(played === null ? start + Math.min(since, 0.5) : Number(played) + since);

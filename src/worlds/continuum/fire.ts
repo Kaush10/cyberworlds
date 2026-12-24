@@ -139,6 +139,52 @@ void main() {
 }
 `;
 
+const PATH_VERT = /* glsl */ `
+${PLACE}
+attribute vec4 iFire;
+attribute vec2 iBurn;
+uniform float uPxPerRad;
+varying vec2 vAt;       // metres across, metres toward the eye
+varying vec3 vPath;     // half its width, metres from fire to eye, how high the eye stands
+varying float vPower;
+void main() {
+  vec3 c = iFire.xyz;
+  vec2 to = cameraPosition.xz - c.xz;
+  float far = length(to), high = cameraPosition.y - uPlane;
+  to /= max(far, 1e-3);
+  float s = (position.y * 0.5 + 0.5) * min(far * 0.6, 120.0);
+  float wide = max(iFire.w * 0.6 + s * 0.014, 2.0 * far / uPxPerRad);
+  vAt = vec2(position.x * wide, s);
+  vPath = vec3(wide, far, high);
+  // Only a fire that burns at the water's own level has one.
+  vPower = iBurn.x * step(abs(c.y - uPlane), 1.0) * step(2.0, high) * iFire.w * 0.55 / wide;
+  vec2 p = c.xz + to * s + vec2(-to.y, to.x) * vAt.x;
+  place(vPower > 0.0 ? vec3(p.x, uPlane + 0.05, p.y) : vec3(0.0, -1e5, 0.0));
+}
+`;
+/** The long path a fire lays on water toward the eye: each wave that leans the right way gives back a piece of it. */
+const PATH_FRAG = /* glsl */ `
+${REALM}
+${SURFACE}
+varying vec2 vAt;
+varying vec3 vPath;
+varying float vPower;
+void main() {
+  if (uReflect > 0.5) discard;
+  float s = max(vAt.y, 0.3);
+  float seen = vPath.z / max(vPath.y - s, 1.0), sent = 1.3 / s;
+  float lean = (seen - sent) * 0.5, graze = (seen + sent) * 0.5;
+  float F = 0.02 + 0.98 * pow(1.0 - min(graze, 1.0), 5.0);
+  float share = exp(-lean * lean / 0.02) * F;
+  vec2 q = vec2(vAt.x + vPath.y, vAt.y);
+  float a = texture(uHeights, q / vec2(9.0, 5.2) + vec2(uTime * 0.013, uTime * 0.05)).r, b = texture(uHeights, q / vec2(3.7, 1.7) - vec2(uTime * 0.03, -uTime * 0.09)).r;
+  float wave = smoothstep(0.42, 0.66, a * 0.55 + b * 0.5) * 1.7;
+  float edge = pow(max(1.0 - abs(vAt.x) / vPath.x, 0.0), 0.8);
+  vec3 through = max(airPath(vec3(8.0)) - airPath(vec3(0.0)), 0.0) / 8.0;
+  gl_FragColor = vec4(vec3(1.0, 0.40, 0.12) * vPower * 1.5 * share * wave * edge * through, 0.0);
+}
+`;
+
 const SMOKE_VERT = /* glsl */ `
 ${PLACE}
 attribute vec4 iFire;
@@ -261,6 +307,7 @@ export class Fires {
     const quad = () => this.instanced('position', new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3, [0, 1, 2, 0, 2, 3]);
     const over = { transparent: true, premultipliedAlpha: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, depthWrite: false, side: DoubleSide } as const;
     this.group.add(this.mesh(quad(), new ShaderMaterial({ uniforms: realm, vertexShader: FLAME_VERT, fragmentShader: FLAME_FRAG, ...over }), 20));
+    this.group.add(this.mesh(quad(), new ShaderMaterial({ uniforms: realm, vertexShader: PATH_VERT, fragmentShader: PATH_FRAG, ...over }), 19));
     const ribbon: number[] = [];
     const strips: number[] = [];
     for (let i = 0; i <= 14; i++) for (const x of [-1, 0, 1]) ribbon.push(x, i / 14, 0);

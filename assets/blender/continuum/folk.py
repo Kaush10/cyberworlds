@@ -7,7 +7,7 @@ they are. Way 0 faces north, and grows anticlockwise. One who walks the lip has 
 its line, or along a path, whose number then stands for how they stand. Each scene's people lie together, `*.spans` says where."""
 import numpy as np
 
-from land import BEACH, BLUFF, FLOOR, coast, land
+from land import BASIN, BEACH, BLUFF, FLOOR, coast, land
 from noise import sstep
 from store import part
 
@@ -41,7 +41,7 @@ class Scene:
                 s.person(u, r.uniform(-6.5, 3.5), -.22, 0, "stride", r.uniform(.45, .68) if who == CHILD else r.uniform(.86, 1.1), who, WALKS | (CARRIES if r.random() < .5 else 0))
                 s.folk[-1][7] = 0          # the first of the ways is the lip
                 u += r.uniform(1.6, 5) * (1 if u < 900 else 2.2)
-            u += r.exponential(16 if u < 900 else 34)
+            u += r.exponential(8 if u < 900 else 26)
 
     def around(s, fire, n, room=2.5):
         """A family about its fire: old ones lying near it, grown ones bent over it, small ones between their feet."""
@@ -106,9 +106,20 @@ def ending():
     s.person(*g(14.0, -6.3), look - 2.6, "bow", 1.02, room=2.2)
     clear = [(*s.rel(d, .7 * k), 0, 0, 0, 0, 0, 0, 0, 5.0) for d in range(3, 26, 2) for k in (-1, 0, 1, 2)]           # the way from the eye to the Voyager
     s.folk += clear
+    # Bowls of coals set afloat on the shallows behind the crowd, each with those who pushed it out.
+    x, y, z, d = shore(s, 900, 90, 420, 46, -60, -16.05)
+    out = 0
+    for i in range(len(x)):
+        if out < 52 and all(np.hypot(x[i] - f[0], y[i] - f[1]) > 12 + d[i] * .05 for f in s.fires):
+            out += 1
+            s.fires.append([x[i], y[i], BASIN - .12, r.uniform(1.2, 1.9)])
+            for a in r.random() * TAU + np.arange(int(r.integers(0, 4)) if z[i] > -17.6 else 0) * r.uniform(1.0, 1.7):
+                px, py = x[i] + 3.1 * np.cos(a), y[i] + 3.1 * np.sin(a)
+                if s.free(px, py, 2.0):
+                    s.person(px, py, float(land(np.array([px]), np.array([py]))[0]), a + np.pi / 2 + r.normal(0, .3), r.choice(("bow", "stand", "haul")), r.uniform(.85, 1.1), ADULT, WADES, 2.4)
     x, y, z, d = shore(s, 700, 17, 640, 52, -16.75, 9)
     for i in np.argsort(d):
-        if len(s.fires) < 128 and all(np.hypot(x[i] - f[0], y[i] - f[1]) > 7.5 + d[i] * .035 for f in s.fires) and s.free(x[i], y[i], 6):
+        if len(s.fires) < 165 and all(np.hypot(x[i] - f[0], y[i] - f[1]) > 7.5 + d[i] * .035 for f in s.fires) and s.free(x[i], y[i], 6):
             s.fires.append([x[i], y[i], z[i], r.uniform(.7, 1.15)])
             s.around(s.fires[-1], int(r.integers(3, 9)))
     # Those with no fire: some wade out to look, some only stand.
@@ -129,7 +140,7 @@ def ending():
 DECK = .46
 
 
-def town(s, spots, n, level, folk=1.7, burning=.35, keep=lambda x, y: True, close=1.10):
+def town(s, spots, n, level, folk=1.7, burning=.35, keep=lambda x, y: True, close=1.10, blaze=1.0):
     """Rafts moored close, each a coiled mat with its own trade: homes, drying racks, bare decks with a fire, and cord makers."""
     size = np.array([[q[0], q[1], q[3]] for q in s.rafts]).reshape(-1, 3)
     left = n
@@ -149,7 +160,7 @@ def town(s, spots, n, level, folk=1.7, burning=.35, keep=lambda x, y: True, clos
         fx, fy = put(1.9, .2)
         lit = kind == 2 or r.random() < burning
         if lit:
-            s.fires.append([fx, fy, level + DECK * k, r.uniform(.5, .8)])
+            s.fires.append([fx, fy, level + DECK * k, blaze * r.uniform(.5, .8)])
         for j in range(int(r.random() * folk * 2 + (kind in (1, 4)))):
             a = r.uniform(-1.2, 1.2)
             px, py = put(3.9 * np.cos(a), 3.9 * np.sin(a))
@@ -166,13 +177,13 @@ def crossing():
     s.person(*g(10.5, 5.2), s.yaw + np.radians(5), "stand", 1.06, flags=FEEDS)
     s.fires.append([*g(12.2, 8.6), .62])
     near = -8
-    for ahead, left, n, wide in ((430, 75, 34, 45), (760, 190, 60, 90), (1250, 330, 70, 150), (2100, 520, 70, 230)):
+    for ahead, left, n, wide in ((400, 80, 46, 52), (640, 150, 70, 90), (1150, 300, 80, 150), (2100, 520, 60, 230)):
         a = np.radians(near)
         x, y = s.eye[0] + ahead * np.cos(a) - left * np.sin(a), s.eye[1] + ahead * np.sin(a) + left * np.cos(a)
-        town(s, zip(x + r.normal(0, wide, n * 4), y + r.normal(0, wide, n * 4)), n, 0.0, close=1.12)
+        town(s, zip(x + r.normal(0, wide, n * 4), y + r.normal(0, wide, n * 4)), n, 0.0, close=1.05, burning=.55, blaze=1.35)
     x, y, z, d = shore(s, 260, 60, 1500, 50, -17, 14)
     for i in np.argsort(d):
-        if len(s.fires) < 40 and all(np.hypot(x[i] - f[0], y[i] - f[1]) > 16 + d[i] * .03 for f in s.fires):
+        if len(s.fires) < 190 and d[i] > 60 and all(np.hypot(x[i] - f[0], y[i] - f[1]) > 16 + d[i] * .03 for f in s.fires):
             s.fires.append([x[i], y[i], z[i], 1.1])
             s.around(s.fires[-1], int(r.integers(3, 8)))
         elif s.free(x[i], y[i], 3.4):

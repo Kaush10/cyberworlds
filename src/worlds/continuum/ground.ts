@@ -88,14 +88,14 @@ void main() {
   vec3 n = tilted(n0, g);
 
   float tone = bed * 0.42 + b.r * 0.34 + c.r * 0.25 + a.r * 0.4;
-  vec3 col = mix(vec3(0.030, 0.029, 0.030), vec3(0.170, 0.155, 0.138), part(tone, 0.48, 0.92));
+  vec3 col = mix(vec3(0.046, 0.044, 0.044), vec3(0.170, 0.155, 0.138), part(tone, 0.48, 0.92));
   col = mix(col, mix(vec3(0.200, 0.168, 0.134), vec3(0.300, 0.262, 0.212), ease(p.y, 25.0, 45.0)) * (0.72 + 0.56 * s2.r), grit * 0.8);
   col *= 1.0 - 0.6 * joint * (1.0 - grit);
   col = mix(col, vec3(0.085, 0.080, 0.078) * (0.6 + s2.r), stone);
   float face = 1.0 - part(up, 0.55, 0.88);
   // Rain has run down the faces and left them dark.
   float run = texture(uHeights, vec2((p.x - p.z) / 60.0, p.y / 700.0)).r;
-  col = mix(col, vec3(0.020, 0.019, 0.019), part(run, 0.52, 0.70) * face * 0.8);
+  col = mix(col, vec3(0.038, 0.036, 0.035), part(run, 0.52, 0.70) * face * 0.8);
   // Moss and thin soil on the treads, where the wind lets it lie.
   float soil = part(up, 0.6, 0.86) * part(p.y, 6.0, 40.0) * part(c.r * 0.7 + b.r * 0.5, 0.52, 0.72);
   col = mix(col, mix(vec3(0.060, 0.043, 0.026), vec3(0.050, 0.058, 0.026), part(b.r, 0.4, 0.62)), soil * 0.85);
@@ -114,13 +114,13 @@ void main() {
   float wet = (1.0 - part(over, reach, reach + 0.5)) * step(-1.0, over);
   float pool = part(a.a * 0.5 + b.a * 0.6, 0.50, 0.60) * low * part(up, 0.97, 0.995) * (1.0 - part(over, 0.8, 1.9));
   float film = max(wet * part(up, 0.90, 0.985), pool);
-  col *= mix(1.0, 0.5, max(low * 0.6, wet));
+  col *= mix(1.0, 0.6, max(low * 0.6 * (1.0 - face), wet));
 
   float sky = m.z;
   float star = max(dot(n, uStarWay), 0.0) * sky;
   float sun = 0.0;
   if (uSunCol.r > 0.0) sun = max(dot(n, uSunDir), 0.0) * shadowVis(p + n0 * 0.6);
-  vec3 lit = skyLit(n) * sky + uStarLit * star + uSunCol * sun / PI + hearthLit(p, n);
+  vec3 lit = skyLit(n) * max(sky, 0.42) + uStarLit * star + uSunCol * sun / PI + hearthLit(p, n);
   vec3 light = col * lit;
 
   vec3 v = toEye();
@@ -201,7 +201,7 @@ void main() {
   vec3 land = mix(vec3(0.028, 0.028, 0.027), vec3(0.135, 0.120, 0.102), part(a.r * 0.6 + b.r * 0.3 + fine.r * 0.25, 0.44, 0.74));
   land = mix(land, vec3(0.040, 0.048, 0.024), part(level, 0.80, 0.94) * part(b.a + a.r * 0.4, 0.58, 0.78) * (1.0 - part(p.y, 2200.0, 5200.0)) * 0.8);
   float cold = p.y + (b.r - 0.5) * 2600.0 + (a.r - 0.5) * 500.0 + 900.0 * (level - 0.8);
-  float snow = part(cold, 900.0, 2300.0) * part(level * 0.6 + dot(n, N) * 0.4 + (a.r - 0.5) * 0.35, 0.60, 0.80);
+  float snow = part(cold, 1700.0, 5200.0) * part(level * 0.6 + dot(n, N) * 0.4 + (a.r - 0.5) * 0.9 + (b.r - 0.5) * 0.7, 0.62, 0.95) * 0.85;
   land = mix(land, vec3(0.66, 0.70, 0.76), snow);
   vec3 col = torn ? mix(vec3(0.05, 0.048, 0.046), vec3(0.20, 0.18, 0.155), part(a.r, 0.35, 0.65)) : mix(hull, land, back);
 
@@ -210,8 +210,10 @@ void main() {
   if (uSunCol.r > 0.0) light += uSunCol * max(dot(n, uSunDir), 0.0) / PI;
   // Before sunrise its height already stands in sunlight: red where the light has just come, white gold at the top.
   float h = part(p.y, 1800.0, 11500.0);
+  // What stands high on its back has red sky on more sides of it than one.
+  float stand = part(vOwn.y, 0.45, 1.05) * back;
   vec3 dawn = h < 0.35 ? mix(vec3(0.55, 0.10, 0.045), vec3(1.0, 0.32, 0.12), h / 0.35) : mix(vec3(1.0, 0.32, 0.12), vec3(1.0, 0.70, 0.42), (h - 0.35) / 0.65);
-  light += dawn * part(dot(n, uHighWay), -0.10, 0.80) * part(p.y, 1800.0, 9500.0) * uHigh * mix(1.0, sky, 0.6);
+  light += dawn * part(dot(n, uHighWay), mix(-0.12, -0.95, stand), 0.70) * part(p.y + stand * 3200.0, 1500.0, 8800.0) * uHigh * mix(1.0, sky, 0.6);
   gl_FragColor = vec4(airPath(col * light), 1.0);
 }
 `;

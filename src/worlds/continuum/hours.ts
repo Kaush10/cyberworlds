@@ -25,7 +25,7 @@ export interface HourLight {
 }
 
 export const HOUR_LIGHT: Readonly<Record<SkyName, HourLight>> = {
-  before: { fog: 0.9, star: 0.34, stars: 0.8, high: 0.55, highFrom: 6, sun: 0, sunColor: [1, 0.42, 0.22], exposure: 0.4, chop: 0.45 },
+  before: { fog: 0.9, star: 0.34, stars: 0.8, high: 0.55, highFrom: 6, sun: 0, sunColor: [1, 0.42, 0.22], exposure: 0.5, chop: 0.45 },
   after: { fog: 0.9, star: 0.42, stars: 0.5, high: 1, highFrom: 6, sun: 0, sunColor: [1, 0.46, 0.25], exposure: 0.5, chop: 0.4 },
   morning: { fog: 1, star: 0, stars: 0.22, high: 0, highFrom: 4, sun: 5, sunColor: [1, 0.6, 0.32], exposure: 0, chop: 1 },
   eve: { fog: 1, star: 0.12, stars: 1, high: 1, highFrom: 205, sun: 0, sunColor: [1, 0.5, 0.3], exposure: 0.3, chop: 0.4 },

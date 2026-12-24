@@ -26,7 +26,7 @@ void main() {
   // The sun itself, on the mornings it is up.
   float off = acos(clamp(dot(d, uSunDir), -1.0, 1.0));
   col += uSunCol * (exp(-off / 0.012) * 1.2 + exp(-off / 0.07) * 0.16) * step(0.0, d.y);
-  col += uSunCol * 40.0 * (1.0 - smoothstep(0.0062, 0.0074, off));
+  col += uSunCol * 14.0 * (1.0 - smoothstep(0.0062, 0.0074, off));
   gl_FragColor = vec4(col, 1.0);
 }
 `;

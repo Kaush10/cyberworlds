@@ -38,7 +38,7 @@ def cove(x, y):
     r = np.hypot(dx, dy)
     far = np.hypot(np.maximum(ahead, 0), aside * .55)
     slope = 9.5 - .10 * np.maximum(far - 4, 0) - .21 * np.maximum(far - 34, 0) - .05 * np.minimum(ahead, 0)
-    bars = -16.02 + .85 * fb2(x, y, 120, 4, 63) + .25 * fb2(x, y, 26, 3, 64)
+    bars = -15.96 + .62 * fb2(x, y, 120, 4, 63) + .42 * fb2(x, y, 34, 3, 64) - .42 * np.clip(1 - np.abs(fb2(x, y, 150, 3, 70)) / .07, 0, 1)      # and the channels the tide leaves by
     wide = 455 + 90 * fb2(x, y, 380, 3, 65)
     return np.maximum(slope, bars) + .30 * np.maximum(r - wide, 0) * sstep(0, 160, r - wide)
 

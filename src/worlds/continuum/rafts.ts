@@ -238,7 +238,7 @@ void main() {
     col = mix(vec3(0.085, 0.078, 0.022), vec3(0.235, 0.165, 0.050), part(a.r * 0.6 + b.r * 0.5 + (vSeed - 0.5) * 0.2, 0.40, 0.74));
     through = 0.55;
   }
-  vec3 lit = skyLit(n) * (0.6 + 0.4 * n.y) + through * 0.5 * skyLit(-n) + uStarLit * max(dot(n, uStarWay), 0.0);
+  vec3 lit = skyLit(n) * (0.45 + 0.4 * n.y) + through * 0.5 * skyLit(-n) + uStarLit * max(dot(n, uStarWay), 0.0);
   if (uSunCol.r > 0.0) {
     float c = dot(n, uSunDir);
     lit += uSunCol * (max(c, 0.0) + through * max(-c, 0.0)) * shadowVis(p + n * 0.1) / PI;

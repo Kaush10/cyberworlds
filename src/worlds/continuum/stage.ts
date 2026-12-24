@@ -120,7 +120,7 @@ export class ContinuumStage {
 
   /** Sends for the skies of an hour before it is drawn; `ready` tells when they are here. */
   prepare(hour: Moment) {
-    this.air.set(hour);
+    this.air.prepare(hour);
   }
 
   /** Puts a scene's people and fires in. */

@@ -170,7 +170,7 @@ void main() {
     float s2 = lost * 2.0 + 0.0006;
     float t2 = (1.0 - h.y * h.y) / max(h.y * h.y, 1e-3);
     vec2 tilt = h.xz / max(h.y, 0.05) + g;
-    col += uSunCol * sun * exp(-dot(tilt, tilt) / s2) / (s2 * PI) * 0.25 * F / max(v.y, 0.12) * step(0.0, t2);
+    col += uSunCol * sun * exp(-dot(tilt, tilt) / s2) / (s2 * PI) * 0.09 * F / max(v.y, 0.12) * step(0.0, t2);
   }
   gl_FragColor = vec4(airPath(col / max(alpha, 1e-3)) * alpha, alpha) * skin;
 }

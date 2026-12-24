@@ -80,6 +80,10 @@ void main() {
   vec3 col = mix(vec3(0.060, 0.056, 0.054), vec3(0.205, 0.185, 0.160), part(a.r * 0.35 + b.r * 0.7, 0.34, 0.74));
   col = mix(col, vec3(0.022, 0.021, 0.021), part(c.r, 0.54, 0.72) * 0.5);
   col = mix(col, vec3(0.30, 0.27, 0.22), part(b.b * 0.6 + a.b * 0.4, 0.60, 0.72) * 0.35);
+  // Over the vault it is a hill like any other: thin soil, bare rock where it breaks.
+  float hill = part(vHeel.z, 175.0, 90.0) * step(205.0, high + 180.0 * part(vHeel.z, 0.0, -300.0));
+  vec4 h1 = texture(uHeights, p.xz / 47.0), h2 = texture(uHeights, p.xz / 310.0);
+  col = mix(col, mix(vec3(0.11, 0.098, 0.082), vec3(0.24, 0.21, 0.172), part(h1.r * 0.5 + h2.r * 0.6, 0.38, 0.72)), hill);
   // Weed and wet as high as the basin has ever stood.
   col = mix(col, vec3(0.022, 0.026, 0.016), part(high + a.r * 5.0, 7.5, 3.0));
   vec3 g = leanAt(p, sides(n0), 1.0 / 211.0) * 0.45 + leanAt(p, sides(n0), 1.0 / 4.1) * 0.3 * (1.0 - ease(far, 100.0, 500.0));
@@ -93,7 +97,7 @@ void main() {
   }
   vec3 n = tilted(n0, g);
   float under = part(-n0.y, 0.1, 0.9);
-  float sky = mix(0.62, 0.30, under);
+  float sky = mix(mix(0.62, 0.95, hill), 0.30, under);
   vec3 light = skyLit(n) * sky + uStarLit * max(dot(n, uStarWay), 0.0) * sky;
   // What the basin gives back from the low sky, and the town's fires all together, strongest over the thickest of it.
   light += softSky(vec2(bearing(vec3(n0.x, 0.0, n0.z)).x, 0.05)) * under * 0.20;
@@ -163,9 +167,10 @@ export class Heel {
     line.forEach((q, i) => PROFILE.forEach(([out, up], k) => {
       const w = k > 17 ? wave(q.u, k) : 0;
       // It rises out of the ground there, and leans out over the water only where the town is.
-      const grown = smooth(-300, 420, q.u);
+      const grown = smooth(-1380, 420, q.u);
+      const leans = smooth(-420, 420, q.u);
       const crag = k > TOP + 4 ? 26 * Math.sin(q.u / 97 + k * 1.3) * Math.sin(q.u / 41 + k * 2.1) : 0;
-      const o = (out > 0 ? out * (0.25 + 0.75 * grown) : out) + w + crag;
+      const o = (out > 0 ? out * (0.12 + 0.88 * leans) : out) + w + crag;
       at.set([q.at.x + q.inward.x * o, BASIN + (up + (k > 20 ? w * 0.7 : 0) + crag) * grown - 30 * (1 - grown), -(q.at.y + q.inward.y * o)], (i * m + k) * 3);
       own.set([q.u, k / (m - 1), out], (i * m + k) * 3);
     }));

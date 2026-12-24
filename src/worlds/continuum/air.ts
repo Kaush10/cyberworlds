@@ -22,9 +22,8 @@ export class Air {
   /** The hour's numbers, blended. */
   now: HourLight = HOUR_LIGHT.before;
   private readonly light: Float32Array;
-  private readonly skies = new Map<SkyName, Promise<Texture>>();
-  private waiting = 0;
-  private pair = '';
+  /** The skies sent for: null until they are here. */
+  private readonly skies = new Map<SkyName, Texture | null>();
 
   constructor(shape: Shape, shared: Shared) {
     const soft = new DataArrayTexture(shape.read('sky.air') as Uint16Array, ACROSS, ROWS, SKIES.length);
@@ -47,30 +46,31 @@ export class Air {
   }
 
   get ready() {
-    return this.waiting === 0;
+    return [...this.skies.values()].every((t) => t !== null);
   }
 
-  private sky(name: SkyName): Promise<Texture> {
-    let p = this.skies.get(name);
-    if (!p) {
-      p = new TextureLoader().loadAsync(`${import.meta.env.BASE_URL}continuum/sky-${name}.webp`).then((t) => Object.assign(t, { wrapS: RepeatWrapping, colorSpace: NoColorSpace, minFilter: LinearFilter, generateMipmaps: false, needsUpdate: true }));
-      this.skies.set(name, p);
+  private load(name: SkyName): Promise<Texture> {
+    return new TextureLoader().loadAsync(`${import.meta.env.BASE_URL}continuum/sky-${name}.webp`).then((t) => Object.assign(t, { wrapS: RepeatWrapping, colorSpace: NoColorSpace, minFilter: LinearFilter, generateMipmaps: false, needsUpdate: true }));
+  }
+
+  /** Sends for the skies of an hour. */
+  prepare({ from, to }: Pick<Moment, 'from' | 'to'>) {
+    for (const name of new Set([from, to])) {
+      if (this.skies.has(name)) continue;
+      this.skies.set(name, null);
+      void this.load(name).then((t) => this.skies.set(name, t));
     }
-    return p;
   }
 
-  set({ from, to, mix }: Moment) {
+  /** Makes it this moment, once its skies are here: until then the last hour stands, light and sky together. */
+  set(moment: Moment) {
+    const { from, to, mix } = moment;
+    this.prepare(moment);
+    const [first, second] = [this.skies.get(from), this.skies.get(to)];
+    if (!first || !second) return;
     const u = this.uniforms as Record<string, IUniform>;
-    if (this.pair !== from + to) {
-      const pair = (this.pair = from + to);
-      this.waiting++;
-      void Promise.all([this.sky(from), this.sky(to)]).then(([a, b]) => {
-        this.waiting--;
-        if (this.pair !== pair) return;
-        u.uSkyFrom!.value = a;
-        u.uSkyTo!.value = b;
-      });
-    }
+    u.uSkyFrom!.value = first;
+    u.uSkyTo!.value = second;
     const [i, j] = [SKIES.indexOf(from), SKIES.indexOf(to)];
     (u.uHours!.value as Vector3).set(i, j, mix);
     (u.uLight!.value as Vector3[]).forEach((v, k) => v.fromArray(this.light, (i * 9 + k) * 3).lerp(new Vector3().fromArray(this.light, (j * 9 + k) * 3), mix).multiplyScalar(FILL));
@@ -112,11 +112,11 @@ vec3 softSky(vec2 b) {
   return mix(textureLod(uAirs, vec3(b.x, v, uHours.x), 0.0).rgb, textureLod(uAirs, vec3(b.x, v, uHours.y), 0.0).rgb, uHours.z);
 }
 
-/** The sky's light on a surface, by the way it faces: radiance of a white one. */
+/** The sky's light on a surface, by the way it faces: radiance of a white one. Sea, sand and snow give some of it back from below and beside, so nothing stands quite black. */
 vec3 skyLit(vec3 n) {
   float x = n.x, y = -n.z, z = n.y;
   return max(uLight[0] * 0.282095 + 0.488603 * (uLight[1] * y + uLight[2] * z + uLight[3] * x) + 1.092548 * (uLight[4] * x * y + uLight[5] * y * z + uLight[7] * x * z)
-    + uLight[6] * 0.315392 * (3.0 * z * z - 1.0) + uLight[8] * 0.546274 * (x * x - y * y), 0.0);
+    + uLight[6] * 0.315392 * (3.0 * z * z - 1.0) + uLight[8] * 0.546274 * (x * x - y * y), 0.0) + uLight[0] * 0.282095 * 0.45;
 }
 
 /** Far things take the colour of the sky behind them, more so low down. */

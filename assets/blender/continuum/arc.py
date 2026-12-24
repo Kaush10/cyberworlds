@@ -38,23 +38,27 @@ def frame(t):
     return T, B, np.where(((N * c).sum(-1) > 0)[..., None], -N, N)
 
 
-def mountains(q):
-    """Ridges with valleys between them: each finer ridge stands only where the coarser ones already rise."""
-    warp = np.stack([noise3(q * .9 + 31), noise3(q * .9 + 57), 0 * q[..., 0]], -1)
-    p = q + .42 * warp
-    s, a, w = 0, .5, 1
-    for k in range(8):
-        v = 1 - np.abs(noise3(p + 17.3 * k)) * 1.9
-        v = np.clip(v, 0, 1) ** 2 * w
-        w = np.clip(v * 1.7, 0, 1)
-        s = s + a * v
-        a *= .52
-        p = p * 2.07
-    return s
+def chance(i, j, k):
+    v = np.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453
+    return v - np.floor(v)
 
 
-def back_piece(q0, q1, vo, wo, s, big):
-    return mountains(np.stack([q0, q1, 0 * q0 + big], -1))
+def spires(a, b, c):
+    """What is left standing of the land where it has broken: towers with torn tops, no two the same height, some gone."""
+    a, b = a + .16 * noise3(np.stack([a * 2.3, b * 2.3, c + 5], -1)), b + .16 * noise3(np.stack([a * 2.3, b * 2.3, c + 9], -1))
+    i, j = np.floor(a), np.floor(b)
+    out = np.zeros_like(a)
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            p, q = i + di, j + dj
+            x, y = a - p - .2 - .6 * chance(p, q, 1), b - q - .2 - .6 * chance(p, q, 2)
+            turn, thin_ = np.pi * chance(p, q, 3), .55 + .45 * chance(p, q, 4)
+            u, v = x * np.cos(turn) + y * np.sin(turn), (y * np.cos(turn) - x * np.sin(turn)) / thin_
+            tall = np.where(chance(p, q, 5) > .34, .30 + .70 * chance(p, q, 6) ** 1.6, 0)
+            body = np.clip(1.25 - np.hypot(u, v) / .46, 0, 1) ** 1.25
+            top = .74 + .5 * chance(p, q, 7) + (u * 1.3 + v * .5) * (chance(p, q, 8) - .3) * 2      # it broke off aslant
+            out = np.maximum(out, tall * np.minimum(body, np.clip(top, .3, 1)))
+    return out
 
 
 def build(k, n, mo, mu):
@@ -77,23 +81,26 @@ def build(k, n, mo, mu):
     sc = w1 * .40 + 70
     ph = np.concatenate([[0], np.cumsum(np.diff(s) / ((sc[1:] + sc[:-1]) / 2))])
     P = np.zeros((n, mo + mu, 3))
-    # The land on its back: a range of mountains down the middle, long terraces from their feet to both rims.
+    # The land on its back: broken mountains between two rims, cut by height into steps, so that no step runs far.
     Vo, Wo, Ao = np.broadcast_to(vo, (n, mo)), W[:, :mo], A[:, :mo]
     Sc = np.interp(Ao, s, sc)
-    Ph = np.interp(Ao, s, ph)
-    m = across(mountains_at, Vo * Wo / Sc, Ph, 0 * Ph + 3.3 + 50 * k)
-    mass = .85 + .40 * fbm(np.stack([Ph * .21, Vo * .7, 0 * Ph + 70 + k], -1), 3)
-    core = np.exp(-(np.abs(Vo + .20 * noise3(np.stack([Ph * .26, 0 * Ph, 0 * Ph + 90 + k], -1))) / .50) ** 2)
+    X, Y, K = Vo * Wo / Sc, np.interp(Ao, s, ph), 3.3 + 50 * k + 0 * Ao
+    m = np.clip(.9 * across(ridges_at, X / 1.3, Y / 1.3, K) + .12, 0, 1)
+    slow = lambda at, across_, along: fbm(np.stack([X * across_, Y * along, 0 * Ao + at + k], -1), 3)
+    middle = Vo + .22 * noise3(np.stack([Y * .26, 0 * Y, 0 * Y + 90 + k], -1))
+    core = np.exp(-(np.abs(middle) / .52) ** 2)
     rim = 1 - np.abs(Vo) ** 2.6
-    # One long range with spurs down both sides: its crest rises and falls gently, and only its flanks are cut deep.
-    crest = np.exp(-(np.abs(Vo + .20 * noise3(np.stack([Ph * .26, 0 * Ph, 0 * Ph + 90 + k], -1))) / .30) ** 1.4)
-    peaks = Wo * mass * (.13 * crest + .17 * m * core)
-    x = np.clip((1 - np.abs(Vo)) / .62, 0, 1) + .10 * fbm(np.stack([Vo * Wo / 700, Ao / 700, 0 * Ao + 33 + k], -1), 4) * np.clip((1 - np.abs(Vo)) * 9, 0, 1)
-    steps = 7
-    f = np.clip(x, 0, 1) * steps
-    lost = np.clip(core * 1.3 + 1.2 * fbm(np.stack([Vo * Wo / 1400, Ao / 1400, 0 * Ao + 41], -1), 3), 0, 1)
-    cut = np.floor(f) + sstep(.66, .97, f - np.floor(f))
-    r = .17 * Wo * (cut * (1 - lost) + f * lost) / steps * (.55 + .45 * rim) + peaks
+    whole = rim * Wo * (.10 + .34 * m + .11 * core * (1 + slow(70, .5, .3)))
+    step = Wo * .085 * (1 + .5 * slow(15, .6, .5))
+    # Blocks have sunk and tilted since the steps were cut, and long stretches have slid away.
+    f = whole / step + 2.6 * slow(41, 1.3, 1.1) + .5 * fbm(np.stack([X * 4, Y * 3, 0 * Y + 52 + k], -1), 3)
+    held = sstep(-.12, .16, slow(63, 1.1, .8))
+    r = whole + (.15 + .60 * held) * step * (np.floor(f) + sstep(.62, .98, f - np.floor(f)) - f)
+    # Slides have cut down from the crest to the rim.
+    r = r - .10 * Wo * rim * np.clip(1 - np.abs(slow(77, .35, 1.5)) / .10, 0, 1) ** 1.5
+    # Towers of what stood here before, in clumps with bare land between them.
+    clump = sstep(-.10, .22, slow(27, .9, .75)) * rim * (.25 + .85 * core)
+    r = r + Wo * clump * (.170 * across(spires, X / .40, Y / .40, 0 * Y + k) + .085 * across(spires, X / .17, Y / .17, 0 * Y + 20 + k))
     r = r + np.minimum(Wo / 500, 1) * (16 * across(fine_at, Vo * Wo / 170, Ao / 170, 0 * Ao + 3) + 5)
     rag = 1 + .05 * fbm(np.stack([0 * Ao + np.sign(Vo) * 5, Ao / 260, 0 * Ao + k], -1), 4)       # rims that wander
     P[:, :mo] = C[:, :mo] + B[:, :mo] * (Vo * Wo * rag)[..., None] + N[:, :mo] * r[..., None]
@@ -110,8 +117,8 @@ def build(k, n, mo, mu):
     return P, T_, W, lift, A, (T, B, N)
 
 
-def mountains_at(a, b, c):
-    return mountains(np.stack([a, b, c], -1))
+def ridges_at(a, b, c):
+    return fbm(np.stack([a, b, c], -1), 6, .5, True)
 
 
 def fine_at(a, b, c):
@@ -184,7 +191,7 @@ def thin(k, P, T_, W, lift, n, mo, rows, cols, name):
 
 def main():
     t0 = time.time()
-    halves = [a for a in ((0, 3072, 560, 208, 620, (96, 38)), (1, 1024, 160, 96, 260, (24, 14))) if len(sys.argv) < 2 or str(a[0]) == sys.argv[1]]
+    halves = [a for a in ((0, 3072, 560, 208, 760, (122, 34)), (1, 1024, 160, 96, 260, (24, 14))) if len(sys.argv) < 2 or str(a[0]) == sys.argv[1]]
     for k, n, mo, mu, rows, cols in halves:
         P, T_, W, lift, A, fr = build(k, n, mo, mu)
         nor = dress(k, P, fr, mo, "arc%d" % k)

@@ -77,9 +77,9 @@ void main() {
   float c = cos(vLook.w), s = sin(vLook.w);
   vec2 x = mat2(c, s, -s, c) * q * vSize / 2600.0 + own * 7.0;
   // Read soft: a cloud this far off has no grain.
-  vec4 a = texture(uHeights, x + uTime * 0.0004, 1.5), b = texture(uHeights, x * 2.9 - uTime * 0.0009 + 0.3, 2.0);
-  float n = a.r * 0.8 + b.r * 0.18;
-  float d = (1.0 - r * r) * 1.15 + (n - 0.49) * 3.0 - 0.40;
+  vec4 a = texture(uHeights, x * 0.7 + uTime * 0.0004, 2.0), b = texture(uHeights, x * 2.9 - uTime * 0.0009 + 0.3, 2.0);
+  float n = a.r * 0.88 + b.r * 0.10;
+  float d = (1.0 - r * r) * 1.15 + (n - 0.49) * 2.3 - 0.36;
   float alpha = smoothstep(0.0, 0.85, d) * vLook.y * (1.0 - smoothstep(0.82, 1.0, r));
   if (alpha < 0.003) discard;
   // It thins to nothing where it touches rock.
@@ -87,8 +87,8 @@ void main() {
   float over = min(f.x, f.y) > 0.0 && max(f.x, f.y) < 1.0 ? vP.y - texture(uBedFar, vec2(f.x, 1.0 - f.y)).r : 1e4;
   alpha *= smoothstep(0.0, 200.0, over) * smoothstep(0.0, 330.0, offArc(vP));
   // Lit as a heap of drops: the way it bulges, softened by what comes through it.
-  vec2 l = texture(uLeans, x + uTime * 0.0004, 3.5).xy - 0.502, l2 = texture(uLeans, x * 2.9 - uTime * 0.0009 + 0.3, 3.0).xy - 0.502;
-  vec2 g = mat2(c, -s, s, c) * (l * 2.6 + l2 * 0.7);
+  vec2 l = texture(uLeans, x * 0.7 + uTime * 0.0004, 4.0).xy - 0.502, l2 = texture(uLeans, x * 2.9 - uTime * 0.0009 + 0.3, 3.0).xy - 0.502;
+  vec2 g = mat2(c, -s, s, c) * (l * 2.0 + l2 * 0.25);
   vec3 to = normalize(cameraPosition - (uReflect > 0.5 ? vMirror : vP));
   vec3 m = normalize(vRight * (q.x * 0.55 - g.x) + vUp * (q.y * 0.75 + 0.25 - g.y) + to * 0.75);
   if (uReflect > 0.5) m.y = -m.y;
