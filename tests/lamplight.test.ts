@@ -13,7 +13,7 @@ it('puts the lamps that are carried first, for the stone that has the others bak
   expect(f.uniforms.uLampOwn.value).toBe(1)
   expect(f.uniforms.uLampP.value[0]!.z).toBe(-20)
   f.dark()
-  expect(f.uniforms.uLampOwn.value + f.uniforms.uLampN.value + f.uniforms.uBodyN.value).toBe(0)
+  expect(f.uniforms.uLampOwn.value + f.uniforms.uLampN.value + f.uniforms.uBodiesN.value).toBe(0)
 })
 
 it('leaves out only lamps whose light cannot fall in the frame', () => {
