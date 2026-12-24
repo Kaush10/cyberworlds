@@ -1,5 +1,4 @@
-import type { RealmScore } from './contract';
-import { degreeHz, initialVoicing, pitchClass, voiceLead } from './theory';
+import { degreeHz, initialVoicing, pitchClass, voiceLead, type Song } from './theory';
 import { bowed, createChannel, createVowelBank, follow, lfo, smooth, type Rig, type Sustain, type Vowel } from './voices';
 
 /**
@@ -7,8 +6,8 @@ import { bowed, createChannel, createVowelBank, follow, lfo, smooth, type Rig, t
  * hums the harmony on a closed "oo" while the realm sleeps and opens to "ah" as it wakes.
  */
 export interface Bed {
-  setScore(score: RealmScore, time: number): void;
-  onChord(score: RealmScore, chord: readonly number[], time: number, hold: number): void;
+  setScore(score: Song, time: number): void;
+  onChord(score: Song, chord: readonly number[], time: number, hold: number): void;
   setAwaken(awaken: number, time: number): void;
   /** Lets every held chord go, for a composed moment to take the stage. */
   release(time: number): void;

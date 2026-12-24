@@ -4,6 +4,7 @@ import { piloted, show } from '../shared/play';
 
 /** World IV played: in from the red sea, over the machine's back, and the city opens below. */
 await show({
+  world: 4,
   open,
   from: { visit: { act: 'visit', beats: ['opens', 'wall'] }, after: { act: 'after', beats: ['opens', 'wall', 'pump', 'lamp', 'cells', 'after', 'chose'], latches: ['breaker'] } },
   player: ({ world }, params) => (params.has('pilot') ? piloted(new Pilot(world)) : undefined),

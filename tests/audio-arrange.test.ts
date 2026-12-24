@@ -1,21 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { arrangeBar, arrangeCodaBar, passAt, type Ensemble, type Note } from '../src/audio/arrange';
-import { CODA, CODA_CHORDS, THEME, THEME_BARS } from '../src/audio/theme';
-import { chordAtBar, gridFor, isChordTone, scoreSeed } from '../src/audio/theory';
+import { BEATS_PER_BAR, chordAtBar, CODA, CODA_CHORDS, THEME, THEME_BARS } from '../src/audio/theme';
+import { isChordTone, scoreSeed } from '../src/audio/theory';
 
 const SCORE = {
   tonic: 73.42,
   mode: [0, 2, 4, 6, 7, 9, 11],
-  chords: [
-    [0, 2, 4, 8],
-    [1, 4, 6, 8],
-    [5, 7, 9, 11],
-    [3, 5, 7, 9],
-  ],
-  chordSeconds: 12,
   tempo: 63,
 };
-const grid = gridFor(SCORE);
 const seed = scoreSeed(SCORE);
 const N = SCORE.mode.length;
 
@@ -28,20 +20,16 @@ const ENSEMBLES: Ensemble[] = [
   { water: true, resonance: true, sky: true, finale: true },
 ];
 
-const bar = (b: number, ensemble: Ensemble) => arrangeBar({ bar: b, chord: chordAtBar(SCORE, grid, b), modeSize: N, ensemble, seed });
+const bar = (b: number, ensemble: Ensemble) => arrangeBar({ bar: b, chord: chordAtBar(b), modeSize: N, ensemble, seed });
 const pass = (p: number, ensemble: Ensemble) => Array.from({ length: THEME_BARS }, (_, b) => bar(p * THEME_BARS + b, ensemble)).flat();
 const signature = (notes: Note[]) => notes.map((n) => `${n.voice}:${Math.round(n.beat * 4)}:${n.degree}`).sort().join(' ');
 
 describe('the theme', () => {
-  it('fits the realm: three bars to a chord, four chords to a statement', () => {
-    expect(grid.barsPerChord * SCORE.chords.length).toBe(THEME_BARS);
-  });
-
   it('puts a tone of the chord under every held note but the two that lean by design', () => {
     // B over A/E is the ninth of A; E over Bm7 is a suspended fourth that rises to F# in the next bar.
     const leaning = new Set(['4:19', '7:22']);
     for (const note of THEME.filter((n) => n.dur >= 2)) {
-      const chord = chordAtBar(SCORE, grid, note.bar);
+      const chord = chordAtBar(note.bar);
       expect(isChordTone(note.degree, chord, N) || leaning.has(`${note.bar}:${note.degree}`), `bar ${note.bar}`).toBe(true);
     }
   });
@@ -54,13 +42,13 @@ describe('the theme', () => {
   it('gains a harmony under the melody once the choir has woken, and every harmony note is a chord tone', () => {
     const choir = Array.from({ length: THEME_BARS }, (_, b) => bar(b, ENSEMBLES[2]!).filter((n) => n.voice === 'choir').map((n) => [b, n] as const)).flat();
     expect(choir.length).toBeGreaterThan(6);
-    for (const [b, n] of choir) expect(isChordTone(n.degree, chordAtBar(SCORE, grid, b), N)).toBe(true);
+    for (const [b, n] of choir) expect(isChordTone(n.degree, chordAtBar(b), N)).toBe(true);
   });
 
   it('keeps every harp and bell stroke in the chord of its bar', () => {
     for (const ensemble of ENSEMBLES) {
       for (let b = 0; b < THEME_BARS * 6; b++) {
-        const chord = chordAtBar(SCORE, grid, b);
+        const chord = chordAtBar(b);
         for (const n of bar(b, ensemble).filter((n) => !n.lead && (n.voice === 'harp' || n.voice === 'bell'))) {
           expect(isChordTone(n.degree, chord, N), `${n.voice} ${n.degree} in bar ${b}`).toBe(true);
         }
@@ -69,7 +57,7 @@ describe('the theme', () => {
   });
 
   it('never plays the same pass twice within two minutes, at any stage of the waking', () => {
-    const passSeconds = THEME_BARS * grid.bar;
+    const passSeconds = (THEME_BARS * BEATS_PER_BAR * 60) / SCORE.tempo;
     const reach = Math.floor(120 / passSeconds);
     for (const ensemble of ENSEMBLES) {
       for (let p = 0; p < 12; p++) {

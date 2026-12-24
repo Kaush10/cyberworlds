@@ -1,12 +1,10 @@
 import { slew } from '../../src/input/shape';
 import { Follow } from '../../src/sim/follow';
-import { BEFORE_FRAMINGS, FollowBefore } from './follow-before';
-import { STEP } from '../../src/sim/game';
+import { STEP } from '../../src/sim/world/step';
 import { newShell, stepShell } from '../../src/sim/shell';
 import { handsAtRest, newVoyager, speedOf, stepVoyager, type World } from '../../src/sim/voyager';
 import { FEELS } from '../../src/sim/tunings';
-import { onScreen, viewBearing, type Sample, type Silhouette } from './measure';
-import type { Script } from './v1';
+import { onScreen, type Sample, type Script, type Silhouette, viewBearing } from './measure';
 
 /** The Voyager closed as a hull on the water, as a box. */
 export const VOYAGER_SILHOUETTE: Silhouette = { length: 5, width: 3.6, below: 1.5, above: 1.35 };
@@ -68,30 +66,26 @@ const eyeSample = (t: number, view: { position: { x: number; y: number; z: numbe
   ({ t, px: view.position.x, py: view.position.y, pz: view.position.z, lx: view.look.x, ly: view.look.y, lz: view.look.z, camYaw: viewBearing(view as never) }) as Sample;
 
 /**
- * A pass along a 200 m wall, the same for both cameras: swing in until the hull runs a metre off the face, along it,
- * out, back in, along, and away. Returns the eye of this camera and of the one before it, on the same flight.
+ * A pass along a 200 m wall: swing in until the hull runs a metre off the face, along it, out, back in, along, and
+ * away. Returns where the eye was.
  */
-export function flyWallPass(feel: number): { now: Sample[]; before: Sample[]; closest: number } {
+export function flyWallPass(feel: number): { eye: Sample[]; closest: number } {
   const { tuning, framing } = FEELS[feel]!;
   const w = wallAt(8, 200);
   const v = newVoyager(0, 0, 0);
   v.vz = -tuning.cruise;
-  const now = new Follow(v, framing, tuning.cruise, tuning.run);
-  const before = new FollowBefore({ ...v, rush: 0 }, BEFORE_FRAMINGS[feel]!, tuning.cruise);
-  const waters = { water: () => 0, solid: w.solid };
+  const cam = new Follow(v, framing, tuning.cruise, tuning.run);
   const hands = handsAtRest();
-  const out = { now: [] as Sample[], before: [] as Sample[], closest: Infinity };
+  const out = { eye: [] as Sample[], closest: Infinity };
   for (let i = 0; i * STEP < 14; i++) {
     const t = i * STEP;
     const want = t < 1 ? 0 : t < 1.6 ? 1 : t < 5 ? 0 : t < 5.5 ? -1 : t < 7 ? 0 : t < 7.6 ? 1 : t < 11 ? -0.15 : -1;
     hands.steer = slew(hands.steer, want, STEP, KEY_STEER);
     hands.throttle = 1;
     stepVoyager(v, hands, w, tuning, STEP, () => {});
-    now.step(v, w, { yaw: 0, pitch: 0 }, STEP);
-    before.step({ ...v, rush: 0 }, waters, STEP);
+    cam.step(v, w, { yaw: 0, pitch: 0 }, STEP);
     out.closest = Math.min(out.closest, 8 - v.x);
-    out.now.push(eyeSample(t, now.view));
-    out.before.push(eyeSample(t, before.view));
+    out.eye.push(eyeSample(t, cam.view));
   }
   return out;
 }

@@ -47,6 +47,7 @@ function dives({ state }: Meridian, spreads: number) {
 
 /** World I played from the first second to the departure. */
 await show({
+  world: 1,
   open,
   from: { harbour: { act: 'foot', beats: UP_TO.foot }, shards: { act: 'shards', beats: ['shards'] }, lakes: { act: 'bays', beats: UP_TO.bays }, crown: { act: 'crown', beats: UP_TO.crown } },
   player(realm, params) {

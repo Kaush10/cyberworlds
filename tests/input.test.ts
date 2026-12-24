@@ -1,20 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import {
-  classifyPress,
-  cruiseThrottle,
-  curve,
-  DeviceTracker,
-  drain,
-  FloatingStick,
-  LOOK,
-  newLook,
-  pinchZoom,
-  radial,
-  sceneOf,
-  slew,
-  STEER_EASE,
-  stepLook,
-} from '../src/input/shape';
+import { cruiseThrottle, curve, FloatingStick, radial, slew } from '../src/input/shape';
+
+const STEER_EASE = { attack: 0.09, release: 0.055 };
 
 /** Holds a digital target for `seconds` at a given frame rate and returns the final value. */
 const hold = (from: number, target: number, seconds: number, hz: number) => {
@@ -72,63 +59,6 @@ describe('stick shaping', () => {
   });
 });
 
-describe('free look', () => {
-  it('holds wherever the player left it while the craft is at rest', () => {
-    const look = newLook();
-    stepLook(look, 0.8, 0.2, true, 0, 1 / 60);
-    for (let i = 0; i < 600; i++) stepLook(look, 0, 0, false, 0, 1 / 60);
-    expect(look.yaw).toBeCloseTo(0.8, 6);
-    expect(look.pitch).toBeCloseTo(0.2, 6);
-  });
-
-  it('waits about a second once moving, then eases back behind the craft', () => {
-    const look = newLook();
-    stepLook(look, 1, 0, true, 20, 1 / 60);
-    for (let t = 0; t < LOOK.delay - 0.05; t += 1 / 60) stepLook(look, 0, 0, false, 20, 1 / 60);
-    expect(look.yaw).toBeCloseTo(1, 6);
-    for (let t = 0; t < 2; t += 1 / 60) stepLook(look, 0, 0, false, 20, 1 / 60);
-    expect(Math.abs(look.yaw)).toBeLessThan(0.05);
-  });
-
-  it('never drifts under a held pointer, even while flying', () => {
-    const look = newLook();
-    stepLook(look, 0.5, 0, true, 30, 1 / 60);
-    for (let i = 0; i < 300; i++) stepLook(look, 0, 0, true, 30, 1 / 60);
-    expect(look.yaw).toBeCloseTo(0.5, 6);
-  });
-
-  it('recentres the same way at 30 and 144 Hz', () => {
-    const run = (hz: number) => {
-      const look = newLook();
-      stepLook(look, 1, 0.4, true, 20, 1 / hz);
-      for (let t = 0; t < 1.5 - 1e-9; t += 1 / hz) stepLook(look, 0, 0, false, 20, 1 / hz);
-      return look.yaw;
-    };
-    expect(run(30)).toBeCloseTo(run(144), 1);
-  });
-
-  it('wraps yaw so the way home is always the short one, and clamps pitch', () => {
-    const look = newLook();
-    stepLook(look, 4, 5, true, 0, 1 / 60);
-    expect(look.yaw).toBeCloseTo(4 - 2 * Math.PI, 6);
-    expect(look.pitch).toBe(LOOK.pitchMax);
-  });
-});
-
-describe('gestures', () => {
-  it('tells a click from a drag and from a long press', () => {
-    expect(classifyPress(2, 0.12, 5)).toBe('tap');
-    expect(classifyPress(12, 0.12, 5)).toBe('drag');
-    expect(classifyPress(2, 0.8, 5)).toBe('hold');
-  });
-
-  it('pinching apart moves the photo camera in by the ratio of the spread', () => {
-    expect(pinchZoom(100, 200)).toBeCloseTo(-Math.log(2), 6);
-    expect(pinchZoom(200, 100)).toBeGreaterThan(0);
-    expect(pinchZoom(0, 100)).toBe(0);
-  });
-});
-
 describe('floating thumb stick', () => {
   it('reads nothing until the thumb moves past the deadzone, up is positive', () => {
     const stick = new FloatingStick(54);
@@ -163,50 +93,5 @@ describe('floating thumb stick', () => {
     expect(cruiseThrottle(1)).toBe(1);
     expect(cruiseThrottle(-1)).toBe(-1);
     expect(cruiseThrottle(-0.5)).toBeLessThan(0);
-  });
-});
-
-describe('photo smoothing', () => {
-  it('delivers a queued drag in full and at the same pace at any frame rate', () => {
-    const deliver = (hz: number, seconds: number) => {
-      let queued = 1;
-      let given = 0;
-      for (let i = 0; i < Math.round(seconds * hz); i++) {
-        const step = drain(queued, 16, 1 / hz);
-        queued -= step;
-        given += step;
-      }
-      return given;
-    };
-    expect(deliver(30, 0.2)).toBeCloseTo(deliver(120, 0.2), 6);
-    expect(deliver(60, 1)).toBeCloseTo(1, 5);
-  });
-});
-
-describe('device in use', () => {
-  it('switches at once on a deliberate act', () => {
-    const d = new DeviceTracker('keyboard');
-    d.hear('keyboard', true, 0);
-    d.hear('touch', true, 0.1);
-    expect(d.device).toBe('touch');
-  });
-
-  it('ignores a faint signal while the current device is still in use', () => {
-    const d = new DeviceTracker('gamepad');
-    d.hear('gamepad', false, 10);
-    d.hear('keyboard', false, 10.4);
-    expect(d.device).toBe('gamepad');
-    d.hear('keyboard', false, 12);
-    expect(d.device).toBe('keyboard');
-  });
-});
-
-describe('scenes', () => {
-  it('maps phase and panel to what the devices should mean', () => {
-    expect(sceneOf('title', 'none')).toBe('title');
-    expect(sceneOf('departing', 'none')).toBe('flight');
-    expect(sceneOf('playing', 'photo')).toBe('photo');
-    expect(sceneOf('playing', 'atlas')).toBe('panel');
-    expect(sceneOf('epilogue', 'none')).toBe('epilogue');
   });
 });

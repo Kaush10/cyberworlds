@@ -40,7 +40,7 @@ export class PlayerHands {
   /** What the hands touched last. */
   device: 'keyboard' | 'gamepad' | 'touch' = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keyboard';
   private readonly held = new Set<string>();
-  private readonly pads = new Gamepads((device, deliberate) => deliberate && this.heard(device));
+  readonly pads = new Gamepads((device, deliberate) => deliberate && this.heard(device));
   private readonly turned = { yaw: 0, pitch: 0 };
 
   constructor(private readonly surface: HTMLElement, private readonly asks: (what: Ask) => void, private readonly woke: () => void) {
