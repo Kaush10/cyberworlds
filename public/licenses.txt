@@ -36,6 +36,7 @@ Reworked: colour removed, large scale filtered out, repacked; see assets/surface
 
 Skies of World I (public/sky/w1-dusk.jpg, public/sky/w1-overcast.jpg), turned, rescaled and re-encoded
 "Belfast Sunset (Pure Sky)" by Greg Zaal, Dimitrios Savva and Jarod Guest, https://polyhaven.com/a/belfast_sunset_puresky
+"Qwantani Dusk 2 (Pure Sky)" by Greg Zaal and Jarod Guest, https://polyhaven.com/a/qwantani_dusk_2_puresky
 "Overcast Soil (Pure Sky)" by Sergej Majboroda and Jarod Guest, https://polyhaven.com/a/overcast_soil_puresky
 Poly Haven, CC0 1.0 Universal (public domain dedication): https://creativecommons.org/publicdomain/zero/1.0/
 
