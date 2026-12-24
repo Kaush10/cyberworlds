@@ -35,6 +35,7 @@ import type { Shared } from './matter';
 import { noise2D } from './noise';
 import { AIR, GRADE } from './optics';
 import { Wake } from './ripples';
+import { Samples, TONED } from './samples';
 import { WeatherLayer } from './weather';
 
 const FULL_VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -75,8 +76,8 @@ uniform float uPx;
 varying vec3 vDir;
 void main() {
   vec3 d = normalize(vDir);
-  // Under the horizon is the sea's: left black here, so all the scene holds there is lights in the air before it.
-  if (uReflect < 0.5 && cameraPosition.y > 0.0 && d.y * -5e5 > cameraPosition.y) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  // Under the horizon is the sea's: black here, and alpha 0, so that alpha tells how much of a pixel the scene covers.
+  if (uReflect < 0.5 && cameraPosition.y > 0.0 && d.y * -5e5 > cameraPosition.y) { gl_FragColor = vec4(0.0); return; }
   vec3 col, T, I;
   if (uReflect > 0.5) {
     vec3 up = vec3(d.x, abs(d.y), d.z);
@@ -141,7 +142,8 @@ void main() {
 const COMPOSITE = /* glsl */ `
 #define TAPS 13
 ${AIR}
-uniform sampler2D uScene;
+${TONED}
+uniform sampler2D uScene;    // toned light, and how much of the pixel it covers of the sea
 uniform sampler2D uDepth;
 uniform sampler2D uRefl;
 uniform sampler2D uTall;     // the mirror at a quarter of its height
@@ -163,6 +165,7 @@ uniform vec4 uBasin;       // half length of its straight sides, radius, z of it
 uniform float uRain;
 uniform vec4 uSwell;
 uniform vec4 uWakeInfo;
+uniform vec4 uHulls[3];       // place and heading of each hull under way; no heading, no hull
 uniform float uReflSize;   // height of the mirror, pixels
 uniform float uStreak;     // screen heights per radian
 uniform float uFar;        // 1 where the whole structure is seen from outside, kilometres off
@@ -263,10 +266,44 @@ vec3 bedLight(vec2 xz, float d, float vis, vec3 sky) {
   return stone * (sunIn + sky * exp(-uAbsorb * d * 1.4));
 }
 
+/**
+ * The wake of a hull under way, some 4.5 m/s: astern a smooth lane, and at its two edges, 19 degrees out, short steep
+ * waves that lean 35 degrees from the course. Waves finer than a pixel roughen it. Returns how calm the lane is, and how white
+ * the water churned at the stern.
+ */
+vec2 hullWake(vec2 x, float foot, inout vec2 g, inout float lost) {
+  float calm = 0.0;
+  float foam = 0.0;
+  for (int i = 0; i < 3; i++) {
+    vec2 to = x - uHulls[i].xy, d = uHulls[i].zw;
+    float astern = -dot(to, d) + 9.0;
+    if (dot(d, d) < 0.5 || astern < 0.0 || astern > 900.0) continue;
+    vec2 side = vec2(-d.y, d.x);
+    float off = dot(to, side), out_ = abs(off);
+    float age = exp(-astern / 320.0);
+    float edge = (out_ - 0.35 * astern - 1.0) / (2.0 + 0.07 * astern);
+    float arm = exp(-edge * edge) * age;
+    float lane = 2.0 + 0.03 * astern;
+    calm = max(calm, exp(-off * off / (lane * lane)) * age);
+    float churned = (1.2 + 0.012 * astern) * (0.7 + 0.6 * noise2(x * 0.35));
+    foam += exp(-off * off / (churned * churned)) * exp(-astern / 110.0) * smoothstep(8.0, 20.0, astern);
+    float k = 0.72;
+    vec2 way = d * 0.819 + side * sign(off) * 0.574;
+    float seen = 1.0 - smoothstep(1.5, 5.0, foot);
+    g += way * 0.13 * arm * seen * cos(k * dot(to, way));
+    lost += 0.012 * arm * (1.0 - seen);
+  }
+  return vec2(calm, foam);
+}
+
 vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
-  float paws = gusts(W.xz);
   float lost;
-  vec2 g = slope(W.xz, dx, dy, foot, paws, lost);
+  float roughen = 0.0;
+  vec2 hg_ = vec2(0.0);
+  vec2 hulls = hullWake(W.xz, foot, hg_, roughen);
+  float paws = gusts(W.xz) * (1.0 - 0.75 * hulls.x);
+  vec2 g = slope(W.xz, dx, dy, foot, paws, lost) + hg_;
+  lost += roughen;
   vec2 wg;
   wakeHeight(W.xz, wg);
   // A steep wake tilts the mirror toward the dark water below; past a gentle slope it only roughens.
@@ -324,7 +361,13 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   }
 
   vec3 L = uSunDir;
-  float vis = shadowVis(W);
+  // The sun's own width softens the edge of a shadow this long; close by, what throws it stands near.
+  vec3 reach = normalize(vec3(L.x, 1e-5, L.z)) * min(tW * 0.12, 130.0);
+  float vis = 0.0;
+  for (int k = -4; k <= 4; k++) {
+    float t = float(k) / 5.0;
+    vis += (1.0 - t * t) * (1.0 - t * t) * 0.1875 * shadowVis(W + reach * t);
+  }
   vec3 sky = skyAt(W, vec3(0.0, 1.0, 0.0));
   vec3 spec = vec3(0.0);
   if (L.y > -0.02) {
@@ -346,10 +389,11 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   float cosT = sqrt(max(1.0 - (cosE / 1.333) * (cosE / 1.333), 0.05));
   float bed = bedDepth(W.xz + dir.xz / max(cosT, 0.2) * 2.0);
   float depth = min(max(tR - tW, 0.0) * -dir.y, bed);
-  vec3 floorCol = depth < bed - 0.01 ? texture(uScene, uvR).rgb : bedLight(W.xz, bed, vis, sky);
+  vec3 floorCol = depth < bed - 0.01 ? untoned(texture(uScene, uvR).rgb) : bedLight(W.xz, bed, vis, sky);
   vec3 Tw = exp(-uAbsorb * min(depth / cosT, 1e4));
-  vec3 body = uScatter * (sky + uSunCol * max(L.y, 0.0) * vis) / max(uAbsorb, vec3(0.01));
-  vec3 under = floorCol * Tw + body * (1.0 - Tw);
+  // Under the glass the low sky still comes in from the sides.
+  vec3 body = uScatter * (sky + 0.35 * uAmb * roofCover(W, vec3(0.0, 1.0, 0.0)) + uSunCol * max(L.y, 0.0) * vis) / max(uAbsorb, vec3(0.01));
+  vec3 under = mix(floorCol * Tw + body * (1.0 - Tw), 0.55 * (sky + 0.5 * uAmb + uSunCol * 0.3 * vis), hulls.y * 0.6);
 
   vec3 T;
   vec3 I;
@@ -357,37 +401,36 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   return (refl + (1.0 - F) * under + spec) * T + I;
 }
 
-/** Against the light, kilometres off, an edge burns: the last few metres of the structure's dark side, which
- * the sun just reaches past the turn. It is found where the open sky begins, above the edge or toward the sun. */
-vec3 burn(vec3 dir, float t) {
-  float mu = dot(dir, uSunDir);
-  if (mu < 0.2 || uFar <= 0.0 || t > 2e4) return vec3(0.0);
-  vec2 px = 1.0 / vec2(textureSize(uDepth, 0));
-  float wide = clamp(5.0 / t / uPx, 1.0, 5.0);
-  vec4 s = uVPDir * vec4(uSunDir, 0.0);
-  float side = sign(s.x / s.w * 0.5 + 0.5 - vUv.x);
-  float open = 0.0;
-  for (int i = 1; i <= 3; i++) {
-    vec2 o = px * wide * float(i) / 3.0;
-    open += 0.33 * (float(isOpen(texture(uDepth, vUv + vec2(0.0, o.y)).r)) + float(isOpen(texture(uDepth, vUv + vec2(side * o.x, 0.0)).r)));
-  }
-  return uSunCol * uSunDraw * min(open, 1.0) * smoothstep(0.2, 0.8, mu) * uFar * 3.2 * exp(-uB0 * t * 0.5);
-}
-
 void main() {
   float z = texture(uDepth, vUv).r;
   vec3 dir = normalize(worldAt(vUv, 1.0 - uReversed) - uCam);
   float tScene = isOpen(z) ? 1e9 : distance(worldAt(vUv, z), uCam);
-  vec3 col = texture(uScene, vUv).rgb;
-  if (tScene < 1e9) col += burn(dir, tScene);
+  vec4 scene = texture(uScene, vUv);
+  vec3 col = scene.rgb;
   float tW = (uCam.y > 0.0 && dir.y < 0.0) ? uCam.y / -dir.y : 1e9;
   vec3 W = uCam + dir * min(tW, 5e5);
   vec2 dx = dFdx(W.xz);
   vec2 dy = dFdy(W.xz);
-  if (tW < tScene && tW < 5e5) {
-    float foot = tW * uPx / max(-dir.y, 0.015);
-    col = water(W, dx, dy, dir, tW, foot) + (isOpen(z) ? col : vec3(0.0));
+  if (tW < 5e5) {
+    // The sea fills what the scene leaves of the pixel, and lies over whatever stands below the waterline.
+    float cover = scene.a;
+    if (!isOpen(z)) {
+      float above = uCam.y + dir.y * tScene;
+      float px = tScene * uPx;
+      if (above < px * 0.5) { cover = clamp(above / px + 0.5, 0.0, 1.0); col *= cover; }
+    } else if (cover > 0.002) {
+      // A sliver of something drowned is no part of the picture.
+      float drowned = 0.0, dry = 0.0;
+      for (int i = 0; i < 4; i++) {
+        float zN = texelFetch(uDepth, ivec2(gl_FragCoord.xy) + ivec2(i < 2 ? i * 2 - 1 : 0, i < 2 ? 0 : i * 2 - 5), 0).r;
+        if (isOpen(zN)) continue;
+        if (worldAt(vUv, zN).y > 0.0) dry = 1.0; else drowned = 1.0;
+      }
+      if (drowned > dry) { cover = 0.0; col = vec3(0.0); }
+    }
+    if (cover < 0.998) col += toned(water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015))) * (1.0 - cover);
   }
+  col = untoned(col);
   vec2 o = uVolTexel * 0.5;
   vec3 loss = 0.25 * (texture(uVol, vUv + vec2(-o.x, -o.y)) + texture(uVol, vUv + vec2(o.x, -o.y)) + texture(uVol, vUv + vec2(-o.x, o.y)) + texture(uVol, vUv + vec2(o.x, o.y))).rgb;
   col = max(col - loss, col * 0.15);
@@ -447,6 +490,7 @@ ${GRADE}
 uniform sampler2D uHdr;
 uniform sampler2D uBloom;
 uniform float uBloomMix;
+uniform vec4 uGlare;         // the sun on the screen, the shape of the frame, how much it dazzles
 uniform float uExposure;
 uniform float uBright;
 uniform sampler2D uMeter;
@@ -464,7 +508,9 @@ void main() {
   // Exposed for the light: looking into the sunset the whole frame is stopped down, so the sky keeps its colour.
   float met = 0.0;
   for (int i = 0; i < 24; i++) met += min(dot(textureLod(uMeter, vec2(float(i % 6) + 0.5, float(i / 6) + 0.5) / vec2(6.0, 4.0), 0.0).rgb, vec3(0.2126, 0.7152, 0.0722)), 2.0) / 24.0;
-  c = mix(c, b, uBloomMix) * uExposure * pow(min(uBright / max(met, 1e-3), 1.0), 1.5);
+  // Near the sun its light spills over every edge, and fades with distance from it.
+  float glare = uGlare.w * exp(-length((vUv - uGlare.xy) * vec2(uGlare.z, 1.0)) / 0.11);
+  c = (mix(c, b, uBloomMix) + b * glare) * uExposure * pow(min(uBright / max(met, 1e-3), 1.0), 1.5);
   vec2 q = vUv - 0.5;
   c *= 1.0 - uVignette * dot(q, q) * 1.6;
   c = neutral(max(c, 0.0));
@@ -549,6 +595,7 @@ export class Pipeline {
   readonly mirror = new Group();
   readonly timers: Timers;
   readonly wake: Wake;
+  private samples = new Samples();
   private sky: Mesh;
   private main!: WebGLRenderTarget;
   private refl!: WebGLRenderTarget;
@@ -623,6 +670,7 @@ export class Pipeline {
       uBaked: { value: 0 },
       uRise: { value: 0 },
       uRoof: { value: new Vector4(1, 0, 0, 0) },
+      uHulls: { value: [new Vector4(), new Vector4(), new Vector4()] },
     };
     (this.shared.uPano!.value as DataTexture).needsUpdate = true;
     this.sky = new Mesh(
@@ -673,6 +721,7 @@ export class Pipeline {
       uHdr: { value: null },
       uBloom: { value: null },
       uBloomMix: { value: 0.05 },
+      uGlare: { value: new Vector4() },
       uExposure: { value: 1 },
       uBright: { value: 0.28 },
       uMeter: { value: null },
@@ -847,6 +896,7 @@ export class Pipeline {
     s.uPxPerRad!.value = pxPerRad;
     (this.sky.material as ShaderMaterial).uniforms.uPx!.value = 1 / pxPerRad;
     this.timers.poll();
+    this.samples.adopt(this.scene);
     r.setClearColor(0x000000, 1);
 
     this.timers.begin('wake');
@@ -889,7 +939,9 @@ export class Pipeline {
     this.timers.begin('main');
     r.setRenderTarget(this.main);
     r.clear(true, true, false);
+    this.samples.begin();
     r.render(this.scene, camera);
+    this.samples.end();
     this.timers.end();
 
     this.invVP.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse).invert();
@@ -953,6 +1005,10 @@ export class Pipeline {
     const f = this.final.u;
     f.uHdr!.value = this.hdr.texture;
     f.uBloom!.value = small;
+    const sun = (s.uSunDir!.value as Vector3).clone().transformDirection(camera.matrixWorldInverse);
+    const ahead = s.uSunDraw!.value * MathUtils.smoothstep(-sun.z, 0.1, 0.4);
+    sun.applyMatrix4(camera.projectionMatrix);
+    f.uGlare!.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5, camera.aspect, ahead * 0.1);
     f.uMeter!.value = this.downs[this.downs.length - 1]!.texture;
     this.final.render(r, null);
     this.timers.end();
