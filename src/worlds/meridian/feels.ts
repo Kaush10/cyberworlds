@@ -3,6 +3,7 @@ import { apply, dist, POSE0 } from '../../sim/world/space';
 import type { Hands } from '../../sim/world/voyager';
 import type { Mood } from '../../sim/shell';
 import { momentOf, type Moment, type Toward } from '../../voyager/life';
+import { QUAY } from './bay';
 import { TOLD } from './story';
 import type { MeridianState, MeridianWorld } from './world';
 
@@ -61,8 +62,8 @@ export class Feels {
     }
     // Among the dead, and by the people who lie looking up and do not stir.
     if (v.dive?.way === 'loose') return ['mourn'];
-    const still = s.people.find((p) => p.pose === 'lie' && dist(p.at, v.at) < NEAR.still);
-    if (still) return ['mourn', still.at];
+    const still = s.descendants.people.beings.find((b) => b.lie > 0.6 && Math.hypot(b.x - v.at.x, b.z - v.at.z, v.at.y - QUAY) < NEAR.still);
+    if (still) return ['mourn', { x: still.x, y: QUAY, z: still.z }];
     if (state.heed) return ['look', state.heed.at];
     if (this.answered && time - this.answered.when < LOOKS) return ['look', this.answered.at];
     // What its shell feels by itself: a wall too near, and rest.

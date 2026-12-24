@@ -192,7 +192,7 @@ function draw(dt: number) {
   const ears = p.ears.filter((e) => e.lit > 0.02 || e.hearing || e.latched || e.asks > 0).map((e) => ({ at: [e.at.x, e.at.y, e.at.z] as const, ring: false, lit: Math.max(e.lit, e.hearing ? 1.6 : 0, e.latched ? 1 : 0, e.asks * (0.35 + 2 * breath)) }));
   const held = fromShell(shell.pose);
   const pose = life.step(held, feels.moment, dt, feels.about && towardIt(state, feels.about));
-  const leaned = stage.update({ time: p.time, lean: (-p.tilt * 180) / Math.PI, voyager: { ...at, heading: turn.y, pitch: turn.x, bank: turn.z, pose }, ears, curtain: p.curtain });
+  const leaned = stage.update({ time: p.time, lean: (-p.tilt * 180) / Math.PI, voyager: { ...at, heading: turn.y, pitch: turn.x, bank: turn.z, pose }, ears, lamps: p.tended, curtain: p.curtain });
   if (things.update(p, aim, dt) || leaned) pipeline.reshadow();
   pipeline.setSwell(p.swell);
   const v = view;
@@ -202,6 +202,7 @@ function draw(dt: number) {
   camera.fov = v.fov;
   camera.updateProjectionMatrix();
   const place = within?.around(camera, state, p, aim);
+  if (!place) stage.people.update(p.people, camera);
   // The shell takes its light from what is drawn round it, all of it anew when it passes from one place to another.
   const scene = place ? pipeline.sceneOf(place) : pipeline.scene;
   pipeline.timers.begin('shell');

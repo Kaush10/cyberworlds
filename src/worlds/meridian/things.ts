@@ -13,13 +13,12 @@ import { DRIVE_AT, LIT_NOW, PINION_EYE, RAMP_PIVOT, SLAT } from './plan';
 import { MULLIONS, tearEnd } from './ring';
 import { shards } from './shards';
 import { brokenBlade, type MeridianStage } from './stage';
-import { StandIns } from './stand-ins';
 import { Stirred } from './stirred';
 import type { MeridianPlan } from './world';
 
 /**
  * What the play moves and the stage does not draw: every blade of the lens where the world has it, the shard that tilts,
- * the people, the signal, the crown's lamp, and the air and water that something has stirred. All of it is read from the picture of one
+ * the signal, the crown's lamp, and the air and water that something has stirred. All of it is read from the picture of one
  * instant; it decides nothing.
  */
 
@@ -113,7 +112,6 @@ export class MeridianThings {
   private readonly group = new Group();
   private readonly blades: { mesh: InstancedMesh; list: readonly Blade[]; slat: InstancedBufferAttribute }[] = [];
   private readonly boxes: { mesh: InstancedMesh; list: { part: string; local: Matrix4 }[] }[] = [];
-  private readonly people: StandIns;
   private readonly keeper: Mesh;
   private readonly keeperLight: Points;
   private readonly crownLight: Points;
@@ -184,8 +182,6 @@ export class MeridianThings {
     const rim = root.getObjectByName('rim-lamps');
     if (rim) this.lamps = { discs: (rim.children[1] as InstancedMesh).geometry.getAttribute('aSlat') as InstancedBufferAttribute, halo: rim.children[2] as Points };
 
-    this.people = new StandIns(shared);
-    this.add(this.people.mesh);
     this.keeper = new Mesh(new BoxGeometry(3.4, 2.4, 2.4), stoneMaterial(shared, { albedo: [0.06, 0.055, 0.05], sheen: 0.2 }));
     this.add(this.keeper);
     this.keeperLight = lampPoints(shared, [0, 0, 0], 2.4, new Color(40, 34, 22));
@@ -278,8 +274,6 @@ export class MeridianThings {
       for (let i = 0; i < power.count; i++) power.setX(i, i >= power.count - lit ? 1 : 0);
       discs.needsUpdate = power.needsUpdate = true;
     }
-
-    this.people.update(p.people);
 
     const ring = p.parts.get('ring') ?? POSE0;
     const q = new Quaternion(ring.q.x, ring.q.y, ring.q.z, ring.q.w);

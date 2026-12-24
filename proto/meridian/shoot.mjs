@@ -2,10 +2,14 @@
 //
 //   node proto/meridian/shoot.mjs <out folder> [--views harbour,ledge,...] [--unplanned 3] [--every 4] [--q high|medium]
 //                                 [--size 1440x900] [--dpr 2] [--film 15] [--over] [--fps 30] [--profile] [--hour overcast]
-//                                 [--weather rain] [--lean 50] [--scatter 3 --seed 1] [--slide 12] [--places file.json]
+//                                 [--weather rain] [--lean 50] [--run visit|end] [--day 17] [--at 0,6,12] [--people]
+//                                 [--scatter 3 --seed 1] [--slide 12] [--places file.json]
 //
 // --film films the climb up the first rib, or with --over the way over the torn edge into the lakes; --from starts it so
 // many seconds in.
+// --run films a scene of the people from its own view; --day lets their day run first, --at takes stills at those seconds,
+// from --see x,y,z,x,y,z,fov (an eye, what it looks at) if given;
+// --people times the frame with and without them.
 // --slide films each named view for 1.5 s while the eye drifts sideways at so many metres a second, without loss, so that
 // scripts/shimmer.py can count what crawls or sparkles.
 // --scatter takes that many frames from chance places about 60 m from the harbour's foot, and as many 3 km off.
@@ -36,10 +40,15 @@ const { values, positionals } = parseArgs({
     hour: { type: 'string', default: '' },
     weather: { type: 'string', default: '' },
     lean: { type: 'string', default: '50' },
+    run: { type: 'string', default: '' },
+    day: { type: 'string', default: '17' },
+    at: { type: 'string', default: '' },
+    people: { type: 'boolean', default: false },
     scatter: { type: 'string', default: '0' },
     seed: { type: 'string', default: '1' },
     slide: { type: 'string', default: '0' },
     places: { type: 'string', default: '' },
+    see: { type: 'string', default: '' },
   },
 });
 const out = path.resolve(positionals[0] ?? 'tmp/meridian');
@@ -54,13 +63,14 @@ try {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: Number(values.dpr) });
   await watch(page, problems);
   page.on('console', (m) => m.type() === 'error' && console.log(`[page] ${m.text().slice(0, 1500)}`));
-  const query = `q=${values.q}&script&lean=${values.lean}${values.hour ? `&hour=${values.hour}` : ''}${values.weather ? `&weather=${values.weather}` : ''}`;
+  const query = `q=${values.q}&script&lean=${values.lean}${values.hour ? `&hour=${values.hour}` : ''}${values.weather ? `&weather=${values.weather}` : ''}${values.run ? `&run=${values.run}` : ''}`;
   const t0 = Date.now();
   await page.goto(`http://localhost:${port}/cyberworlds/proto/meridian/index.html?${query}`, { waitUntil: 'commit' });
   await page.waitForFunction(() => window.meridian?.ready, null, { timeout: 60000 });
   console.log(`first view ready in ${((Date.now() - t0) / 1000).toFixed(1)} s (dev server, cold)`);
   const step = (s, dt = 1 / 60) => page.evaluate(([s, dt]) => window.meridian.step(s, dt), [s, dt]);
-  await step(Number(values.warm));
+  await page.evaluate((s) => window.meridian.day(s), Number(values.day));
+  await step(values.run ? 1e-3 : Number(values.warm));
   const places = values.places ? JSON.parse(await readFile(values.places, 'utf8')) : {};
   const views = values.views ? values.views.split(',') : Object.keys(places);
   const go = (v) => page.evaluate(([v, p]) => (p ? window.meridian.place(p.slice(0, 3), p.slice(3, 6), p[6]) : window.meridian.view(v)), [v, places[v]]);
@@ -69,6 +79,7 @@ try {
     await step(0.1);
     const file = path.join(out, `${v}-${tag}.png`);
     await page.screenshot({ path: file });
+    if (values.people) for (let k = 0; k < 5; k++) console.log(v, JSON.stringify(await page.evaluate(() => window.meridian.peopleCost(40))));
     const cost = values.profile ? await page.evaluate(() => window.meridian.profile(60)) : null;
     console.log(file, cost ? JSON.stringify(cost) : '');
   }
@@ -99,7 +110,16 @@ try {
     await rm(dir, { recursive: true });
     console.log(file);
   }
-  await page.evaluate(() => window.meridian.view(null));
+  await page.evaluate((v) => window.meridian.view(v), values.run || null);
+  if (values.see) await page.evaluate((n) => window.meridian.place(n.slice(0, 3), n.slice(3, 6), n[6]), values.see.split(',').map(Number));
+  let clock = 0;
+  for (const t of values.at ? values.at.split(',').map(Number) : []) {
+    await step(Math.max(t - clock, 0.001), 1 / 30);
+    clock = t;
+    const file = path.join(out, `${values.run}-${String(t).padStart(4, '0')}.png`);
+    await page.screenshot({ path: file });
+    console.log(file, JSON.stringify(await page.evaluate(() => window.meridian.people().filter((b) => b.away < 60))));
+  }
   for (let i = 1; i <= Number(values.unplanned); i++) {
     await step(Number(values.every));
     const file = path.join(out, `run-${tag}-${String(i).padStart(2, '0')}.png`);
@@ -112,7 +132,7 @@ try {
     const fps = Number(values.fps);
     const dir = path.join(out, `film-${tag}`);
     await mkdir(dir, { recursive: true });
-    await page.evaluate(([t, over]) => window.meridian.film(t, over), [Number(values.from), values.over]);
+    if (!values.run) await page.evaluate(([t, over]) => window.meridian.film(t, over), [Number(values.from), values.over]);
     for (let f = 0; f < seconds * fps; f++) {
       await step(1 / fps, 1 / fps / 2);
       await page.screenshot({ path: path.join(dir, `${String(f).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 90 });

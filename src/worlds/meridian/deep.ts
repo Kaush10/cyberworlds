@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Shared } from '../../render/matter';
 import type { Place } from '../../render/pipeline';
+import { BODY, full } from '../../sim/people';
 import { BOTTOM, hungLines, ROOTS } from './dive';
 import { MULLIONS, RING } from './ring';
 
@@ -424,10 +425,6 @@ void main() {
 `;
 
 // ---------- shapes ----------
-
-/** The people's own shell (their model's numbers): how full it is at u, -1 to 1 along it, half as long as `half`. */
-const BODY = { half: 2.1, wide: 0.62, deep: 0.36 } as const;
-const full = (u: number) => Math.max(1 - Math.abs(u) ** 2.3, 0) ** 0.62 * (1 - 0.12 * u);
 
 function part(geo: BufferGeometry, which: number): BufferGeometry {
   const flat = geo.index ? geo.toNonIndexed() : geo;

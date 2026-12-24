@@ -84,7 +84,8 @@ export class Stranger {
       const lit = p.ears.find((e) => e.id === 'drive')!;
       if (sees(lit.at)) return { why: 'the sun is thrown on it', at: lit.at };
     }
-    if (p.people.some((o) => (o.lean ?? 0) > 0.6)) {
+    const foot = bayPoint(RIBS[ROUTE_RIB]!, 0, 20);
+    if (p.people.beings.some((b) => b.tilt > 45 * DEG && dist(b.look, foot) < 1)) {
       const worn = [bayPoint(RIBS[ROUTE_RIB]!, 0, 8), ribHead(ROUTE_RIB)];
       if (worn.some((q) => sees(q))) return { why: 'the worn way they lean to', at: worn[0]! };
     }

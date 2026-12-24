@@ -1,6 +1,9 @@
 import { CatmullRomCurve3, MathUtils, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
 import { airFor, QUALITY, WEATHERS } from '../../src/render/hours';
 import { Pipeline } from '../../src/render/pipeline';
+import { bayGround, bayPlans, gapAt, onBay, onQuay, LAMPS, STAGE, THINGS } from '../../src/sim/bay';
+import { initTended, stepTended } from '../../src/sim/tend';
+import { initPeople, stepPeople } from '../../src/sim/people';
 import { pose, type VoyagerPose } from '../../src/voyager/pose';
 import { MERIDIAN_AIR } from '../../src/worlds/meridian/hours';
 import { MeridianStage } from '../../src/worlds/meridian/stage';
@@ -9,12 +12,15 @@ import { MeridianStage } from '../../src/worlds/meridian/stage';
  * World I in the game's renderer: ?q=high|medium&hour=dusk|overcast&weather=rain&lean=50&view=name. Without a view the
  * Voyager crosses the harbour under the glass and a chase camera follows it. `window.meridian` lets a script step the
  * clock, change the lean, frame a view and read GPU time per pass. H steps the hours, W the weathers, [ and ] the lean.
+ * The people live their day along the bay. ?run=visit brings the Voyager in to the landing; ?run=end stands the ring up
+ * and every lamp with it.
  */
 const params = new URLSearchParams(location.search);
 const quality = QUALITY[params.get('q') === 'medium' ? 'medium' : 'high'];
 let hour = params.get('hour') ?? MERIDIAN_AIR.hour;
 let weather = params.get('weather');
 let lean = Number(params.get('lean') ?? 50);
+const run = params.get('run');
 const hours = [MERIDIAN_AIR.hour, ...Object.keys(MERIDIAN_AIR.hours ?? {})];
 const weathers = [null, ...Object.keys(WEATHERS)];
 
@@ -33,6 +39,18 @@ function bay(x: number, v: number, y: number): Vector3 {
   const a = Math.asin((x - 930) / 1000);
   const r = 1000 - v;
   return new Vector3(930 + r * Math.sin(a), y, -(1150 - r * Math.cos(a)));
+}
+
+/** A place on the landing, `du` metres along the bay from the middle of its gap, `v` out, `y` over the stone. */
+function land(du: number, v: number, y: number): Vector3 {
+  const p = onBay(gapAt(STAGE) + du / (1 - v / 1000), v);
+  return new Vector3(p.x, bayGround(p.x, p.z) + y, p.z);
+}
+const toward = (from: Vector3, to: Vector3) => to.clone().sub(from);
+/** A place `u` metres along the bay from its middle, `v` out from its foot, `y` above the sea. */
+function out(u: number, v: number, y: number): Vector3 {
+  const p = onBay(u, v);
+  return new Vector3(p.x, y, p.z);
 }
 
 /** Views to judge against the paintings: an eye, a direction, the horizontal field of view in degrees, and where the
@@ -66,6 +84,17 @@ const VIEWS: Record<string, View> = {
   'far-s': { eye: new Vector3(-600, 50, 3800), look: new Vector3(0.2, 0.16, -1), fov: 64 },
   sunset: { eye: new Vector3(2506, 60, 1649), look: new Vector3(-0.765, 0.125, -0.632), fov: 70 },
   up: { eye: bay(1150, 20, 4), look: new Vector3(-0.15, 1, 0.25), fov: 90 },
+  // The people: a pair greeting on the landing 5 m off, those on the landing 20 m off, some on the quay 60 m off.
+  near5: { eye: land(17.6, 50.8, 1.7), look: toward(land(17.6, 50.8, 1.7), land(14.4, 46, 2.6)), fov: 82 },
+  feet: { eye: land(12.6, 55.2, 1.1), look: toward(land(12.6, 55.2, 1.1), land(9, 57.6, 1.15)), fov: 60 },
+  keeper: { eye: land(81.3, 14.1, 0.9), look: toward(land(81.3, 14.1, 0.9), land(86.3, 11.5, 1.75)), fov: 62 },
+  near20: { eye: land(37, 44, 2.6), look: toward(land(37, 44, 2.6), land(16, 49.5, 3.6)), fov: 62 },
+  near60: { eye: land(24, 108, 3.4), look: toward(land(24, 108, 3.4), land(12, 48, 7)), fov: 54 },
+  visit: { eye: land(37, 41, 4.4), look: toward(land(37, 41, 4.4), land(8, 54, 6.2)), fov: 74 },
+  voyager: { eye: land(-3, 95, 3.6), look: toward(land(-3, 95, 3.6), land(9, 48, 6.6)), fov: 58 },
+  end: { eye: land(37, 43, 3.2), look: toward(land(37, 43, 3.2), land(10, 51, 9.5)), fov: 84 },
+  // The last picture: the ring up, and everyone along the quay with it, from 300 m out.
+  line: { eye: out(330, 300, 5), look: toward(out(330, 300, 5), out(70, 10, 78)), fov: 78 },
   river: { eye: bay(1290, 40, 6), look: new Vector3(-1, 0.55, 0.05), fov: 84 },
   water: { eye: bay(1000, 120, 1.6), look: new Vector3(-0.9, -0.08, 0.3), fov: 70, craft: { at: bay(984, 113, 1.45), heading: 0.9, pose: WATER } },
   shards: { eye: at(1004, 782, 3), look: at(1, 0.02, -0.2).negate(), fov: 74, craft: { at: at(962, 779, 1.45), heading: east(276), pitch: 0.05, bank: -0.07, pose: WATER } },
@@ -186,10 +215,15 @@ function frameView(name: string) {
   camera.updateProjectionMatrix();
 }
 
+/** In from the west over the sea, slowing to a stop off the landing's edge. */
+const visit = new CatmullRomCurve3([[-150, 210], [-90, 140], [-38, 92], [1, 78]].map(([du, v]) => land(du!, v!, 0)), false, 'centripetal');
+const VISIT = 11;
+
 function fly(t: number, dt: number) {
-  craft.s = (craft.s + (craft.speed * dt) / runLength) % 1;
-  const p = route.getPointAt(craft.s);
-  const tangent = route.getTangentAt(craft.s);
+  const coming = run === 'visit' ? 1 - (1 - Math.min(1, Math.max(0, (t - DAY) / VISIT))) ** 2.2 : 0;
+  craft.s = run === 'visit' ? coming : (craft.s + (craft.speed * dt) / runLength) % 1;
+  const p = (run === 'visit' ? visit : route).getPointAt(craft.s);
+  const tangent = (run === 'visit' ? visit : route).getTangentAt(craft.s);
   const heading = Math.atan2(-tangent.x, -tangent.z);
   let turn = heading - craft.heading;
   turn = Math.atan2(Math.sin(turn), Math.cos(turn));
@@ -241,12 +275,33 @@ addEventListener('keydown', (e) => {
   if (e.key === ']') lean = Math.max(10, lean - 2);
 });
 
+/** How long the people have been at their day when the clock of a run starts. */
+const DAY = 17;
 let time = Number(params.get('t') ?? 0);
+const plans = bayPlans();
+let people = initPeople(plans);
+let tended = initTended(LAMPS);
+let steps = 0;
+
+/** Brings the people on to `t` in steps of a 120th. They rise with the ring: 0 at 50 degrees, 1 at 10. */
+function live(t: number) {
+  while (steps < Math.round(t * 120)) {
+    const voyager = run === 'end' || (run === 'visit' && steps < DAY * 120) ? null : craft.pos;
+    people = stepPeople(people, plans, { time: ++steps / 120, voyager, glass: null, act: 'quiet', rise: Math.max(0, (50 - lean) / 40), ground: onQuay, posts: THINGS, eyes: [camera.position, craft.pos] }, 1 / 120);
+    tended = stepTended(tended, LAMPS, people.beings, 1 / 120);
+  }
+}
 let auto = !params.has('script');
 
 function frame(dt: number) {
   time += dt;
+  if (run === 'end') {
+    const e = Math.min(1, Math.max(0, (time - DAY - 1.2) / 7.3));
+    lean = 50 - 40 * e * e * (3 - 2 * e);
+  }
   fly(time, dt);
+  live(time);
+  stage.people.update(people, camera);
   let placed: Placed = (view && VIEWS[view]!.craft) || { at: craft.pos, heading: craft.heading, bank: craft.bank, pose: WATER };
   if (film !== null) {
     film += dt;
@@ -258,7 +313,7 @@ function frame(dt: number) {
   }
   const { at, heading } = placed;
   const v = { x: at.x, y: at.y, z: at.z, heading, pitch: placed.pitch ?? 0, bank: placed.bank ?? 0, pose: placed.pose };
-  if (stage.update({ time, lean, voyager: v, ears: [] })) pipeline.reshadow();
+  if (stage.update({ time, lean, voyager: v, ears: [], lamps: LAMPS.map((l, i) => ({ id: l.id, lit: tended.lit[i]! })) })) pipeline.reshadow();
   stage.voyager.light(renderer, pipeline.scene);
   pipeline.render(camera, time, dt, { x: at.x, z: at.z, heading: Math.atan2(-Math.cos(heading), -Math.sin(heading)), onWater: at.y < 1.6, halfLength: 2.5 });
 }
@@ -314,6 +369,41 @@ window.meridian = {
   /** Advances the world clock by `seconds` in steps of `dt`, rendering each step. */
   step(seconds: number, dt = 1 / 60) {
     for (let t = 0; t < seconds - 1e-6; t += dt) frame(dt);
+  },
+  /** Lets the people's day run to `seconds` without drawing it. */
+  day(seconds = DAY) {
+    for (; time < seconds; time += 1 / 60) {
+      fly(time, 1 / 60);
+      live(time);
+    }
+  },
+  people: () => people.beings.map((b) => ({ id: b.id, x: b.x, z: b.z, tilt: Math.round(b.tilt * 57.3), mood: b.mood, away: Math.hypot(b.x - camera.position.x, b.z - camera.position.z) })),
+  /** GPU time of whole frames, taken in turn with and without the people so that a slow moment falls on both. Whatever else
+   * uses the card only ever adds to it, so the quick frames are the true ones: the fifth from the quickest of each. */
+  async peopleCost(pairs = 60) {
+    const median = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]!;
+    const quick = (a: number[]) => [...a].sort((x, y) => x - y)[Math.min(4, a.length - 1)]!;
+    const took: Record<'with' | 'without', number[]> = { with: [], without: [] };
+    for (let i = 0; i < pairs * 2; i++) {
+      const on = i % 2 === 0;
+      stage.people.show(on);
+      pipeline.timers.enabled = true;
+      pipeline.timers.reset();
+      frame(0);
+      for (let k = 0; k < 30 && Object.values(pipeline.timers.samples).filter((s) => s.length).length < 6; k++) {
+        await new Promise((r) => requestAnimationFrame(r));
+        pipeline.timers.poll();
+      }
+      took[on ? 'with' : 'without'].push(Object.values(pipeline.timers.samples).reduce((a, s) => a + (s[0] ?? 0), 0));
+    }
+    stage.people.show(true);
+    pipeline.timers.enabled = false;
+    const t0 = performance.now();
+    for (let i = 0; i < 600; i++) {
+      live((time += 1 / 60));
+      stage.people.update(people, camera);
+    }
+    return { with: quick(took.with), without: quick(took.without), difference: quick(took.with) - quick(took.without), median: median(took.with.map((w, i) => w - took.without[i]!)), script: (performance.now() - t0) / 600 };
   },
   read() {
     return { time, x: craft.pos.x, z: craft.pos.z, lean, triangles: renderer.info.render.triangles, calls: renderer.info.render.calls };
