@@ -13,7 +13,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[3]
 WORK = ROOT / "tmp" / "traced"
 OUT = ROOT / "public" / "traced"
-RANGE = 3.0
+RANGE = 9.0
 
 
 def blur(a, sigma):

@@ -2,8 +2,11 @@
 //
 //   node proto/meridian/shoot.mjs <out folder> [--views harbour,ledge,...] [--unplanned 3] [--every 4] [--q high|medium]
 //                                 [--size 1440x900] [--dpr 2] [--film 15] [--fps 30] [--profile] [--hour overcast]
-//                                 [--weather rain] [--lean 50]
+//                                 [--weather rain] [--lean 50] [--scatter 3 --seed 1] [--slide 12]
 //
+// --slide films each named view for 1.5 s while the eye drifts sideways at so many metres a second, without loss, so that
+// scripts/shimmer.py can count what crawls or sparkles.
+// --scatter takes that many frames from chance places about 60 m from the harbour's foot, and as many 3 km off.
 // Named views are framed exactly; unplanned frames are taken every --every seconds of the Voyager's run, wherever it is.
 import { execFileSync } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
@@ -28,6 +31,9 @@ const { values, positionals } = parseArgs({
     hour: { type: 'string', default: '' },
     weather: { type: 'string', default: '' },
     lean: { type: 'string', default: '50' },
+    scatter: { type: 'string', default: '0' },
+    seed: { type: 'string', default: '1' },
+    slide: { type: 'string', default: '0' },
   },
 });
 const out = path.resolve(positionals[0] ?? 'tmp/meridian');
@@ -58,6 +64,33 @@ try {
     const cost = values.profile ? await page.evaluate(() => window.meridian.profile(60)) : null;
     console.log(file, cost ? JSON.stringify(cost) : '');
   }
+  let seed = Number(values.seed) * 7919;
+  const chance = (lo, hi) => lo + (hi - lo) * ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 2 * Number(values.scatter); i++) {
+    const near = i % 2 === 0;
+    const turn = near ? chance(-0.45, 0.45) : chance(0, 2 * Math.PI);
+    const eye = near ? [930 + 940 * Math.sin(turn), chance(1.5, 30), -1150 + 940 * Math.cos(turn)] : [3000 * Math.cos(turn), chance(3, 120), 3000 * Math.sin(turn)];
+    const at = near ? [eye[0] + chance(-200, 200), chance(10, 160), eye[2] + chance(-60, 200)] : [chance(-600, 900), chance(200, 500), chance(-600, 0)];
+    await page.evaluate(([eye, at, fov]) => window.meridian.place(eye, at, fov), [eye, at, chance(60, 85)]);
+    await step(0.1);
+    const file = path.join(out, `chance-${near ? '60m' : '3km'}-${tag}-${values.seed}${(i >> 1) + 1}.png`);
+    await page.screenshot({ path: file });
+    console.log(file, eye.map(Math.round).join(' '));
+  }
+  for (const v of Number(values.slide) ? views : []) {
+    const dir = path.join(out, `slide-${v}`);
+    await mkdir(dir, { recursive: true });
+    await page.evaluate((v) => window.meridian.view(v), v);
+    for (let f = 0; f < 1.5 * Number(values.fps); f++) {
+      await page.evaluate((m) => window.meridian.slide(m), Number(values.slide) / Number(values.fps));
+      await step(1 / Number(values.fps), 1 / Number(values.fps));
+      await page.screenshot({ path: path.join(dir, `${String(f).padStart(4, '0')}.png`) });
+    }
+    const file = path.join(out, `slide-${v}-${tag}.mp4`);
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', values.fps, '-i', path.join(dir, '%04d.png'), '-c:v', 'libx264', '-pix_fmt', 'yuv444p', '-crf', '8', file]);
+    await rm(dir, { recursive: true });
+    console.log(file);
+  }
   await page.evaluate(() => window.meridian.view(null));
   for (let i = 1; i <= Number(values.unplanned); i++) {
     await step(Number(values.every));
@@ -71,6 +104,7 @@ try {
     const fps = Number(values.fps);
     const dir = path.join(out, `film-${tag}`);
     await mkdir(dir, { recursive: true });
+    await page.evaluate(() => window.meridian.film(0));
     for (let f = 0; f < seconds * fps; f++) {
       await step(1 / fps, 1 / fps / 2);
       await page.screenshot({ path: path.join(dir, `${String(f).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 90 });

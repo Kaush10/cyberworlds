@@ -1,5 +1,6 @@
 import {
   HalfFloatType,
+  LinearMipmapLinearFilter,
   Matrix4,
   Mesh,
   PerspectiveCamera,
@@ -29,13 +30,15 @@ export function createWater(
   deep: { x: number; south: number; north: number; saddleX: number; saddleNorth: number },
   boxes: Caster[],
 ): { mesh: Mesh; material: ShaderMaterial } {
-  const target = new WebGLRenderTarget(width, height, { type: HalfFloatType, samples: 4 });
+  const target = new WebGLRenderTarget(width, height, { type: HalfFloatType, samples: 4, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
   const textureMatrix = new Matrix4();
   const material = new ShaderMaterial({
       uniforms: {
         tDiffuse: { value: target.texture },
         textureMatrix: { value: textureMatrix },
         uTime: { value: 0 },
+        /** screen heights the mirror moves when a ripple leans by one radian */
+        uMirror: { value: 2 },
         uExposure: shared.uExposure,
         uSky: shared.uSky,
         uSunDir: { value: SUN_DIR },
@@ -64,6 +67,7 @@ export function createWater(
         #define NBOX ${boxes.length}
         uniform sampler2D tDiffuse;
         uniform float uTime;
+        uniform float uMirror;
         uniform float uExposure;
         uniform vec3 uSunColor;
         uniform vec3 uCraft;
@@ -112,25 +116,29 @@ export function createWater(
           #endif
           return s;
         }
+        // the slope of value noise at p, exact, for the price of one lookup
+        vec2 slope(vec2 p) {
+          vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+          float a = hash(i), b = hash(i + vec2(1, 0)), c = hash(i + vec2(0, 1)), e = hash(i + vec2(1, 1));
+          return du * (vec2(b - a, c - a) + (a - b - c + e) * u.yx);
+        }
         void main() {
           float t = uTime;
           vec3 toCam = cameraPosition - vWorld;
           float dist = length(toCam);
           vec3 v = toCam / dist;
-          // a long low swell, and a short chop over it; each ripple fades where it grows smaller than a pixel, so the
-          // chop never sparkles into noise and the far sea settles to a mirror
+          // wind on the sea in three sizes, 7 m, 1.6 m and 0.4 m, stronger and weaker in gusts. A ripple smaller than a
+          // pixel is not drawn; what it would have done to the mirror goes into rough instead
           vec2 p = vWorld.xz;
           float px = length(fwidth(p));
-          vec2 d = vec2(0.0);
-          d += vec2(0.6, 0.2) * cos(dot(p, vec2(0.6, 0.2)) * 0.9 + t * 1.1);
-          d += vec2(-0.3, 0.7) * cos(dot(p, vec2(-0.3, 0.7)) * 1.7 + t * 1.5) * 0.7;
-          d *= 0.005 * exp(-dist / 900.0) + 0.0015;
-          vec2 c = vec2(0.0);
-          c += vec2(0.8, -0.4) * cos(dot(p, vec2(0.8, -0.4)) * 3.1 + t * 2.2) * clamp(1.0 - px * 1.5, 0.0, 1.0);
-          c += vec2(0.2, 0.9) * cos(dot(p, vec2(0.2, 0.9)) * 6.3 + t * 3.1) * 0.8 * clamp(1.0 - px * 3.0, 0.0, 1.0);
-          c += vec2(-0.85, 0.5) * cos(dot(p, vec2(-0.85, 0.5)) * 9.7 + t * 3.8) * 0.6 * clamp(1.0 - px * 4.6, 0.0, 1.0);
-          c += vec2(0.55, 0.75) * cos(dot(p, vec2(0.55, 0.75)) * 14.9 + t * 4.6) * 0.45 * clamp(1.0 - px * 7.0, 0.0, 1.0);
-          d += c * 0.045;
+          float gust = mix(0.4, 1.0, smoothstep(0.35, 0.65, noise(p * 0.004 + t * 0.01)));
+          vec3 seen = clamp(vec3(3.0, 0.7, 0.18) / max(px, 1e-3) - 0.4, 0.0, 1.0);
+          vec2 d = slope(p * vec2(0.09, 0.21) + t * vec2(0.04, 0.14)) * vec2(0.09, 0.21) * 0.11 * seen.x;
+          d += slope(p * vec2(0.42, 0.95) + t * vec2(-0.15, 0.36)) * vec2(0.42, 0.95) * 0.27 * seen.y;
+          d += slope(p * 2.6 + t * vec2(0.7, 0.5)) * 0.06 * seen.z;
+          d *= gust;
+          // kilometres off, only the calm between the gusts shows at so low an angle, and the mirror draws together again
+          float rough = (0.020 + seen.x * (0.026 + dot(1.0 - seen.yz, vec2(0.022, 0.016)))) * gust;
           // the craft's wake: a clean V of white behind it
           vec2 rel = vWorld.xz - uCraft.xz;
           float yaw = uCraft.y;
@@ -147,16 +155,23 @@ export function createWater(
             d += side * sin(abs(across) * 3.0 - along * 1.5) * exp(-abs(abs(across) - along * 0.34) * 0.5) * f * 0.03;
           }
           vec3 n = normalize(vec3(-d.x, 1.0, -d.y));
-          // what the sea holds: shifted by the ripples, mostly up and down the screen (a ripple tilted towards the eye
-          // shows sky from higher or lower), and drawn out into short upright streaks as rough water draws it
+          // what the sea holds. A ripple leaning by a turns the mirror by 2a, up and down the screen mostly; the unseen
+          // ripples spread it, and more towards the sky high up, since their far sides are hidden at a low angle
           vec2 uv0 = vUv.xy / vUv.w;
           vec2 toward = normalize(v.xz + 1e-5);
-          vec2 off = vec2(dot(n.xz, vec2(-toward.y, toward.x)) * 0.2, dot(n.xz, toward) * 0.9) / (1.0 + dist * 0.004);
+          vec2 lean = vec2(dot(n.xz, vec2(-toward.y, toward.x)) * 0.15, -sqrt(dot(n.xz, toward) * dot(n.xz, toward) + 0.0012 * seen.x + 0.0001) * 0.55 + dot(n.xz, toward) * 0.45) * uMirror;
+          float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          // a tap as wide as the gap to the next, so the spread is smooth and the jitter never shows as a weave
+          float lod = clamp(log2(rough * uMirror * float(textureSize(tDiffuse, 0).y) * 0.16), 1.2, 4.0);
           vec3 refl = vec3(0.0);
-          for (int k = 0; k < 5; k++) refl += texture2D(tDiffuse, uv0 + off + vec2(0.0, (float(k) - 2.0) * 0.005)).rgb;
-          refl *= 0.2 * 0.85;
-          float cosv = max(dot(n, v), 0.0);
-          float F = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
+          for (int k = 0; k < 12; k++) {
+            float q = (float(k) + jitter) / 12.0;
+            vec2 at = uv0 + lean + vec2(0.0, (0.25 - q * (0.6 + 1.6 * q)) * rough * uMirror);
+            refl += min(textureLod(tDiffuse, clamp(at, 0.002, 0.998), lod).rgb, vec3(3.0)); // one spark must not scribble
+          }
+          refl /= 12.0;
+          float cosv = max(dot(n, v), 0.0) + rough * 0.9;
+          float F = 0.017 + 0.983 * pow(1.0 - min(cosv, 1.0), 5.0);
           float sun = sunlight(vWorld);
           // what lies under the surface: black depth in the basin, pale stone and its ribs under the shallows
           // distance outside the deep (engine z is south): a long pit under the ring, further north at the saddles
@@ -167,14 +182,14 @@ export function createWater(
           float depth = 4.0 + 2.0 * (noise(vWorld.xz * 0.004) - 0.5) * 2.0;
           vec2 rib = abs(fract(vWorld.xz / 140.0 + 0.5) - 0.5) * 140.0;
           float ribs = 1.0 - smoothstep(2.5, 3.5 + fwidth(rib.x) * 1.5, min(rib.x, rib.y));
-          vec3 stone = vec3(0.46, 0.45, 0.40) * (0.85 + 0.3 * noise(vWorld.xz * 0.05)) * (1.0 + 0.35 * ribs);
-          vec3 light = vec3(1.0, 0.86, 0.7) * 1.59 * max(uSunDir.y, 0.0) * sun + vec3(0.10, 0.14, 0.2);
-          vec3 shallow = stone * light * exp(-depth * vec3(0.32, 0.12, 0.16) * 1.6);
-          vec3 deep = vec3(0.004, 0.007, 0.008) + vec3(0.01, 0.02, 0.018) * sun * max(uSunDir.y, 0.0);
+          vec3 stone = vec3(0.46, 0.45, 0.40) * (0.85 + 0.3 * noise(vWorld.xz * 0.05)) * (1.0 + 0.1 * ribs);
+          vec3 light = uSunColor * 6.37 * max(uSunDir.y, 0.0) * sun + vec3(0.5, 0.46, 0.5);
+          vec3 shallow = stone * light * exp(-depth * vec3(0.60, 0.46, 0.48) * 1.05);
+          vec3 deep = vec3(0.036, 0.056, 0.049) + vec3(0.01, 0.02, 0.018) * sun * max(uSunDir.y, 0.0);
           vec3 body = mix(deep, shallow, smoothstep(0.0, 24.0, bd));
           vec3 col = mix(body * uExposure, refl, F);
           vec3 r = reflect(-v, n);
-          float glint = pow(max(dot(r, uSunDir), 0.0), 1200.0) * 40.0 + pow(max(dot(r, uSunDir), 0.0), 90.0) * 0.4;
+          float glint = pow(max(dot(r, uSunDir), 0.0), 120.0) * 0.7 + pow(max(dot(r, uSunDir), 0.0), 40.0) * 0.25;
           col += uSunColor * glint * sun * uExposure;
           col = mix(col, vec3(0.75, 0.78, 0.78) * uExposure * (0.3 + 0.7 * sun), clamp(foam, 0.0, 1.0) * 0.6);
           col = air(col, vWorld);
@@ -201,6 +216,7 @@ export function createWater(
     const cam = camera as PerspectiveCamera;
     Object.assign(eye, { _reversedDepth: renderer.state.buffers.depth.getReversed() });
     eye.fov = cam.fov;
+    material.uniforms.uMirror!.value = 1 / Math.tan((cam.fov * Math.PI) / 360);
     eye.aspect = cam.aspect;
     eye.near = cam.near;
     eye.far = cam.far;

@@ -26,7 +26,7 @@ function fly(persona: Persona, hz: number): void {
 }
 
 describe('the whole Glass Meridian, title to sailing on past the gate', () => {
-  it.each(PERSONAS.map((p) => [p.name, p] as const))('flies true for a %s pilot', (_name, persona) => fly(persona, 60), 60_000);
+  it.each(PERSONAS.map((p) => [p.name, p] as const))('flies true for a %s pilot', (_name, persona) => fly(persona, 60));
 
-  it('flies as true on a 144 Hz display', () => fly(PERSONAS[0]!, 144), 60_000);
+  it('flies as true on a 144 Hz display', () => fly(PERSONAS[0]!, 144));
 });

@@ -150,7 +150,7 @@ vec3 smoke(vec3 col, vec3 from, vec3 to) {
 #endif
 `;
 
-/** Toward the eye, straight or by way of the water. */
+/** Toward the eye; in the mirror only as far as the water, which adds the rest. */
 export const SIGHT = /* glsl */ `
 uniform float uReflect;
 varying vec3 vP;
@@ -159,7 +159,7 @@ vec3 sight(vec3 col, vec3 p) {
   if (uReflect < 0.5) return smoke(col, cameraPosition, p);
   float s = cameraPosition.y / max(cameraPosition.y - vMirror.y, 1e-3);
   vec3 w = cameraPosition + (vMirror - cameraPosition) * s;
-  return smoke(smoke(col, w, p), cameraPosition, w);
+  return smoke(col, w, p);
 }
 vec3 toEye() { return normalize(cameraPosition - (uReflect > 0.5 ? vMirror : vP)); }
 `;

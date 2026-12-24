@@ -37,7 +37,7 @@ describe('the stone a skiff meets', () => {
     const worst = (found: { excess: number }[]) => Math.max(0, ...found.map((f) => f.excess));
     expect(worst(ghosts)).toBeLessThan(4.5);
     expect(worst(phantoms)).toBeLessThan(4);
-  }, 60000);
+  });
 
   it('leaves open every opening a hull can visibly pass through', async () => {
     for (const { label, id, state, from, to } of PASSAGES) {
@@ -54,5 +54,5 @@ describe('the stone a skiff meets', () => {
       expect(visibleClearance(trees, a, b), `${label} looks passable`).toBeGreaterThan(HULL_RADIUS + 0.3);
       expect(new Solids(pieces.map((p) => p.solids)).clearFraction(a, b, HULL_RADIUS), `${label} is open`).toBe(1);
     }
-  }, 60000);
+  });
 });

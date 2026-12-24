@@ -1,9 +1,7 @@
 import {
-  Color,
   DirectionalLight,
-  HemisphereLight,
   PMREMGenerator,
-  AgXToneMapping,
+  CustomToneMapping,
   AdditiveBlending,
   BackSide,
   BufferGeometry,
@@ -42,9 +40,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { AIR, bakedMaterial, liveMaterial, shared, SUN_COLOR, SUN_DIR } from './materials';
+import { AIR, bakedMaterial, installTone, liveMaterial, shared, SUN_COLOR, SUN_DIR, TONE_EXPOSURE } from './materials';
 import { type Caster, createWater } from './water';
-import { glassMaterial, lens, shards } from './lens';
+import { glassMaterial, gutterLake, lens, shards } from './lens';
 import { Voyager } from '../../src/voyager/model';
 import { pose } from '../../src/voyager/pose';
 
@@ -74,8 +72,9 @@ const BASE = `${import.meta.env.BASE_URL}traced/`;
 const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.toneMapping = AgXToneMapping;
-renderer.toneMappingExposure = 0.62;
+installTone();
+renderer.toneMapping = CustomToneMapping;
+renderer.toneMappingExposure = TONE_EXPOSURE;
 renderer.outputColorSpace = SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 
@@ -110,7 +109,7 @@ function sky(): Mesh {
       ${AIR}
       void main() {
         vec3 d = normalize(vDir);
-        vec3 col = skyAt(d) * 0.95;
+        vec3 col = skyAt(d);
         col = mix(col, vec3(0.012, 0.02, 0.02), smoothstep(0.0, -0.05, d.y));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -173,7 +172,7 @@ function lamps(info: RingInfo, metal: Material): { group: Group; lit: number; to
           float r = length(vUv - 0.5) * 2.0;
           vec3 dark = vec3(0.02, 0.022, 0.02) + vec3(0.05) * pow(r, 3.0);
           vec3 amber = vec3(1.0, 0.55, 0.18) * (5.0 - 2.5 * r * r);
-          vec3 col = mix(dark, amber, vLit) * uExposure;
+          vec3 col = mix(dark, amber, vLit) * 3.0 * uExposure;
           col = air(col, vWorld);
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
@@ -228,7 +227,7 @@ function lamps(info: RingInfo, metal: Material): { group: Group; lit: number; to
         void main() {
           float r = length(gl_PointCoord - 0.5) * 2.0;
           float a = exp(-r * r * 6.0);
-          vec3 col = vec3(1.0, 0.55, 0.18) * a * 4.0 * uExposure * (0.3 + 0.7 * airPass(vWorld));
+          vec3 col = vec3(1.0, 0.55, 0.18) * a * 12.0 * uExposure * (0.3 + 0.7 * airPass(vWorld));
           gl_FragColor = vec4(max(col, 0.0), 1.0);
         }
       `,
@@ -278,7 +277,7 @@ function smallLamps(info: RingInfo): Points {
           float a = exp(-r * r * 5.0);
           // a far lamp is smaller than a pixel: keep its light, spread over the two pixels it is drawn on
           float far = clamp(vSize / 2.0, 0.25, 1.0);
-          vec3 col = vec3(1.0, 0.58, 0.24) * a * 2.2 * far * uExposure * airPass(vWorld);
+          vec3 col = vec3(1.0, 0.58, 0.24) * a * 6.6 * far * uExposure * airPass(vWorld);
           gl_FragColor = vec4(max(col, 0.0), 1.0);
         }
       `,
@@ -291,7 +290,7 @@ function smallLamps(info: RingInfo): Points {
 
 async function main(): Promise<void> {
   const loader = new GLTFLoader();
-  const [moduleGltf, feetGltf, crownGltf, info, lmRing, lmFeet, lmCrown, skyTex] = await Promise.all([
+  const [moduleGltf, feetGltf, crownGltf, info, lmRing, lmFeet, lmCrown, lmRing10, lmFeet10, skyTex] = await Promise.all([
     loader.loadAsync(BASE + 'module.glb'),
     loader.loadAsync(BASE + 'feet.glb'),
     loader.loadAsync(BASE + 'crown.glb'),
@@ -299,6 +298,8 @@ async function main(): Promise<void> {
     loadTex('lm-ring.webp'),
     loadTex('lm-feet.webp'),
     loadTex('lm-crown.webp'),
+    loadTex('lm-ring-10.webp'),
+    loadTex('lm-feet-10.webp'),
     // the sky is magnified on screen everywhere, so it needs no mipmaps, and they would draw a seam where u wraps
     new TextureLoader().loadAsync(BASE + 'sky.webp').then((t) => {
       t.flipY = false;
@@ -314,9 +315,11 @@ async function main(): Promise<void> {
   const asked = Number(new URLSearchParams(location.search).get('tilt'));
   const lean = Number.isFinite(asked) && asked > 0 ? asked : info.lean;
   const tilt = -(lean * Math.PI) / 180;
+  shared.uRise.value = Math.min(Math.max((info.lean - lean) / (info.lean - info.leanRestart), 0), 1);
   const ALBEDO: Record<string, [number, number, number]> = {
-    concrete: [0.5, 0.48, 0.44],
-    stone: [0.46, 0.45, 0.41],
+    concrete: [0.47, 0.455, 0.415],
+    stone: [0.47, 0.455, 0.415],
+    old: [0.19, 0.18, 0.16],
     metal: [0.05, 0.05, 0.055],
     glow: [1.0, 0.62, 0.25],
     hollow: [0.07, 0.07, 0.065],
@@ -324,8 +327,8 @@ async function main(): Promise<void> {
   const opts = (name: string) => ({
     albedo: ALBEDO[name] ?? [1, 0, 1],
     sheen: name === 'metal' ? 0.25 : 0,
-    emissive: name === 'glow' ? 2.2 : 0,
-    weathered: name === 'stone' || name === 'concrete' || name === 'hollow',
+    emissive: name === 'glow' ? 6.6 : 0,
+    weathered: name === 'stone' || name === 'concrete' || name === 'old' || name === 'hollow',
   });
 
   // The ring rides one parent, leaning about the axle at sea level, as the whole instrument will move: the rim, the
@@ -339,13 +342,15 @@ async function main(): Promise<void> {
     const name = ((o.material as Material).name || '').replace(/\.\d+$/, '');
     const geo = o.geometry as BufferGeometry;
     geo.setAttribute('aTile', new InstancedBufferAttribute(tiles, 2));
-    const mesh = new InstancedMesh(geo, bakedMaterial(lmRing, { ...opts(name), tiled: { grid: info.grid, inset: info.inset } }), matrices.length);
+    const mesh = new InstancedMesh(geo, bakedMaterial(lmRing, lmRing10, { ...opts(name), tiled: { grid: info.grid, inset: info.inset, centre: info.cz, step: info.step, lean: info.lean } }), matrices.length);
     matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
     mesh.frustumCulled = false;
     ring.add(mesh);
   });
   const blackMetal = liveMaterial([0.035, 0.035, 0.04], { sheen: 0.15 });
   const glass = glassMaterial(info.cz, info.rIn);
+  glass.uniforms.uWet!.value = Math.min(Math.max((lean - 18) / 14, 0), 1); // it all runs out as the ring stands
+  ring.add(gutterLake(info, liveMaterial([0.44, 0.42, 0.38], { double: true }), tilt));
   const lensParts = lens(info, glass, blackMetal, tilt);
   ring.add(lensParts.slats, lensParts.broken, lensParts.mullions, lensParts.shoes);
   const lampSet = lamps(info, blackMetal);
@@ -353,14 +358,14 @@ async function main(): Promise<void> {
   crownGltf.scene.traverse((o) => {
     if (!(o instanceof Mesh)) return;
     const name = ((o.material as Material).name || '').replace(/\.\d+$/, '');
-    o.material = bakedMaterial(lmCrown, opts(name));
+    o.material = bakedMaterial(lmCrown, lmCrown, opts(name));
   });
   ring.add(crownGltf.scene);
   scene.add(ring);
   feetGltf.scene.traverse((o) => {
     if (!(o instanceof Mesh)) return;
     const name = ((o.material as Material).name || '').replace(/\.\d+$/, '');
-    o.material = bakedMaterial(lmFeet, { ...opts(name), double: true });
+    o.material = bakedMaterial(lmFeet, lmFeet10, { ...opts(name), double: true });
   });
   scene.add(feetGltf.scene);
   scene.add(shards(glass));
@@ -380,9 +385,9 @@ async function main(): Promise<void> {
   vy.detail = 'near';
   vy.apply(pose({ water: 1 }));
   scene.add(vy.object);
-  const sunLight = new DirectionalLight(SUN_COLOR.clone(), 1.6);
+  const sunLight = new DirectionalLight(SUN_COLOR.clone(), 20);
   sunLight.position.copy(SUN_DIR).multiplyScalar(100);
-  scene.add(sunLight, new HemisphereLight(new Color(0.32, 0.38, 0.46), new Color(0.02, 0.03, 0.03), 0.8));
+  scene.add(sunLight);
   {
     const pmrem = new PMREMGenerator(renderer);
     const envScene = new Scene();
@@ -410,7 +415,7 @@ async function main(): Promise<void> {
   const rt = new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new UnrealBloomPass(new Vector2(size.x / 2, size.y / 2), 0.12, 0.2, 2.2));
+  composer.addPass(new UnrealBloomPass(new Vector2(size.x / 2, size.y / 2), 0.12, 0.2, 8));
   composer.addPass(new OutputPass());
   composer.addPass(
     new ShaderPass({
@@ -422,9 +427,7 @@ async function main(): Promise<void> {
         void main() {
           vec3 c = texture2D(tDiffuse, vUv).rgb;
           vec2 q = vUv - 0.5;
-          // the punch of a high-contrast look over the filmic curve: deeper darks, the same whites
-          c = mix(c, c * c * (3.0 - 2.0 * c), 0.45);
-          c *= 1.0 - dot(q, q) * 0.45;
+          c *= 1.0 - dot(q, q) * 0.12;
           float g = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
           c += (g - 0.5) / 255.0;
           gl_FragColor = vec4(c, 1.0);
