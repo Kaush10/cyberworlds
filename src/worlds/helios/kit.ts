@@ -93,8 +93,8 @@ export type Fields = Readonly<Record<string, number>>;
 /** A copy of a part: its place, scale along its own axes, turn, and a number of its own. */
 export const PLACED: Fields = { iAt: 3, iSize: 3, iQuat: 4, iOwn: 1 };
 
-/** The order to draw a thing in, by how many metres off it is: before all that has none, the nearest first. */
-export const nearness = (metres: number) => Math.min(-1, Math.max(0, metres) - 1e4);
+/** The order to draw a thing in, by how many metres off it is: after the sky, which the pipeline paints at -1000, and before all that has none; the nearest first. */
+export const nearness = (metres: number) => Math.min(-1, Math.max(0, metres) / 10 - 999);
 
 /** One geometry drawn many times, its copies written afresh whenever they change: `clear`, `add` each, `send`. */
 export class Copies {

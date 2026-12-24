@@ -134,7 +134,7 @@ def rim():
     for m in (-90, 14, 88):
         boxes('iron', at(m, 3009, 6), (1, 1, 12), -a0)
         boxes('bar', at(m, 3007.5, 12), (0.5, 4, 0.3), -a0)
-        light(at(m, 3007.5, 11.4), 2500, (1, 0.86, 0.68), 0.6)
+        light(at(m, 3007.5, 11.4), 6000, (1, 0.86, 0.68), 0.6)
     for m in np.arange(-240, 241, 30.0):
         if abs(m) > 50:
             boxes('iron', at(m, 3036, 1.6), (8, 5, 3.2), yaw(m))
@@ -150,18 +150,18 @@ def rim():
         boxes('steel', at(m, r, z1 - 1.6), (0.5, 0.5, 1.2), yaw(m))
     M = np.arange(-150, 151, 6.0)                                           # the train runs on brackets just past the edge, under the gallows
     for r in (2989.4, 2992.6):
-        beams('steel', at(M[:-1], r), at(M[1:], r), 0.5, 0.7)
+        beams('steel', at(M[:-1], r, -3.2), at(M[1:], r, -3.2), 0.5, 0.7)
     for r in (2988.6, 2993.4):
-        beams('iron', at(M[:-1], r, -1.6), at(M[1:], r, -1.6), 1.0, 2.0)
-    beams('iron', at(M[::2], 2996, -14), at(M[::2], 2989, -2), 1.1, 1.6)
-    boxes('rib', at(M, 2991, -0.4), (1.4, 7, 0.5), yaw(M))
+        beams('iron', at(M[:-1], r, -4.8), at(M[1:], r, -4.8), 1.0, 2.0)
+    beams('iron', at(M[::2], 2996, -16), at(M[::2], 2989, -5), 1.1, 1.6)
+    boxes('rib', at(M, 2991, -3.6), (1.4, 7, 0.5), yaw(M))
     for (i, m) in enumerate(np.arange(-139, 140, 18.5)):
-        if i in (5, 6, 9):
+        if -30 < m < 4:
             continue
         hot = i % 4 != 2
-        place('wagon_hot' if hot else 'wagon_cold', at(m, 2991, 0.4), yaw(m))
+        place('wagon_hot' if hot else 'wagon_cold', at(m, 2991, -2.8), yaw(m))
         if hot and abs(m) < 70:
-            light(at(m, 2991, 8), 3500, (1, 0.88, 0.72), 1.5)
+            light(at(m, 2991, 5), 5000, (1, 0.88, 0.72), 1.5)
     for (m, r, t, k) in ((-3, 3024.5, 0.3, 0.8), (17, 3028, 2.2, 1.0), (-24, 3030, 4.0, 0.7), (31, 3014, 1.0, 0.6), (-52, 3026, 5.0, 1.1), (6, 3013.5, 3.0, 0.45)):
         place('spill', at(m, r, 0.02), t, k)
     k = 260

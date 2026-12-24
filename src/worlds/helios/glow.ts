@@ -189,8 +189,8 @@ void main() {
   float warp = fbm2(q * 0.9 + uTime * 0.02);
   float n = fbm2(q * 1.6 + vec2(warp * 1.8, warp * 0.7));
   float a = (1.0 - smoothstep(0.02, 1.0, e)) * smoothstep(0.36, 0.72, n) * vLook.w;
-  float mu = max(dot(-toEye(), uGlowDir), 0.0);
-  vec3 lit = uA0 * (0.5 * (uAmb + uGround) + min((uShafts < 0.0 ? uSunCol * -uShafts : uGlow) * hg(mu, 0.6) * 0.0796, vec3(0.9)) * vSun);
+  float mu = max(dot(-toEye(), uHazeDir), 0.0);
+  vec3 lit = uA0 * (0.5 * (uAmb + uGround) + min((uShafts < 0.0 ? uSunCol * -uShafts : uHazeSun) * hg(mu, 0.6) * 0.0796, vec3(0.9)) * vSun);
   vec3 col = lit * mix(0.8, 1.9, smoothstep(0.45, 0.8, n));
   col = mix(col, vec3(0.9, 0.42, 0.18), vLook.z * uWork * (1.0 - smoothstep(-1.0, 0.2, vUv.y)) * (0.7 + 0.6 * exp(-fract(uBeat) * 5.0)));
   float near = smoothstep(2.0, 40.0, distance(vP, cameraPosition));

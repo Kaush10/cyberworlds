@@ -112,7 +112,7 @@ void main() {
   float tW = (uCam.y > 0.0 && dir.y < 0.0) ? uCam.y / -dir.y : 1e9;
   float tMax = min(min(tScene, tW), 26000.0);
   float jit = ign(gl_FragCoord.xy);
-  float mu = dot(dir, uGlowDir);
+  float mu = dot(dir, uHazeDir);
   float ph0 = hg(mu, uG0) * 0.0796;
   vec3 od = vec3(0.0);
   vec3 loss = vec3(0.0);
@@ -142,7 +142,7 @@ void main() {
     float e0 = exp(-y / uH0);
     od += uB0 * e0 * ds;
     float shade = 1.0 - shadowVis(p);
-    if (shade > 0.0) loss += shade * uGlow * uB0 * uA0 * e0 * ph0 * exp(-od) * ds;
+    if (shade > 0.0) loss += shade * uHazeSun * uB0 * uA0 * e0 * ph0 * exp(-od) * ds;
   }
   gl_FragColor = vec4(loss * abs(uShafts), 1.0);
 }
@@ -336,7 +336,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   }
 
   if (uGlint.g > 0.0) {
-    vec3 h = normalize(uGlowDir + v);
+    vec3 h = normalize(uHazeDir + v);
     float ndh = max(dot(n, h), 0.0);
     float a2 = 0.003 + lost;
     float den = ndh * ndh * (a2 - 1.0) + 1.0;
@@ -571,8 +571,8 @@ export class Pipeline {
       uSunSize: { value: 0.01 },
       uSunDisc: { value: 1 },
       uSunDraw: { value: 1 },
-      uGlowDir: { value: new Vector3(0, 1, 0) },
-      uGlow: { value: new Color() },
+      uHazeDir: { value: new Vector3(0, 1, 0) },
+      uHazeSun: { value: new Color() },
       uGlint: { value: new Color(0, 0, 0) },
       uShafts: { value: 1 },
       uAmb: { value: new Color() },
@@ -714,8 +714,8 @@ export class Pipeline {
     const sun = air.sun;
     s.uSunDir!.value.set(...sunVector(sun));
     s.uSunCol!.value.setRGB(...sun.color);
-    s.uGlowDir!.value.copy(s.uSunDir!.value);
-    s.uGlow!.value.copy(s.uSunCol!.value);
+    s.uHazeDir!.value.copy(s.uSunDir!.value);
+    s.uHazeSun!.value.copy(s.uSunCol!.value);
     s.uSunSize!.value = sun.size;
     s.uSunDisc!.value = sun.disc;
     s.uSunDraw!.value = sun.hidden ? 0 : 1;

@@ -403,6 +403,8 @@ void main() {
       c = mix(vec3(1.0, 0.22, 0.05), vec3(1.0, 0.74, 0.45), t) * pow(t, 1.8) * 26.0 * mix(0.03 * smoothstep(0.3, 1.0, uWindows), 1.0, uWork) + 0.01;
     }
     if (${is('hot')} || ${is('pour')}) c *= mix(0.02, 1.0, uWork);
+    // Scale cools on a billet in flakes.
+    if (${is('hot')}) c *= mix(0.1, 1.0, smoothstep(0.33, 0.47, fbm2(vUv * 1.7 + vRnd * 9.0)));
     gl_FragColor = vec4(sight(c * vThin, p), 1.0);
     return;
   }

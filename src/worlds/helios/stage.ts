@@ -32,7 +32,7 @@ const BALL = new Vector3(0, 820, 0);
 const LOCAL: Partial<Record<SetName, number>> = { landing: 2600, skin: 500, tally: 1500, rim: 1600, rest: 700, beat: 2600, hammers: 9000 };
 const FALLS = [0.25, 0.5, 1, 2, 4, 8, 16];
 /** Lamps the eye does not narrow for: too far up, or too few. */
-const DIM: ReadonlySet<SetName> = new Set<SetName>(['hammers', 'rest']);
+const DIM: ReadonlySet<SetName> = new Set<SetName>(['hammers', 'rest', 'rim']);
 const JAW = 1150;
 const WHITE = new Color(1, 1, 1);
 
@@ -189,6 +189,10 @@ export class HeliosStage {
       g.instanceCount = at.length / 3;
       const m = new Mesh(g, material);
       m.frustumCulled = false;
+      const cars = g.instanceCount;
+      // The lamps along the rails stand for them in the water.
+      m.onBeforeRender = () => void (g.instanceCount = this.shared.uReflect!.value > 0 ? 0 : cars);
+      m.onAfterRender = () => void (g.instanceCount = cars);
       this.scenery.group.add(m);
     }
   }
@@ -287,12 +291,12 @@ export class HeliosStage {
     const side = new Vector3().crossVectors(way, new Vector3(0, 1, 0)).normalize();
     (f.uRake!.value as Vector3).copy(BALL).addScaledVector(side, 430).add(new Vector3(0, -560, 0));
     f.uRakeK!.value = this.light.rake * clear;
-    (s.uGlowDir!.value as Vector3).copy(eclipse > 0 && lit < 0.5 ? way : sunWay);
+    (s.uHazeDir!.value as Vector3).copy(eclipse > 0 && lit < 0.5 ? way : sunWay);
     const glow = [0.125, 0.134, 0.146].map((c) => c * (1 + 0.6 * lit + 1.2 * between));
     (s.uGlint!.value as Color).setRGB(1, 0.98, 0.95).multiplyScalar(this.light.seam > 0 ? 0.35 * (1 - clear) : 0);
     if (this.light.seam > 0) (s.uSunCol!.value as Color).setRGB(...air.sun.color).multiplyScalar(1.7 * lit);
-    if (eclipse > 0) (s.uGlow!.value as Color).setRGB(glow[0]!, glow[1]!, glow[2]!);
-    else (s.uGlow!.value as Color).setRGB(...air.sun.color).multiplyScalar(this.light.torn > 0 ? this.light.glow : 0);
+    if (eclipse > 0) (s.uHazeSun!.value as Color).setRGB(glow[0]!, glow[1]!, glow[2]!);
+    else (s.uHazeSun!.value as Color).setRGB(...air.sun.color).multiplyScalar(this.light.torn > 0 ? this.light.glow : 0);
     const dark = 1 + 0.75 * clear * eclipse;
     (s.uAmb!.value as Color).setRGB(air.ambient[0] * dark, air.ambient[1] * dark, air.ambient[2] * dark);
     const lamp = this.shape.info.lights.reduce((e, l) => e + (DIM.has(l.set) ? 0 : l.watts / ((l.at[0] - eye.x) ** 2 + (l.at[1] - eye.y) ** 2 + (l.at[2] - eye.z) ** 2 + 20)), 0);

@@ -27,7 +27,7 @@ export class City {
     this.reach = houses.kinds.map((k) => kit.part(k).boundingSphere!.center.length() + kit.part(k).boundingSphere!.radius);
     this.sets = houses.kinds.map((k, i) => {
       const n = this.kind.reduce((c, x) => c + (x === i ? 1 : 0), 0);
-      const far = kit.outline(`${k}_far`, 7);
+      const far = kit.outline(`${k}_far`, 10);
       const set = { full: new Copies(kit.part(k), material, 160), plain: new Copies(kit.part(`${k}_far`), material, 1200), outline: new Copies(kit.outline(`${k}_far`, 2.4), material, 1600), bulk: new Copies(far, material, n) };
       group.add(set.full.mesh, set.plain.mesh, set.outline.mesh, set.bulk.mesh);
       set.full.mesh.renderOrder = nearness(30);
