@@ -178,7 +178,7 @@ function draw(dt: number) {
 const auto = !params.has('script');
 let last = performance.now();
 function loop(now: number) {
-  const dt = Math.min((now - last) / 1000, 0.1);
+  const dt = Math.min(Math.max(now - last, 0) / 1000, 0.1);
   last = now;
   if (auto && pipeline.ready) {
     advance(dt);

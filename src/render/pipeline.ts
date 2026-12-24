@@ -654,6 +654,8 @@ export class Pipeline {
   private seaEye: Matrix4 | null = null;
   private floorEye: Matrix4 | null = null;
   private odd = false;
+  /** Set when the first whole picture is with the card, null once it is marked as shown. */
+  private shown: WebGLSync | null | undefined;
 
   constructor(
     readonly renderer: WebGLRenderer,
@@ -970,6 +972,16 @@ export class Pipeline {
     return { available: this.timers.available, ms: { ...ms, total }, frame: +usual(between).toFixed(2), late: +(each.sort((a, b) => a - b)[Math.floor(each.length * 0.95)] ?? 0).toFixed(2), page: +usual(page).toFixed(2), calls: info.render.calls, triangles: info.render.triangles };
   }
 
+  /** Leaves the mark `first view` in the page's timeline when the card has finished the first picture with its sky. */
+  private markFirst() {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (this.shown && gl.getSyncParameter(this.shown, gl.SYNC_STATUS) === gl.SIGNALED) {
+      gl.deleteSync(this.shown);
+      this.shown = null;
+      performance.mark('first view');
+    }
+  }
+
   /** Turns the world over in a level mirror at height y, or sets it upright again. */
   private flip(y: number | null) {
     this.shared.uReflect!.value = y === null ? 0 : 1;
@@ -989,12 +1001,14 @@ export class Pipeline {
   render(camera: PerspectiveCamera, time: number, dt: number, craft: { x: number; z: number; heading: number; onWater: boolean; halfLength: number }) {
     const s = this.shared as Record<string, { value: any }>;
     const r = this.renderer;
+    const gl = r.getContext() as WebGL2RenderingContext;
     s.uTime!.value = time;
     camera.updateMatrixWorld();
     const pxPerRad = this.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
     s.uPxPerRad!.value = pxPerRad;
     (this.sky.material as ShaderMaterial).uniforms.uPx!.value = 1 / pxPerRad;
     this.timers.poll();
+    this.markFirst();
     this.samples.adopt(this.scene);
     r.setClearColor(0x000000, 1);
 
@@ -1127,5 +1141,6 @@ export class Pipeline {
       this.upscale.render(r, null);
     }
     this.timers.end();
+    if (this.shown === undefined && this.ready) this.shown = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   }
 }

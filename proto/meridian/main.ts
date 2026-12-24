@@ -209,7 +209,7 @@ function frame(dt: number) {
 
 let last = performance.now();
 function loop(now: number) {
-  const dt = Math.min((now - last) / 1000, 0.05);
+  const dt = Math.min(Math.max(now - last, 0) / 1000, 0.05);  // the first frame may be stamped before the page was ready
   last = now;
   if (auto) frame(dt);
   requestAnimationFrame(loop);

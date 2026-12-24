@@ -1,4 +1,4 @@
-import { AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, type IUniform, type Matrix3, Points, ShaderMaterial, type Texture, Vector2, Vector3 } from 'three';
+import { AdditiveBlending, BufferGeometry, Color, Float32BufferAttribute, type IUniform, type Matrix3, Points, ShaderMaterial, type Texture, Vector2, Vector3 } from 'three';
 import type { RGB } from './hours';
 import { AIR } from './optics';
 
@@ -367,8 +367,7 @@ void main() {
   // In the sea the chop scatters lines this thin.
   lip *= mix(1.0, 0.15, uReflect);
   col += vec3(0.06, 0.27, 0.15) * uGlow * lip * (1.0 + pow(c, 8.0));
-  // From above and behind, nothing of the shore shows through.
-  gl_FragColor = vec4(airPath(col, p), vr.z < 0.0 ? 1.0 : mix(0.96, 1.0, frame));
+  gl_FragColor = vec4(airPath(col, p), 1.0);
 }
 `;
 
@@ -376,9 +375,6 @@ void main() {
 export function glassMaterial(shared: Shared, cy: number, rIn: number, ringInv: Matrix3, glow: IUniform<number>): ShaderMaterial {
   return new ShaderMaterial({
     defines: { SLAT: 1 },
-    side: DoubleSide,
-    transparent: true,
-    depthWrite: true,
     uniforms: { ...shared, uCy: { value: cy }, uRin: { value: rIn }, uRingInv: { value: ringInv }, uGlow: glow, uGrid: { value: 1 }, uInset: { value: 0 } },
     vertexShader: SURFACE_VERT,
     fragmentShader: GLASS_FRAG,
