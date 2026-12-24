@@ -55,6 +55,9 @@ def lightmap(lean):
     y = sun.mean(-1)
     lit = cover & (y > 0.05)
     tint = (sun[lit].sum(0) / max(y[lit].sum(), 1e-6)).round(3).tolist()
+    # beside a lit slit the light is many times RANGE: roll it off by its brightest channel, so that orange stays orange
+    top, knee = sky.max(-1, keepdims=True), RANGE / 2
+    sky = sky * np.where(top > knee, (RANGE - (RANGE - knee) * np.exp(-(top - knee) / (RANGE - knee))) / np.maximum(top, 1e-6), 1)
     enc = np.sqrt(np.clip(np.concatenate([sky, y[..., None]], -1) / RANGE, 0, 1))
     img = Image.fromarray((enc * 255 + np.random.uniform(0, 1, enc.shape)).clip(0, 255).astype(np.uint8), "RGBA")
     path = OUT / f"lm-{lean}.webp"
