@@ -60,7 +60,6 @@ PROFILE = [
     (1477, 60), (1477, 58.5), (1480, 58.5), (1480, 60), (1496, 60), (1500, 56),
     (1500, -56), (1496, -60), (1434, -60), (1434, -40), (1422, -40), (1422, -20),
 ]
-CLADDING = [(1499.6, -55.5), (1500.5, -55.5), (1500.5, 55.5), (1499.6, 55.5)]
 
 
 def ring_xyz(r, y, a):
@@ -139,11 +138,10 @@ def pipe_frame(p0, d):
 
 
 def module():
-    """One rim segment: broad calm plates, a thin seam at the joint, black collector cladding outside."""
+    """One rim segment: broad calm plates of worn stone all round, a thin seam at the joint."""
     g = "module"
     h = STEP / 2
     sweep_profile(g, "concrete", PROFILE, -h, h, 4)
-    sweep_profile(g, "metal", CLADDING, -h, h, 4)
     sweep_profile(g, "metal", PROFILE, -h, -h + 0.8 / R_OUT, 1, grow=0.3, caps=True)
 
 
@@ -167,26 +165,27 @@ def pchip(xs, ys):
     return f
 
 
-# The cradle, along |x|: its height, and its width over both walls at the sea (the plan's "The cradle").
-CRADLE_X = [650, 700, 1000, 1250, 1430, 1660, 1700]
-_rise_h = pchip(CRADLE_X, [-2, 4, 25, 60, 110, 260, 330])
-_rise_w = pchip(CRADLE_X, [40, 60, 190, 330, 420, 600, 620])
-HORN_TIP, HORN_TAIL = 1700.0, 150.0  # past the tip the horn's outer edge sweeps down in one curve into the sea
-CRADLE_END = HORN_TIP + HORN_TAIL
+# The saddle, along |x|: its height, and its width over both walls at the sea. It is whole only where the rim lies in it;
+# outside the rim it is broken off block by block down to the water: from each edge out, what is left of its height.
+_rise_h = pchip([1250, 1300, 1430, 1600], [60, 72, 104, 112])
+_rise_w = pchip([1250, 1430, 1600], [330, 400, 420])
+BROKEN = [(1428.0, 0.88), (1441.0, 0.62), (1455.0, 0.68), (1466.0, 0.40), (1481.0, 0.45), (1493.0, 0.20), (1506.0, 0.07)]
+CRADLE_END = 1518.0
+SOUTH = 0.22  # the ring leans off the south half, which is down to its footing: the share of its height still there
+BREAK = 4.5  # metres over which one block's top gives way to the next
 
 
 def cradle_h(x):
-    if x <= HORN_TIP:
-        return float(_rise_h(x))
-    u = min((x - HORN_TIP) / HORN_TAIL, 1.0)
-    return max(float(_rise_h(HORN_TIP)) * (1 - u) ** 2.0, 1.0)
+    left = 1.0
+    for edge, share in BROKEN:
+        left += (share - left) * min(max((x - edge) / BREAK, 0.0), 1.0)
+    return float(_rise_h(x)) * left
 
 
 def cradle_w(x):
-    if x <= HORN_TIP:
-        return float(_rise_w(x))
-    u = min((x - HORN_TIP) / HORN_TAIL, 1.0)
-    return float(_rise_w(HORN_TIP)) * (1 - 0.45 * u)
+    return float(_rise_w(x))
+
+
 SLOT, FLARE = 85.0, math.tan(math.radians(24.0))  # the slot between the walls: 170 wide at the sea, opening 24 degrees
 NF = 14  # points up the concave north face
 NS = 12  # points down each face toward the slot
@@ -197,10 +196,6 @@ CLEAR = 4.0  # kept between any wall and any part of the ring, at any lean from 
 def smooth(e0, e1, x):
     t = min(max((x - e0) / (e1 - e0), 0.0), 1.0)
     return t * t * (3 - 2 * t)
-
-
-def BUTTRESS_W(hb):
-    return 10 + 0.09 * hb
 
 
 def swept(x, zs):
@@ -219,9 +214,9 @@ def swept(x, zs):
     return north, south
 
 
-def cradle_section(x):
+def cradle_section(x, share=1.0):
     """The numbers that shape a wall's section at |x| before the ring's sweep is cut from it."""
-    h, w2 = float(cradle_h(x)), float(cradle_w(x)) / 2
+    h, w2 = cradle_h(x) * share, cradle_w(x) / 2
     t = 16 + 24 * smooth(700, 1700, x)
     ytop = SLOT + h * FLARE + t
     hh = max(h, 0.5)
@@ -249,12 +244,13 @@ def wall_section(x):
     outer face; its face toward the slot keeps CLEAR from everything the ring sweeps through between the restart and
     now, so where the rim comes down the north half becomes a sloped seat at the rim's own angle (the saddle) and the
     half's top comes down to meet it. Returns the outline, north foot to south foot, and the two tops."""
-    s = cradle_section(x)
-    h, z3, floor = s["h"], s["steps"][2], s["floor"]
-    zs = np.linspace(floor, h, 120)
+    whole = cradle_section(x)
+    zs = np.linspace(whole["floor"], whole["h"], 120)
     north, south = swept(x, zs)
     halves, tops = [], []
-    for sg, edge in ((1, north), (-1, south)):
+    for sg, edge, s in ((1, north, whole), (-1, south, cradle_section(x, SOUTH))):
+        h, z3, floor = s["h"], s["steps"][2], s["floor"]
+
         def cut(z, sg=sg, edge=edge):  # the face toward the slot, as distance from the middle
             return max(SLOT + max(z, 0.0) * FLARE, sg * float(np.interp(z, zs, edge)) + CLEAR)
         top = h
@@ -279,12 +275,12 @@ def wall_section(x):
 
 
 def walls(sx):
-    """One side's wall: the saddle where the rim lies, and the horn standing free beyond it with its swept point.
-    The bearing drum on the axle in the slot, the bull gear under the horn's tip and the pinion house that turns it.
+    """One side's wall: the old saddle the rim lies in, broken off outside it.
     Returns boxes that stand for it in the sea's shadow."""
     g = "feet"
     x0 = WALL_FROM[sx]
-    xs = list(np.arange(x0, HORN_TIP, 8.0)) + list(np.arange(HORN_TIP, CRADLE_END, 6.0)) + [CRADLE_END]
+    breaks = [e + d for e, _ in BROKEN for d in (0.0, BREAK)]
+    xs = sorted(set(np.arange(x0, CRADLE_END, 8.0).tolist() + breaks + [CRADLE_END]))
     rows = [wall_section(x) for x in xs]
     m = len(rows[0][0])
     v, f = [], []
@@ -317,43 +313,11 @@ def walls(sx):
             if nrm[0] * sx * sgn < 0:
                 poly.reverse()
             f.append(tuple(poly))
-    emit(g, "stone", v, f)
-
-    # buttresses on the horn's north face, where the wall stands free of the rim
-    for xb in (1540.0, 1600.0, 1660.0):
-        s = cradle_section(xb)
-        hb = 20 + 150 * (s["h"] - float(cradle_h(760))) / (float(cradle_h(1660)) - float(cradle_h(760)))
-        buttress(g, sx * xb, s, min(hb, s["h"] - 1.0), BUTTRESS_W(hb))
-
-    # the bearing drum, its axis the axle, half under the sea, just outside where the rim crosses the axle
-    Md = np.eye(4)
-    Md[:3, 0], Md[:3, 1], Md[:3, 2] = (0, 1, 0), (0, 0, 1), (sx * -1.0, 0, 0)
-    if np.linalg.det(Md[:3, :3]) < 0:
-        Md[:3, 1] *= -1
-    Md[:3, 3] = (sx * 1468.0, 0, 0)
-    cyl(g, "metal", 90.0, 90.0, 16.0, 64, Md)
-    cyl(g, "stone", 60.0, 60.0, 20.0, 48, Md)
-    Ma = Md.copy()
-    Ma[:3, 3] = (sx * 1452.0, 0, 0)
-    cyl(g, "metal", 26.0, 26.0, 52.0, 32, Ma)  # the stub of the axle, out to the rim
-    # bull gear in the slot under the horn's tip, and the pinion house that turns it
-    outer = sx * 1700.0
-    Mg = Md.copy()
-    Mg[:3, 2] *= -1
-    Mg[:3, 1] *= -1
-    Mg[:3, 3] = (outer, 0, 10)
-    cyl(g, "metal", 110.0, 110.0, 14.0, 72, Mg)
-    for k in range(60):
-        a = math.tau * k / 60
-        Mt = Mg @ T(112.5 * math.cos(a), 112.5 * math.sin(a), 0, rz=a)
-        box(g, "metal", -2.5, -2.2, 0.0, 2.5, 2.2, 14.0, Mt)
-    xa, xb_ = sorted((outer, outer + sx * 30))
-    box(g, "stone", xa, -20, 118, xb_, 20, 148)
-    box(g, "metal", outer + sx * 30 - 0.2, -1, 132, outer + sx * 30 + 0.2, 1, 134)
+    emit(g, "old", v, f)
 
     # what stands for the wall in the sea's shadow: a box per stretch, as high as the wall there
     casters = []
-    bands = [x0] + [b for b in (1440, 1500, 1560, 1620, 1680, 1740, 1800) if b > x0 + 20] + [CRADLE_END]
+    bands = [x0] + [b for b in (1428, 1441, 1466, 1493) if b > x0 + 20] + [CRADLE_END]
     for a, b in zip(bands[:-1], bands[1:]):
         sel = [(row, tops) for x, (row, tops) in zip(xs, rows) if a <= x <= b] or [rows[-1]]
         ys = [y for row, _ in sel for y, _z in row]
@@ -362,43 +326,6 @@ def walls(sx):
         casters.append([xa_, min(ys) * 0.8, -6.0, xb2, max(ys) * 0.8, top * 0.85])
     return casters
 
-
-
-def buttress(g, xb, s, zh, wb):
-    """A curved buttress: it stands on the top ledge, its front rising sheer and then rounding over into the wall
-    at zh, like a rib growing out of the hollow face."""
-    z3 = s["steps"][1]
-    yf = step_y(s, 1) - 0.5  # it stands on the second ledge, out to its edge, over the top ledge
-    yw = face_y(s, zh)
-    z1 = z3 + 0.35 * (zh - z3)
-    A, B = yf - yw, zh - z1
-    n = 16
-    outline = [(yw - 8.0, zh + 2.0)]
-    for j in range(n + 1):
-        th = (math.pi / 2) * (1 - j / n)
-        outline.append((yw + A * math.cos(th), z1 + B * math.sin(th)))
-    outline += [(yf, z3 - 0.5)]
-    # its back runs down inside the hollow face, so it never stands off it
-    for j in range(n):
-        z = z3 - 0.5 + (zh + 2.0 - z3 + 0.5) * j / n
-        outline.append((min(face_y(s, max(z, s["steps"][2])), step_y(s, 2)) - 8.0, z))
-    m = len(outline)
-    v = [(xb - wb / 2, y, z) for y, z in outline] + [(xb + wb / 2, y, z) for y, z in outline]
-    f = []
-    for i in range(m):
-        i1 = (i + 1) % m
-        f.append((i, i1, m + i1, m + i))
-    f.append(tuple(range(m)))
-    f.append(tuple(range(2 * m - 1, m - 1, -1)))
-    cy, cz = yw, z3
-
-    def outward(c):
-        if abs(c[0] - xb) > wb * 0.49:
-            return np.array((c[0] - xb, 0, 0))
-        return np.array((0, c[1] - cy + 1e-3, c[2] - cz))
-
-    f = kit.oriented(v, f, outward)
-    emit(g, "stone", v, f)
 
 
 def tear_rows():
