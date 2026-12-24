@@ -109,10 +109,11 @@ void main() {
   float tW = (uCam.y > 0.0 && dir.y < 0.0) ? uCam.y / -dir.y : 1e9;
   float tMax = min(min(tScene, tW), 26000.0);
   float jit = ign(gl_FragCoord.xy);
-  float mu = dot(dir, uSunDir);
+  float mu = dot(dir, uGlowDir);
   float ph0 = hg(mu, uG0) * 0.0796;
   vec3 od = vec3(0.0);
   vec3 loss = vec3(0.0);
+  if (uShafts <= 0.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
   float prev = 0.0;
   for (int i = 0; i < 64; i++) {
     if (i >= uShaftSteps) break;
@@ -125,9 +126,9 @@ void main() {
     float e0 = exp(-y / uH0);
     od += uB0 * e0 * ds;
     float shade = 1.0 - shadowVis(p);
-    if (shade > 0.0) loss += shade * uSunCol * uB0 * uA0 * e0 * ph0 * exp(-od) * ds;
+    if (shade > 0.0) loss += shade * uGlow * uB0 * uA0 * e0 * ph0 * exp(-od) * ds;
   }
-  gl_FragColor = vec4(loss, 1.0);
+  gl_FragColor = vec4(loss * uShafts, 1.0);
 }
 `;
 
@@ -501,6 +502,9 @@ export class Pipeline {
   readonly mirror = new Group();
   readonly timers: Timers;
   readonly wake: Wake;
+  /** How far the eye has opened to the place it is in; multiplies the sheet's exposure. A world may move it every frame. */
+  adapt = 1;
+  private exposure = 1;
   private sky: Mesh;
   private main!: WebGLRenderTarget;
   private refl!: WebGLRenderTarget;
@@ -543,6 +547,9 @@ export class Pipeline {
       uSunSize: { value: 0.01 },
       uSunDisc: { value: 1 },
       uSunDraw: { value: 1 },
+      uGlowDir: { value: new Vector3(0, 1, 0) },
+      uGlow: { value: new Color() },
+      uShafts: { value: 1 },
       uAmb: { value: new Color() },
       uGround: { value: new Color() },
       uB0: { value: new Vector3() },
@@ -682,6 +689,8 @@ export class Pipeline {
     const sun = air.sun;
     s.uSunDir!.value.set(...sunVector(sun));
     s.uSunCol!.value.setRGB(...sun.color);
+    s.uGlowDir!.value.copy(s.uSunDir!.value);
+    s.uGlow!.value.copy(s.uSunCol!.value);
     s.uSunSize!.value = sun.size;
     s.uSunDisc!.value = sun.disc;
     s.uSunDraw!.value = sun.hidden ? 0 : 1;
@@ -720,7 +729,7 @@ export class Pipeline {
     const f = this.final.u;
     const gr = air.grade;
     f.uBloomMix!.value = gr.bloom;
-    f.uExposure!.value = gr.exposure;
+    this.exposure = gr.exposure;
     f.uContrast!.value = gr.contrast;
     f.uSat!.value = gr.saturation;
     f.uShadowTint!.value.setRGB(...gr.shadows);
@@ -744,7 +753,13 @@ export class Pipeline {
     cam.updateProjectionMatrix();
     const s = this.shared as Record<string, { value: any }>;
     s.uShadowBias!.value = 3 / far;
-    this.scene.overrideMaterial = this.shadowDepth;
+    // A caster whose own shader places it says how to draw its shadow, as three has it: customDepthMaterial.
+    const worn: [Mesh, Mesh['material']][] = [];
+    this.scene.traverse((o) => {
+      if (!(o instanceof Mesh) || !o.layers.isEnabled(CASTS)) return;
+      worn.push([o, o.material]);
+      o.material = o.customDepthMaterial ?? this.shadowDepth;
+    });
     this.sky.visible = false;
     this.scene.updateMatrixWorld(true);
     this.renderer.setRenderTarget(this.shadow);
@@ -753,7 +768,7 @@ export class Pipeline {
     this.renderer.render(this.scene, cam);
     const z = s.uReversed!.value ? [1, 0] : [0.5, 0.5];
     s.uShadowMat!.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, z[0], z[1], 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
-    this.scene.overrideMaterial = null;
+    for (const [o, material] of worn) o.material = material;
     this.sky.visible = true;
     this.renderer.setRenderTarget(null);
   }
@@ -857,6 +872,7 @@ export class Pipeline {
     }
     const f = this.final.u;
     f.uHdr!.value = this.hdr.texture;
+    f.uExposure!.value = this.exposure * this.adapt;
     f.uBloom!.value = small;
     this.final.render(r, null);
     this.timers.end();

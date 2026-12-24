@@ -11,6 +11,9 @@ uniform vec3 uSunCol;
 uniform float uSunSize;
 uniform float uSunDisc;
 uniform float uSunDraw;
+uniform vec3 uGlowDir;     // where the light the haze scatters comes from, and how much: the sun's own, unless a world hides its sun
+uniform vec3 uGlow;
+uniform float uShafts;     // how much of that light the structure's shadow takes out of the air
 uniform vec3 uAmb;
 uniform vec3 uGround;
 uniform vec3 uB0; uniform float uH0; uniform vec3 uA0; uniform float uG0;
@@ -66,7 +69,7 @@ float odLayer(float y0, float dy, float t, float H) {
  */
 void hazeSeg(vec3 a, vec3 dir, float t, out vec3 T, out vec3 I) {
   T = exp(-uB0 * odLayer(a.y, dir.y, t, uH0));
-  I = uA0 * (0.5 * (uAmb + uGround) + uSunCol * hg(dot(dir, uSunDir), uG0) * 0.0796) * (1.0 - T);
+  I = uA0 * (0.5 * (uAmb + uGround) + uGlow * hg(dot(dir, uGlowDir), uG0) * 0.0796) * (1.0 - T);
 }
 
 vec3 hazeTo(vec3 col, vec3 from, vec3 to) {
