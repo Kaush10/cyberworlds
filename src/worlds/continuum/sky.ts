@@ -129,7 +129,8 @@ export class Heavens {
 
   constructor(shape: Shape, realm: Realm) {
     const dome = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({ uniforms: realm, vertexShader: DOME_VERT, fragmentShader: DOME, depthWrite: false, side: DoubleSide }));
-    dome.renderOrder = 900;
+    // Draw over the shared sky, whose transparent horizon is for worlds with a separate sea pass.
+    dome.renderOrder = 1001;
     const g = new BufferGeometry();
     const at = Float32Array.from(shape.read('stars.at'), (v) => v / 32767);
     for (let i = 0; i < at.length; i += 3) {
