@@ -35,8 +35,8 @@ export const LEGS: Record<string, Leg> = {
 /** Longest the player may be lost, seconds, and the longest a stretch may take someone who does not know the way. */
 const LOST = 15;
 const LONG = 260;
-/** The least share of a frame that must be worth looking at, give or take the one ray it is read by, and how often it is asked, seconds. */
-const WORTH = 1 / 3 - 1 / RAYS;
+/** The least of a frame's rays that must meet something worth looking at, a third give or take one, and how often it is asked, seconds. */
+const WORTH = RAYS / 3 - 1;
 const EVERY = 2;
 
 export function leg(name: string): void {
@@ -65,7 +65,7 @@ export function leg(name: string): void {
     watched(world, state, (s) => pilot.hands(s, STEP), EVERY, (eye) => {
       const { built, sun } = seen(world, state.scene.tilt, eye);
       // The eye needs a moment to settle where a stretch is entered in the middle.
-      if (built + sun < WORTH && state.time > 3) dull.push(`${state.time.toFixed(0)}s ${pilot.name} ${(built + sun).toFixed(2)}`);
+      if (Math.round((built + sun) * RAYS) < WORTH && state.time > 3) dull.push(`${state.time.toFixed(0)}s ${pilot.name} ${(built + sun).toFixed(2)}`);
       return until(state) || state.time > LONG;
     });
     expect(until(state), pilot.name).toBe(true);
