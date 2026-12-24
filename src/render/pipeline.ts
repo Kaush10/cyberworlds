@@ -534,6 +534,8 @@ export interface Scenery {
   basin: readonly [number, number, number, number];
   /** A wet floor, the height it lies at and the ground it covers: from near it, it gets a mirror of its own. */
   floor?: { y: number; reach: Sphere };
+  /** How far the eye opens where it stands, 1 for the hour's own exposure. */
+  opens?: (eye: Vector3) => number;
 }
 
 /** How much taller than the frame a floor's mirror looks: what hangs over the frame still shows underfoot. */
@@ -569,6 +571,7 @@ export class Pipeline {
   private final: Pass;
   private scenery: Scenery | null = null;
   private weather: WeatherLayer | null = null;
+  private exposure = 1;
   private loading = 0;
   private generation = 0;
   private textures = new Map<string, Promise<Texture>>();
@@ -784,7 +787,7 @@ export class Pipeline {
     const f = this.final.u;
     const gr = air.grade;
     f.uBloomMix!.value = gr.bloom;
-    f.uExposure!.value = gr.exposure;
+    this.exposure = gr.exposure;
     f.uContrast!.value = gr.contrast;
     f.uSat!.value = gr.saturation;
     f.uShadowTint!.value.setRGB(...gr.shadows);
@@ -951,6 +954,7 @@ export class Pipeline {
       small = this.ups[i]!.texture;
     }
     const f = this.final.u;
+    f.uExposure!.value = this.exposure * (this.scenery?.opens?.(camera.position) ?? 1);
     f.uHdr!.value = this.hdr.texture;
     f.uBloom!.value = small;
     f.uMeter!.value = this.downs[this.downs.length - 1]!.texture;

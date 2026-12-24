@@ -51,6 +51,9 @@ interface Placed {
   bank?: number;
   pose: VoyagerPose;
 }
+/** East, north and up as the drawings have them; and a heading they give clockwise from north. */
+const at = (x: number, north: number, up: number) => new Vector3(x, up, -north);
+const east = (degrees: number) => (-degrees * Math.PI) / 180;
 const WATER = pose({ water: 1 });
 const FLIGHT = pose({ flight: 1 });
 const REST = pose({ rest: 1 }, { slit: { pitch: -0.42, light: 0.6 } });
@@ -65,6 +68,13 @@ const VIEWS: Record<string, View> = {
   up: { eye: bay(1150, 20, 4), look: new Vector3(-0.15, 1, 0.25), fov: 90 },
   river: { eye: bay(1290, 40, 6), look: new Vector3(-1, 0.55, 0.05), fov: 84 },
   water: { eye: bay(1000, 120, 1.6), look: new Vector3(-0.9, -0.08, 0.3), fov: 70, craft: { at: bay(984, 113, 1.45), heading: 0.9, pose: WATER } },
+  // The lens's own places, each beside its locked picture (scene_*.py: east, north, up).
+  lakes: { eye: at(352, 447, 390), look: at(1, 0.14, -0.24), fov: 82, craft: { at: at(377, 449, 383.6), heading: east(80), pose: REST } },
+  stair: { eye: at(330, 425, 408), look: at(1, 0.16, -0.4), fov: 84, craft: { at: at(377, 449, 383.6), heading: east(80), pose: REST } },
+  'lakes-low': { eye: at(345, 441.5, 384.4), look: at(1, 0.22, 0.06), fov: 84, craft: { at: at(377, 449, 383.6), heading: east(80), pose: REST } },
+  'lakes-steps': { eye: at(300, 330, 372), look: at(1, 0.55, -0.12), fov: 80 },
+  'lakes-over': { eye: at(250, 470, 455), look: at(1, 0.02, -0.34), fov: 78 },
+  'lakes-back': { eye: at(985, 400, 440), look: at(-1, 0.3, -0.2), fov: 78 },
 };
 let view = params.get('view');
 
