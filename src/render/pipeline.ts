@@ -319,6 +319,14 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
     spec = min(uSunCol * D * Fh / (4.0 * ndv), uSunCol * uSunDisc * 0.4) * vis * smoothstep(-0.02, 0.03, L.y);
   }
 
+  if (uGlint.g > 0.0) {
+    vec3 h = normalize(uGlowDir + v);
+    float ndh = max(dot(n, h), 0.0);
+    float a2 = 0.003 + lost;
+    float den = ndh * ndh * (a2 - 1.0) + 1.0;
+    spec += uGlint * a2 / (PI * den * den) * F / (4.0 * ndv);
+  }
+
   // What lies under: refracted a little, losing light along the bent path down through the water to the bed.
   vec2 uvR = vUv - g * 0.02;
   float tR = distAt(uvR);
@@ -549,6 +557,7 @@ export class Pipeline {
       uSunDraw: { value: 1 },
       uGlowDir: { value: new Vector3(0, 1, 0) },
       uGlow: { value: new Color() },
+      uGlint: { value: new Color(0, 0, 0) },
       uShafts: { value: 1 },
       uAmb: { value: new Color() },
       uGround: { value: new Color() },
