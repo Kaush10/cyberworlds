@@ -16,7 +16,7 @@ export const STAR_POWER = 7.2e6;
 /** Of the sky over the roof, what the leaves let down: green, and very little. */
 export const THROUGH_LEAVES: readonly [number, number, number] = [0.03, 0.05, 0.018];
 /** What the blades give back off the mere and the floor to everything round them, near the star. */
-export const STAR_BOUNCE: readonly [number, number, number] = [0.014, 0.019, 0.009];
+export const STAR_BOUNCE: readonly [number, number, number] = [0.038, 0.041, 0.019];
 
 export interface GardenUniforms extends Shared {
   uStar: { value: Vector4 };
@@ -160,7 +160,7 @@ float starSeen(vec3 p) {
     float pen = uStar.w * drop / max(to.y, 1.0);
     float lod = log2(max(pen * 2.0 / (2.0 * uHalves.z / float(textureSize(uWoven, 0).x)), 1.0));
     float seen = textureLod(uWoven, q / (2.0 * uHalves.z) + 0.5, lod).g;
-    seen = max(seen, smoothstep(uOpen + pen, uOpen - pen, length(q - uStar.xz)));
+    seen = max(seen, 1.0 - smoothstep(uOpen - pen, uOpen + pen, length(q - uStar.xz)));
     if (seen < 0.002) return 0.0;
     for (int i = 0; i < 9; i++) seen *= pastTrunk(p, uTrunks[i], uLeans[i]);
     return seen;
@@ -182,7 +182,7 @@ vec3 skyIn(vec3 p) {
   if (p.y > roof.x) return uSky;
   float rift = textureLod(uRift, p.xz / (2.0 * uHalves.y) + 0.5, 6.0).g;
   float beyond = smoothstep(uCup.w + 80.0, uCup.w + 420.0, length(p.xz));
-  return uSky * mix(THROUGH_LEAVES + rift * 1.6, vec3(1.0), beyond) + STAR_BOUNCE * exp(-length(p.xz - uStar.xz) / 1300.0) * (1.0 - beyond);
+  return uSky * mix(THROUGH_LEAVES + rift * 1.6, vec3(1.0), beyond) + (STAR_BOUNCE + vec3(0.14, 0.095, 0.025) * smoothstep(0.0, 360.0, uOpen)) * exp(-length(p.xz - uStar.xz) / 1300.0) * (1.0 - beyond);
 }
 `;
 

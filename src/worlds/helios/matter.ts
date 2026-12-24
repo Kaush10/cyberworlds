@@ -99,9 +99,9 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
   float up = dot(n, uSunWay) * 0.5 + 0.5;
   o.e = mix(uGround, mix(uAmb, uSkyLit, up * up * up), n.y * 0.5 + 0.5) * open;
   // Ten million lamps light the smoke, and the smoke what faces it: a little from everywhere, most from below.
-  o.e += vec3(0.075, 0.076, 0.079) * (0.68 - 0.26 * n.y) * uWindows * open;
+  o.e += vec3(0.115, 0.081, 0.058) * (0.68 - 0.26 * n.y) * uWindows * open;
   // Close to the eye the lamps of the street itself, too many and too small to count.
-  o.e += vec3(0.115, 0.1, 0.086) * (1.9 - 0.9 * abs(n.y)) * uWindows * (1.0 - smoothstep(30.0, 260.0, distance(p, cameraPosition)));
+  o.e += vec3(0.19, 0.12, 0.074) * (1.9 - 0.9 * abs(n.y)) * uWindows * (1.0 - smoothstep(30.0, 260.0, distance(p, cameraPosition)));
   o.s = o.g = vec3(0.0);
   float a2 = max(rough * rough, 0.02); a2 *= a2;
   vec3 b = uBall - p;
@@ -117,7 +117,7 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
     o.s += vec3(1.0, 0.98, 0.95) * in_ * 2.6 * smoothstep(0.5, 1.0, graze);
   } else if (uSeamK > 0.0) {
     float face = abs(dot(L, vec3(0.0, 0.0, 1.0)));
-    addLight(o, n, v, a2, L, vec3(1.0, 0.98, 0.95) * (uSeamK * seamAt(p) * face + uRingK) / max(d2, 9e4));
+    addLight(o, n, v, a2, L, vec3(1.0, 0.82, 0.63) * (uSeamK * seamAt(p) * face + uRingK) / max(d2, 9e4));
     vec3 r = uRake - p;
     float r2 = dot(r, r);
     // The glow is wide and soft, and the bowl is full of things to stand behind: what it only grazes it leaves dark.
@@ -625,7 +625,7 @@ void main() {
   vec3 r = reflect(-v, n);
   float ru = dot(r, uSunWay) * 0.5 + 0.5;
   vec3 back = mix(uGround, mix(uAmb, uSkyLit, ru * ru * ru), smoothstep(-0.2, 0.4, r.y)) * open;
-  back += vec3(0.075, 0.076, 0.079) * (0.68 - 0.26 * r.y) * uWindows * open;
+  back += vec3(0.115, 0.081, 0.058) * (0.68 - 0.26 * r.y) * uWindows * open;
   vec3 col = albedo * (1.0 - metal) * o.e + f0 * o.s + o.g + (f0 + (max(vec3(1.0 - rough), f0) - f0) * fres) * back;
   if (wet > 0.0 && uReflect < 0.5 && uFloorOn > 0.0 && abs(p.y - uWetY) < 0.3 && vN.y > 0.9) col = mix(col, wetFloor(col, p, v, 0.0), wet * uFloorOn);
   gl_FragColor = vec4(sight(col + glow, p), 1.0);

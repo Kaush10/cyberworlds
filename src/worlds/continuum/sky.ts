@@ -23,6 +23,11 @@ void main() {
   vec2 uv = vec2(b.x, clamp(((b.y / PI + 0.5) * 1024.0 - 496.0) / 528.0, 0.001, 0.999));
   vec3 far = mix(textureLod(uSkyFrom, uv, 0.0).rgb, textureLod(uSkyTo, uv, 0.0).rgb, uHours.z);
   vec3 col = softSky(b) * exp2((far - 0.5) * 2.0);
+  // Seen from above the coast, the sky below the horizon meets the same haze as the sea.
+  if (d.y < 0.035) {
+    vec3 haze = 0.92 * softSky(vec2(b.x, 0.012));
+    col = mix(haze, col, smoothstep(0.0, 0.035, d.y));
+  }
   // The sun itself, on the mornings it is up.
   float off = acos(clamp(dot(d, uSunDir), -1.0, 1.0));
   col += uSunCol * (exp(-off / 0.012) * 1.2 + exp(-off / 0.07) * 0.16) * step(0.0, d.y);

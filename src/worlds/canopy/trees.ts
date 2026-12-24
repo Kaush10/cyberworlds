@@ -207,6 +207,10 @@ void main() {
   vec3 lit = starOn(p, n, seen) + skyIn(p) * (0.55 + 0.3 * n.y) + uGround * (0.55 - 0.45 * n.y);
   lit = lit * underBody(p, n) + lampOn(p, n);
   vec3 col = albedo * lit * (0.35 + 0.65 * crest);
+  // A broken line of pale lichen follows the old high water mark up the ribs.
+  float tide = p.y - 4.0 - big.y * 1.7 - fibre * 0.8;
+  float bloom = (1.0 - smoothstep(0.15, 1.7, abs(tide))) * smoothstep(0.48, 0.8, fibre);
+  col += vec3(0.17, 0.22, 0.065) * bloom * crest;
   gl_FragColor = vec4(throughAir(col), 1.0);
 }
 `;

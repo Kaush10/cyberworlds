@@ -299,6 +299,8 @@ export class MeridianStage {
     group.add(this.ears, this.life.group);
     this.scenery = {
       group,
+      // The quay can show the ring in both the sea and the wet paving in the same frame.
+      singlePass: true,
       shell,
       bounds: new Sphere(new Vector3(0, 600, -400), 2300),
       basin: [deep.x - (deep.south + deep.north) / 2, (deep.south + deep.north) / 2, (deep.south - deep.north) / 2, SHALLOWS],

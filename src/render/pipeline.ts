@@ -524,6 +524,11 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   // Under the glass the low sky still comes in from the sides.
   vec3 body = uScatter * (sky + 0.35 * uAmb * roofCover(W, vec3(0.0, 1.0, 0.0)) + uSunCol * max(L.y, 0.0) * vis) / max(uAbsorb, vec3(0.01));
   vec3 under = mix(floorCol * Tw + body * (1.0 - Tw), 0.55 * (sky + 0.5 * uAmb + uSunCol * 0.3 * vis), hulls.y * 0.6);
+  // Steep lips of the travelling wake entrain air. The old ripples keep their reflection.
+  if (wl > 0.055) {
+    float froth = smoothstep(0.055, 0.23, wl) * smoothstep(0.18, 0.75, noiseAt(W.xz * 1.6, foot * 1.6));
+    refl = mix(refl, (sky + uAmb + uSunCol * 0.14 * vis) * 0.62, froth);
+  }
   // The low sun shines through the swell's thin top, and lies white on what has broken.
   if (stands > 0.05) {
     float thin = stands / 6.0;

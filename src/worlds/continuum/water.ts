@@ -157,11 +157,12 @@ void main() {
     float lace = f0.r * 0.6 + f1.g * 0.25 + f1.b * 0.4;
     foam = smoothstep(0.0, 0.32, lace - 0.95 + 0.62 * churn + 0.34 * exp(-max(lip - 9.0, 0.0) / 9.0) * basin * near_);
     // Small waves come in, stand up where the bed rises, and leave a line that slides back.
-    float far_ = smoothstep(500.0, 120.0, far);
+    float far_ = 1.0 - smoothstep(120.0, 500.0, far);
     float beat = depth * 9.0 + texture(uHeights, p.xz / 90.0).a * 6.0 + uTime * 0.62;
     float wave = pow(0.5 + 0.5 * sin(beat), 9.0);
-    float edge = smoothstep(0.0, 0.05, depth) * (1.0 - smoothstep(0.10, 0.42, depth));
-    foam = max(foam, edge * smoothstep(0.72, 1.0, lace * 0.62 + wave * 0.5) * 0.75 * far_);
+    float reach = 0.38 + 0.19 * sin(beat * 0.3 + f0.g * 5.0);
+    float edge = smoothstep(0.0, 0.05, depth) * (1.0 - smoothstep(0.10, reach, depth));
+    foam = max(foam, edge * smoothstep(0.61, 0.96, lace * 0.62 + wave * 0.5) * 0.83 * far_);
     foam = max(foam, (1.0 - smoothstep(0.0, 0.035, depth)) * smoothstep(0.52, 0.8, lace) * 0.55);
   }
   float alpha = 1.0 - (1.0 - F) * (1.0 - foam) * dot(through, vec3(0.25, 0.5, 0.25));

@@ -1,4 +1,5 @@
 import { PerspectiveCamera } from 'three';
+import { drift } from '../render/drift';
 import { newShell, stepShell } from '../sim/shell';
 import { FEELS } from '../sim/tunings';
 import { bodyWorld } from '../sim/world/body';
@@ -26,6 +27,7 @@ export class Play {
   readonly glance = { yaw: 0, pitch: 0 };
   voice: Voice | undefined;
   private readonly body;
+  private readonly air;
   private readonly shell = newShell();
   private readonly life = new Life();
   private readonly feels;
@@ -36,6 +38,7 @@ export class Play {
   private moved;
 
   constructor(readonly realm: Realm) {
+    this.air = drift(realm.pipeline, realm.world.plan);
     this.body = bodyWorld(realm.world.body);
     this.feels = new Feels(realm.world, realm.feels && (() => realm.feels!()));
     this.moved = realm.moved;
@@ -71,6 +74,7 @@ export class Play {
       glance.yaw = glance.pitch = 0;
       stepShell(this.shell, state.voyager.body, hands.steer, state.heed ? [{ ...state.heed.at, urgent: true }] : realm.sights, 0, STEP);
       this.feels.step(state, hands, this.shell.pose.mood, STEP);
+      this.air(state);
       this.voice?.step?.();
     }
   }
