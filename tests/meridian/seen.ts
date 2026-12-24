@@ -4,6 +4,7 @@ import { type Eye, WorldEye } from '../../src/sim/world/eye';
 import { add, cross, DEG, dot, norm, scale, sub, v3, type Vec3 } from '../../src/sim/world/space';
 import { step, STEP } from '../../src/sim/world/step';
 import type { Hands } from '../../src/sim/world/voyager';
+import { HOUSE } from '../../src/worlds/meridian/house';
 import { RING, ringOf } from '../../src/worlds/meridian/ring';
 import type { MeridianState, MeridianWorld } from '../../src/worlds/meridian/world';
 
@@ -19,6 +20,9 @@ const BURNS = 35;
 const ROAD = 14;
 
 type Thing = 'built' | 'sun' | 'plain' | 'stone';
+
+/** Is a place, in the ring's own measure, inside the governor's house? A room is seen from within, however near its stone. */
+const housed = (p: Vec3) => Math.abs(p.x - HOUSE.mid) < HOUSE.x && Math.abs(p.z) < HOUSE.z && p.y > HOUSE.base && p.y < HOUSE.base + HOUSE.y;
 
 /**
  * What fills a frame, as shares of it, read by the rays through it: what is worth looking at, which is the ring, its
@@ -54,7 +58,7 @@ function thing(world: MeridianWorld, tilt: number, from: Vec3, dir: Vec3): Thing
   if (hit) {
     // Inside the rim it is glass, with stars in it however near.
     const p = ringOf(hit.point, tilt);
-    return hit.t > NEAR || Math.hypot(p.x, p.y - RING.centreY) < RING.inner ? 'built' : 'stone';
+    return hit.t > NEAR || Math.hypot(p.x, p.y - RING.centreY) < RING.inner || housed(ringOf(from, tilt)) ? 'built' : 'stone';
   }
   // From afar it is the whole ring that is seen, with whatever sky or sea lies in its open middle.
   const [a, b] = [ringOf(from, tilt), ringOf(add(from, dir), tilt)];

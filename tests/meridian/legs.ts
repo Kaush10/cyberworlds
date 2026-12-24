@@ -39,7 +39,7 @@ const LONG = 260;
 const WORTH = RAYS / 3 - 1;
 /** How far from the middle of the frame toward its upper or lower edge the Voyager may stand. */
 const WITHIN = 0.8;
-const EVERY = 2;
+const EVERY = 0.5;
 
 export function leg(name: string): void {
   const { from, phase, until } = LEGS[name]!;
@@ -58,17 +58,21 @@ export function leg(name: string): void {
     expect(until(state), `${stranger.why} at ${state.time.toFixed(0)}s`).toBe(true);
   });
 
-  it(`${name}: the ring, the bay, the stars or the sun fill a third of every frame, with the Voyager in it`, () => {
+  it(`${name}: the ring, the bay, the stars or the sun fill a third of every view, with the Voyager in it`, () => {
     const world = createMeridian();
     const state = from(world);
     const pilot = new Pilot(world);
     if (phase) pilot.jump(phase);
     const dull: string[] = [];
+    // While the view swings from one sight to the next it may sweep over nothing; it may not stay there.
+    let swept = false;
     const gone: string[] = [];
     watched(world, state, (s) => pilot.hands(s, STEP), EVERY, (eye) => {
       const { built, sun } = seen(world, state.scene.tilt, eye);
       // The eye needs a moment to settle where a stretch is entered in the middle.
-      if (Math.round((built + sun) * RAYS) < WORTH && state.time > 3) dull.push(`${state.time.toFixed(0)}s ${pilot.name} ${(built + sun).toFixed(2)}`);
+      const bare = Math.round((built + sun) * RAYS) < WORTH && state.time > 3;
+      if (bare && swept) dull.push(`${state.time.toFixed(0)}s ${pilot.name} ${(built + sun).toFixed(2)}`);
+      swept = bare;
       // What the story shows for itself may leave the Voyager out.
       const out = state.shot || state.time <= 3 ? 0 : offMiddle(eye, state.voyager.at);
       if (out > WITHIN) gone.push(`${state.time.toFixed(0)}s ${pilot.name} ${out.toFixed(2)}`);

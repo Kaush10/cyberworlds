@@ -258,14 +258,15 @@ export class WorldEye {
     }
   }
 
-  /** Slow, and with the hand still, the eye goes round the Voyager until it sees past it what the Voyager is looking at. */
+  /** Slow, and with the hand still, the eye goes round the Voyager until it sees past it what the Voyager is looking at. It
+   * does so behind a view the story cuts to as well, and is there when the story cuts back. */
   private heed(state: WorldState, world: BodyWorld, dt: number): void {
     const { voyager: v, heed, shot } = state;
     const { view } = this;
     const gaze = norm(sub(view.look, view.position));
     let across = 0;
     let up = 0;
-    if (heed && !shot && !v.ride && this.hand.idle > 1) {
+    if (heed && (!shot || shot.cut !== undefined) && !v.ride && this.hand.idle > 1) {
       const to = norm(sub(heed.at, view.position));
       const lets = heed.pull * (heed.carried ? 1 : clamp(1.4 - len(v.vel) / HEEDS.pace, 0, 1));
       const off = Math.atan2(-to.x, -to.z) - Math.atan2(-gaze.x, -gaze.z);
