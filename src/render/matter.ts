@@ -98,14 +98,16 @@ vec3 wetFloor(vec3 col, vec3 p, vec3 v, float held) {
   float pool = noise2(p.xz * 0.11 + own * 0.6) * 0.7 + noise2(p.zx * 0.43) * 0.3;
   float edge = 0.012 + fwidth(pool);
   pool = max(smoothstep(0.55 - edge, 0.55 + edge, pool), held);
-  vec2 lap = (vec2(noise2(p.xz * 0.9), noise2(p.zx * 0.9 + 5.3)) - 0.5) * 0.05 + (vec2(noise2(p.xz * 3.7), noise2(p.zx * 3.7 + 2.7)) - 0.5) * 0.04 * (1.0 - smoothstep(0.1, 0.4, px));
+  vec2 lap = (vec2(noise2(p.xz * 0.9), noise2(p.zx * 0.9 + 5.3)) - 0.5) * 0.032 + (vec2(noise2(p.xz * 3.7), noise2(p.zx * 3.7 + 2.7)) - 0.5) * 0.017 * (1.0 - smoothstep(0.1, 0.4, px));
   vec2 tilt = (vec2(own, fract(own * 7.3)) - 0.5) * 0.022;
+  vec3 away = normalize(vec3(v.x, 0.0, v.z));
+  // Seen this low, a slope bends what it mirrors up and down far more than sideways.
+  lap = mix(away.xz * dot(away.xz, lap), lap, 0.35);
   vec3 w = normalize(vec3(0.0, 1.0, 0.0) + vec3(tilt.x, 0.0, tilt.y) + vec3(lap.x, 0.0, lap.y) * (1.0 - 0.9 * pool));
   vec3 seen = vec3(0.0);
   float wsum = 0.0;
-  vec3 away = normalize(vec3(v.x, 0.0, v.z));
   for (int i = 0; i < 5; i++) {
-    float t = float(i) - 2.0;
+    float t = (float(i) - 2.0) * 0.8;
     float g = exp(-0.35 * t * t);
     vec3 r = reflect(-v, normalize(w + away * t * 0.028 * (1.0 - pool)));
     seen += floorMirror(p, vec3(r.x, abs(r.y), r.z), 1.0 - pool) * g;

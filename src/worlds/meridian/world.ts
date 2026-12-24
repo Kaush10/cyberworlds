@@ -4,7 +4,6 @@ import { createWorld, newState, type World } from '../../sim/world/step';
 import { apply, v3 } from '../../sim/world/space';
 import type { WorldState } from '../../sim/world/types';
 import { bayPoint, LANDING_X, QUAY, uOfX } from './bay';
-import type { Standing } from './harbour';
 import { LANDING } from './house';
 import { buildMeridian, LANDING_LAKE, overLake, type SlatInfo } from './plan';
 import { afterRestart, meridianStory, returnTo, TORN, type MeridianScene } from './story';
@@ -13,9 +12,8 @@ export type MeridianPlan = ReturnType<typeof buildMeridian>;
 export type MeridianWorld = World<MeridianScene> & { plan: MeridianPlan };
 export type MeridianState = WorldState<MeridianScene>;
 
-/** World I, with what stands on its quay as `harbour.json` lists it. */
-export function createMeridian(standing: readonly Standing[] = []): MeridianWorld {
-  const plan = buildMeridian(standing);
+export function createMeridian(): MeridianWorld {
+  const plan = buildMeridian();
   return createWorld(plan, meridianStory(plan)) as MeridianWorld;
 }
 

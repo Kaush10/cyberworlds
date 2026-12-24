@@ -48,12 +48,22 @@ t0 = time.time()
 bpy.ops.object.mode_set(mode="EDIT")
 bpy.ops.mesh.select_all(action="SELECT")
 bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=0.0, area_weight=0.0, scale_to_bounds=False)
+# what is round and small gets one island a side: cut into sectors, each would be a few texels with a light of its own
+ROUND = {i for i, m in enumerate(target.data.materials) if m and m.name in ("leaf", "seat")}
+bpy.ops.mesh.select_all(action="DESELECT")
+bpy.ops.object.mode_set(mode="OBJECT")
+for f in target.data.polygons:
+    f.select = f.material_index in ROUND
+bpy.ops.object.mode_set(mode="EDIT")
+bpy.ops.uv.smart_project(angle_limit=1.5, island_margin=0.0, area_weight=0.0, scale_to_bounds=False)
+bpy.ops.mesh.select_all(action="SELECT")
 bpy.ops.uv.average_islands_scale()
 bpy.ops.object.mode_set(mode="OBJECT")
 
 
 def favour_low(me, height=24.0, k=2.0):
-    """Islands that lie mostly below `height` (where people are) get k times the texels along each side."""
+    """Islands that lie mostly below `height` (where people are) get k times the texels along each side, and what is
+    round and small twice that."""
     bm = bmesh.new()
     bm.from_mesh(me)
     uvl = bm.loops.layers.uv["lm"]
@@ -85,8 +95,9 @@ def favour_low(me, height=24.0, k=2.0):
             continue
         loops = [l for f in faces for l in f.loops]
         c = sum((l[uvl].uv for l in loops), Vector((0.0, 0.0))) / len(loops)
+        more = k * 2 if area < 12 and faces[0].material_index in ROUND else k
         for l in loops:
-            l[uvl].uv = c + (l[uvl].uv - c) * k
+            l[uvl].uv = c + (l[uvl].uv - c) * more
         n += 1
     bm.to_mesh(me)
     bm.free()
@@ -177,5 +188,6 @@ if lean == bay.LEAN:
     # engine axes: x east, y up, z south
     at = lambda p: [round(p[0], 2), round(p[2], 2), round(-p[1], 2)]
     (WORK / "points.json").write_text(json.dumps({"lamps": [[*at(p), round(h, 2), r] for p, h, r, on in the_bay.lamps],
-                                                  "tracks": the_bay.tracks, "leak": round(bay.LEAK, 2), "span": [bay.U0, bay.U1]}))
+                                                  "tracks": the_bay.tracks, "leak": round(bay.LEAK, 2), "span": [bay.U0, bay.U1],
+                                                  "standing": the_bay.standing}))
     print("wrote", WORK / "bay.glb", len(the_bay.lamps), "lamps")

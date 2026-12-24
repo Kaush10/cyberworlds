@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, type Object3D, Quaternion, Sphere, Vector2, Vector3, Vector4, type IUniform, type ShaderMaterial, type WebGLRenderer, type Camera } from 'three';
+import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, type Object3D, Quaternion, Sphere, Vector2, Vector3, Vector4, type IUniform, type ShaderMaterial, type WebGLRenderer, type Camera } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type AirSettings, sunVector } from '../../render/hours';
 import type { Shared } from '../../render/matter';
@@ -348,7 +348,7 @@ export class HeliosStage {
   }
 
   /** The wet deck the eye is over, if there is one near: the hammers' pier, the landing under the great view, or the lip. */
-  private deckUnder(eye: Vector3): { y: number; reach: Sphere } | undefined {
+  private deckUnder(eye: Vector3): { y: number; over: Box3; near: number } | undefined {
     const { at, along, right, n, step } = this.shape.info.hammers;
     const off = eye.clone().sub(new Vector3(...at));
     const [a, r] = [new Vector3(...along), new Vector3(...right)];
@@ -359,7 +359,7 @@ export class HeliosStage {
     const out = Math.hypot(eye.x, eye.z);
     const lip = new Vector3(eye.x, 0, eye.z).multiplyScalar(clamp(out, 3001, 3300) / Math.max(out, 1)).setY(900);
     const near = [pier, landing, lip].filter((p) => p.y < eye.y).sort((p, q) => p.distanceToSquared(eye) - q.distanceToSquared(eye))[0];
-    return near && near.distanceTo(eye) < 90 ? { y: near.y, reach: new Sphere(near, 60) } : undefined;
+    return near && near.distanceTo(eye) < 90 ? { y: near.y, over: new Box3(near, near), near: 60 } : undefined;
   }
 
   private nearLamps(eye: Vector3, beat: number, work: number) {

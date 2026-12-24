@@ -199,9 +199,13 @@ void main() {
   {
     // rust weeps down the plate in threads and tongues; where stilts have pushed, bare bright metal
     float thread = texture(uGrain, vec2(q.x * 0.17, q.z * 0.012)).r + 0.7 * texture(uGrain, vec2(q.x * 0.043 + 0.2, q.z * 0.02 + 0.6)).r;
+    // but only here and there: threads all over would read as the grain of wood
+    float patchy = texture(uGrain, vec2(q.x * 0.11 + 0.3, q.z * 0.09)).r + 0.5 * texture(uGrain, vec2(q.x * 0.31, q.z * 0.27 + 0.4)).r;
+    thread = mix(patchy * 1.13, thread, 0.15 + 0.85 * smoothstep(0.72, 0.95, patchy));
     float weep = smoothstep(0.72, 1.0, thread);
     alb = mix(alb * 0.5, vec3(0.05, 0.024, 0.012), 0.75 * weep);
     alb = mix(alb, vec3(0.012, 0.011, 0.01), 0.6 * (1.0 - smoothstep(0.45, 0.62, thread)));
+    alb = mix(alb, vec3(0.2, 0.18, 0.15), step(40.0, q.z) * 0.6 * smoothstep(-0.35, 0.4, g));  // high up, a century of salt wind has dulled it pale
     alb = mix(alb, vec3(0.3, 0.24, 0.18), smoothstep(0.35, 1.0, vWear.y + g * 0.5));
     rough = mix(mix(rough, 0.75, weep), 0.2, smoothstep(0.3, 0.9, vWear.y));
   }
@@ -286,8 +290,12 @@ void main() {
   sheen += sky * 0.8 * f0;
 #endif
 #ifdef GLASS
-  // Light from behind comes through green, and most along the broken edges.
-  diffuse = (vec3(0.0015, 0.011, 0.008) + vec3(0.004, 0.05, 0.036) * smoothstep(0.45, 0.9, k.x + k.z)) * (0.7 + g);
+  // Near black, giving back the sky; light from behind comes through green only along the broken edges.
+  diffuse = vec3(0.0008, 0.004, 0.003) + vec3(0.003, 0.034, 0.024) * smoothstep(0.55, 0.95, k.x + 0.5 * k.z) * (0.7 + g);
+  diffuse += vec3(0.045, 0.041, 0.033) * smoothstep(-0.5, 0.6, g) * (0.6 + 0.4 * n0.y);  // salt dried on it in the boat
+  r = reflect(-v, normalize(n0 + bump * 0.05));
+  sheen = panoAt(vec3(r.x, abs(r.y), r.z), 2.5) * (0.05 + 0.95 * pow(1.0 - clamp(dot(n0, v), 0.0, 1.0), 5.0)) * (1.0 - 0.8 * roofCover(p, r));
+  glint *= 0.3;
 #endif
 #ifdef WET
   float held = 0.0;
