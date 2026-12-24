@@ -102,7 +102,7 @@ try {
         const cost = await page.evaluate(([api, n]) => window[api].profile(n), [api, Number(values.frames)]);
         const row = { chip: label, renderer, q: values.q, page: values.page, view, busy: busy(start), ...cost };
         rows.push(row);
-        console.log(`${view.padEnd(9)} frame ${String(cost.frame).padStart(6)} ms, page ${String(cost.page).padStart(5)} ms, card ${String(cost.ms.total).padStart(7)} ms, ${cost.calls} draws, processor ${row.busy}% |`, Object.entries(cost.ms).filter(([k]) => k !== 'total').map(([k, v]) => `${k} ${v.toFixed(2)}`).join('  '));
+        console.log(`${view.padEnd(9)} frame ${String(cost.frame).padStart(6)} ms (late ${String(cost.late).padStart(5)}), page ${String(cost.page).padStart(5)} ms, card ${String(cost.ms.total).padStart(7)} ms, ${cost.calls} draws, processor ${row.busy}% |`, Object.entries(cost.ms).filter(([k]) => k !== 'total').map(([k, v]) => `${k} ${v.toFixed(2)}`).join('  '));
         if (values.out) {
           await mkdir(values.out, { recursive: true });
           await page.screenshot({ path: path.join(values.out, `${view}-${values.q}-${label}.png`) });

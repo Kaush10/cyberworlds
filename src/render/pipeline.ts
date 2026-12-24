@@ -36,6 +36,7 @@ import { noise2D } from './noise';
 import { AIR, GRADE } from './optics';
 import { Wake } from './ripples';
 import { Samples, TONED } from './samples';
+import { UPSCALE } from './upscale';
 import { WeatherLayer } from './weather';
 
 /** Metered once a frame, at the corners: how bright the whole frame is. */
@@ -153,7 +154,6 @@ void main() {
  * the shallows. Wind lays rough patches and calm slicks across it; the structure's shadow darkens body and glitter.
  */
 const COMPOSITE = /* glsl */ `
-#define TAPS 13
 ${AIR}
 ${TONED}
 uniform sampler2D uScene;    // toned light, and how much of the pixel it covers of the sea
@@ -377,9 +377,9 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   // The sun's own width softens the edge of a shadow this long; close by, what throws it stands near.
   vec3 reach = normalize(vec3(L.x, 1e-5, L.z)) * min(tW * 0.12, 130.0);
   float vis = 0.0;
-  for (int k = -4; k <= 4; k++) {
-    float t = float(k) / 5.0;
-    vis += (1.0 - t * t) * (1.0 - t * t) * 0.1875 * shadowVis(W + reach * t);
+  for (int k = -SHADES; k <= SHADES; k++) {
+    float t = float(k) / float(SHADES + 1);
+    vis += (1.0 - t * t) * (1.0 - t * t) * 0.9375 / float(SHADES + 1) * shadowVis(W + reach * t);
   }
   vec3 sky = skyAt(W, vec3(0.0, 1.0, 0.0));
   vec3 spec = vec3(0.0);
@@ -636,6 +636,9 @@ export class Pipeline {
   private down: Pass;
   private up: Pass;
   private final: Pass;
+  private upscale: Pass;
+  /** The finished picture, where it is drawn smaller than the screen. */
+  private picture: WebGLRenderTarget | null = null;
   private scenery: Scenery | null = null;
   private weather: WeatherLayer | null = null;
   private loading = 0;
@@ -714,7 +717,7 @@ export class Pipeline {
       uCam: { value: new Vector3() },
       uShaftSteps: { value: quality.shaftSteps },
     });
-    this.composite = new Pass(COMPOSITE, {
+    this.composite = new Pass(`#define TAPS ${quality.sea.mirror}\n#define SHADES ${quality.sea.shade}\n${COMPOSITE}`, {
       ...this.shared,
       uScene: { value: null },
       uDepth: { value: null },
@@ -759,6 +762,7 @@ export class Pipeline {
       uVignette: { value: 0.3 },
       uRes: { value: new Vector2() },
     }, METER_VERT);
+    this.upscale = new Pass(UPSCALE, { uPicture: { value: null } });
     this.wake = new Wake(quality.wakeCells, quality.wakeCells === 512 ? 384 : 256);
   }
 
@@ -787,7 +791,7 @@ export class Pipeline {
     this.width = Math.max(1, Math.round(width * this.quality.scale));
     this.height = Math.max(1, Math.round(height * this.quality.scale));
     this.seaEye = this.floorEye = null;
-    for (const t of [this.main, this.refl, this.floor, this.floorTall, this.vol, this.hdr, ...this.talls, ...this.downs, ...this.ups]) t?.dispose();
+    for (const t of [this.main, this.refl, this.floor, this.floorTall, this.vol, this.hdr, this.picture, ...this.talls, ...this.downs, ...this.ups]) t?.dispose();
     const hf = { type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false } as const;
     this.main = new WebGLRenderTarget(this.width, this.height, { ...hf, samples: this.quality.msaa, depthBuffer: true });
     this.main.depthTexture = new DepthTexture(this.width, this.height, FloatType);
@@ -801,6 +805,7 @@ export class Pipeline {
     this.floorTall = new WebGLRenderTarget(fw, Math.ceil(fh / 4), { ...hf, depthBuffer: false });
     this.vol = new WebGLRenderTarget(Math.round(this.width * this.quality.volume), Math.round(this.height * this.quality.volume), { ...hf, depthBuffer: false });
     this.hdr = new WebGLRenderTarget(this.width, this.height, { ...hf, depthBuffer: false });
+    this.picture = this.quality.scale < 1 ? new WebGLRenderTarget(this.width, this.height, { ...hf, depthBuffer: false }) : null;
     this.downs = [];
     this.ups = [];
     let w = this.width;
@@ -905,7 +910,7 @@ export class Pipeline {
   /**
    * What a frame costs, drawn `frames` times by `draw`: the usual GPU time of each pass, the page's own time, and the
    * time from one frame to the next, which with the browser's frame limit off is all of it: the page, the card and
-   * showing the picture. As in play, the page may be one frame ahead of the card and no more.
+   * showing the picture; one frame in twenty takes `late` or more. As in play, the page may be one frame ahead of the card and no more.
    */
   async profile(draw: () => void, frames = 60) {
     /** The mean without the lowest and highest tenth: two mirrors that take turns each count by half. */
@@ -955,7 +960,7 @@ export class Pipeline {
     info.reset();
     draw();
     info.autoReset = true;
-    return { available: this.timers.available, ms: { ...ms, total }, frame: +usual(between).toFixed(2), page: +usual(page).toFixed(2), calls: info.render.calls, triangles: info.render.triangles };
+    return { available: this.timers.available, ms: { ...ms, total }, frame: +usual(between).toFixed(2), late: +([...between].sort((a, b) => a - b)[Math.floor(between.length * 0.95)] ?? 0).toFixed(2), page: +usual(page).toFixed(2), calls: info.render.calls, triangles: info.render.triangles };
   }
 
   /** Turns the world over in a level mirror at height y, or sets it upright again. */
@@ -1110,7 +1115,11 @@ export class Pipeline {
     sun.applyMatrix4(camera.projectionMatrix);
     f.uGlare!.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5, camera.aspect, ahead * 0.1);
     f.uMeter!.value = this.downs[this.downs.length - 1]!.texture;
-    this.final.render(r, null);
+    this.final.render(r, this.picture);
+    if (this.picture) {
+      this.upscale.u.uPicture!.value = this.picture.texture;
+      this.upscale.render(r, null);
+    }
     this.timers.end();
   }
 }
