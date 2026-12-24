@@ -303,7 +303,6 @@ function frame(dt: number) {
   }
   fly(time, dt);
   live(time);
-  stage.people.update(people, camera);
   let placed: Placed = (view && VIEWS[view]!.craft) || { at: craft.pos, heading: craft.heading, bank: craft.bank, pose: WATER };
   if (film !== null) {
     film += dt;
@@ -316,6 +315,7 @@ function frame(dt: number) {
   const { at, heading } = placed;
   const v = { x: at.x, y: at.y, z: at.z, heading, pitch: placed.pitch ?? 0, bank: placed.bank ?? 0, pose: placed.pose };
   if (stage.update({ time, lean, voyager: v, ears: [], lamps: LAMPS.map((l, i) => ({ id: l.id, lit: tended.lit[i]! })) })) pipeline.reshadow();
+  stage.seenFrom(camera, people);
   if (pipeline.ready) {
     pipeline.timers.begin('shell');
     stage.voyager.light(renderer, pipeline.scene);

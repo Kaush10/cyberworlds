@@ -83,7 +83,7 @@ export class Meridian implements Realm {
     pipeline.setSwell(p.swell);
     see(camera, eye);
     const place = this.within?.around(camera, state, p, aim);
-    if (!place) stage.people.update(p.people, camera);
+    if (!place) stage.seenFrom(camera, p.people);
     // The shell takes its light from what is drawn round it, all of it anew when it passes from one place to another.
     const scene = place ? pipeline.sceneOf(place) : pipeline.scene;
     pipeline.timers.begin('shell');

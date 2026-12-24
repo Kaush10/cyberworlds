@@ -16,6 +16,7 @@ import {
   Matrix4,
   Mesh,
   type Object3D,
+  type PerspectiveCamera,
   Points,
   Quaternion,
   Sphere,
@@ -397,6 +398,12 @@ export class MeridianStage {
     const sameSun = !air.sun.hidden && this.bake.sun.dot(new Vector3(...sunVector(air.sun))) > SAME_SUN;
     this.shared.uBaked!.value = sameSun ? 1 : 0;
     this.harbour.setHour(air, sameSun);
+  }
+
+  /** After that, for the eye that is to see it: who is drawn how finely depends on how near they are. */
+  seenFrom(camera: PerspectiveCamera, people: Parameters<PeoplePicture['update']>[0]): void {
+    this.harbour.seenFrom(camera.position);
+    this.people.update(people, camera);
   }
 
   /** Puts the picture at the state. Returns true when the structure moved, so its shadow must be drawn again. */

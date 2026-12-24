@@ -348,7 +348,7 @@ void main() {
  * with the glass in its low end, held on one thin stilt that passes through its high end. In glass radii, the glass's middle at
  * the origin, the shell's length along x; the stilt (kind 2) is a unit tube the shader draws from ground to collar.
  */
-function lampShape(): BufferGeometry {
+function lampShape(far: boolean): BufferGeometry {
   const at: number[] = [], normal: number[] = [], kind: number[] = [], index: number[] = [];
   const sheet = (k: number, m: number, n: number, p: (i: number, j: number) => Vector3) => {
     const base = at.length / 3, e = 1e-3;
@@ -367,14 +367,14 @@ function lampShape(): BufferGeometry {
   const HALF = 2.5, MID = 0.75; // the shell's half length, and how far its middle lies uphill of the glass's
   const seed = (t: number) => 1.18 * Math.max(1 - Math.abs(t) ** 2.3, 0) ** 0.72 + 0.015;
   const round = (x: number, r: number, a: number) => new Vector3(x, -r * Math.cos(a), r * Math.sin(a));
-  sheet(0, 10, 20, (u, v) => round(-1.35 * Math.cos(u * Math.PI), 0.93 * Math.sin(u * Math.PI) + 1e-3, v * 2 * Math.PI));
+  sheet(0, far ? 5 : 10, far ? 8 : 20, (u, v) => round(-1.35 * Math.cos(u * Math.PI), 0.93 * Math.sin(u * Math.PI) + 1e-3, v * 2 * Math.PI));
   // open toward -z, the sea: wide at the glass, closing to nothing uphill of it
   const open = (t: number) => 2.15 * Math.max(1 - ((t + 0.4) / 0.75) ** 2, 0) ** 0.6;
-  sheet(1, 22, 16, (u, v) => {
+  sheet(1, far ? 10 : 22, far ? 6 : 16, (u, v) => {
     const t = -Math.cos(u * Math.PI), a = open(t);
     return round(MID + t * HALF, seed(t), SEA + a + v * (2 * Math.PI - 2 * a));
   });
-  sheet(2, 1, 8, (u, v) => new Vector3(Math.cos(v * 2 * Math.PI), u, -Math.sin(v * 2 * Math.PI)));
+  sheet(2, 1, far ? 4 : 8, (u, v) => new Vector3(Math.cos(v * 2 * Math.PI), u, -Math.sin(v * 2 * Math.PI)));
   const out = new BufferGeometry();
   out.setAttribute('position', new Float32BufferAttribute(at, 3));
   out.setAttribute('normal', new Float32BufferAttribute(normal, 3));
@@ -473,9 +473,22 @@ export interface Harbour {
   setRisen(r: number): void;
   /** `tended`: how brightly the lamps burn that someone looks after, by their number in the harbour's list. */
   setTime(seconds: number, tended?: readonly { id: number; lit: number }[]): void;
+  /** Before each frame, once its time is set: the lamps near the eye are drawn round, the rest with a sixth of it. */
+  seenFrom(eye: Vector3): void;
   /** `sameSun`: whether this hour's sun is the one the bake was lit by. */
   setHour(air: AirSettings, sameSun: boolean): void;
 }
+
+interface LampList {
+  posts: InstancedMesh;
+  size: InstancedBufferAttribute;
+  burns: InstancedBufferAttribute;
+  /** Which lamps are in it, by their number in the harbour's list. */
+  ids: number[];
+}
+/** Metres within which a lamp is drawn round, and how far the eye goes before that is looked at again. */
+const ROUND = 90;
+const RESORTS = 6;
 
 /** Now and then a lamp goes out, seconds apart; someone comes and lights it again. So with those no one is seen to tend. */
 const OUT_EVERY = 6;
@@ -549,25 +562,24 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
   }
 
   const lamps = meta.lamps;
-  const shape = lampShape();
-  shape.setAttribute('aLamp', new InstancedBufferAttribute(new Float32Array(lamps.flatMap((l) => [l[3], l[4]])), 2));
   const lit = new Float32Array(lamps.length);
-  const ofPosts = new InstancedBufferAttribute(lit, 1);
-  shape.setAttribute('aLit', ofPosts);
-  const posts = new InstancedMesh(shape, new ShaderMaterial({ side: DoubleSide, uniforms: { ...shared, ...own, uFlame: { value: flame } }, vertexShader: LAMP_VERT, fragmentShader: LAMP_FRAG }), lamps.length);
-  const m = new Matrix4();
+  const lampStuff = new ShaderMaterial({ side: DoubleSide, uniforms: { ...shared, ...own, uFlame: { value: flame } }, vertexShader: LAMP_VERT, fragmentShader: LAMP_FRAG });
+  // Every lamp is in one of two lists: those near the eye, and the rest, whose roundness nobody can see.
+  const list = (far: boolean): LampList => {
+    const shape = lampShape(far), size = new InstancedBufferAttribute(new Float32Array(lamps.length * 2), 2), burns = new InstancedBufferAttribute(new Float32Array(lamps.length), 1);
+    const posts = new InstancedMesh(shape.setAttribute('aLamp', size).setAttribute('aLit', burns), lampStuff, lamps.length);
+    posts.frustumCulled = false;
+    return { posts, size, burns, ids: [] };
+  };
+  const near = list(false), far = list(true);
   // Each leans along the bay, one way or the other, and turns its open side to the sea.
-  const way = new Matrix4();
-  lamps.forEach(([x, y, z], i) => {
-    m.makeRotationY(Math.atan2(x - 930, z + 1150) + Math.sin(i * 12.9) * 0.4).multiply(way.makeScale(Math.sin(i * 7.7) > 0.2 ? -1 : 1, 1, 1));
-    posts.setMatrixAt(i, m.setPosition(x, y, z));
-  });
-  posts.frustumCulled = false;
+  const stands = lamps.map(([x, y, z], i) => new Matrix4().makeRotationY(Math.atan2(x - 930, z + 1150) + Math.sin(i * 12.9) * 0.4).multiply(new Matrix4().makeScale(Math.sin(i * 7.7) > 0.2 ? -1 : 1, 1, 1)).setPosition(x, y, z));
+  const sorted = new Vector3(Infinity);
   const glassAt = (r: number) => lamps.flatMap(([x, y, z, h]) => [x, y + h + (Math.max(h, RAISED) - h) * r, z]);
   const glow: Points = lampPoints(shared, glassAt(0), 0.8, flame);
   const ofGlow = new BufferAttribute(lit, 1);
   glow.geometry.setAttribute('lit', ofGlow);
-  group.add(posts, glow);
+  group.add(near.posts, far.posts, glow);
   great.push(glow);
 
   return {
@@ -588,7 +600,21 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
       litAt(seconds, lit);
       for (const l of tended) lit[l.id] = l.lit;
       cast.forEach((l, i) => (l.lit = lit[i]! * own.uPosts!.value));
-      ofPosts.needsUpdate = ofGlow.needsUpdate = true;
+      ofGlow.needsUpdate = true;
+    },
+    seenFrom(eye) {
+      if (!(sorted.distanceTo(eye) < RESORTS)) {
+        sorted.copy(eye);
+        near.ids = [];
+        far.ids = [];
+        lamps.forEach(([x, y, z], i) => (Math.hypot(x - eye.x, y - eye.y, z - eye.z) < ROUND ? near : far).ids.push(i));
+        for (const { posts, size, ids } of [near, far]) {
+          ids.forEach((id, i) => (posts.setMatrixAt(i, stands[id]!), size.setXY(i, lamps[id]![3], lamps[id]![4])));
+          posts.count = ids.length;
+          posts.instanceMatrix.needsUpdate = size.needsUpdate = true;
+        }
+      }
+      for (const { burns, ids } of [near, far]) ids.forEach((id, i) => burns.setX(i, lit[id]!)), (burns.needsUpdate = true);
     },
     setHour(air, sameSun) {
       own.uTraced!.value = [sameSun ? 1 : 0, (air.ambient[0] + air.ambient[1] + air.ambient[2]) / 3 / BAKE_SKY];

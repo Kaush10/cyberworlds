@@ -114,6 +114,7 @@ export async function show<R extends Realm>({ world, open, from = {}, player, re
     step(seconds: number) {
       for (let t = 0; t < seconds - 1e-6; t += 1 / 60) frame(1 / 60);
     },
+    pipeline,
     profile: (frames?: number) => pipeline.profile(() => void frame(1 / 60), frames),
   };
   (window as unknown as { play: typeof api }).play = api;
