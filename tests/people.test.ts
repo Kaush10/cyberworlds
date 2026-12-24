@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ARCH, BODY, gap, GONE, hang, home, initKeeper, initPeople, LEAN, MEET_BREATH, NOTICE_HOLD, SPREAD, stepKeeper, stepPeople,
+  ARCH, BODY, gap, GONE, hang, home, initKeeper, initPeople, LEAN, MEET_BREATH, NOTICE_HOLD, SPREAD, stepKeeper, stepPeople, tucked,
   type BeingPlan, type BeingState, type KeeperPlan, type PeopleInput, type PeopleState, type V3,
 } from '../src/sim/people'
 
@@ -118,6 +118,20 @@ describe('toward the Voyager', () => {
     expect(tallest).toBeGreaterThan(75)
     expect(Math.abs(deg(b))).toBeLessThan(6)
     expect(b.base).toBeLessThan(0.35)
+  })
+
+  it('turned away it comes all the way down with its legs drawn up, and when it goes on it is on its legs before it moves', () => {
+    const from = { x: 6, y: 0, z: 3 }, day = { ...walker, day: [{ kind: 'walk' as const, to: { x: 30, z: 0 } }] }
+    let down = false, slid = 0, before: BeingState | null = null
+    const s = run([day], 110, (t) => ({ ...quiet(), voyager: t > 5 && t < 60 ? from : null }), (st) => {
+      const b = st.beings[0]!
+      if (st.time > 55 && st.time < 60) down = tucked(b.base) === 1
+      if (before && tucked(b.base) > 0) slid = Math.max(slid, Math.hypot(b.x - before.x, b.z - before.z), Math.abs(wrap(b.heading - before.heading)))
+      before = b
+    })
+    expect(down).toBe(true)
+    expect(slid).toBeLessThan(1e-6)
+    expect(s.beings[0]!.x).toBeGreaterThan(12)
   })
 
   it('all notice in the same moment, however far each one is', () => {

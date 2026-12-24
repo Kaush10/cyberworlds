@@ -190,8 +190,9 @@ export const LEAN = {
   tall: { tilt: 74 * deg, base: 0.65 },
   greet: { tilt: 58 * deg, base: 0.65 },
   attend: { tilt: 80 * deg, base: 0.6 },
-  /** turned away: level and low */
-  sunk: { tilt: 3 * deg, base: 0.3 },
+  /** turned away: all the way down, its low end and its keel on the stone. While it still comes round it only bows: level on spread legs it would be a beetle */
+  sunk: { tilt: 5 * deg, base: 0 },
+  bowed: { tilt: 56 * deg, base: 0.5 },
   seat: { tilt: 24 * deg, base: 0.3 },
 }
 type Lean = { tilt: number; base: number }
@@ -455,7 +456,7 @@ function shift(b: BeingState, mode: Gait, dt: number): boolean {
       return false
     }
   }
-  if (mode !== 'stand' && !poised(b)) {
+  if (mode !== 'stand' && (!poised(b) || tucked(b.base) > 0)) {
     if (b.gait !== 'stand' || b.odo < b.prepEnd - 1e-9) shift(b, 'stand', dt)
     return false
   }
@@ -648,6 +649,8 @@ function lying(b: BeingState, dt: number, t: number, down: boolean) {
 
 /** How far the stilts are drawn up into the shell, from lie: the picture reads this. */
 export const fold = (lie: number) => smooth(0.7, 0.95, lie)
+/** How far they are drawn up when it comes down on the bare stone, from base: nothing of a leg shows beside it then. */
+export const tucked = (base: number) => 1 - smooth(0.04, 0.26, base)
 /** How far the body has sunk into the seat, from lie. */
 export const sink = (lie: number) => smooth(0.05, 0.75, lie)
 
@@ -924,8 +927,8 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
         hold(b, LEAN.sunk)
         rest(b, dt, t)
       } else {
-        // It begins to sink as it comes round.
-        hold(b, err < 0.9 && b.gait === 'turn' ? LEAN.sunk : LEAN.tall)
+        // It begins to go down as it comes round.
+        hold(b, err < 0.9 && b.gait === 'turn' ? LEAN.bowed : LEAN.tall)
         face(b, back, true, dt, t)
       }
       b.look = ahead(b, 9, -0.5)

@@ -8,13 +8,13 @@
 
 import {
   BufferAttribute, BufferGeometry, type Camera, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh,
-  Matrix4, Object3D, type Points, type ShaderMaterial, Quaternion, TorusGeometry, Vector3,
+  MathUtils, Matrix4, Object3D, type Points, type ShaderMaterial, Quaternion, TorusGeometry, Vector3,
 } from 'three'
 import { lampGlassShape, lampShellShape } from '../../render/lamp'
 import type { Lamp, LampField } from '../../render/lamplight'
 import { lampPoints, type Shared } from '../../render/matter'
 import { bayGround, CARRIED, KEEPER } from '../../sim/bay'
-import { BODY, fold, hang, sink, type BeingState, type PeopleState } from '../../sim/people'
+import { BODY, fold, hang, sink, tucked, type BeingState, type PeopleState } from '../../sim/people'
 import { foot as footShape, limb, root, shaft } from './legs'
 import { girth, lampGlass, type Matter, peopleMaterial } from './people-matter'
 
@@ -148,12 +148,12 @@ export class PeoplePicture {
     for (const p of [...this.lods, ...Object.values(this.legs), this.shells]) p.look.needsUpdate = true
     // From far off the glow round a lamp is all there is to see, and the body never quite hides it.
     const at = this.sparks.geometry.getAttribute('position'), lit = this.sparks.geometry.getAttribute('lit')
-    const lifted = clamp((Math.min(...state.beings.map((b) => b.tilt)) - 1.05) / 0.3, 0, 1), up = lifted * lifted * (3 - 2 * lifted)
-    ;(this.sparks.material as ShaderMaterial).uniforms.uSize!.value = GLOW.day + (GLOW.all - GLOW.day) * up
+    const up = state.beings.reduce((sum, b) => sum + clamp((b.tilt - 1.05) / 0.3, 0, 1), 0) / state.beings.length
+    ;(this.sparks.material as ShaderMaterial).uniforms.uGrow!.value = (GLOW.all / GLOW.day - 1) * up
     this.lamps.forEach((l, i) => {
       const away = l.at.distanceTo(eye), p = l.at.clone().lerp(eye, (0.15 + 1.3 * clamp((away - 60) / 190, 0, 1)) / away)
       at.setXYZ(i, p.x, p.y, p.z)
-      lit.setX(i, l.lit ** 2.5 * clamp((away - 12 - 88 * up) / (40 + 120 * up), 0, 1)) // close by, the lamp is its own glow
+      lit.setX(i, l.lit ** 2.5 * clamp((away - 12) / 40, 0, 1)) // close by, the lamp is its own glow
     })
     at.needsUpdate = lit.needsUpdate = true
     this.sparks.geometry.setDrawRange(0, this.lamps.length)
@@ -198,19 +198,21 @@ export class PeoplePicture {
     const sc = b.size, floor = bayGround(b.x, b.z), away = Math.hypot(b.x - eye.x, floor + 2 - eye.y, b.z - eye.z)
     const lod = LODS.findIndex((l) => away < l.to)
     const c = Math.cos(b.heading), s = Math.sin(b.heading)
-    const sunk = sink(b.lie), drawn = fold(b.lie)
+    const sunk = sink(b.lie), low = tucked(b.base)
+    // Its legs let it down: the feet slide in under it as it lowers, and go up into the shell when it is all but there.
+    const gathered = low * (1 - MathUtils.smoothstep(b.tilt, 0.15, 0.85)), down = low * (1 - MathUtils.smoothstep(b.tilt, 0.1, 0.27)), drawn = Math.max(fold(b.lie), down)
 
     // Its weight, on its legs: off a leg before it lifts, on over the next, and a little past where it stops.
     const w = b.poise
     const br = Math.sin(((time + look.phase) / look.breath) * Math.PI * 2)
-    const tilt = b.tilt + 0.06 * w.fore + w.nod + 0.006 * br * (1 - sunk)
+    const tilt = b.tilt + 0.06 * w.fore + w.nod + 0.006 * br * (1 - sunk) * (1 - 0.6 * down)
     const steep = Math.sin(Math.abs(b.tilt))
     const stand = floor + sc * (b.base + BODY.half * steep + BODY.deep * 0.6 + w.dip)
     const y = stand + (floor + sc * 1.16 - stand) * sunk
-    const fwd = sc * (hang(b.tilt) - 0.1 * w.fore), lat = sc * 0.2 * w.side
+    const fwd = sc * (hang(b.tilt) - 0.1 * w.fore), lat = sc * 0.2 * w.side * (1 - down)
     const o = this.pose
     o.position.set(b.x + fwd * c - lat * s, y, b.z + fwd * s + lat * c)
-    o.rotation.set(0.14 * w.side, -b.heading - w.yaw, tilt, 'YXZ')
+    o.rotation.set(0.14 * w.side * (1 - down), -b.heading - w.yaw, tilt, 'YXZ')
     o.scale.setScalar(sc)
     o.updateMatrix()
     const body = o.matrix
@@ -243,7 +245,7 @@ export class PeoplePicture {
       const u = k === 0 ? clamp(ahead * 0.66, -0.5, 0.5) : clamp(ahead * 0.3, -0.2, 0.2)
       const round = k === 0 ? -Math.PI / 2 : k === 1 ? -2.2 : -0.94
       const hip = shell(u, round, -0.12).applyMatrix4(body), face = new Vector3()
-      foot.lerp(hip, drawn)
+      foot.lerp(q3.set(hip.x, foot.y, hip.z), 0.85 * gathered).lerp(hip, drawn)
       // No two of its legs are the same: each its own girth and bow, the middle two bowed outward, the third along the body.
       const seed = frac(look.seed * 7.7 + k * 0.381), bow = 0.03 + 0.035 * frac(seed * 5.3)
       const out = k === 0 ? along.clone().multiplyScalar(u < 0 ? -1 : 1) : across.clone().multiplyScalar(k === 1 ? -1 : 1)
@@ -254,7 +256,7 @@ export class PeoplePicture {
       const part = (t * foot.distanceTo(hip)) / len
       at.addScaledVector(q3.setFromMatrixColumn(m4, 0), (bow * len * 4 * part * (1 - part)) / sc)
       at.addScaledVector(q3.setFromMatrixColumn(m4, 2), (bow * len * 0.5 * (frac(seed * 9.1) - 0.5) * Math.sin(2 * Math.PI * part)) / sc)
-      const thick = sc * clamp(girth((part * len) / sc) / 0.1, 0.8, 1.15)
+      const thick = sc * clamp(girth((part * len) / sc) / 0.1, 0.8, 1.15) * Math.min(1, 2.5 * (1 - drawn)) // the folds close over it
       // They lie as steep on it as the shell does there.
       const down = -face.transformDirection(body).dot(q3.copy(hip).sub(foot).normalize())
       const slant = Math.min(1.5, Math.sqrt(Math.max(0, 1 - down * down)) / Math.max(down, 0.05))
