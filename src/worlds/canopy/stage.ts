@@ -117,7 +117,9 @@ export class CanopyStage {
     const u = this.air;
     u.uB0.value.setScalar(room.k);
     u.uH0.value = room.height;
-    u.uGlow0.value.setRGB(...room.glow);
+    // The newly exposed star reaches the low mist before it reaches the mere.
+    const light = inside * state.open;
+    u.uGlow0.value.setRGB(room.glow[0] + light * 0.064, room.glow[1] + light * 0.033, room.glow[2]);
     u.uAmb.value.setRGB(...room.ambient);
     u.uShelter.value.fromArray(room.shelter);
     u.uB1.value.setScalar(room.veil);

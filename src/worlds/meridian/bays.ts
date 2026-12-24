@@ -196,8 +196,11 @@ export class Bays {
         const silver = { value: 0 };
         const unfold = { value: new Matrix4() };
         const core = { value: new Vector3() };
-        const mesh = new Mesh(voyager.near.geometry, image(voyager, { ...places, uShows: shows, uSeen: seen, uSilver: silver, uUnfold: unfold, uCamCore: core, uReversedZ: shared.uReversed!, uThrough: { value: 0.85 ** mirrors } }));
-        mesh.morphTargetInfluences = voyager.near.morphTargetInfluences!;
+        // Each further image is at least another bay away, even when the
+        // Voyager touches the first sheet. Keep the close mesh for that sheet.
+        const body = mirrors === 1 ? voyager.near : voyager.far;
+        const mesh = new Mesh(body.geometry, image(body, { ...places, uShows: shows, uSeen: seen, uSilver: silver, uUnfold: unfold, uCamCore: core, uReversedZ: shared.uReversed!, uThrough: { value: 0.85 ** mirrors } }));
+        mesh.morphTargetInfluences = body.morphTargetInfluences!;
         mesh.matrixAutoUpdate = false;
         mesh.frustumCulled = false;
         mesh.renderOrder = 10 - mirrors;
@@ -263,8 +266,8 @@ export class Bays {
 }
 
 /** The Voyager's own surface as wall after wall gives it back: lit where the thing itself stands, drawn where it is seen. */
-function image(voyager: Voyager, own: Record<string, IUniform>): ShaderMaterial {
-  const from = voyager.near.material as ShaderMaterial;
+function image(body: Mesh, own: Record<string, IUniform>): ShaderMaterial {
+  const from = body.material as ShaderMaterial;
   const edit = (source: string, changes: [string, string][]) =>
     changes.reduce((s, [a, b]) => {
       if (!s.includes(a)) throw new Error(`The Voyager's shader has no "${a}" for its images to change.`);

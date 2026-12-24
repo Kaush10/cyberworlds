@@ -48,11 +48,21 @@ const plan: WorldPlan = {
   ],
 };
 
-/** Distance along the island's coast. The way rises above the broken foot of the arc. */
+// Follow the coast, then turn out to sea before the broken foot of the arc.
+// The two circles share a tangent so neither the camera nor the hoops jump.
+const COAST = 4450, TURN = 6100, OUT = 3100;
+const bearing = TURN / COAST;
+const centre = v3(PERCH.x + (COAST + OUT) * Math.sin(bearing), 0, PERCH.z + COAST - (COAST + OUT) * Math.cos(bearing));
+
+export function course(metres: number) {
+  return metres <= TURN ? metres / COAST : bearing - (metres - TURN) / OUT;
+}
+
 export function passage(metres: number, across = 0, lift = 0) {
-  const a = metres / 4450;
-  const r = 4450 - across;
-  return v3(PERCH.x + r * Math.sin(a), PERCH.y + 380 * smooth(metres / 1250) + 880 * smooth((metres - 3200) / 3600) + lift, PERCH.z + 4450 - r * Math.cos(a));
+  const a = course(metres);
+  const y = PERCH.y + 380 * smooth(metres / 1250) + 880 * smooth((metres - 3200) / 3600) + lift;
+  if (metres > TURN) return v3(centre.x - (OUT + across) * Math.sin(a), y, centre.z + (OUT + across) * Math.cos(a));
+  return v3(PERCH.x + (COAST - across) * Math.sin(a), y, PERCH.z + COAST - (COAST - across) * Math.cos(a));
 }
 
 function fly(book: WorldPlan, state: WorldState<Sanctuary>, hands: Hands, dt: number) {

@@ -65,7 +65,7 @@ void main() {
   float rim = 9.0 * exp(-x / max(6.0, px * 0.8));
   float e = rim + (0.7 * exp(-x / 38.0) + 0.1 * exp(-x / 300.0)) * ray;
   e *= 1.0 - smoothstep(1100.0, 2050.0, r);
-  gl_FragColor = vec4(vec3(1.0, 0.97, 0.93) * e * uRingShow * vNear, 1.0);
+  gl_FragColor = vec4(vec3(1.0, 0.84, 0.62) * e * uRingShow * vNear, 1.0);
 }
 `;
 

@@ -8,6 +8,7 @@ import { STANDING, standingSolids } from './harbour';
 import { FOLD, GLASS, HOUSE, houseSolids, inHouse, LEANT, poolSolid, wayIn, wayToSeat } from './house';
 import { BAYS, bayAngle, HALF, type Lake, LAKES, LEVEL, onLake, RAINS, type Shard, SHARDS, shoreOf, waterOf } from './panes';
 import { innerHalf, MULLIONS, onRing, RING, ringOf, rowAt, TEAR, tearEnd, TILT_NOW } from './ring';
+import { STRAND } from './strand';
 
 export { LEAN_AFTER, LEAN_NOW, levelAt, MULLIONS, onRing, RING, ringOf, ROW_PITCH, TILT_AFTER, TILT_NOW } from './ring';
 
@@ -150,7 +151,7 @@ function lakeSolids(l: Lake, middle: Vec3): Solid[] {
 }
 
 export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
-  const parts: Part[] = [];
+  const parts: Part[] = [{ id: 'tide-works', solids: STRAND.solids }];
   const links: Link[] = [];
   const lines: RunLine[] = [];
   const ears: Ear[] = [];

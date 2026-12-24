@@ -3,6 +3,7 @@ import { arrangeBar, arrangeCodaBar, type Ensemble } from '../audio/arrange';
 import { createBed } from '../audio/bed';
 import { type Body, createBody, type Going } from '../audio/body';
 import { createMaster, OPEN } from '../audio/master';
+import { currents } from '../audio/recordings';
 import { createScheduler } from '../audio/scheduler';
 import { createBand } from '../audio/stems';
 import { BARS_PER_CHORD, BEATS_PER_BAR, chordAtBar, CODA_CHORDS } from '../audio/theme';
@@ -49,6 +50,7 @@ export class Sound {
   private readonly bed;
   private readonly band;
   private readonly body: Body;
+  readonly currents;
   private readonly air;
   private readonly scheduler = createScheduler(AHEAD);
   private readonly rng = createRng(SEED);
@@ -69,6 +71,7 @@ export class Sound {
     this.bed = createBed(this.rig, music.dry);
     this.band = createBand(this.rig, music.dry);
     this.rig = withSend(this.rig, foley.send);
+    this.currents = currents(this.rig, foley.dry);
     this.body = createBody(this.rig, foley.dry, this.rng);
     this.air = createAir(this.rig, foley.dry);
   }
@@ -92,6 +95,8 @@ export class Sound {
     const out = new GainNode(ctx);
     out.connect(master.foley.dry);
     const own = realm.voice?.(ctx, out);
+    if (own?.scored) out.connect(new GainNode(ctx, { gain: 0.22 })).connect(master.foley.send);
+    follow(master.colour, 2300 + 3500 * air.wind + 1500 * air.fine, ctx.currentTime, 1.5);
     if (own?.scored) this.rest();
     else if (this.song !== song || this.home) this.begin(song);
     const ears = new Map(world.plan.ears.map((e) => [e.id, e]));
@@ -104,12 +109,15 @@ export class Sound {
         own?.step?.();
         for (const s of state.heard) if (hasRoom(this.rig, 8)) sounds(this.rig, master.foley.dry, now, { kind: s.kind, pitch: s.pitch, gain: (s.gain ?? 1) / (1 + dist(s.at, v.at) / CARRIES), pan: side(v, s.at) }, this.rng);
         for (const e of state.events) {
-          if (e.kind === 'signal' && !e.carrier) this.body.speaks(degreeHz(song, 21), now);
+          if (e.kind === 'signal' && !e.carrier) {
+            this.currents.strike(0.48);
+            this.body.speaks(degreeHz(song, 21), now);
+          } else if (e.kind === 'latched') this.currents.strike(0.76);
           else if (e.kind === 'landed') this.body.lands(e.medium === 'water' ? 'water' : 'ground', clamp01(0.15 + fell / 24), now);
           else if (e.kind === 'lit' && hasRoom(this.rig, 24)) {
             const ear = ears.get(e.ear)!;
             const at = apply(state.poses.get(ear.part) ?? POSE0, ear.at);
-            glass(this.rig, master.foley.dry, now, ear.tone ?? degreeHz(song, 21), 0.05 / (1 + dist(at, v.at) / CARRIES), { decay: 0.5, pan: side(v, at) });
+            glass(this.rig, master.foley.dry, now, ear.tone ?? degreeHz(song, 21), 0.036 / (1 + dist(at, v.at) / CARRIES), { attack: 0.014, bright: 0.28, decay: 0.78, pan: side(v, at) });
           }
         }
         fell = Math.max(0, -v.vel.y);
@@ -119,10 +127,13 @@ export class Sound {
         const { voyager: v, story } = state;
         const under = v.mode === 'dive';
         this.body.tune(degreeHz(song, 14), now);
-        this.body.goes({ speed: Math.hypot(v.vel.x, v.vel.y, v.vel.z), on: under ? 'under' : v.mode === 'run' ? 'line' : v.mode !== 'skim' ? 'air' : v.touch.medium === 'water' ? 'water' : 'ground', calls: v.signal.carrier ? 1 : 0 }, now);
+        const speed = Math.hypot(v.vel.x, v.vel.y, v.vel.z);
+        const on = under ? 'under' : v.mode === 'run' ? 'line' : v.mode !== 'skim' ? 'air' : v.touch.medium === 'water' ? 'water' : 'ground';
+        this.currents.move(speed, v.at.y - (world.plan.waterline ?? 0), on === 'water', on === 'air');
+        this.body.goes({ speed, on, calls: v.signal.carrier ? 1 : 0 }, now);
         this.air(air, now);
         follow(master.tone, under ? UNDER : OPEN, now, 0.12);
-        this.band.soar = v.mode === 'lift' ? 1 : 0;
+        this.band.soar = v.body.glide.value;
         this.band.breathless = v.mode === 'fold';
         this.grow(state);
         own?.frame(camera, dt);
@@ -146,6 +157,7 @@ export class Sound {
     if (signal && !this.spoke && this.song) this.body.speaks(degreeHz(this.song, 21), now);
     this.spoke = signal;
     this.body.goes({ ...FLOWN, calls: signal ? 1 : 0 }, now);
+    this.currents.move(FLOWN.speed, 240, false, true);
     this.air(CLOUD, now);
   }
 
@@ -176,6 +188,7 @@ export class Sound {
     this.song = song;
     this.home = 0;
     this.ensemble = ALONE;
+    bed.setAwaken(0, ctx.currentTime);
     band.setLevels([0, 0, 0], ctx.currentTime);
     bed.release(ctx.currentTime);
     bed.setScore(song, ctx.currentTime);
@@ -213,9 +226,11 @@ export class Sound {
     const all = story.act === 'after';
     const [water, resonance] = [all || story.beats.size >= JOINS.water, all || story.beats.size >= JOINS.resonance];
     if (water === this.ensemble.water && resonance === this.ensemble.resonance && all === this.ensemble.sky) return;
+    if (all) this.currents.strike(0.82);
     this.ensemble = all ? ALL : { ...ALONE, water, resonance };
     const now = this.ctx.currentTime;
-    this.band.setLevels([water, resonance, all].map(Number), now);
+    // Leave room for the last stem to rise above the two already playing.
+    this.band.setLevels(all ? [0.84, 0.9, 1] : [Number(water), Number(resonance), 0], now);
     this.bed.setAwaken(all ? 1 : resonance ? 0.6 : water ? 0.3 : 0, now);
   }
 }

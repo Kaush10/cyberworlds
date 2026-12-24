@@ -49,7 +49,7 @@ try {
   console.log(JSON.stringify({ ...result, problems }, null, 2));
   assert.deepEqual(problems, []);
   assert.equal(result.error, 0);
-  for (const [view, count] of Object.entries(result.peaks)) assert.ok(count <= limit, `${view} drew ${count} triangles`);
+  for (const [view, count] of Object.entries(result.peaks)) assert.ok(count < limit, `${view} drew ${count} triangles`);
 } finally {
   await browser?.close();
   await server.close();

@@ -65,7 +65,7 @@ function rippleMaterial(): ShaderMaterial {
 const WHEEL = { r: 12, teeth: 54, thick: 5 };
 /**
  * The drive as the sea has left it: the pinion that turned the ring, half drowned on the stump of its pier, its hub to
- * the sunset, where its ear is. A stand-in for the built one. Its first child is the wheel, which turns about z.
+ * the sunset, where its ear is. Its first child is the wheel, which turns about z.
  */
 function pinion(shared: Shared): Group {
   const iron = stoneMaterial(shared, { albedo: [0.075, 0.062, 0.05], sheen: 0.22, grain: 0.5 });
@@ -88,6 +88,21 @@ function pinion(shared: Shared): Group {
     face.holes.push(hole);
   }
   const wheel = new Mesh(new ExtrudeGeometry(face, { depth: WHEEL.thick, bevelEnabled: true, bevelSize: 0.25, bevelThickness: 0.3, bevelSegments: 1, curveSegments: 10 }).translate(0, 0, -WHEEL.thick / 2), iron);
+  // A graduated brass race, with one long mark over each spoke. Both turn with the teeth.
+  const brass = stoneMaterial(shared, { albedo: [0.24, 0.124, 0.042], sheen: 0.44, grain: 0.9 });
+  const lip = -WHEEL.thick / 2 - 0.33;
+  for (const [r, width] of [[3.1, 0.48], [5.75, 0.11], [6.35, 0.24], [10.1, 0.16]] as const) {
+    wheel.add(new Mesh(new RingGeometry(r, r + width, 72).rotateY(Math.PI).translate(0, 0, lip), brass));
+  }
+  const marks = new InstancedMesh(new BoxGeometry(0.12, 1, 0.18), brass, WHEEL.teeth);
+  for (let i = 0; i < marks.count; i++) {
+    const a = i * 2 * Math.PI / marks.count;
+    const long = i % 6 === 0;
+    const r = long ? 4.7 : 5.3;
+    marks.setMatrixAt(i, new Matrix4().makeRotationZ(a).scale(new Vector3(long ? 3 : 1, long ? 1.8 : 0.48, 1))
+      .setPosition(-r * Math.sin(a), r * Math.cos(a), lip));
+  }
+  wheel.add(marks);
   const hub = new Mesh(new CylinderGeometry(2.2, 2.9, 9, 20).rotateX(Math.PI / 2), iron);
   // The pier: worn and broken, wider at the water.
   const pier = new CylinderGeometry(5.2, 8.6, 27, 7, 6).rotateY(0.3);

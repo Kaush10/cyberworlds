@@ -165,6 +165,16 @@ describe.each(FEELS.map((f, i) => [f.tuning.name, i] as const))('the %s Voyager'
     expect(up - plunged).toBeLessThan(2);
   });
 
+  it('turns a steep dive into a short burst under throttle, then settles to cruising speed', () => {
+    let peak = 0;
+    const { v } = fly(feel, openWater, 10, (t) => ({ throttle: 1, leap: t > 0.3 && t < 0.35 }),
+      (k) => Object.assign(k, { y: 55, mode: 'lift', support: 0, air: 1, vz: -tuning.cruise }),
+      (k) => { if (k.mode === 'skim') peak = Math.max(peak, speedOf(k)); });
+    expect(peak).toBeGreaterThan(tuning.cruise + 2);
+    expect(peak).toBeLessThan(tuning.cruise + 9);
+    expect(speedOf(v)).toBeCloseTo(tuning.cruise, 1);
+  });
+
   it('meets a wall at a slant in a soft slide along it: no stop, no snap, never into the stone', () => {
     let worst = 0;
     let last = 0;

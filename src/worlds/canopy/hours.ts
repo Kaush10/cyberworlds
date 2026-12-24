@@ -19,7 +19,7 @@ export const CANOPY_AIR: AirSettings = {
     // A black mere, still as glass but for what falls on it.
     absorb: [1.4, 1.1, 1.0],
     scatter: [0.0004, 0.0006, 0.0004],
-    ripple: 0.004,
+    ripple: 0.013,
     wind: 0.6,
     gust: 140,
     film: 0.03,
@@ -27,7 +27,7 @@ export const CANOPY_AIR: AirSettings = {
     rain: 0,
   },
   bake: 0,
-  grade: { exposure: 1.25, contrast: 0.12, saturation: 0.92, shadows: [0.96, 1.02, 0.98], highlights: [1.04, 1.0, 0.9], bloom: 0.14, vignette: 0.22, film: 1.2 },
+  grade: { exposure: 1.56, contrast: 0.14, saturation: 1.1, shadows: [0.96, 1.02, 0.98], highlights: [1.04, 1.0, 0.9], bloom: 0.098, vignette: 0.22, film: 1.2 },
 };
 
 /** The air one breathes in a part of the garden, as the eye passes from one to the next. */
@@ -48,4 +48,4 @@ export interface Room {
 /** Over the roof: thin and cold. */
 export const OVER: Room = { k: 1 / 9000, height: 700, glow: [0.002, 0.0026, 0.003], ambient: CANOPY_AIR.ambient, shelter: [0, 0, 0, 0], veil: 0, veilGlow: [0, 0, 0] };
 /** Under it: green and nearly dark, mist lying on the mere. */
-export const UNDER: Room = { k: 1 / 260, height: 38, glow: [0.012, 0.017, 0.01], ambient: [0.018, 0.024, 0.014], shelter: [0.006, 0.009, 0.005, 0.97], veil: 1 / 1800, veilGlow: [0.02, 0.03, 0.016] };
+export const UNDER: Room = { k: 1 / 345, height: 56, glow: [0.012, 0.034, 0.035], ambient: [0.057, 0.087, 0.06], shelter: [0.008, 0.033, 0.035, 0.91], veil: 1 / 1800, veilGlow: [0.036, 0.066, 0.059] };

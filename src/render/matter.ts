@@ -186,6 +186,19 @@ void main() {
 #endif
   float st = fbm2(q * 0.11) * 0.3 + smoothstep(0.36, 0.64, fbm2(q * 0.017)) * 0.3 + streak * 0.4;
   vec3 albedo = uAlbedo * mix(vec3(1.0), mix(0.38, 1.35, st) * mix(vec3(1.0), vec3(0.36, 0.33, 0.28), rain), uGrain);
+#ifdef ASHLAR
+  // Stagger courses up the sea wall. At a distance their joints resolve to
+  // a single tone instead of flickering between light and dark.
+  float row = p.y / 3.6;
+  float face = dot(p.xz, vec2(-n.z, n.x)) / 8.4 + 0.5 * mod(floor(row), 2.0);
+  vec2 joint = abs(fract(vec2(face, row) + 0.5) - 0.5);
+  float px = max(fwidth(row), 0.004);
+  float seam = 1.0 - smoothstep(0.004, 0.012 + px, min(joint.x, joint.y));
+  float block = hash12(floor(vec2(face, row)));
+  float courses = (1.0 - smoothstep(0.15, 0.65, px)) * (1.0 - abs(n.y));
+  albedo *= mix(1.0, 0.86 + 0.27 * block - 0.4 * seam, courses);
+  albedo *= mix(vec3(0.23, 0.38, 0.37), vec3(1.0), smoothstep(0.6, 3.0, p.y - st * 2.0));
+#endif
   vec3 e = uSunCol * max(dot(n, uSunDir), 0.0) * vis + sky;
 #ifdef BAKED
   vec3 t = texture(uLight, vUv).rgb;
@@ -202,7 +215,8 @@ void main() {
     float F = (0.03 + 0.97 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * uSheen;
     col += F * panoAt(vec3(r.x, abs(r.y), r.z), 3.0) * (1.0 - 0.92 * roofCover(p, r));
   }
-  col += uAmb * pow(1.0 - max(dot(n, v), 0.0), 4.0) * 0.04 + uEmit;
+  float edge = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 4.0);
+  col += edge * (0.09 * uAmb + uSunCol * vis * 0.24 * max(dot(n, uSunDir), 0.0)) + uEmit;
   gl_FragColor = vec4(airPath(col, p), 1.0);
 }
 `;
@@ -281,6 +295,7 @@ ${PATH}
 uniform float uCy;
 uniform float uRin;
 uniform float uGlow;
+uniform float uRise;
 uniform mat3 uRingInv;
 uniform sampler2D uDust;
 varying vec3 vSlat;
@@ -337,7 +352,7 @@ void main() {
   float c = max(dot(v, uSunDir), 0.0);
   float broad = pow(c, 8.0), tight = pow(c, 24.0);
   float pass = (0.7 + 0.6 * seed) * (1.0 - 4.0 * abs(ang));
-  vec3 glow = (vec3(0.004, 0.014, 0.009) * (0.1 + 1.3 * broad) + vec3(0.035, 0.15, 0.085) * tight) * pass;
+  vec3 glow = (vec3(0.004, 0.014, 0.009) * (0.1 + 1.3 * broad) + vec3(0.016, 0.097, 0.107) * tight) * pass;
   // The sun on the near side of the glass lights its underside: a green sheen from the blade's body.
   float under = max(dot(n * sign(dot(n, -v)), uSunDir), 0.0);
   glow += vec3(0.003, 0.008, 0.006) * under * (0.6 + 0.4 * seed);
@@ -366,18 +381,33 @@ void main() {
   float across2 = (vUv.y - 0.5) * 32.0;
   float spot = exp(-(along * along) / (700.0 + 900.0 * seed) - across2 * across2 / 9.0);
   float flash = spec * (1.6 * spot + 0.12 * exp(-along / 45.0));
-  vec3 col = (field + glow) * uGlow + mix(sunC, vec3(dot(sunC, vec3(0.33))), 0.45) * flash * 1.6;
+  vec3 col = (field + glow) * uGlow + mix(sunC, vec3(dot(sunC, vec3(0.33))), 0.45) * flash * 2.8;
+  // Amber transmitted along a fractured edge when the sun shines into the tear.
+  col += uSunCol * pow(c, 150.0) * (0.18 + 0.52 * seed) * (0.2 + 0.8 * pass);
   // The faces give back a little of the sky: the lens stays the darkest thing against it.
   vec3 rr = reflect(v, n);
-  float F = pow(1.0 - abs(dot(n, v)), 5.0) * 0.75 * (0.3 + seed) + 0.006 + 0.015 * smoothstep(0.02, 0.075, abs(ang));
+  float F = pow(1.0 - abs(dot(n, v)), 5.0) * 0.75 * (0.3 + seed) + 0.023 + 0.039 * smoothstep(0.02, 0.075, abs(ang));
   // From below they face the sea, which gives the sky back only at a slant. Seen face on, the
   // clouds by the sun are held down, or their blur would lie on the stars as fog.
   vec3 back = min(panoAt(vec3(rr.x, abs(rr.y), rr.z), 4.0), vec3(mix(1.4, 12.0, smoothstep(0.03, 0.1, F)))) * (rr.y < 0.0 ? 0.05 + 0.95 * pow(1.0 + rr.y, 2.5) : 1.0);
-  col = mix(col, mix(back, vec3(dot(back, vec3(0.2126, 0.7152, 0.0722))), 0.65) * vec3(0.78, 0.76, 0.5), min(F, 1.0));
+  col = mix(col, mix(back, vec3(dot(back, vec3(0.2126, 0.7152, 0.0722))), 0.65) * vec3(0.78, 0.89, 1.0), min(F, 1.0));
   col = mix(col, vec3(0.004) * uAmb, side > 0.5 ? 1.0 : frame);
+  // As the lens rights itself its separated markings register as a single
+  // astronomical dial. The moving band follows the actual turn of the glass.
+  if (uRise > 0.0) {
+    float radius = length(lp);
+    float radial = abs(fract(radius * 6.0 + 0.5) - 0.5);
+    float arc = 1.0 - smoothstep(0.003, 0.009 + 5.0 * fwidth(radius), radial);
+    float meridian = atan(lp.y, lp.x);
+    float bearing = abs(fract(meridian * 5.729578 + 0.5) - 0.5) * radius;
+    float hair = 1.0 - smoothstep(0.002, 0.006 + 2.0 * fwidth(radius), bearing);
+    float passed = smoothstep(radius, radius + 0.11, uRise * 1.12);
+    float front = exp(-48.0 * abs(radius - uRise * 1.12));
+    col += vec3(0.21, 1.25, 1.02) * (passed * (arc * 0.7 + hair * 0.18) + front) * uRise;
+  }
   // In the sea the chop scatters lines this thin.
   lip *= mix(1.0, 0.15, uReflect);
-  col += vec3(0.06, 0.27, 0.15) * uGlow * lip * (1.0 + pow(c, 8.0));
+  col += vec3(0.083, 0.27, 0.245) * uGlow * lip * (1.0 + pow(c, 8.0));
   gl_FragColor = vec4(airPath(col, p), 1.0);
 }
 `;

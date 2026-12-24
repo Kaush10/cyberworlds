@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, DirectionalLight, Group, HemisphereLight, LinearFilter, LinearMipmapLinearFilter, Mesh, NoColorSpace, type PerspectiveCamera, RepeatWrapping, Sphere, type Texture, TextureLoader, Vector3, type WebGLRenderer } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, NoColorSpace, type PerspectiveCamera, RepeatWrapping, Sphere, type Texture, TextureLoader, Vector3, type WebGLRenderer } from 'three';
 import type { Shared } from '../../render/matter';
 import type { Scenery } from '../../render/pipeline';
 import { Voyager } from '../../voyager/model';
@@ -57,8 +57,7 @@ export class ContinuumStage {
   /** How far the eye has opened. */
   private adapt = 1;
   private scene: SceneName | null = null;
-  private readonly sun = new DirectionalLight();
-  private readonly fill = new HemisphereLight();
+  private readonly sun = new Color();
 
   private constructor(
     private readonly air: Air,
@@ -75,8 +74,8 @@ export class ContinuumStage {
     readonly voyager: Voyager,
     group: Group,
   ) {
-    group.add(voyager.object, this.sun, this.sun.target, this.fill);
-    this.scenery = { group, singlePass: true, shell: [group], bounds: new Sphere(new Vector3(0, 0, -5000), 9000), basin: [0, 1, 0, 1], waterline: 0, opens: () => this.adapt };
+    group.add(voyager.object);
+    this.scenery = { group, singlePass: true, ownSky: true, shell: [heavens.group], bounds: new Sphere(new Vector3(0, 0, -5000), 9000), basin: [0, 1, 0, 1], waterline: 0, opens: () => this.adapt };
   }
 
   static async load(shared: Shared, renderer: WebGLRenderer, fine: boolean): Promise<ContinuumStage> {
@@ -153,26 +152,15 @@ export class ContinuumStage {
     const v = state.voyager;
     const o = this.voyager.object;
     o.position.set(v.x, v.y, v.z);
+    this.voyager.detail = state.camera.position.distanceTo(o.position) < 100 ? 'near' : 'far';
     o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');
     this.voyager.apply(v.pose);
-    this.lightVoyager(o.position);
-  }
-
-  /** The Voyager alone is lit by three's own lights; they take the hour's. */
-  private lightVoyager(at: Vector3) {
+    // The shell shader takes a direction and colour directly. The stars
+    // take the place of the sun while the six worlds are answering.
     const u = this.air.uniforms;
-    const { now } = this.air;
     const day = now.sun > 0;
-    const [dir, col] = day ? [u.uSunDir!.value as Vector3, now.sunColor.map((c) => c * now.sun)] : [u.uStarWay!.value as Vector3, [0.52 * now.star, 0.7 * now.star, now.star]];
-    this.sun.position.copy(at).addScaledVector(dir, 100);
-    this.sun.target.position.copy(at);
-    this.sun.color.setRGB(col[0]!, col[1]!, col[2]!);
-    this.sun.intensity = 1;
-    const l = u.uLight!.value as Vector3[];
-    const seen = (sign: number) => l[0]!.clone().multiplyScalar(0.282095).addScaledVector(l[2]!, 0.488603 * sign).addScaledVector(l[6]!, 0.630784).multiplyScalar(Math.PI);
-    const [up, down] = [seen(1), seen(-1)];
-    this.fill.color.setRGB(up.x, up.y, up.z);
-    this.fill.groundColor.setRGB(Math.max(down.x, 0), Math.max(down.y, 0), Math.max(down.z, 0));
-    this.fill.intensity = 1;
+    if (day) this.sun.setRGB(...now.sunColor).multiplyScalar(now.sun);
+    else this.sun.setRGB(0.52, 0.7, 1).multiplyScalar(now.star);
+    this.voyager.setSun(day ? u.uSunDir!.value : u.uStarWay!.value, this.sun);
   }
 }

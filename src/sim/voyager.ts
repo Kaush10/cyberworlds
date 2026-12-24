@@ -127,6 +127,8 @@ export interface Voyager {
   air: number;
   /** Seconds left of the dip before a leap. */
   dip: number;
+  /** Forward pace stored by a plunge and spent as the keel breaks the surface. */
+  surge: number;
   /** 0 closed .. 1 spread to glide. */
   glide: Spring;
   /** 0..1 spread wide to land. */
@@ -190,7 +192,7 @@ const rail: RailHit = { distance: 1e9, tx: 0, ty: 0, tz: -1, y: 0, pace: 0, inne
 export function newVoyager(x: number, z: number, yaw: number, floor = 0): Voyager {
   return {
     x, y: floor + RIDE, z, vx: 0, vy: 0, vz: 0, yaw, yawRate: 0, mode: 'skim', touching: floor > 0.01 ? 'structure' : 'water',
-    roll: spring(0), pitch: spring(0), engage: spring(0), carry: spring(0), support: 1, air: 0, dip: 0,
+    roll: spring(0), pitch: spring(0), engage: spring(0), carry: spring(0), support: 1, air: 0, dip: 0, surge: 0,
     glide: spring(0), flare: spring(0), wall: { near: 0, nx: 0, nz: 0 }, ax: 0, ay: 0, az: 0,
     idle: 0, scare: 9, freed: 9, signal: { held: 0, carrier: null, broken: false }, time: 0, last: { leap: false, signal: false },
   };
@@ -305,7 +307,8 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   const tail = wind && v.mode !== 'run' ? Math.max(wind.x * fx + wind.z * fz, 0) * (v.mode === 'skim' ? LEE * v.support : 1) : 0;
   const carried = swell ? Math.max(swell.vx * fx + swell.vz * fz, 0) * swell.hold : 0;
   const free = Math.max(tail, carried);
-  const skimTo = Math.max(t.cruise * Math.max(hands.throttle, 0) + tail, carried);
+  if (!submerged) v.surge = Math.max(0, v.surge - 4 * dt);
+  const skimTo = Math.max((t.cruise + v.surge) * Math.max(hands.throttle, 0) + tail, carried);
   const target = lerp(skimTo, clamp(runTo, t.cruise, t.run * 1.15), engage);
   let push = 0;
   if (going || engage > 0.05 || (free > u && v.mode === 'skim')) push = clamp((target - u) * 2.4, -22, lerp(t.accel, 30, engage)) * drive;
@@ -380,7 +383,8 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   const lift = w.lift(v.x, v.y, v.z);
   // Climbing: rising air, or sinking with falling air, and a wall it rides with its hull, as it rides water.
   const climb = lift + t.climb * v.wall.near * smoothstep(6, 16, speed);
-  stepSpring(v.glide, v.mode === 'lift' ? 1 : 0, v.mode === 'fold' ? 12 : 8, dt);
+  const settling = v.mode === 'skim' && overWater;
+  stepSpring(v.glide, v.mode === 'lift' ? 1 : 0, v.mode === 'fold' ? 12 : settling ? 6 : 8, dt);
   const gl = clamp(v.glide.value, 0, 1);
   if (!submerged) {
     const air = 1 - v.support;
@@ -431,8 +435,10 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   v.y = Math.max(v.y, level - 12);
   const riding = v.y - top < RIDE + 1.2;
   v.air = riding ? 0 : v.air + dt;
-  if (!wasUnder && overWater && v.y < level + sea + 0.3 && folded) emit({ kind: 'plunge', amount: clamp(-before.y / 30, 0.2, 1) });
-  else if (riding && wasAir > 0.35) emit({ kind: 'touch', amount: clamp(-before.y / 8 + speed / 60, 0.1, 1) });
+  if (!wasUnder && overWater && v.y < level + sea + 0.3 && folded) {
+    v.surge = Math.min(9, Math.max(0, -before.y - 6) * 0.45);
+    emit({ kind: 'plunge', amount: clamp(-before.y / 30, 0.2, 1) });
+  } else if (riding && wasAir > 0.35) emit({ kind: 'touch', amount: clamp(-before.y / 8 + speed / 60, 0.1, 1) });
   w.solid(v.x, v.y, v.z, hit);
   if (hit.distance < 3.5 && speed > 22) v.scare = Math.min(v.scare, 0.2);
 
@@ -577,8 +583,8 @@ function slide(v: Voyager, w: World, dt: number): number {
       v.z += uz * depth;
       const into = v.vx * ux + v.vz * uz;
       if (into < 0) {
-        v.vx -= ux * into * 1.05;
-        v.vz -= uz * into * 1.05;
+        v.vx -= ux * into;
+        v.vz -= uz * into;
         shed += -into;
       }
       touch = Math.max(touch, depth);
@@ -586,8 +592,7 @@ function slide(v: Voyager, w: World, dt: number): number {
       tz = ux;
     }
   if (touch === 0) return 0;
-  const after = Math.hypot(v.vx, v.vz);
-  const along = before > 0.5 && after > 0.5 ? Math.abs((v.vx * tx + v.vz * tz) / after) : 0;
+  const along = before > 0.5 ? (v.vx * tx + v.vz * tz) / before : 0;
   keepPace(v, before, along * along);
   const face = Math.atan2(-tx, -tz);
   let off = wrapAngle(face - v.yaw);

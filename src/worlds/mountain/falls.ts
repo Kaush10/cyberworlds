@@ -60,6 +60,10 @@ void main() {
   thread = mix(thread, 0.6, smoothstep(0.5, 3.0, px));
   float white = body * mix(0.22, 0.95, fall) * smoothstep(0.25, 0.62, a) * mix(0.3, 1.0, thread);
   white = max(white, body * vHit * smoothstep(0.3, 0.75, a) * 0.8);
+  // A broken apron spreads at each landing, fed by the threads above it.
+  float lace = noise2(q * vec2(4.7, 2.0) + vec2(0.0, -uTime * 0.55));
+  float spray = vHit * (1.0 - smoothstep(0.45, 1.0, abs(v))) * smoothstep(0.27, 0.76, lace);
+  white = max(white, spray) + 0.18 * fall * body * a;
   float wet = body * 0.7;
   vec3 eye = normalize(cameraPosition - vP);
   vec3 n = normalize(vec3(eye.x, 0.35, eye.z));

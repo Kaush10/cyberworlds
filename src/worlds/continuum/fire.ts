@@ -261,6 +261,7 @@ void main() {
   float r2 = dot(vOff, vOff);
   float h = 1.05 * vSize;
   float far = 17.0 * (0.4 + 0.6 * vSize);
+  if (r2 >= far * far || r2 <= 0.5625 * vSize * vSize) discard;
   float e = vBurn.x * h / pow(r2 + h * h, 1.5) * (1.0 - smoothstep(0.55, 1.0, sqrt(r2) / far));
   // Its own bowl hides the ground next to it.
   e *= smoothstep(0.75, 1.5, sqrt(r2) / vSize);

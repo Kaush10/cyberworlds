@@ -41,5 +41,5 @@ export const ZENITH_AIR: AirSettings = {
   hours: {
     dusk: { sky: { file: 'sky/w3-dusk.jpg', sunU: 0.5, below: 2, gain: 4 * 0.16 * DUSK_GAIN * STRENGTH } },
   },
-  grade: { exposure: 0.36 / STRENGTH, contrast: 0, saturation: 1, shadows: [1, 1, 1], highlights: [1, 1, 1], bloom: 0.04, vignette: 0, film: 1.23 },
+  grade: { exposure: 0.36 / STRENGTH, contrast: 0.21, saturation: 1.16, shadows: [0.86, 0.95, 1.13], highlights: [1.09, 1.01, 0.91], bloom: 0.04, vignette: 0, film: 1.23 },
 };

@@ -151,7 +151,7 @@ export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt 
     }
   }
 
-  story.step(plan, state, hands, dt);
+  story.step(plan, state, hands, dt, frame);
   state.poses = frame.poses(state.angles, state.free, state.poses);
 
   // The record: one line at a time.

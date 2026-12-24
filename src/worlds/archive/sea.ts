@@ -124,7 +124,10 @@ void main() {
   float row = n3(vec3(al * 0.0035, ac * 0.050, 11.0)) * 0.6 + n3(vec3(al * 0.011, ac * 0.17, 13.0)) * 0.4;
   float worn = mix(0.55, smoothstep(0.30, 0.66, pits * 0.6 + thread * 0.4), 1.0 - smoothstep(2.0, 9.0, px));
   f = max(f, smoothstep(0.53, 0.66, row) * worn * mix(0.52, 0.26, uCalm) * (0.45 + 0.55 * crest));
-  f *= 0.72;
+  // Backwash curls along the hull, then tears into the wind.
+  float wash = vOff + 3.5 * heap + 1.8 * sin(al * 0.04 - uTime * 1.25);
+  float fringe = (1.0 - smoothstep(1.5, 9.0, wash)) * smoothstep(0.24, 0.65, pits + 0.25 * thread);
+  f = max(f * 0.68, fringe * 0.9);
   float gust = rng(n3(vec3(al * 0.0045, ac * 0.010, 7.0)), 0.44, 0.60);
   g += bump / 0.7 * (0.7 + 0.6 * f);
   vec3 n = normalize(vec3(-g.x, 1.0, g.y));

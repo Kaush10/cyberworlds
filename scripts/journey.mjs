@@ -3,7 +3,7 @@
 //   node scripts/journey.mjs <out> [step ...] [--dpr 1] [--size 1440x900] [--engine chromium|webkit] [--built] [--saves '<json>']
 //
 // A step is a number of seconds to wait, down:KeyW, up:KeyW and tap:KeyM for a key, @name for a still, `part` to wait until
-// the cloud has gone, `fps` for how smoothly the page and the crossing run over two seconds, or go:<world> to cross to one.
+// the world is live, `fps` for how smoothly the page and the crossing run over two seconds, or go:<world> to cross to one.
 import { mkdir } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { webkit } from 'playwright';
@@ -42,7 +42,7 @@ try {
   await page.goto(`http://localhost:${server.httpServer.address().port}/cyberworlds/?probe`, { waitUntil: 'commit' });
   await page.waitForFunction(() => window.journey);
   await page.evaluate(() => window.journey.crossing.shown);
-  console.log(`${since()} s  the cloud is up`);
+  console.log(`${since()} s  the journey is up`);
   for (const step of steps) {
     if (/^[\d.]+$/.test(step)) await page.waitForTimeout(Number(step) * 1000);
     else if (step.startsWith('down:')) await page.keyboard.down(step.slice(5));
@@ -51,8 +51,8 @@ try {
     else if (step[0] === '@') await page.screenshot({ path: `${out}/${step.slice(1)}.jpg`, type: 'jpeg', quality: 90 });
     else if (step.startsWith('go:')) await page.evaluate((n) => void window.journey.go(n), Number(step.slice(3)) - 1);
     else if (step === 'part') {
-      await page.waitForFunction(() => window.journey.held && !window.journey.crossing.up, null, { timeout: 90000 });
-      console.log(`${since()} s  the cloud has gone`);
+      await page.waitForFunction(() => window.journey.held && !window.journey.between && !window.journey.crossing.up, null, { timeout: 90000 });
+      console.log(`${since()} s  the world is live`);
     } else if (step === 'fps') {
       const [thread] = page.workers();
       console.log(`${since()} s `, { page: await page.evaluate(frames), ...((await page.evaluate(() => window.journey.crossing.up)) && { crossing: await thread.evaluate(frames) }) });

@@ -15,11 +15,11 @@ interface Band {
   breathless: boolean;
 }
 
-const TRIM = 0.8;
+const TRIM = 0.72;
 
 export function createBand(rig: Rig, out: AudioNode): Band {
   const { ctx } = rig;
-  const solo = createChannel(rig, out, 0.42);
+  const solo = createChannel(rig, out, 0.46, 0.72);
   const stems = [0.45, 0.6, 0.5].map((wet) => {
     const gain = new GainNode(ctx, { gain: 0 });
     gain.connect(createChannel(rig, out, wet));

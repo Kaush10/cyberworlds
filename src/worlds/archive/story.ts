@@ -1,3 +1,4 @@
+import type { Frame } from '../../sim/world/frame';
 import { add, approach, clamp, cross, dist, dot, len, lerpV, norm, POSE0, qAxis, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
 import { say } from '../../sim/world/step';
 import { type Guide, lead, newGuide, type Next } from '../../sim/world/guide';
@@ -153,7 +154,7 @@ export function opens({ voyager: v }: WorldState): void {
 }
 
 /** The red sea bears a body: its face goes up and down under it with the swell, eased over the short waves. */
-function bear(state: WorldState<ArchiveScene>, dt: number): void {
+function bear(state: WorldState<ArchiveScene>, dt: number, frame: Frame): void {
   const { at, vel } = state.voyager;
   const s = state.scene;
   if (at.z > 320 || at.y < 380) return;
@@ -161,6 +162,11 @@ function bear(state: WorldState<ArchiveScene>, dt: number): void {
   const [x, z] = [at.x + vel.x * 0.3, at.z + vel.z * 0.3];
   const want = clamp(Math.max(local(at.x, at.z), local(x, z)), SEA - 25, SEA + 60) + 0.6;
   s.red = Math.abs(want - s.red) > 60 ? want : approach(s.red, want, 3, dt);
+  // Under the overhang the swell breaks against stone. Leave room for the hull.
+  if (state.voyager.on?.part === RED) {
+    const roof = frame.ray(at, add(at, v3(0, 4, 0)), part => part !== CITY);
+    if (roof) s.red = Math.min(s.red, roof.point.y - s.risen - 2.8);
+  }
   hold(state, RED, v3(0, s.red + s.risen, 0));
 }
 
@@ -305,11 +311,11 @@ function leaving(state: WorldState<ArchiveScene>): Shot {
 export function archiveStory(plan: ArchivePlan): Story<ArchiveScene> {
   return {
     scene: () => ({ clock: nextStrike(plan.wings.x, GREAT) - (CROSSES - BURST), red: SEA, pump: 0, wheel: 0, gaze: 0, looks: -LEAVES, top: -LEAVES, rings: [], after: 0, risen: 0, guide: newGuide(), stood: 0 }),
-    step(_p, state, hands, dt) {
+    step(_p, state, hands, dt, frame) {
       const s = state.scene;
       if (!state.free.has(RED)) hold(state, RED, v3(0, s.red, 0));
       s.clock += dt;
-      bear(state, dt);
+      bear(state, dt, frame);
       const water = s.risen ? s.risen - FLOOD : 0;
       plan.fleet.forEach((b, i) => {
         const now = bargeAt(b, s.clock);

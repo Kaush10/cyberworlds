@@ -1,3 +1,4 @@
+import type { Frame } from './frame';
 import type { Swell, Wind } from './airs';
 import type { Pose, Quat, Vec3 } from './space';
 import type { Hands, VoyagerState } from './voyager';
@@ -282,7 +283,7 @@ export interface Shot {
 export interface Story<Scene> {
   scene(plan: WorldPlan): Scene;
   /** Runs after the Voyager and the signal moved, once per step. */
-  step(plan: WorldPlan, state: WorldState<Scene>, hands: Hands, dt: number): void;
+  step(plan: WorldPlan, state: WorldState<Scene>, hands: Hands, dt: number, frame: Frame): void;
   /** May this ear be driven by a carrier now? */
   deaf?(state: WorldState<Scene>, ear: string): boolean;
   /** Whether an ear asks to be called now: it is chosen before others near it. */

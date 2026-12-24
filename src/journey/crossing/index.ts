@@ -12,12 +12,21 @@ const RATIO = 1.5;
 export class Crossing {
   readonly canvas = document.createElement('canvas');
   /** Whether anything of it is to be seen. */
-  up = true;
-  private readonly worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  up: boolean;
+  private worker?: Worker;
+  readonly shown: Promise<void>;
   private readonly waiting = new Map<Answer, (() => void)[]>();
 
-  constructor(light: CloudLight) {
+  constructor(light?: CloudLight) {
     this.canvas.className = 'crossing';
+    this.up = !!light;
+    this.canvas.hidden = !light;
+    this.shown = light ? this.when('shown') : Promise.resolve();
+    if (light) this.begin(light);
+  }
+
+  private begin(light: CloudLight): void {
+    this.worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     this.worker.onmessage = ({ data }: MessageEvent<Answer>) => {
       if (data === 'gone') this.canvas.hidden = !(this.up = false);
       for (const done of this.waiting.get(data) ?? []) done();
@@ -30,14 +39,12 @@ export class Crossing {
   }
 
   private tell(what: Told, moved: Transferable[] = []): void {
-    this.worker.postMessage(what, moved);
+    this.worker!.postMessage(what, moved);
   }
 
   private when(answer: Answer): Promise<void> {
     return new Promise((done) => this.waiting.set(answer, [...(this.waiting.get(answer) ?? []), done]));
   }
-
-  readonly shown = this.when('shown');
 
   hands(hands: Hands): void {
     this.tell({ kind: 'hands', hands });
@@ -49,6 +56,7 @@ export class Crossing {
 
   /** Comes over the world beneath; done when nothing of that is left to see. */
   over(light: CloudLight): Promise<void> {
+    if (!this.worker) this.begin(light);
     this.canvas.hidden = !(this.up = true);
     this.tell({ kind: 'over', light });
     return this.when('hidden');

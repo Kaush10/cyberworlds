@@ -108,6 +108,7 @@ void main() {
   hazeSeg(o, d, t0, T, I);
   // Motes and drifts of dust in it, slow.
   float dust = 0.65 + 0.7 * noise2(mid.xz * 0.013 + vec2(mid.y * 0.004, uTime * 0.01));
+  dust *= 0.85 + 0.45 * noise2(mid.xy * 0.053 + vec2(uTime * 0.023, -uTime * 0.05));
   vec3 light = uStarCol / d2 * phase * 0.0796 * (t1 - t0) * uBeams * soft * dust;
   gl_FragColor = vec4(light * T, 0.0);
 }
@@ -122,7 +123,7 @@ export function beams(shared: Shared, garden: GardenUniforms, land: Land): { mes
   g.setAttribute('aBeam', new InstancedBufferAttribute(Float32Array.from(list.flatMap((b) => [b[0], b[1], b[2] + 1.5, 0])), 4));
   g.setAttribute('aAcross', new InstancedBufferAttribute(Float32Array.from(list.flatMap((b) => [b[3], b[4]])), 2));
   g.instanceCount = list.length;
-  const uBeams = { value: 1 / 1400 };
+  const uBeams = { value: 1 / 1050 };
   const material = new ShaderMaterial({
     uniforms: { ...shared, ...garden, uBeams },
     vertexShader: BEAM_VERT,

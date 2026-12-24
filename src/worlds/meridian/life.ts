@@ -1,5 +1,6 @@
 import { type BufferAttribute, BufferGeometry, Color, Euler, Float32BufferAttribute, Group, InstancedMesh, type IUniform, Matrix4, Mesh, type Points, Quaternion, Vector3, Vector4 } from 'three';
 import { lampPoints, type Shared, stoneMaterial } from '../../render/matter';
+import { flocks } from './flocks';
 
 /** Metres a second: a hull crosses the harbour in some four minutes. */
 const SPEED = 4.5;
@@ -65,12 +66,14 @@ function hull(house = 0): BufferGeometry {
  */
 export class Life {
   readonly group = new Group();
+  private readonly fly;
   private readonly hulls: Group[];
   private readonly wakes: Vector4[];
   private readonly lighters: InstancedMesh;
   private readonly lamps: Points;
 
   constructor(shared: Shared) {
+    this.fly = flocks(shared, this.group);
     this.wakes = (shared.uHulls as IUniform<Vector4[]>).value;
     const [boat, tug] = [hull(), hull(2.6)];
     const stuff = stoneMaterial(shared, { albedo: [0.09, 0.08, 0.07], sheen: 0.2 });
@@ -88,6 +91,7 @@ export class Life {
   }
 
   update(time: number) {
+    this.fly(time);
     const lamps = this.lamps.geometry.getAttribute('position') as BufferAttribute;
     let n = 0;
     WAYS.forEach((w, i) => {

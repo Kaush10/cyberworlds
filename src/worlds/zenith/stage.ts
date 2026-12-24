@@ -9,6 +9,7 @@ import type { VoyagerPose } from '../../voyager/pose';
 import { City, type Listening, type Lit, type Lot, TOUCH } from './city';
 import { CloudFloor, type CloudQuality, COVER, LEVEL, POUR } from './floor';
 import { DUSK, type Haze, SUNSET, ZENITH_AIR } from './hours';
+import { mantas } from './mantas';
 import { Kit } from './kit';
 import { World } from './world';
 
@@ -67,7 +68,7 @@ export class ZenithStage {
     const lit = { ...all, ...cloud.uniforms };
     const city = new City(lit, world, near(lit), 1, listening), group = city.group;
     voyager.detail = 'near';
-    group.add(voyager.object, shellCloud(shared));
+    group.add(voyager.object, shellCloud(shared), mantas(shared));
     return new ZenithStage(group, voyager, cloud, city, shared, own);
   }
 

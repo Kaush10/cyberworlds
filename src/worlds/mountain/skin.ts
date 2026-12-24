@@ -193,7 +193,10 @@ vec3 slitLight(vec3 p, vec3 n) {
   float more = max(uSlitLevel.x - (uSlitLevel.y - 1.0), 0.0);
   float e = side * (0.25 + 0.75 * max(dot(n, way), 0.0)) * max(1.0 - n.y * 0.6, 0.0) + flat_ * max(n.y, 0.0) * 3.0 + flat_ * 0.5 * max(-n.y, 0.0);
   float lane = exp(-pow(abs(p.z - ${LANE.z.toFixed(1)}) / 36.0, 2.0));
-  vec3 beam = vec3(2.7, 1.8, 1.25) * lane * smoothstep(0.55, 1.0, uDawn);
+  // First the cut fills with amber light, then the narrow lane to the crown shines through it.
+  float day = smoothstep(0.35, 1.0, uDawn);
+  vec3 beam = vec3(2.7, 1.8, 1.25) * lane * day;
+  beam += vec3(0.65, 0.29, 0.11) * day * (0.35 + side) * (1.0 - 0.6 * abs(n.y));
   return mix(uWindow, vec3(0.52, 0.34, 0.27), uDawn) * e * (1.0 + more * 0.25) + beam;
 }
 `;

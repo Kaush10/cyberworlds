@@ -40,10 +40,16 @@ void main() {
   // The mirror: what the eye under the lake sees along the same line.
   vec4 q = uMirrorVP * vec4(-v, 0.0);
   vec2 uv = q.xy / max(q.w, 1e-3) * 0.5 + 0.5;
-  float in_ = step(0.0, q.w) * smoothstep(0.0, 0.01, min(uv.y, 1.0 - uv.y)) * smoothstep(0.0, 0.01, min(uv.x, 1.0 - uv.x));
+  // The mirror spans the view. Only turn back to open sky outside its last texel.
+  vec2 border = min(uv, 1.0 - uv);
+  float in_ = step(0.0, q.w) * smoothstep(-0.035, 0.0, min(border.x, border.y));
   vec3 r = vec3(-v.x, v.y, -v.z);
-  vec3 seen = mix(panoAt(r, 1.0), textureLod(uMirror, clamp(uv, 0.001, 0.999), 0.0).rgb, in_);
-  float F = 0.03 + 0.97 * pow(1.0 - v.y, 5.0);
+  // Catspaws move across the brine, breaking the reflected lamps into short strokes.
+  vec2 drift = texture(uGrain, p.xz * vec2(0.013, 0.073) + uTime * vec2(0.025, 0.08)).rg - 0.5;
+  float wind = smoothstep(0.43, 0.75, texture(uGrain, p.xz / 560.0 - uTime * 0.006).r);
+  vec2 ripple = drift * vec2(0.0024, 0.012) * (0.14 + 0.86 * wind) * (1.0 - smoothstep(8.0, 70.0, px));
+  vec3 seen = mix(skyThrough(panoAt(r, 1.0), p, r), textureLod(uMirror, clamp(uv + ripple, 0.001, 0.999), 0.0).rgb, in_);
+  float F = 0.038 + 0.962 * pow(1.0 - clamp(v.y + ripple.y, 0.0, 1.0), 4.7);
   float wet = (1.0 - 0.7 * ridge) * (0.75 + 0.25 * t);
   // The mirror has its own air in it already, all the way from the eye; the salt is hazed only from here.
   float k = F * mix(wet, 1.0, smoothstep(0.5, 0.9, F));

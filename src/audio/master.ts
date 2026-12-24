@@ -12,6 +12,7 @@ interface Master {
   foley: Group;
   /** Over everything: closed down when the ears are under water. */
   tone: AudioParam;
+  colour: AudioParam;
   volume: AudioParam;
 }
 
@@ -28,19 +29,23 @@ export function createMaster(ctx: BaseAudioContext, destination: AudioNode, seed
   const sum = new GainNode(ctx, { gain: 0.7 });
   const reverb = createReverb(ctx, seed);
   reverb.output.connect(sum);
-  const group = (): Group => {
+  const group = (destination: AudioNode): Group => {
     const [dry, send] = [ctx.createGain(), ctx.createGain()];
-    dry.connect(sum);
+    dry.connect(destination);
     send.connect(reverb.input);
     return { dry, send };
   };
+  const colour = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 3900, Q: 0.35 });
+  const warmth = new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 340, gain: 1.6 });
+  const music = group(warmth);
+  warmth.connect(colour).connect(sum);
   const highpass = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 28, Q: 0.5 });
   const lowpass = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: OPEN, Q: 0.5 });
   const limiter = new DynamicsCompressorNode(ctx, { threshold: -5, knee: 0, ratio: 20, attack: 0.002, release: 0.2 });
   const ceiling = new WaveShaperNode(ctx, { curve: ceilingCurve() });
   const volume = ctx.createGain();
   sum.connect(highpass).connect(lowpass).connect(limiter).connect(ceiling).connect(volume).connect(destination);
-  return { music: group(), foley: group(), tone: lowpass.frequency, volume: volume.gain };
+  return { music, colour: colour.frequency, foley: group(sum), tone: lowpass.frequency, volume: volume.gain };
 }
 
 function ceilingCurve(): Float32Array<ArrayBuffer> {

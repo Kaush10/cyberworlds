@@ -78,7 +78,8 @@ export class Air {
     (u.uLight!.value as Vector3[]).forEach((v, k) => v.fromArray(this.light, (i * 9 + k) * 3).lerp(new Vector3().fromArray(this.light, (j * 9 + k) * 3), mix).multiplyScalar(FILL));
     const [a, b] = [HOUR_LIGHT[from], HOUR_LIGHT[to]];
     const n = (k: 'fog' | 'star' | 'stars' | 'high' | 'highFrom' | 'sun' | 'exposure' | 'chop') => a[k] + (b[k] - a[k]) * mix;
-    this.now = { fog: n('fog'), star: n('star'), stars: n('stars'), high: n('high'), highFrom: n('highFrom'), sun: n('sun'), sunColor: mix < 0.5 ? a.sunColor : b.sunColor, exposure: n('exposure'), chop: n('chop') };
+    const channel = (k: 0 | 1 | 2) => a.sunColor[k] + (b.sunColor[k] - a.sunColor[k]) * mix;
+    this.now = { fog: n('fog'), star: n('star'), stars: n('stars'), high: n('high'), highFrom: n('highFrom'), sun: n('sun'), sunColor: [channel(0), channel(1), channel(2)], exposure: n('exposure'), chop: n('chop') };
     u.uFog!.value = this.now.fog;
     u.uStars!.value = this.now.stars;
     (u.uStarLit!.value as Vector3).set(0.52, 0.7, 1).multiplyScalar(this.now.star / Math.PI);

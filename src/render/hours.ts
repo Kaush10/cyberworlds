@@ -179,7 +179,7 @@ export function between(a: AirSettings, b: AirSettings, k: number): AirSettings 
     sun: { ...a.sun, color: c(a.sun.color, b.sun.color), disc: n(a.sun.disc, b.sun.disc) },
     ambient: c(a.ambient, b.ambient),
     ground: c(a.ground, b.ground),
-    haze: { ...a.haze, extinction: c(a.haze.extinction, b.haze.extinction), height: n(a.haze.height, b.haze.height), albedo: c(a.haze.albedo, b.haze.albedo), g: n(a.haze.g, b.haze.g) },
+    haze: { ...a.haze, extinction: c(a.haze.extinction, b.haze.extinction), height: n(a.haze.height, b.haze.height), albedo: c(a.haze.albedo, b.haze.albedo), g: n(a.haze.g, b.haze.g), glow: c(a.haze.glow ?? [0, 0, 0], b.haze.glow ?? [0, 0, 0]) },
     sky: { ...a.sky, gain: n(a.sky.gain, b.sky.gain), tint: c(a.sky.tint ?? [1, 1, 1], b.sky.tint ?? [1, 1, 1]), grey: n(a.sky.grey ?? 0, b.sky.grey ?? 0) },
     water: { ...a.water, scatter: c(a.water.scatter, b.water.scatter), ripple: n(a.water.ripple, b.water.ripple) },
     bake: n(a.bake, b.bake),
