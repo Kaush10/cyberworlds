@@ -33,11 +33,13 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
 
 | Part | Method |
 | --- | --- |
+| Edges | `samples.ts` teaches every material it meets to store its light toned (`c / (1 + max c)`) while the frame is drawn, so the card averages a pixel's samples as the eye would. The composite undoes it. Alpha says how much of a pixel the scene covers; the sea fills the rest. A material needs nothing for this, but it must write `gl_FragColor` in `main`. |
 | Reflection | Planar, half resolution, then smeared up and down into two smaller copies. Chop bends the lookup through twice its slope along the view. Chop too small to see spreads it into a vertical streak, so every lamp throws a long broken line of gold. |
 | Far columns | From kilometres off, whatever stands lit at the waterline against the dark is carried down the water in a long broken column. |
 | Wet floor | `Scenery.floor` gives a level floor a mirror of its own, at its own height and a third taller than the frame, drawn only from near it. `WET_FLOOR` lays the rain on it: clear pools that mirror sharply, a thin film between them that smears. |
 | Chop | One tile of wind waves (`chop.ts`) laid at five sizes, 117 m to under a metre, over a slow swell and patched by gusts. Its mipmaps say how much slope a pixel cannot see, and that becomes roughness. |
 | Wake | Damped wave equation on a grid that follows the craft. |
+| Hulls | Up to three hulls under way in `uHulls` (place and heading). The sea draws each a smooth lane, two arms of short waves and a little churned white. |
 | Under water | Refracted scene, light lost along the bent path down to a dark bed or the 1,100 m deep basin, water body colour. |
 | Roof | Each point asks how much sky the leaning lens hides about its normal. Under the glass, only dim green light and the low sun from the stone reach it. |
 | Haze | One exponential layer, integrated in closed form in every shader. It scatters the light from all round once, and the sun's light forward. The stored sky holds the high air. |
@@ -46,8 +48,10 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
 | Places on the lens | `starglass.ts` in World I: panes that hold a sky, drawn only to an eye that has come up through the tear or stands in the street of glass. From afar the lens stays one sheet. `lakes.ts`, `shards.ts` and `bays.ts` draw them from the plain numbers in `panes.ts`. The lake under the Voyager borrows the wet floor's mirror. |
 | Calm | `Scenery.calm` keeps the wind off a stretch of sea. `Scenery.opens` opens the exposure where the world says the eye would. |
 | Shafts | The air the structure shades loses its sun light, marched against the shadow map. |
-| Exposure | A frame brighter than dusk is stopped down for its light, so a sunset keeps its colour and the structure goes dark with a burning edge. It never brightens a frame. |
+| Exposure | A frame brighter than dusk is stopped down for its light, so a sunset keeps its colour and the structure goes dark. It never brightens a frame. |
+| Glare | Near the sun the bloom is laid on thicker, so its light spills over every edge and fades with distance from it. No edge is ever drawn. |
 | Grade | Bloom pyramid, hue-keeping shoulder, split tone, S-curve, dither. |
 
 `node proto/meridian/shoot.mjs <out> --views harbour,ledge --unplanned 3 --film 15 --profile [--q medium] [--lean 10]`
-takes frames, films and GPU time per pass. `python scripts/side-by-side.py` sets targets beside frames at one size.
+takes frames, films and GPU time per pass. `--slide 1.2` films each view from an eye that drifts sideways, and
+`python scripts/shimmer.py <slide.mp4>` counts the pixels that jump: near views want a drift of a metre a second, far ones ten. `python scripts/side-by-side.py` sets targets beside frames at one size.
