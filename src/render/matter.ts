@@ -50,7 +50,7 @@ void main() {
 `;
 
 /** Haze along the path the eye actually sees: straight, or bent at the water for the mirror. */
-const PATH = /* glsl */ `
+export const PATH = /* glsl */ `
 uniform float uReflect;
 varying vec3 vP;
 varying vec3 vN;

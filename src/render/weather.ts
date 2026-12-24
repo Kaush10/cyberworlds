@@ -63,6 +63,8 @@ ${AIR}
 uniform sampler2D uDepth;
 uniform vec2 uRes;
 uniform float uAlpha;
+uniform sampler2D uBehind;
+uniform float uBehindK;
 varying vec2 vUv;
 varying float vFade;
 varying vec3 vP;
@@ -75,10 +77,15 @@ void main() {
   float mu = dot(v, uSunDir);
   // A drop shows the sky behind it, bent, and throws the sun forward.
   vec3 col = uAmb * 1.5 + uSunCol * 0.1 * hg(mu, 0.7);
+  if (uBehindK > 0.0) {
+    // One drop against the lens would be a pillar across the frame.
+    alpha *= smoothstep(5.0, 14.0, distance(vP, cameraPosition));
+    gl_FragColor = vec4((texture(uBehind, gl_FragCoord.xy / uRes).rgb * uBehindK + uAmb * 0.12) * alpha, 0.0);
+    return;
+  }
   gl_FragColor = vec4(col * alpha, alpha);
 }
 `;
-
 
 class Falls {
   readonly scene = new Scene();
@@ -88,7 +95,7 @@ class Falls {
     const quad = new PlaneGeometry(1, 1);
     for (const f of falls) {
       // Rain needs room to read as a sheet.
-      const box = new Vector3(60, 34, 60);
+      const box = new Vector3(...(f.box ?? [60, 34, 60]));
       const n = Math.min(40000, Math.round(f.density * box.x * box.y * box.z));
       const g = new InstancedBufferGeometry();
       g.index = quad.index;
@@ -108,6 +115,8 @@ class Falls {
           uDepth: { value: null },
           uRes: { value: new Vector2(1, 1) },
           uAlpha: { value: 0.5 },
+          uBehind: { value: null },
+          uBehindK: { value: f.behind ?? 0 },
         },
         vertexShader: FALL_VERT,
         fragmentShader: FALL_FRAG,
@@ -125,12 +134,13 @@ class Falls {
     }
   }
 
-  prepare(camera: PerspectiveCamera, target: WebGLRenderTarget, depth: Texture) {
+  prepare(camera: PerspectiveCamera, target: WebGLRenderTarget, depth: Texture, behind: Texture) {
     const pxAngle = (2 * Math.tan(((camera.fov / 2) * Math.PI) / 180)) / target.height;
     for (const m of this.materials) {
       const u = m.uniforms;
       u.uPxAngle!.value = pxAngle;
       u.uDepth!.value = depth;
+      u.uBehind!.value = behind;
       (u.uRes!.value as Vector2).set(target.width, target.height);
     }
   }
@@ -342,8 +352,8 @@ export class WeatherLayer {
     renderer.render(this.plumes.scene, camera);
   }
 
-  /** Over the finished frame, soft against its depth: the plumes, then what falls near the eye. */
-  draw(renderer: WebGLRenderer, camera: PerspectiveCamera, time: number, target: WebGLRenderTarget, depth: Texture, invVP: Matrix4) {
+  /** Over the finished frame, soft against its depth: the plumes, then what falls near the eye, lit by the last frame's blur. */
+  draw(renderer: WebGLRenderer, camera: PerspectiveCamera, time: number, target: WebGLRenderTarget, depth: Texture, invVP: Matrix4, behind: Texture) {
     renderer.setRenderTarget(target);
     if (this.plumes) {
       this.plumes.place(camera, time);
@@ -356,7 +366,7 @@ export class WeatherLayer {
       renderer.render(this.plumes.scene, camera);
     }
     if (this.falls) {
-      this.falls.prepare(camera, target, depth);
+      this.falls.prepare(camera, target, depth, behind);
       renderer.render(this.falls.scene, camera);
     }
   }

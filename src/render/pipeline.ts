@@ -77,14 +77,10 @@ void main() {
   vec3 col, T, I;
   if (uReflect > 0.5) {
     vec3 up = vec3(d.x, abs(d.y), d.z);
-    hazeSeg(vec3(0.0), up, 6e4, T, I);
-    col = skyRadiance(up, uPx, false) * T + I;
+    col = skyThrough(skyRadiance(up, uPx, false), vec3(0.0), up);
     hazeSeg(cameraPosition, d, d.y < 0.0 ? min(cameraPosition.y / -d.y, 6e4) : 6e4, T, I);
-  } else {
-    col = skyRadiance(d, uPx, true);
-    hazeSeg(cameraPosition, d, 6e4, T, I);
-  }
-  col = col * T + I;
+    col = col * T + I;
+  } else col = skyThrough(skyRadiance(d, uPx, true), cameraPosition, d);
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -284,6 +280,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   vec3 far = vec3(dl.x, abs(dl.y) + 2.0 * sig, dl.z);
   float roof = roofCover(W, far);
   vec3 beyond = panoAt(normalize(far), 4.0) * mix(vec3(1.0), vec3(0.02, 0.05, 0.035), roof);
+  if (uSkyRim > 0.0) beyond = skyThrough(beyond, W, normalize(far));
   vec3 refl = vec3(0.0);
   float F = 0.0;
   float wsum = 1e-4;
@@ -415,6 +412,7 @@ uniform float uSat;
 uniform vec3 uShadowTint;
 uniform vec3 uHighTint;
 uniform float uVignette;
+uniform float uFilm;
 uniform vec2 uRes;
 varying vec2 vUv;
 float tri(vec2 p) { float a = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); float b = fract(sin(dot(p + 0.37, vec2(39.3468, 11.135))) * 24634.6345); return a + b - 1.0; }
@@ -424,7 +422,7 @@ void main() {
   c = mix(c, b, uBloomMix) * uExposure;
   vec2 q = vUv - 0.5;
   c *= 1.0 - uVignette * dot(q, q) * 1.6;
-  c = neutral(max(c, 0.0));
+  c = uFilm > 0.0 ? agx(c, uFilm) : neutral(max(c, 0.0));
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c *= mix(uShadowTint, uHighTint, smoothstep(0.02, 0.5, l));
   c = mix(vec3(l), c, uSat);
@@ -487,6 +485,8 @@ export interface Scenery {
   group: Object3D;
   /** Holds every mesh that throws a shadow; it is drawn on layer CASTS. */
   bounds: Sphere;
+  /** Height of the eye above which nobody can read the mirror in the water, and it is not drawn; never when left out. */
+  mirrorBelow?: number;
   /** The basin: half length of its straight sides, radius, z of its middle; and the depth of the shallow sea. */
   basin: readonly [number, number, number, number];
 }
@@ -549,6 +549,10 @@ export class Pipeline {
       uH0: { value: 1000 },
       uA0: { value: new Color() },
       uG0: { value: 0.7 },
+      uGlow0: { value: new Color(0, 0, 0) },
+      uB1: { value: new Vector3() },
+      uGlow1: { value: new Color(0, 0, 0) },
+      uSkyRim: { value: 0 },
       uTime: { value: 0 },
       uReversed: { value: renderer.capabilities.reversedDepthBuffer ? 1 : 0 },
       uNoise2: { value: noise2D() },
@@ -621,6 +625,7 @@ export class Pipeline {
       uShadowTint: { value: new Color(1, 1, 1) },
       uHighTint: { value: new Color(1, 1, 1) },
       uVignette: { value: 0.3 },
+      uFilm: { value: 0 },
       uRes: { value: new Vector2() },
     });
     this.wake = new Wake(quality.wakeCells, quality.wakeCells === 512 ? 384 : 256);
@@ -691,6 +696,10 @@ export class Pipeline {
     s.uH0!.value = air.haze.height;
     s.uA0!.value.setRGB(...air.haze.albedo);
     s.uG0!.value = air.haze.g;
+    s.uGlow0!.value.setRGB(...(air.haze.glow ?? [0, 0, 0]));
+    s.uB1!.value.set(...(air.veil?.extinction ?? [0, 0, 0]));
+    s.uGlow1!.value.setRGB(...(air.veil?.glow ?? [0, 0, 0]));
+    s.uSkyRim!.value = air.veil?.rim ?? 0;
     s.uAbsorb!.value.set(...air.water.absorb);
     s.uBake!.value = air.bake;
     // The stored sky stays up until the next hour's is loaded, so a change of hour never flashes.
@@ -726,6 +735,7 @@ export class Pipeline {
     f.uShadowTint!.value.setRGB(...gr.shadows);
     f.uHighTint!.value.setRGB(...gr.highlights);
     f.uVignette!.value = gr.vignette;
+    f.uFilm!.value = gr.film ?? 0;
     this.reshadow();
   }
 
@@ -779,7 +789,9 @@ export class Pipeline {
     this.mirror.updateMatrixWorld(true);
     r.setRenderTarget(this.refl);
     r.clear(true, true, false);
+    this.scenery!.group.visible = camera.position.y < (this.scenery!.mirrorBelow ?? Infinity);
     r.render(this.scene, camera);
+    this.scenery!.group.visible = true;
     this.weather?.drawMirror(r, camera, time, this.refl);
     this.mirror.scale.y = 1;
     this.mirror.updateMatrixWorld(true);
@@ -829,7 +841,7 @@ export class Pipeline {
     this.timers.end();
 
     this.timers.begin('weather');
-    this.weather?.draw(r, camera, time, this.hdr, this.main.depthTexture!, this.invVP);
+    this.weather?.draw(r, camera, time, this.hdr, this.main.depthTexture!, this.invVP, this.ups[0]!.texture);
     this.timers.end();
 
     this.timers.begin('bloom+grade');
