@@ -209,9 +209,9 @@ class Town {
     const level = far < 900 ? 0 : far < 5200 ? 1 : 2;
     this.bones.forEach((m, i) => (m.visible = i === level));
     this.rooms.forEach((m, i) => (m.visible = i === (far < 4200 ? 0 : 1)));
-    const share = far < 700 ? 1 : Math.max(0.3, 700 / far);
+    const share = far < 420 ? 1 : Math.max(0.3, 420 / far);
     this.look.uWiden.value = Math.sqrt(1 / share);
-    this.crowns.forEach((m, i) => (m.visible = i === (far < 180 ? 0 : far < 1600 ? 1 : 2) && far < 9000));
+    this.crowns.forEach((m, i) => (m.visible = i === (far < 120 ? 0 : far < 1600 ? 1 : 2) && far < 9000));
     this.vines.visible = far < 7000;
     for (const { geometry: g } of [...this.crowns, this.vines]) g.instanceCount = Math.ceil(g.getAttribute('iPlant').count * share);
   }
@@ -230,6 +230,8 @@ export class City {
   private readonly falling: Town;
   private readonly from = { at: new Vector3(), turn: new Quaternion(), tilted: new Quaternion() };
   private readonly marsh: Object3D[] = [];
+  /** The bone of the towns below, at two distances: from the city's height they are as far off as a town of another city. */
+  private readonly sunk: Mesh[][] = [];
   /** Where the town that is let go hangs, in the engine's places. */
   readonly mouth = new Vector3();
   readonly signal = { value: 0 };
@@ -318,13 +320,16 @@ export class City {
       const places = info.marsh.filter(([k]) => k === kind).map(([, rows]) => placed(rows));
       if (!places.length) continue;
       const light = info.held.findIndex(([k]) => k === kind), kit = kits[kind];
-      const { shape, near } = kit.bone[1]!;
-      const own: Shared = { uTown: { value: [0.21, 1] }, uTile: { value: atlas.tiles[light]! }, uWallDay: atlas.uWallDay, uWallDusk: atlas.uWallDusk, uGlow: { value: GLOW * 1.6 } };
-      for (const m of [new InstancedMesh(world.lit(shape, `bone${light}`, near), kit.boneLook, places.length), new InstancedMesh(kit.walls[1], roomsMaterial(all, kit.box, own), places.length)]) {
+            const own: Shared = { uTown: { value: [0.21, 1] }, uTile: { value: atlas.tiles[light]! }, uWallDay: atlas.uWallDay, uWallDusk: atlas.uWallDusk, uGlow: { value: GLOW * 1.6 } };
+      const standing = (geometry: BufferGeometry, look: ShaderMaterial) => {
+        const m = new InstancedMesh(geometry, look, places.length);
         places.forEach((p, i) => m.setMatrixAt(i, p));
         m.computeBoundingSphere();
         this.marsh.push(m);
-      }
+        return m;
+      };
+      standing(kit.walls[1]!, roomsMaterial(all, kit.box, own));
+      this.sunk.push([1, 2].map((i) => standing(world.lit(kit.bone[i]!.shape, `bone${light}`, kit.bone[i]!.near), kit.boneLook)));
     }
     const boats = world.numbers('boats');
     this.marsh.push(lamps(all, points(boats, 1.8, [LAMP[0] * 1.5, LAMP[1] * 1.5, LAMP[2] * 1.5])));
@@ -441,6 +446,8 @@ export class City {
     const r = Math.max(Math.hypot(eye.x, eye.z) - 1800, Math.abs(eye.y - LEVEL - 4600) - 700, 0);
     this.arms.forEach((m, i) => (m.visible = i === (r < 1600 ? 0 : r < 9000 ? 1 : 2)));
     for (const m of this.marsh) m.visible = deep > 0;
+    const high = eye.y > 3200;
+    for (const levels of this.sunk) levels.forEach((m, i) => (m.visible = deep > 0 && (i === 1) === high));
     this.signal.value = -1e5 + (deep > 0 ? 1e5 + 9e4 * Math.max(0, deep * 1.6 - 0.6) ** 2 : 0);
     const f = this.falling;
     f.object.visible = lot !== 'gone' && lot < TOUCH + 12;

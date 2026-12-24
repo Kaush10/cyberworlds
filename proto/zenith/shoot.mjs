@@ -74,7 +74,7 @@ try {
     await page.evaluate(([of, t]) => { for (let i = 3; i >= 0; i--) window.zenith[of](t - i / 60, 1 / 60); }, [of, Number(t)]);
     await page.waitForFunction(() => window.zenith.ready);
     await page.screenshot({ path: path.join(out, `${of}-${t}.png`) });
-    console.log(path.join(out, `${of}-${t}.png`));
+    console.log(path.join(out, `${of}-${t}.png`), values.profile ? JSON.stringify(await page.evaluate(() => window.zenith.profile(40))) : '');
   }
   let i = 0;
   for (const s of values.at.split(';').filter(Boolean)) {
