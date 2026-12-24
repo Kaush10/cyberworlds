@@ -146,16 +146,16 @@ const angleAt = (s: number) => {
   const a = FLOWN[i - 1]!, b = FLOWN[i]!;
   return a.angle + (b.angle - a.angle) * Math.min(1, Math.max(0, (s - a.s) / (b.s - a.s)));
 };
-const CUT_AT = 6.2;
+const CUT_AT = 5.4;
 /** Fifteen seconds: past those who swing home along the Cut, then up a rib of the machine to the sea. */
 function film(t: number, dt: number) {
   auto = false;
   if (t < CUT_AT) {
-    const z = 3262 - 17 * t;
+    const z = 3204 - 8 * t;
     craft = { ...HIDDEN, x: 41.5 - 0.35 * t, y: 0.62 + 0.05 * Math.sin(t * 2.1), z, heading: 0.03 + 0.05 * Math.sin(t * 0.9), bank: 0.05 * Math.sin(t * 1.3) };
     frameView({ eye: [48.2 - 0.3 * t, 5.9 + 0.1 * t, 3224 - 1.35 * t], look: [57 - 0.9 * t, 6.7 + 0.35 * t, 3209 - 1.6 * t], fov: 74 });
   } else {
-    const s = 24 + 84 * (t - CUT_AT);
+    const s = 24 + 88 * (t - CUT_AT);
     const a = angleAt(s);
     const at = rib(a, 32 + 1.5 * Math.sin(t * 1.1)), on = rib(angleAt(s + 3), 32 + 1.5 * Math.sin(t * 1.1));
     const side = 5 * Math.sin((t - CUT_AT) * 0.75);
