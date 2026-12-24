@@ -27,7 +27,7 @@ const GLASS = 0.15
 /** the same fire as the harbour's lamps: the light at a metre, and the spark it is from far off */
 const LIGHT = new Color(1.9, 1.08, 0.4), SPARK = new Color(60, 33, 11)
 /** How wide the glow round a lamp is from far off, metres: on any day, and once every one of them stands upright under the raised ring. */
-const GLOW = { day: 0.42, all: 2.6 }
+const GLOW = { day: 0.42, all: 4.6 }
 
 /** How full the body is at u, -1 to 1 along it. */
 const full = (u: number) => Math.max(1 - Math.abs(u) ** 2.3, 0) ** 0.62 * (1 - 0.12 * u)
@@ -148,12 +148,12 @@ export class PeoplePicture {
     for (const p of [...this.lods, ...Object.values(this.legs), this.shells]) p.look.needsUpdate = true
     // From far off the glow round a lamp is all there is to see, and the body never quite hides it.
     const at = this.sparks.geometry.getAttribute('position'), lit = this.sparks.geometry.getAttribute('lit')
-    const up = clamp((Math.min(...state.beings.map((b) => b.tilt)) - 1.05) / 0.3, 0, 1)
-    ;(this.sparks.material as ShaderMaterial).uniforms.uSize!.value = GLOW.day + (GLOW.all - GLOW.day) * up * up * (3 - 2 * up)
+    const lifted = clamp((Math.min(...state.beings.map((b) => b.tilt)) - 1.05) / 0.3, 0, 1), up = lifted * lifted * (3 - 2 * lifted)
+    ;(this.sparks.material as ShaderMaterial).uniforms.uSize!.value = GLOW.day + (GLOW.all - GLOW.day) * up
     this.lamps.forEach((l, i) => {
       const away = l.at.distanceTo(eye), p = l.at.clone().lerp(eye, (0.15 + 1.3 * clamp((away - 60) / 190, 0, 1)) / away)
       at.setXYZ(i, p.x, p.y, p.z)
-      lit.setX(i, l.lit ** 2.5 * clamp((away - 12) / 40, 0, 1))
+      lit.setX(i, l.lit ** 2.5 * clamp((away - 12 - 88 * up) / (40 + 120 * up), 0, 1)) // close by, the lamp is its own glow
     })
     at.needsUpdate = lit.needsUpdate = true
     this.sparks.geometry.setDrawRange(0, this.lamps.length)

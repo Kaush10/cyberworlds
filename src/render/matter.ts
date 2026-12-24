@@ -404,7 +404,7 @@ void main() {
   vec2 c = gl_PointCoord * 2.0 - 1.0;
   float r2 = dot(c, c);
   if (r2 > 1.0) discard;
-  vec3 col = uLamp * vPower * exp(-r2 * 3.0) * 1.9;
+  vec3 col = uLamp * vPower * (exp(-r2 * 3.0) - 0.05) * 2.0;  // nothing left at the rim, or it shows as a disc
   vec3 T, I;
   vec3 from = cameraPosition;
   if (uReflect > 0.5) {
