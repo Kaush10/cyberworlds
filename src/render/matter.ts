@@ -25,6 +25,7 @@ attribute vec2 aTile;
 #ifdef SLAT
 attribute vec3 aSlat;
 varying vec3 vSlat;
+varying vec3 vFace;
 #endif
 void main() {
   mat4 m = modelMatrix;
@@ -45,6 +46,7 @@ void main() {
 #endif
 #ifdef SLAT
   vSlat = aSlat;
+  vFace = normal;
 #endif
   gl_Position = projectionMatrix * viewMatrix * w;
 }
@@ -232,6 +234,7 @@ uniform float uRin;
 uniform float uGlow;
 uniform mat3 uRingInv;
 varying vec3 vSlat;
+varying vec3 vFace;
 float hashS(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noiseS(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hashS(i), hashS(i + vec2(1, 0)), f.x), mix(hashS(i + vec2(0, 1)), hashS(i + vec2(1, 1)), f.x), f.y); }
@@ -289,9 +292,9 @@ void main() {
   // pixel when it is thinner, and the whole of the edge itself, which at a slant is what draws the plane.
   float d0 = vUv.y * 32.0;
   float pw = max(fwidth(d0), 1e-3);
-  vec3 nr = uRingInv * n;
-  float side = step(abs(nr.z), 0.5);
-  float lip = side > 0.5 ? step(nr.y, -0.5) : clamp((min(d0 + pw * 0.5, 0.5) - max(d0 - pw * 0.5, 0.0)) / pw, 0.0, 1.0);
+  // Face or edge is the blade's own, however far it is turned.
+  float side = step(abs(vFace.z), 0.5);
+  float lip = side > 0.5 ? step(vFace.y, -0.5) : clamp((min(d0 + pw * 0.5, 0.5) - max(d0 - pw * 0.5, 0.0)) / pw, 0.0, 1.0);
   // A blade at a wrong angle throws the sun back as one glint: a spot as tall as the blade, dying away along it.
   float ca = cos(ang * 9.0), sa = sin(ang * 9.0);
   vec3 s1 = vec3(sr.x, sr.y * ca - sr.z * sa, sr.y * sa + sr.z * ca);
