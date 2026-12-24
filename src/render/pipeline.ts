@@ -256,6 +256,7 @@ vec3 bedLight(vec2 xz, float d, float vis, vec3 sky) {
   return stone * (sunIn + sky * exp(-uAbsorb * d * 1.4));
 }
 
+uniform vec4 uShelter;   // what stands round the water where the mirror does not reach: its light, and how much of the sky it hides
 vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   float paws = gusts(W.xz);
   float lost;
@@ -281,6 +282,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   float roof = roofCover(W, far);
   vec3 beyond = panoAt(normalize(far), 4.0) * mix(vec3(1.0), vec3(0.02, 0.05, 0.035), roof);
   if (uSkyRim > 0.0) beyond = skyThrough(beyond, W, normalize(far));
+  beyond = mix(beyond, uShelter.rgb, uShelter.a);
   vec3 refl = vec3(0.0);
   float F = 0.0;
   float wsum = 1e-4;
@@ -553,6 +555,7 @@ export class Pipeline {
       uB1: { value: new Vector3() },
       uGlow1: { value: new Color(0, 0, 0) },
       uSkyRim: { value: 0 },
+      uShelter: { value: new Vector4() },
       uTime: { value: 0 },
       uReversed: { value: renderer.capabilities.reversedDepthBuffer ? 1 : 0 },
       uNoise2: { value: noise2D() },
