@@ -16,21 +16,21 @@ const CORNER = 20;
 
 /** Metres to the far shape, to nothing at all, and to the shape for a mile off where there is one, in a frame as fine as `FINE`; a coarser one changes sooner. */
 const SEEN: Record<string, readonly [far: number, gone: number, speck?: number]> = {
-  block: [420, Infinity, 1500],
-  street: [420, Infinity],
-  span: [300, Infinity],
-  tear: [1100, Infinity, 2200],
-  trim: [70, 330],
-  person: [45, 700],
-  craft: [230, 900],
-  boat: [260, Infinity],
-  ledge: [260, 260],
+  block: [500, Infinity, 2500],
+  street: [500, Infinity],
+  span: [350, Infinity],
+  tear: [1300, Infinity, 2600],
+  trim: [80, 380],
+  person: [52, 800],
+  craft: [270, 1050],
+  boat: [300, Infinity],
+  ledge: [300, 300],
 };
-const FINE = 2000;
-const COARSE = 0.28;
-const SPECK = 900;
+const FINE = 2300;
+const COARSE = 0.2;
+const SPECK = 1050;
 /** Past this the sparks of the lanes stand for the craft. */
-const SPARK = 2000;
+const SPARK = 2300;
 /** Metres the eye goes, and radians it turns, before what is near, far and in sight is sorted afresh. */
 const SORTS = 4;
 const TURNS = 0.1;
@@ -124,7 +124,9 @@ export class Kit {
       const kind = p.part.split('_')[0]!;
       const row = new Float32Array([...p.at, seed, ...p.turn, ...p.size, moves, ...extra, p.texels, 0]);
       // Far off, how one of them hangs can no longer be told, and one shape stands for all.
-      const far = has(`${kind === 'person' ? 'person_still' : p.part}_far`);
+      // A small thing is as well drawn whole as in a second drawing of its own.
+      const small = kind === 'trim' && files.info.parts.find((q) => q.name === p.part)!.tris < 420;
+      const far = small ? undefined : has(`${kind === 'person' ? 'person_still' : p.part}_far`);
       const speck = has(`${p.part}_speck`);
       this.still.push({ row, at: p.at, near: p.part, ...(far ? { far } : {}), ...(speck ? { speck } : {}), reach: SEEN[kind] ?? [Infinity, Infinity], hour: p.hour });
       want(p.part);
@@ -202,10 +204,10 @@ export class Kit {
     return eye.y < MIRRORED && flat + (-y - eye.y) * way.y > Math.cos(Math.min(half + spare + Math.asin(Math.min(1, radius / d)), Math.PI)) * Math.hypot(x - eye.x, y + eye.y, z - eye.z);
   }
 
-  /** The water is too rough to show anybody, or what hangs on a wall, and shows the rest in its far shape. */
+  /** The water is too rough to show anybody, or what hangs on a wall, or the torn ends a mile off, and shows the rest in its far shape. */
   mirrored(on: boolean): void {
     for (const [name, d] of this.drawn) {
-      const left = /^(person|trim)/.test(name);
+      const left = /^(person|trim|tear)/.test(name);
       d.mesh.visible = d.count > 0 && !(on && (left || d.mirrored));
       if (!d.mirrored) continue;
       d.mirrored.visible = on && !left && d.count > 0;

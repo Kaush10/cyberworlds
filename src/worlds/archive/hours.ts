@@ -32,7 +32,7 @@ export const ARCHIVE_AIR: AirSettings = {
     wind: 0.8,
     gust: 90,
     // It lies under a rusting city, and the oil on it holds the lamps even for an eye high above.
-    film: 0.18,
+    film: 0.26,
     swell: { amplitude: 0.035, length: 30, heading: 1.4 },
     rain: 0.2,
   },
