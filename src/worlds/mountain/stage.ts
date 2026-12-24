@@ -10,7 +10,7 @@ import { grainTexture } from './grain';
 import { jackMeshes } from './jacks';
 import { lake } from './lake';
 import { lampField, lampPoints } from './lamps';
-import { BASE, gapAt, loadRock, type Rock } from './rock';
+import { BASE, gapAt, type Rock } from './rock';
 import { Skins } from './skin';
 import { layTown } from './town';
 
@@ -44,7 +44,7 @@ export class MountainStage {
     this.scenery = { group, shell: [group], bounds: new Sphere(new Vector3(-50, 1100, 0), 3200), basin: [0, 1, 0, 1], waterline: 0 };
   }
 
-  static async load(shared: Shared): Promise<MountainStage> {
+  static async load(shared: Shared, rock: Rock): Promise<MountainStage> {
     const slit = arrive(`${BASE}light.webp`);
     const bands = arrive(`${BASE}bands.webp`);
     for (const t of [slit.texture, bands.texture]) {
@@ -52,7 +52,7 @@ export class MountainStage {
       t.minFilter = t.magFilter = LinearFilter;
       t.generateMipmaps = false;
     }
-    const [rock, voyager] = await Promise.all([loadRock(), Voyager.load(shared)]);
+    const voyager = await Voyager.load(shared);
     const grain = grainTexture();
     const town = layTown(rock);
     const field = lampField(town, rock.info.jacks.map(([x, y]) => [x, y]), rock.info.light);

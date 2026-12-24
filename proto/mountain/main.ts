@@ -3,6 +3,7 @@ import { QUALITY } from '../../src/render/hours';
 import { Pipeline } from '../../src/render/pipeline';
 import { pose } from '../../src/voyager/pose';
 import { MOUNTAIN_AIR } from '../../src/worlds/mountain/hours';
+import { loadRock } from '../../src/worlds/mountain/rock';
 import { MountainStage } from '../../src/worlds/mountain/stage';
 
 /**
@@ -17,7 +18,7 @@ const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.autoClear = false;
 const pipeline = new Pipeline(renderer, quality);
-const stage = await MountainStage.load(pipeline.shared);
+const stage = await MountainStage.load(pipeline.shared, await loadRock());
 const camera = new PerspectiveCamera(52, innerWidth / innerHeight, 0.3, 160000);
 
 type Point = readonly [number, number, number];

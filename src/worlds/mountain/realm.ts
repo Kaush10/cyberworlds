@@ -1,0 +1,55 @@
+import { type OpenRealm, type Realm, see, type Sight, turnOf } from '../../journey/realm';
+import { QUALITY } from '../../render/hours';
+import { Pipeline } from '../../render/pipeline';
+import { v3 } from '../../sim/world/space';
+import { step, STEP } from '../../sim/world/step';
+import { NO_HANDS } from '../../sim/world/voyager';
+import { MOUNTAIN_AIR } from './hours';
+import { createMountain, type MountainState, type MountainWorld, mountainState, restoreMountain, saveMountain } from './live';
+import { loadRock } from './rock';
+import { MountainStage } from './stage';
+
+/** World V to be played, from its beginning or where a save left it. */
+export const open: OpenRealm<Mountain> = async (renderer, fineness, saved) => {
+  // Nothing here throws a live shadow, and the haze is thin and even: the passes that march them are kept at next to nothing.
+  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, volume: 0.02, shadowMap: 16 });
+  const rock = await loadRock();
+  const world = createMountain(rock);
+  const stage = await MountainStage.load(pipeline.shared, rock);
+  const state = saved ? restoreMountain(world, saved) : mountainState(world);
+  step(world, state, NO_HANDS, STEP);
+  pipeline.setWorld(MOUNTAIN_AIR, stage.scenery);
+  return new Mountain(world, state, pipeline, stage);
+};
+
+export class Mountain implements Realm {
+  readonly sights;
+
+  constructor(
+    readonly world: MountainWorld,
+    readonly state: MountainState,
+    readonly pipeline: Pipeline,
+    private readonly stage: MountainStage,
+  ) {
+    const [px, py, top] = world.plan.rock.info.peak;
+    const crown = world.plan.ears.find((e) => e.id === 'crown')!.at;
+    this.sights = [v3(px, top, -py), v3(crown.x, crown.y + 40, crown.z)];
+  }
+
+  get ready() {
+    return this.pipeline.ready;
+  }
+
+  draw({ camera, eye, pose, dt }: Sight): void {
+    const { stage, pipeline } = this;
+    const { voyager: v, scene, time } = this.state;
+    see(camera, eye);
+    stage.update({ time, drop: scene.drop, turn: scene.turn, voyager: { ...v.at, ...turnOf(v.lie), pose } }, camera);
+    stage.voyager.light(pipeline.renderer, pipeline.scene);
+    pipeline.render(camera, time, dt, { x: v.at.x, z: v.at.z, heading: Math.atan2(v.lie.fwd.z, v.lie.fwd.x), onWater: v.body.touching === 'water', halfLength: 2.5 });
+  }
+
+  save(journey: number) {
+    return saveMountain(this.state, journey);
+  }
+}
