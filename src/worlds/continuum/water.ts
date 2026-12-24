@@ -140,7 +140,8 @@ void main() {
   vec3 fire = hearthLit(p, vec3(0.0, 1.0, 0.0));
   float path = depth * (1.0 + 1.0 / max(sqrt(1.0 - (1.0 - v.y * v.y) / 1.77), 0.3));
   vec3 through = exp(-uAbsorb7 * path);
-  vec3 body = uScatter7 / uAbsorb7 * (1.0 - through) * (light + fire * 0.7);
+  // Only the sun reaches deep enough to bring much of that green back up.
+  vec3 body = uScatter7 / uAbsorb7 * (1.0 - through) * (light + fire * 0.7) * mix(0.3, 1.0, step(1e-4, uSunCol.r));
 
   // Foam. It is made under the fall and at the shore, and goes with the current until it is gone.
   float foam = 0.0, froth = 1.0;

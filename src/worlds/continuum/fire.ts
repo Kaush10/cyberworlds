@@ -73,7 +73,7 @@ void main() {
   if (uSunCol.r > 0.0) lit += uSunCol * max(dot(n, uSunDir), 0.0) / PI;
   // The inside of the bowl is lit by what lies in it.
   float r = length(vOwn.xz);
-  float inside = step(r, 0.93) * step(0.17, vOwn.y);
+  float inside = step(r, min(0.93, 0.74 + 0.667 * vOwn.y)) * step(0.17, vOwn.y);
   lit += vec3(1.0, 0.42, 0.13) * vBurn.x * inside * 0.9;
   vec3 light = col * lit;
   if (vCoal > 0.5) {
@@ -131,7 +131,8 @@ void main() {
   vec3 col = mix(vec3(1.0, 0.115, 0.012) * 1.1, vec3(1.0, 0.30, 0.055) * 4.2, body);
   col = mix(col, vec3(1.0, 0.56, 0.20) * 11.0, core);
   float a = body * (1.0 - smoothstep(0.80, 1.0, y));
-  float power = clamp(vBurn.x / 6.0, 0.0, 1.4);
+  // Far off, a whole row of them would run together into one glare.
+  float power = clamp(vBurn.x / 6.0, 0.0, 1.4) * mix(1.0, 0.3, smoothstep(60.0, 240.0, distance(vP, cameraPosition)));
   // The thin air round it is lit too.
   float halo = exp(-dot(vec2(x, (y - 0.30) * 1.6), vec2(x, (y - 0.30) * 1.6)) * 5.0) * 0.045 * (1.0 - smoothstep(0.7, 1.0, abs(x))) * (1.0 - smoothstep(0.8, 1.0, y)) * smoothstep(0.0, 0.12, y);
   vec3 light = airPath(col * power) * a * vPx + vec3(1.0, 0.34, 0.08) * halo * power * vPx;
@@ -157,14 +158,14 @@ void main() {
   float far = length(to), high = cameraPosition.y - water;
   to /= max(far, 1e-3);
   float s = (position.y * 0.5 + 0.5) * min(far * 0.6, 120.0);
-  float wide = max(iFire.w * 0.85, 2.4 * far / uPxPerRad) * (1.0 - s / max(far, 1.0));
+  float wide = max(iFire.w * 0.9, 3.4 * far / uPxPerRad) * (1.0 - s / max(far, 1.0));
   vAt = vec2(position.x * wide, s);
   vPath = vec3(wide, far, s / min(far * 0.6, 120.0));
   vHigh = high;
   // Only a fire that burns at the water's own level has one, and by day the sky outshines it.
-  vPower = iBurn.x * step(abs(c.y - water), 0.8) * step(uSunCol.r, 0.0) * step(2.0, high) * iFire.w * 0.55 / wide;
+  vPower = iBurn.x * step(abs(c.y - water), 0.8) * step(uSunCol.r, 0.0) * step(2.0, high) * iFire.w * 0.8 / wide;
   vec2 p = c.xz + to * s + vec2(-to.y, to.x) * vAt.x;
-  place(vPower > 0.0 ? vec3(p.x, water + 0.05, p.y) : vec3(0.0, -1e5, 0.0));
+  place(vPower > 0.0 ? vec3(p.x, water + 0.05 + 0.0015 * far, p.y) : vec3(0.0, -1e5, 0.0));
 }
 `;
 /** The long path a fire lays on water toward the eye: each wave that leans the right way gives back a piece of it. */
@@ -187,9 +188,9 @@ void main() {
   float wave = smoothstep(0.42, 0.66, a * 0.55 + b * 0.5) * 1.7;
   // Each wave pushes it a little to one side.
   float edge = 1.0 - smoothstep(0.1, 0.9, abs(vAt.x / vPath.x + (a - 0.5) * 1.3));
-  edge *= smoothstep(0.0, 1.5, vAt.y) * (1.0 - smoothstep(0.35, 1.0, vPath.z));
+  edge *= smoothstep(0.0, 1.5, vAt.y) * (1.0 - smoothstep(0.55, 1.0, vPath.z));
   vec3 through = max(airPath(vec3(8.0)) - airPath(vec3(0.0)), 0.0) / 8.0;
-  gl_FragColor = vec4(vec3(1.0, 0.40, 0.12) * min(vPower * 0.6 * share * wave * edge, 2.6) * through, 0.0);
+  gl_FragColor = vec4(vec3(1.0, 0.40, 0.12) * min(vPower * 0.6 * share * wave * edge, 1.5) * through, 0.0);
 }
 `;
 

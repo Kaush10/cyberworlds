@@ -27,9 +27,9 @@ const onLip = (u: number, inward: number, up: number) => {
 };
 /** The pictures' own eyes: place, bearing and tilt in degrees, field of view, the hour, and which water it looks over. */
 const EYES = {
-  before: { eye: at(-1420, 7960, 9.4), yaw: -31, pitch: 13, fov: 90, hour: 'before', level: -16, scene: 'ending' },
-  first: { eye: at(-1420, 7960, 9.4), yaw: -31, pitch: 13, fov: 90, hour: 'before', level: -16, scene: 'ending' },
-  after: { eye: at(-1420, 7960, 9.4), yaw: -31, pitch: 13, fov: 90, hour: 'after', level: -16, scene: 'ending' },
+  before: { eye: at(-1420, 7960, 10.6), yaw: -31, pitch: 13, fov: 90, hour: 'before', level: -16, scene: 'ending' },
+  first: { eye: at(-1420, 7960, 10.6), yaw: -31, pitch: 13, fov: 90, hour: 'before', level: -16, scene: 'ending' },
+  after: { eye: at(-1420, 7960, 10.6), yaw: -31, pitch: 13, fov: 90, hour: 'after', level: -16, scene: 'ending' },
   crossing: { eye: at(-1500, 8250, 54.2), yaw: -31, pitch: 9, fov: 93, hour: 'morning', level: 0, scene: 'crossing' },
   arrive: { eye: at(6000, 21000, 620), yaw: -63, pitch: 14, fov: 98, hour: 'eve', level: 0, scene: 'ending' },
   rafts: { eye: at(2040, 4480, -11), yaw: -41, pitch: 10, fov: 92, hour: 'starlit', level: -16, scene: 'rafts' },

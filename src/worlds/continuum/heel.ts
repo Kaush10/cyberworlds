@@ -78,7 +78,12 @@ void main() {
   vec4 a = texture(uHeights, q / vec2(210.0, 23.0)), b = texture(uHeights, q / vec2(900.0, 130.0) + 0.37), c = texture(uHeights, vec2(q.x / 47.0, q.y / 900.0));
   float far = distance(p, cameraPosition);
   vec3 col = mix(vec3(0.060, 0.056, 0.054), vec3(0.205, 0.185, 0.160), part(a.r * 0.35 + b.r * 0.7, 0.34, 0.74));
-  col = mix(col, vec3(0.022, 0.021, 0.021), part(c.r, 0.54, 0.72) * 0.5);
+  // The vault's nine courses run the length of the town: each stands out over the one below it, and is dark where it does.
+  float course = (vHeel.y * float(LAST) - 18.0) / 81.0 * 9.0, vault = step(0.0, course) * step(course, 9.0);
+  col = mix(col, vec3(0.120, 0.108, 0.096) * (0.75 + 0.5 * a.r), 0.6 * vault);
+  float worn = fract(course + (b.a - 0.5) * 0.12);
+  col *= 1.0 - vault * 0.62 * smoothstep(0.42, 0.72, worn) * (1.0 - smoothstep(0.86, 1.0, worn));
+  col = mix(col, vec3(0.022, 0.021, 0.021), part(c.r, 0.54, 0.72) * mix(0.5, 0.12, vault));
   col = mix(col, vec3(0.30, 0.27, 0.22), part(b.b * 0.6 + a.b * 0.4, 0.60, 0.72) * 0.35);
   // Over the vault it is a hill like any other: thin soil, bare rock where it breaks.
   float hill = part(vHeel.z, 175.0, 90.0) * step(205.0, high + 180.0 * part(vHeel.z, 0.0, -300.0));
@@ -86,7 +91,7 @@ void main() {
   col = mix(col, mix(vec3(0.11, 0.098, 0.082), vec3(0.24, 0.21, 0.172), part(h1.r * 0.5 + h2.r * 0.6, 0.38, 0.72)), hill);
   // Weed and wet as high as the basin has ever stood.
   col = mix(col, vec3(0.022, 0.026, 0.016), part(high + a.r * 5.0, 7.5, 3.0));
-  vec3 g = leanAt(p, sides(n0), 1.0 / 211.0) * 0.45 + leanAt(p, sides(n0), 1.0 / 4.1) * 0.3 * (1.0 - ease(far, 100.0, 500.0));
+  vec3 g = leanAt(p, sides(n0), 1.0 / 211.0) * mix(0.45, 0.1, vault) + leanAt(p, sides(n0), 1.0 / 4.1) * 0.3 * (1.0 - ease(far, 100.0, 500.0));
   // The vents of the band: a dark mouth every 34 m, deep in a worn rim.
   float vent = 0.0;
   if (high > 43.0 && high < 53.0 && vHeel.z > 0.0) {
@@ -126,7 +131,7 @@ void main() {
   float up = 6.0 + 158.0 * smoothstep(0.0, 1.0, t < 0.7 ? t / 0.7 : (1.0 - t) / 0.3);
   up += 0.35 * sin(uTime * 2.4 + iCup.w * 40.0) * step(t, 0.7);
   vec2 sway = 0.6 * vec2(sin(uTime * 0.35 + iCup.w * 50.0), cos(uTime * 0.31 + iCup.w * 30.0)) * (1.0 - up / 176.0);
-  place(vec3(iCup.x + sway.x, iCup.y + up, iCup.z + sway.y) + position * 1.5);
+  place(vec3(iCup.x + sway.x, iCup.y + up, iCup.z + sway.y) + position * 2.1);
 }
 `;
 const CUP_FRAG = /* glsl */ `
@@ -185,7 +190,7 @@ export class Heel {
     g.setIndex(index);
     g.computeVertexNormals();
     g.computeBoundingSphere();
-    this.group.add(new Mesh(g, new ShaderMaterial({ uniforms: realm, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide })));
+    this.group.add(new Mesh(g, new ShaderMaterial({ uniforms: realm, defines: { LAST: PROFILE.length - 1 }, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide })));
     this.cords(realm, line);
   }
 

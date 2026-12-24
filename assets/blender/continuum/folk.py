@@ -15,6 +15,7 @@ POSES = ("stand", "stride", "swing", "haul", "rest", "look", "bow")
 ADULT, CHILD, ELDER = 0, 1, 2
 CARRIES, FEEDS, WADES, WALKS = 4, 8, 16, 32
 TAU = 2 * np.pi
+EYE = 10.6                     # how high the ending is seen from
 r = np.random.default_rng(12)
 
 
@@ -95,6 +96,13 @@ def spread_of_light(s, first=(0,), pace=9.0):
         f[6] = min(v, 60.0)
 
 
+def across(s, x, y, top):
+    """Whether something this high would stand before the open water, on one of the bearings kept clear for it."""
+    dx, dy = x - s.eye[0], y - s.eye[1]
+    b = np.degrees(s.yaw - np.arctan2(dy, dx))
+    return np.hypot(dx, dy) > 22 and EYE - top < .098 * np.hypot(dx, dy) and top > -13 and np.sin(b * .33 + 1.2) + .6 * np.sin(b * .81) > .1
+
+
 def ending():
     s = Scene("ending", BEACH, -31)
     g = lambda a, b: (*s.rel(a, b), float(land(*[np.array([q]) for q in s.rel(a, b)])[0]))
@@ -107,25 +115,30 @@ def ending():
     clear = [(*s.rel(d, .7 * k), 0, 0, 0, 0, 0, 0, 0, 5.0) for d in range(3, 26, 2) for k in (-1, 0, 1, 2)]           # the way from the eye to the Voyager
     s.folk += clear
     # Bowls of coals set afloat on the shallows behind the crowd, each with those who pushed it out.
-    x, y, z, d = shore(s, 900, 90, 420, 46, -60, -16.05)
+    x, y, z, d = shore(s, 900, 190, 405, 46, -60, -16.05)
     out = 0
     for i in range(len(x)):
-        if out < 52 and all(np.hypot(x[i] - f[0], y[i] - f[1]) > 12 + d[i] * .05 for f in s.fires):
+        if out < 52 and all(np.hypot(x[i] - f[0], y[i] - f[1]) > 9 + d[i] * .05 for f in s.fires):
             out += 1
-            s.fires.append([x[i], y[i], BASIN - .12, r.uniform(1.2, 1.9)])
+            s.fires.append([x[i], y[i], BASIN - .12, r.uniform(1.0, 1.5)])
             for a in r.random() * TAU + np.arange(int(r.integers(0, 4)) if z[i] > -17.6 else 0) * r.uniform(1.0, 1.7):
                 px, py = x[i] + 3.1 * np.cos(a), y[i] + 3.1 * np.sin(a)
                 if s.free(px, py, 2.0):
                     s.person(px, py, float(land(np.array([px]), np.array([py]))[0]), a + np.pi / 2 + r.normal(0, .3), r.choice(("bow", "stand", "haul")), r.uniform(.85, 1.1), ADULT, WADES, 2.4)
+    # Gaps in the row on the beach's crest, or they would stand across the water and all that floats on it.
+    far = shore(s, 170, 200, 420, 48, -17.7, -16.05)
+    for a, b, c in zip(*far[:3]):
+        if s.free(a, b, 5):
+            s.person(a, b, c, r.random() * TAU, r.choice(("stand", "stride", "bow")), r.uniform(.85, 1.12), ADULT, WADES, 3.0)
     x, y, z, d = shore(s, 700, 17, 640, 52, -16.75, 9)
     for i in np.argsort(d):
-        if len(s.fires) < 165 and all(np.hypot(x[i] - f[0], y[i] - f[1]) > 7.5 + d[i] * .035 for f in s.fires) and s.free(x[i], y[i], 6):
+        if len(s.fires) < 165 and all(np.hypot(x[i] - f[0], y[i] - f[1]) > 7.5 + d[i] * .035 for f in s.fires) and s.free(x[i], y[i], 6) and not across(s, x[i], y[i], z[i] + 3):
             s.fires.append([x[i], y[i], z[i], r.uniform(.7, 1.15)])
             s.around(s.fires[-1], int(r.integers(3, 9)))
     # Those with no fire: some wade out to look, some only stand.
     x, y, z, d = shore(s, 620, 14, 560, 50, -17.1, 9)
     for a, b, c in zip(x, y, z):
-        if s.free(a, b, 3.4):
+        if s.free(a, b, 3.4) and not across(s, a, b, c + 3):
             wades = c < -15.9
             who = CHILD if r.random() < .16 else ADULT
             s.person(a, b, c, r.random() * TAU, r.choice(("stand", "stride", "swing", "bow", "rest"), p=(.36, .24, .16, .16, .08)) if not wades else r.choice(("stand", "stride", "swing")), r.uniform(.45, .65) if who == CHILD else r.uniform(.85, 1.12), who, (CARRIES if r.random() < .3 else 0) | (WADES if wades else 0), 3.0)
@@ -240,7 +253,7 @@ def rafts():
         fw, sd = d @ v, d @ np.array([v[1], -v[0]])
         return not (fw < 9 or (abs(sd + 2) < 12 and fw < 330) or np.hypot(*d) < 20)
 
-    town(s, c, 420, -16.0, 1.9, .3, keep)
+    town(s, c, 420, -16.0, 1.9, .5, keep, blaze=1.3)
     return s
 
 
