@@ -23,6 +23,7 @@ export class Air {
   now: HourLight = HOUR_LIGHT.before;
   private readonly light: Float32Array;
   /** The skies sent for: null until they are here. */
+  private failed: unknown;
   private readonly skies = new Map<SkyName, Texture | null>();
 
   constructor(shape: Shape, shared: Shared) {
@@ -46,6 +47,7 @@ export class Air {
   }
 
   get ready() {
+    if (this.failed) throw this.failed;
     return [...this.skies.values()].every((t) => t !== null);
   }
 
@@ -58,7 +60,7 @@ export class Air {
     for (const name of new Set([from, to])) {
       if (this.skies.has(name)) continue;
       this.skies.set(name, null);
-      void this.load(name).then((t) => this.skies.set(name, t));
+      void this.load(name).then((t) => this.skies.set(name, t)).catch((error) => { this.failed = error; });
     }
   }
 

@@ -131,7 +131,7 @@ export class Atlas {
     stations.setAttribute('aria-orientation', 'horizontal');
     legend.setAttribute('aria-live', 'polite');
     const title = el('header', 'atlas-title');
-    title.append(el('h2', '', 'Atlas'), el('p', '', 'The seven worlds of the way'));
+    title.append(el('h2', '', 'Realm Atlas'), el('p', '', 'The seven worlds of the way'));
     this.foot.append(...foot);
     sheet.append(chart, title, stations, legend);
     node.append(sheet, this.foot);
@@ -166,7 +166,7 @@ export class Atlas {
     });
     this.stations.replaceChildren(...this.buttons);
     this.node.hidden = false;
-    this.move(charted.here ?? Math.max(0, charted.standing.lastIndexOf('open')));
+    this.move(charted.here ?? charted.standing.findLastIndex((s) => s !== 'sealed'));
   }
 
   hide(): void {
@@ -234,6 +234,7 @@ export class Atlas {
       if (standing !== 'open') row.append(button('From its beginning', 'act act-minor', () => this.enter(true)));
     }
     legend.replaceChildren(el('span', 'legend-numeral', world.numeral), el('h2', 'legend-name', world.name), el('p', 'legend-line', world.line), row);
+    if (standing === 'told') legend.append(el('p', 'memory', 'Codex · ' + world.memory));
     legend.style.setProperty('--hue', world.hues[0]);
     this.layout();
   }

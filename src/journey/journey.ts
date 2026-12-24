@@ -6,8 +6,9 @@ import { Atlas } from './atlas';
 import { Crossing } from './crossing';
 import { TouchDeck } from './deck';
 import { button, el } from './dom';
-import { JourneyFile } from './file';
+import { JourneyFile, read, write } from './file';
 import { type Ask, PlayerHands } from './hands';
+import { Photo } from './photo';
 import { Play } from './play';
 import type { Fineness } from './realm';
 import { Sound } from './sound';
@@ -26,10 +27,13 @@ const WARM = 4;
 /** A frame longer than this, for as many as these on end, and the world is drawn with fewer pixels. */
 const LONG = 0.0215;
 const JUDGED = 100;
-const COARSEST = 1;
+const COARSEST = 0.65;
+const QUALITY_KEY = 'cyberworlds.quality';
+const LEVELS = ['Auto', 'High', 'Medium', 'Low'] as const;
+type Level = typeof LEVELS[number];
 
 const KEYS: Record<PlayerHands['device'], readonly (readonly [string, string])[]> = {
-  keyboard: [['W S', 'go, slow'], ['A D', 'turn'], ['Space', 'leap; in the air, fold and spread'], ['Shift', 'speak; hold to call'], ['Mouse', 'look'], ['M', 'atlas'], ['H', 'these keys']],
+  keyboard: [['W S', 'go, slow'], ['A D', 'turn'], ['Space', 'leap; in the air, fold and spread'], ['Shift', 'speak; hold to call'], ['Mouse', 'look'], ['M', 'atlas'], ['P', 'photo mode'], ['H', 'these keys']],
   gamepad: [['Left stick', 'go, slow, turn'], ['A', 'leap; in the air, fold and spread'], ['X', 'speak; hold to call'], ['Right stick', 'look'], ['Start', 'atlas'], ['Y', 'these keys']],
   touch: [['Left thumb', 'go and turn'], ['Upper key', 'leap; in the air, fold and spread'], ['Lower key', 'speak; hold to call'], ['Drag', 'look']],
 };
@@ -56,6 +60,10 @@ export class Journey {
   private readonly name = el('div', 'name');
   private readonly keys = el('dl', 'keys');
   private readonly fineness: Fineness;
+  private level: Level;
+  private photo: Photo | undefined;
+  private readonly close = button('Close', 'act act-minor', () => this.shut());
+  private readonly photograph = button('Photo mode', 'act act-minor', () => this.asked('photo'));
   private keysUntil = 0;
   /** Seconds of journey so far. */
   private seconds = this.file.seconds;
@@ -71,6 +79,8 @@ export class Journey {
   private bound = 0;
 
   constructor(private readonly stage: HTMLElement) {
+    const preference = read(QUALITY_KEY);
+    this.level = LEVELS.find((v) => v === preference) ?? 'Auto';
     const start = this.file.next;
     const touch = matchMedia('(pointer: coarse)').matches;
     this.fineness = touch ? 'medium' : 'high';
@@ -82,7 +92,18 @@ export class Journey {
       sound.textContent = this.silent ? 'Sound off' : 'Sound on';
       if (this.sound) this.sound.on = !this.silent;
     });
-    this.atlas = new Atlas((world, afresh) => (this.shut(), void this.go(world, afresh ? undefined : this.file.of(world))), () => this.shut(), sound, button('Close', 'act act-minor', () => this.shut()));
+    const quality = button('Quality · ' + this.level, 'act act-minor', () => {
+      this.level = LEVELS[(LEVELS.indexOf(this.level) + 1) % LEVELS.length]!;
+      quality.textContent = 'Quality · ' + this.level;
+      write(QUALITY_KEY, this.level);
+      this.long = 0;
+      this.held?.renderer.setPixelRatio(this.ratio());
+      this.resize();
+    });
+    this.atlas = new Atlas((world, afresh) => {
+      this.shut();
+      void this.go(world, afresh ? undefined : this.file.of(world));
+    }, () => this.shut(), this.photograph, quality, sound, this.close);
     const said = el('div', 'said');
     said.setAttribute('role', 'status');
     this.words = new Words(said);
@@ -125,13 +146,21 @@ export class Journey {
     this.sound?.towards(WORLDS[world]!);
     const { numeral, name, line } = WORLDS[world]!;
     const [held] = await Promise.all([
-      this.build(world, saved),
+      this.build(world, saved).catch((error: unknown) => {
+        console.error(error);
+        const box = el('div', 'failure');
+        box.append(el('h1', '', 'This world could not load.'), button('Try again', 'act', () => location.reload()));
+        document.body.append(box);
+      }),
       seconds(flies - NAMED).then(() => this.call(el('span', '', numeral), el('h1', '', name), el('p', '', line))),
       seconds(flies),
     ]);
+    if (!held) return;
     await this.crossing.thicken();
     this.stage.prepend(held.canvas);
     this.held = held;
+    this.kept = '';
+    this.long = 0;
     this.resize();
     for (let i = 0; i < WARM; i++) {
       held.play.draw(1 / 60);
@@ -152,8 +181,8 @@ export class Journey {
       if (this.held?.canvas === canvas) void this.go(world, this.held.play.realm.save(this.seconds));
     });
     const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, this.fineness === 'high' ? 2 : 1.5));
-    const { open } = await WORLDS[world]!.fetch!();
+    renderer.setPixelRatio(this.ratio());
+    const { open } = await WORLDS[world]!.fetch();
     const realm = await open(renderer, this.fineness, saved);
     while (!realm.ready) await new Promise(requestAnimationFrame);
     return { world, play: new Play(realm), renderer, canvas };
@@ -169,6 +198,11 @@ export class Journey {
     canvas.remove();
   }
 
+  private ratio(): number {
+    const full = Math.min(devicePixelRatio, 2);
+    return { Auto: Math.min(full, 1.5), High: full, Medium: full * 0.75, Low: full * 0.5 }[this.level];
+  }
+
   private resize(): void {
     if (!this.held) return;
     const { play, renderer } = this.held;
@@ -176,7 +210,8 @@ export class Journey {
     renderer.setSize(innerWidth, innerHeight, false);
     play.realm.pipeline.setSize(innerWidth * ratio, innerHeight * ratio);
     play.camera.aspect = innerWidth / innerHeight;
-    if (this.atlas.open) play.draw(0);
+    if (this.photo) this.photo.draw();
+    else if (this.atlas.open) play.draw(0);
   }
 
   private frame(now: number): void {
@@ -187,7 +222,7 @@ export class Journey {
     const nothing = { yaw: 0, pitch: 0 };
     hands.poll(held?.play.glance ?? nothing, dt);
     if (this.atlas.open) this.padOnAtlas();
-    else {
+    else if (!this.photo) {
       this.seconds += dt;
       if (crossing.up) {
         const now = hands.read();
@@ -207,19 +242,19 @@ export class Journey {
     play.draw(dt);
     this.words.step(state.words?.line.text, dt);
     if (this.between || this.crossing.up) return;
-    this.judge(passed);
+    if (this.level === 'Auto') this.judge(passed);
     const mark = `${state.story.act} ${state.story.beats.size}`;
     if (mark !== this.kept) {
       this.kept = mark;
       this.keep();
-      if (state.story.act === 'after') void WORLDS[world + 1]?.fetch?.();
+      if (state.story.act === 'after') void WORLDS[world + 1]?.fetch().catch(() => undefined);
     }
     if (state.story.act === 'departed') void this.onward(world);
   }
 
   /** The world has let the Voyager go: to the next, or, after the last, to the open cloud and the chart of them all. */
   private async onward(world: number): Promise<void> {
-    if (WORLDS[world + 1]?.fetch) return this.go(world + 1, this.file.of(world + 1));
+    if (WORLDS[world + 1]) return this.go(world + 1, this.file.of(world + 1));
     this.between = true;
     this.keep();
     await this.crossing.over(WORLDS[world]!.light);
@@ -243,15 +278,27 @@ export class Journey {
   }
 
   private asked(what: Ask): void {
-    if (what === 'keys') {
+    if (this.photo) {
+      this.photo.node.remove();
+      this.photo = undefined;
+      this.shut();
+    } else if (what === 'photo' && this.held && !this.between && !this.crossing.up) {
+      this.atlas.hide();
+      this.hands.release();
+      this.hands.on = false;
+      void this.audio?.suspend();
+      this.photo = new Photo(this.held.play, this.held.canvas, () => this.asked('photo'));
+    } else if (what === 'keys') {
       this.showKeys();
       this.keysUntil = this.keysUntil > this.seconds ? 0 : Infinity;
-    } else if (this.atlas.open) this.shut();
-    else if (!this.between && (this.held ? !this.crossing.up : true)) {
+    } else if (this.atlas.open) {
+      if (this.held) this.shut();
+    } else if (!this.between && (!this.held || !this.crossing.up)) {
       this.keep();
       this.hands.release();
       this.hands.on = false;
       void this.audio?.suspend();
+      this.close.hidden = this.photograph.hidden = !this.held;
       this.atlas.show({ worlds: WORLDS, standing: WORLDS.map((_, i) => this.file.standing(i)), here: this.held?.world });
     }
   }
@@ -267,7 +314,7 @@ export class Journey {
     if (pads.went(PAD.left)) this.atlas.step(-1);
     if (pads.went(PAD.right)) this.atlas.step(1);
     if (pads.went(PAD.a)) this.atlas.enter(false);
-    if (pads.went(PAD.b)) this.shut();
+    if (this.held && pads.went(PAD.b)) this.shut();
   }
 
   private showKeys(): void {
@@ -285,7 +332,10 @@ export class Journey {
   /** The first deliberate press: a browser lets nothing sound before it. */
   private wake(): void {
     if (this.audio) return;
-    this.audio = new AudioContext();
+    try {
+      this.audio = new AudioContext();
+      void this.audio.resume().catch(() => undefined);
+    } catch { return; }
     this.sound = new Sound(this.audio, this.audio.destination);
     this.sound.on = !this.silent;
     if (this.held) this.voice();

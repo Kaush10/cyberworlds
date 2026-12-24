@@ -51,6 +51,8 @@ const PHASES: Phase<ArchiveState>[] = [
     run: (p) => (p.state.story.act === 'after' ? 'next' : { ...idle(), signal: p.since > 0.3, aim: p.aim(EYE) }),
   },
   { name: 'what it gave', run: (p) => (p.state.scene.after < 1 || p.since < 60 ? idle() : 'next') },
+  { name: 'call from the breaker', run: (p) => p.state.scene.left ? 'next' : { ...idle(), signal: true } },
+  { name: 'over the sea', run: (p) => p.state.story.act === 'departed' ? 'next' : idle() },
 ];
 
 export const archivePilot = () => new Pilot(PHASES);

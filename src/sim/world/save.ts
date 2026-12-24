@@ -3,6 +3,8 @@ import type { WorldId, WorldState } from './types';
 /** All that is kept of a world between plays: where its story stands and which organs have latched. */
 export interface WorldSave {
   act: string;
+  /** A replay keeps the memory and the way onward. */
+  awakened?: boolean;
   beats: string[];
   latches: string[];
   /** Seconds of journey when it was saved, so a return can tell how long it has been. */
@@ -35,7 +37,7 @@ export function parseSave(text: string | null | undefined): SaveFile {
     const v = value as Partial<WorldSave> | null;
     if (!v || typeof v.act !== 'string') continue;
     const strings = (a: unknown): string[] => (Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string') : []);
-    out[id] = { act: v.act, beats: strings(v.beats), latches: strings(v.latches), journey: typeof v.journey === 'number' && Number.isFinite(v.journey) ? v.journey : 0 };
+    out[id] = { ...(v.awakened === true ? { awakened: true } : {}), act: v.act, beats: strings(v.beats), latches: strings(v.latches), journey: typeof v.journey === 'number' && Number.isFinite(v.journey) ? v.journey : 0 };
   }
   return out;
 }

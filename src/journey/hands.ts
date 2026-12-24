@@ -9,7 +9,7 @@ const FINGER = 0.0052;
 const STICK = { yaw: 2.6, pitch: 1.6 };
 
 /** What the player asks for that is no movement. */
-export type Ask = 'atlas' | 'keys';
+export type Ask = 'atlas' | 'keys' | 'photo';
 
 /** The keys of each act, by where they are on the board. */
 const KEYS = {
@@ -20,7 +20,7 @@ const KEYS = {
   leap: ['Space'],
   speak: ['ShiftLeft', 'ShiftRight', 'KeyE', 'Mouse'],
 } as const;
-const ASKS: Readonly<Record<string, Ask>> = { KeyM: 'atlas', Escape: 'atlas', KeyH: 'keys' };
+const ASKS: Readonly<Record<string, Ask>> = { KeyM: 'atlas', Escape: 'atlas', KeyH: 'keys', KeyP: 'photo' };
 
 /** What a touch deck gives: a stick, and two instruments held down. */
 export interface Deck {

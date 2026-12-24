@@ -140,11 +140,12 @@ export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt 
     const at = add(middleOf(body), scale(body.vel, dt));
     body.pose = { p: sub(at, qRot(q, body.middle)), q };
     const reach = hangs(body);
-    if (!body.sinks && at.y <= reach) {
+    const water = plan.waterline ?? 0;
+    if (!body.sinks && at.y <= water + reach) {
       body.sinks = true;
       state.events.push({ kind: 'splash', part: body.part });
     }
-    if (at.y < -reach) {
+    if (at.y < water - reach) {
       state.gone.add(body.part);
       state.free.delete(body.part);
     }

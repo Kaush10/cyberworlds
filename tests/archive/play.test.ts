@@ -18,7 +18,8 @@ it('the visit plays from the red sea to the lamp over it with nothing but hands'
   });
   console.log(pilot.log.map((l) => `${l.at.toFixed(0)} ${l.phase}`).join(' > '), told, crossed);
   expect(pilot.name).toBe('done');
-  expect([...state.said]).toEqual(['wall', 'pump', 'cells', 'lamp', 'after', 'chose']);
+  expect([...state.said]).toEqual(['wall', 'pump', 'cells', 'lamp', 'after', 'chose', 'cross']);
+  expect(state.story.act).toBe('departed');
   expect(state.scene.after).toBe(1);
   expect(state.scene.risen).toBe(FLOOD);
   expect(crossed!.sinceStrike).toBeGreaterThan(0.5);

@@ -239,6 +239,7 @@ const WORDS: Line[] = [
   { id: 'pump', text: 'The pump turns. The living go dim. The dead stay lit.' },
   { id: 'lamp', text: 'It looked at me. Then back at the wall.' },
   { id: 'after', text: 'Nine hundred years it watched the wall. Now it watches the sea.' },
+  { id: 'cross', text: 'Hold a call at the breaker. The lamp will carry you out.' },
   { id: 'chose', text: 'Recorded: they chose to remember. It cost them the present.' },
 ];
 

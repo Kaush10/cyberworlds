@@ -76,7 +76,7 @@ export class ContinuumStage {
     group: Group,
   ) {
     group.add(voyager.object, this.sun, this.sun.target, this.fill);
-    this.scenery = { group, shell: [group], bounds: new Sphere(new Vector3(0, 0, -5000), 9000), basin: [0, 1, 0, 1], waterline: 0, opens: () => this.adapt };
+    this.scenery = { group, singlePass: true, shell: [group], bounds: new Sphere(new Vector3(0, 0, -5000), 9000), basin: [0, 1, 0, 1], waterline: 0, opens: () => this.adapt };
   }
 
   static async load(shared: Shared, renderer: WebGLRenderer, fine: boolean): Promise<ContinuumStage> {

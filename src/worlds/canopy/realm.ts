@@ -7,7 +7,7 @@ import { step } from '../../sim/world/step';
 import { NO_HANDS } from '../../sim/world/voyager';
 import { beacon, relays } from '../relays';
 import { CANOPY_AIR } from './hours';
-import { garden, gardenState, GATE } from './play';
+import { garden, gardenState, GATE, OPEN } from './play';
 import { CanopyStage } from './stage';
 
 export const open: OpenRealm = async (renderer, fineness, saved) => {
@@ -30,7 +30,7 @@ export const open: OpenRealm = async (renderer, fineness, saved) => {
       see(camera, eye);
       light(state);
       gate.group.visible = scene.open > 0;
-      gate.group.scale.setScalar(scene.open / 420);
+      gate.group.scale.setScalar(scene.open / OPEN);
       gate.update(time, 1, true);
       stage.update({ time, open: scene.open, voyager: { ...v.at, ...turnOf(v.lie), pose } }, camera);
       stage.voyager.light(renderer, pipeline.scene);

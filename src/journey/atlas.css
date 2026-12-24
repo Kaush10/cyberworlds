@@ -353,3 +353,39 @@
     transition: none;
   }
 }
+
+.memory {
+  max-width: 38em;
+  margin: 24px auto;
+  color: var(--gold);
+  font: 18px/1.4 var(--display);
+}
+
+.photo {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 6px;
+  padding-bottom: calc(24px + var(--safe-b));
+  touch-action: none;
+  cursor: grab;
+}
+
+.photo .act {
+  padding-inline: 16px;
+  background: rgb(var(--ink) / 0.65);
+}
+
+body:has(.photo) :is(.deck, .keys, .said, .name) {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .atlas-title { top: 56px; }
+  .atlas-sheet.is-compact .atlas-title { display: none; }
+  .atlas-foot { left: 0; right: 0; justify-content: center; gap: 0; }
+  .atlas-foot .act { padding-inline: 6px; font-size: 13px; }
+}

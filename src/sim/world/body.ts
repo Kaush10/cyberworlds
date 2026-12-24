@@ -36,7 +36,9 @@ const poseOf = (state: WorldState, part: string): Pose => state.poses.get(part) 
 
 /** The world as the body and the camera feel it. */
 export function bodyWorld(ctx: BodyCtx): BodyWorld {
+  const waterline = ctx.plan.waterline ?? 0;
   return {
+    waterline,
     solid(x, y, z, out: Hit) {
       const h = ctx.frame.nearest(v3(x, y, z), SOLID_REACH);
       out.distance = h.t;
@@ -46,8 +48,8 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
       return out;
     },
     floor(x, z, y) {
-      const hit = ctx.frame.floor(v3(x, y, z), 1, y + 20);
-      return hit && hit.point.y > 0.01 && hit.normal.y > 0.5 ? hit.point.y : 0;
+      const hit = ctx.frame.floor(v3(x, y, z), 1, y - waterline + 20);
+      return hit && hit.point.y > waterline + 0.01 && hit.normal.y > 0.5 ? hit.point.y : waterline;
     },
     lift(x, y, z) {
       return windAt(ctx.plan.winds, v3(x, y, z), ctx.state?.lulled)?.y ?? 0;

@@ -62,7 +62,9 @@ const STEEP = 0.35;
 export interface World {
   /** Distance to the nearest stone, with the normal pointing away from it. */
   solid(x: number, y: number, z: number, out: Hit): Hit;
-  /** Highest surface under (x, z) at or below height y: water (at 0), or the top of something built. */
+  /** Height of still water. Defaults to sea level. */
+  waterline?: number;
+  /** Highest surface under (x, z) at or below height y. */
   floor(x: number, z: number, y: number): number;
   /** Rising air at a point, m/s. */
   lift(x: number, y: number, z: number): number;
@@ -216,7 +218,8 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
 
   // What is near: the surface below and what it is, a wall beside, a run line.
   const floor = w.floor(v.x, v.z, v.y);
-  const overWater = floor < 0.01;
+  const level = w.waterline ?? 0;
+  const overWater = floor < level + 0.01;
   const swell = overWater ? w.swell?.(v.x, v.z) : undefined;
   const sea = swell?.height ?? 0;
   const h = v.y - floor - sea;
@@ -360,7 +363,7 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   const cushion = clamp(GRAVITY + CUSHION.k * (RIDE - h) - 2 * Math.sqrt(CUSHION.k) * v.vy, 0, CUSHION.most * (swell ? 2 : 1));
   if (!(folded && overWater) && !submerged) ay += cushion * v.support;
   if (submerged) {
-    ay += WATER.buoyancy + GRAVITY - WATER.drag * v.vy - (v.y > -0.6 && v.vy > 0 ? GRAVITY * 0.8 : 0);
+    ay += WATER.buoyancy + GRAVITY - WATER.drag * v.vy - (v.y > level - 0.6 && v.vy > 0 ? GRAVITY * 0.8 : 0);
   }
   if (pressLeap && v.mode === 'skim' && v.support > 0.4 && v.dip <= 0) v.dip = DIP;
   if (v.dip > 0) {
@@ -421,20 +424,20 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   }
   const ground = w.floor(v.x, v.z, v.y);
   const top = ground + sea;
-  if (ground > 0.01 && v.y < top + 0.35) {
+  if (ground > level + 0.01 && v.y < top + 0.35) {
     v.y = top + 0.35;
     v.vy = Math.max(v.vy, 0);
   }
-  v.y = Math.max(v.y, -12);
+  v.y = Math.max(v.y, level - 12);
   const riding = v.y - top < RIDE + 1.2;
   v.air = riding ? 0 : v.air + dt;
-  if (!wasUnder && overWater && v.y < sea + 0.3 && folded) emit({ kind: 'plunge', amount: clamp(-before.y / 30, 0.2, 1) });
+  if (!wasUnder && overWater && v.y < level + sea + 0.3 && folded) emit({ kind: 'plunge', amount: clamp(-before.y / 30, 0.2, 1) });
   else if (riding && wasAir > 0.35) emit({ kind: 'touch', amount: clamp(-before.y / 8 + speed / 60, 0.1, 1) });
   w.solid(v.x, v.y, v.z, hit);
   if (hit.distance < 3.5 && speed > 22) v.scare = Math.min(v.scare, 0.2);
 
   // What it touches now, and the signal that runs through it. Leaving a medium breaks a carrier.
-  v.touching = v.mode === 'run' || touchingWall ? 'structure' : v.y < sea + 0.3 && overWater ? 'water' : v.support > 0.5 ? (overWater ? 'water' : 'structure') : 'air';
+  v.touching = v.mode === 'run' || touchingWall ? 'structure' : v.y < level + sea + 0.3 && overWater ? 'water' : v.support > 0.5 ? (overWater ? 'water' : 'structure') : 'air';
   signal(v, hands.signal, pressSignal, dt, emit);
 
   // Banking: into the turn it is asked for before the one it makes, and onto a wall it climbs, hull to the stone.

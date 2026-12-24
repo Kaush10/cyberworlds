@@ -10,7 +10,7 @@ import { boughShape, groundShape, HUB, hubShape, lesserShape, ringShape, roofSha
 
 const FIRST = v3(-40, RIDE, 580);
 export const GATE = v3(270, 17, -245);
-const OPEN = 420;
+export const OPEN = 420;
 const WOVEN = 'woven';
 interface Garden {
   guide: Guide;

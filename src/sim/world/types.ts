@@ -139,6 +139,7 @@ export interface Dive {
 }
 
 export interface WorldPlan {
+  waterline?: number;
   id: WorldId;
   parts: Part[];
   links: Link[];

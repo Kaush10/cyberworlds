@@ -76,10 +76,10 @@ export class Play {
   }
 
   /** Draws the world as it stands; `dt` is the time since it was last drawn. */
-  draw(dt: number): void {
+  draw(dt: number, frame?: (eye: Eye) => Eye): void {
     const { realm, camera, feels, view, aim } = this;
     const pose = this.life.step(fromShell(this.shell.pose), feels.moment, dt, feels.about && towardIt(realm.state, feels.about));
-    realm.draw({ camera, eye: view, aim, pose, dt });
+    realm.draw({ camera, eye: frame ? frame(view) : view, aim, pose, dt });
     this.voice?.frame(camera, dt);
   }
 }

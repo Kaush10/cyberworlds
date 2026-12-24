@@ -290,7 +290,8 @@ export class Follow {
     if (w) {
       // Water is the one surface that is not stone: roofs and ledges are eased off by the guard below, which is smooth
       // across their edges where the height of the floor under the eye is not.
-      p.y = cushion(p.y, 0.8, 2.4);
+      const level = w.waterline ?? 0;
+      p.y = level + cushion(p.y - level, 0.8, 2.4);
       // Last guard: the eye never sits inside stone, whatever the springs are doing. It is eased away along the face
       // rather than stopped at it, so a boom swung into a wall slides along it without a jolt.
       // The push is itself eased: where two faces meet at an edge the nearest one changes at once, and so would its

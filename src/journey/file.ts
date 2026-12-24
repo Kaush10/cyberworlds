@@ -4,11 +4,19 @@ import type { WorldOf } from './worlds';
 
 const KEY = 'cyberworlds.journey';
 
+export function read(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+export function write(key: string, value: string): void {
+  try { localStorage.setItem(key, value); } catch { /* The in-memory journey still works in private browsing. */ }
+}
+
 /** What is kept of the journey between visits, and what can be told from it. */
 export class JourneyFile {
   private readonly file: SaveFile;
 
-  constructor(private readonly worlds: readonly WorldOf[], text: string | null = localStorage.getItem(KEY)) {
+  constructor(private readonly worlds: readonly WorldOf[], text: string | null = read(KEY)) {
     this.file = parseSave(text);
   }
 
@@ -17,8 +25,9 @@ export class JourneyFile {
   }
 
   keep(world: number, save: WorldSave): void {
+    if (this.told(world) && save.act !== 'after' && save.act !== 'departed') save.awakened = true;
     this.file[this.worlds[world]!.id] = save;
-    localStorage.setItem(KEY, JSON.stringify(this.file));
+    write(KEY, JSON.stringify(this.file));
   }
 
   /** Seconds of journey so far. */
@@ -28,19 +37,19 @@ export class JourneyFile {
 
   /** Whether a world's great effect has happened, so that the next one is open. */
   private told(world: number): boolean {
-    return ['after', 'departed'].includes(this.of(world)?.act ?? '');
+    return !!this.of(world)?.awakened || ['after', 'departed'].includes(this.of(world)?.act ?? '');
   }
 
   standing(world: number): Standing {
     if (this.told(world)) return 'told';
     if (this.of(world)) return 'begun';
-    return this.worlds[world]!.fetch && (world === 0 || this.told(world - 1)) ? 'open' : 'sealed';
+    return world === 0 || this.told(world - 1) ? 'open' : 'sealed';
   }
 
   /** Where the journey goes on: the world played last, or the one after it when it had let the Voyager go. */
   get next(): number {
     const { worlds } = this;
     const last = worlds.reduce((best, _, i) => ((this.of(i)?.journey ?? -1) > (this.of(best)?.journey ?? -1) ? i : best), 0);
-    return this.of(last)?.act === 'departed' && worlds[last + 1]?.fetch ? last + 1 : last;
+    return this.of(last)?.act === 'departed' && worlds[last + 1] ? last + 1 : last;
   }
 }

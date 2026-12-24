@@ -5,7 +5,7 @@ import { eased, toward } from '../../sim/world/shot';
 import type { Shot, Story, WorldState } from '../../sim/world/types';
 import type { Hands } from '../../sim/world/voyager';
 import { bargeAt } from './barges';
-import { type ArchivePlan, CITY, FLOOD, RED, RISEN } from './plan';
+import { type ArchivePlan, BREAKER, CITY, FLOOD, RED, RISEN } from './plan';
 import { nextStrike, SEA, seaAt } from './swell';
 
 /** What happens at the Archive. Pure: it reads the step's events and writes the world's state. */
@@ -34,7 +34,7 @@ export interface ArchiveScene {
   /** Seconds the Voyager has been by the lamp over the sea. */
   stood: number;
   /** When the lamp took the Voyager into its light, and from where. */
-  left?: { when: number; from: Vec3 };
+  left?: { when: number; from: Vec3; deck?: Vec3 };
 }
 
 /** Seconds from the first frame until idle hands are over the crest: a great wave has just struck the machine behind them. */
@@ -246,17 +246,34 @@ function leaves(plan: ArchivePlan, state: WorldState<ArchiveScene>, hands: Hands
   const v = state.voyager;
   const lamp = overSea(plan, state);
   if (!s.left) {
-    if (s.after < 1 || dist(v.at, lamp) > TAKES.near) return void (s.stood = 0);
-    s.stood += dt;
-    const goes = !v.run && s.stood > 1 && (hands.leap || hands.throttle > 0.1);
-    if (!goes && s.stood < TAKES.waits) return;
-    s.left = { when: state.time, from: { ...v.at } };
+    if (s.after < 1) return;
+    if (dist(v.at, lamp) <= TAKES.near) {
+      s.stood += dt;
+      const goes = !v.run && s.stood > 1 && (hands.leap || hands.throttle > 0.1);
+      if (!goes && s.stood < TAKES.waits) return;
+      s.left = { when: state.time, from: { ...v.at } };
+    } else {
+      s.stood = 0;
+      if (dist(v.at, add(BREAKER.at, v3(0, s.risen, 0))) > 55) return;
+      say(plan, state, 'cross');
+      if (!hands.signal || v.body.signal.held < 2) return;
+      s.left = { when: state.time + 12, from: add(lamp, v3(-46, 42, -35)), deck: { ...v.at } };
+    }
   }
   const t = state.time - s.left.when;
   v.mode = 'adrift';
   delete v.on;
   delete v.run;
   delete v.ride;
+  // An answering call at the breaker lifts the Voyager clear of the deck and out to the lamp.
+  if (s.left.deck && t < 0) {
+    const u = smooth((t + 12) / 12);
+    const at = lerpV(s.left.deck, s.left.from, u);
+    at.y += 135 * Math.sin(Math.PI * u);
+    v.vel = scale(sub(at, v.at), 1 / dt);
+    v.at = at;
+    return;
+  }
   const [x, y, z] = plan.info.lamp.after.to;
   const way = norm(v3(x, y, z));
   // Off the arm over the lamp's head, down into its light, and out along it, faster and faster, over the red sea.
@@ -275,6 +292,10 @@ function leaves(plan: ArchivePlan, state: WorldState<ArchiveScene>, hands: Hands
 function leaving(state: WorldState<ArchiveScene>): Shot {
   const { at, vel } = state.voyager;
   const t = state.time - state.scene.left!.when;
+  if (state.scene.left!.deck && t < 0) {
+    const position = add(at, v3(-22, 9, 26));
+    return { position, gaze: norm(v3(22, -5, -26)), fov: 62 };
+  }
   const back = norm(v3(-vel.x, 0, -vel.z));
   const side = cross(back, v3(0, 1, 0));
   const position = add(at, add(scale(back, -26), add(scale(side, 9), v3(0, 5 + Math.min(t, 12) * 0.4, 0))));

@@ -885,6 +885,7 @@ export class Pipeline {
   private readonly placeMirror = new Group();
   private weather: WeatherLayer | null = null;
   private loading = 0;
+  private failed: unknown;
   private beginning: Promise<void> | null = null;
   private begun = false;
   private after: Promise<unknown> | null = null;
@@ -1072,6 +1073,7 @@ export class Pipeline {
 
   /** True once the great view can be drawn whole and the stored sky of the current hour is there. */
   get ready() {
+    if (this.failed) throw this.failed;
     return this.begun && this.loading === 0;
   }
 
@@ -1194,14 +1196,14 @@ export class Pipeline {
       s.uPanoInfo!.value.set(sky.sunU, sun.azimuth, 90 / (90 + sky.below), sky.gain);
       s.uPanoTint!.value.set(...(sky.tint ?? [1, 1, 1]), sky.grey ?? 0);
       s.uPanoW!.value = (t.image as HTMLImageElement).width;
-    });
+    }).catch((error) => { this.failed = error; });
     const c = this.composite.u;
     c.uBasin!.value.set(...scenery.basin);
     const calm = scenery.calm;
     c.uCalmBy!.value = calm?.share ?? 0;
     if (calm) c.uCalm!.value.set(calm.x, calm.z, ...calm.half);
     this.reshadow();
-    this.beginning ??= this.begin();
+    this.beginning ??= this.begin().catch((error) => { this.failed = error; });
   }
 
   /** Lays a sheet's sun, light, haze, water and grade on, and leaves its sky, weather and shadows as they are. */
@@ -1579,7 +1581,9 @@ export class Pipeline {
     s.uSunCol!.value = NO_SUN;
     r.setClearColor(0x000000, 1);
     this.timers.begin('reflection');
+    const outdoorFloor = s.uFloor!.value;
     s.uFloor!.value = null;
+    s.uMirror!.value = null;
     if (place.mirror !== undefined) {
       this.flip(place.mirror, this.placeMirror);
       r.setRenderTarget(this.refl);
@@ -1594,6 +1598,8 @@ export class Pipeline {
     r.clear(true, true, false);
     r.render(scene, camera);
     this.timers.end();
+    // A room borrows the sea's target. No outdoor surface may read it while the sea writes its next reflection.
+    s.uFloor!.value = outdoorFloor;
     s.uSunCol!.value = sun;
     this.finish(this.main.texture, place.grade);
   }
