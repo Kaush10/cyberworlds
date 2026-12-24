@@ -167,6 +167,7 @@ uniform sampler2D uChop;
 uniform float uWind;
 uniform float uRipple;
 uniform float uGust;
+uniform float uFilmed;
 uniform vec3 uAbsorb;
 uniform vec3 uScatter;
 uniform vec4 uBasin;       // half length of its straight sides, radius, z of its middle, depth of the shallows
@@ -405,7 +406,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
     float s = sig * t;
     float w = exp(-abs(t) * mix(1.4, 0.5, hold)) * max(ndv + s, 0.0);
     if (w <= 0.0) continue;
-    float f = 0.02 + 0.98 * pow(1.0 - min(ndv + s, 1.0), 5.0);
+    float f = uFilmed + (1.0 - uFilmed) * pow(1.0 - min(ndv + s, 1.0), 5.0);
     vec4 clip = uVPDir * vec4(dl.x, -abs(-dl.y + 2.0 * s), dl.z, 0.0);
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
     float inside = clip.w > 0.0 ? smoothstep(0.0, 0.06, min(uv.y, 1.0 - uv.y)) : 0.0;
@@ -698,6 +699,8 @@ export interface Scenery {
   basin: readonly [number, number, number, number];
   /** A wet floor, the height it lies at and the ground it covers: from near it, it gets a mirror of its own. */
   floor?: { y: number; reach: Sphere };
+  /** Called with true before the sea's mirror is drawn and with false after: a world may leave out what water is too rough to show. */
+  mirrors?: (on: boolean) => void;
   /** Water that something standing in it keeps from the wind: middle, half its size, and the share of the chop it loses. */
   calm?: { x: number; z: number; half: readonly [number, number]; share: number };
   /** How far the eye opens where it stands, 1 for the hour's own exposure. */
@@ -872,6 +875,7 @@ export class Pipeline {
       uWind: { value: 0 },
       uRipple: { value: 1 },
       uGust: { value: 300 },
+      uFilmed: { value: 0.02 },
       uScatter: { value: new Vector3() },
       uBasin: { value: new Vector4() },
       uRain: { value: 0 },
@@ -1005,6 +1009,7 @@ export class Pipeline {
     const w = air.water;
     c.uRipple!.value = w.ripple;
     c.uGust!.value = w.gust;
+    c.uFilmed!.value = w.film ?? 0.02;
     c.uScatter!.value.set(...w.scatter);
     c.uBasin!.value.set(...scenery.basin);
     const calm = scenery.calm;
@@ -1184,7 +1189,9 @@ export class Pipeline {
       r.setRenderTarget(this.refl);
       r.clear(true, true, false);
       this.scenery!.group.visible = camera.position.y < (this.scenery!.mirrorBelow ?? Infinity);
+      this.scenery!.mirrors?.(true);
       r.render(this.scene, camera);
+      this.scenery!.mirrors?.(false);
       this.scenery!.group.visible = true;
       this.weather?.drawMirror(r, camera, time, this.refl);
       this.smear(this.refl, this.talls[0]!);

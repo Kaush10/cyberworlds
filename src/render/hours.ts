@@ -103,6 +103,8 @@ export interface Water {
   wind: number;
   /** Size of the patches the wind roughens and the slicks it leaves calm, metres. */
   gust: number;
+  /** The share of light it gives back when looked straight down on: 0.02 clean, the default; more with a film of oil on it. */
+  film?: number;
   swell: { amplitude: number; length: number; heading: number };
   /** Drops per square metre per second, roughly; 0 is dry. */
   rain: number;
