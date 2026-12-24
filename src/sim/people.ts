@@ -21,7 +21,7 @@ export interface V3 { x: number; y: number; z: number }
 export type Act = 'walk' | 'turn' | 'stand' | 'lie' | 'lying' | 'rise'
 export type Gait = 'stand' | 'walk' | 'turn'
 /** free: its own day. noticed: has seen the Voyager, comes up tall and attends to it. away: has turned its back to it
- * and sunk low. watching: after the glass fell, it follows the Voyager until it leaves the foot. */
+ * and sunk low. watching: while the glass falls, and after, when it follows the Voyager until it leaves the foot. */
 export type Mood = 'free' | 'noticed' | 'away' | 'watching'
 
 /** One step of a being's own day, repeated forever. */
@@ -69,6 +69,15 @@ export interface BeingState {
   since: number
   mood: Mood
   moodSince: number
+  /** when this one was last brought on */
+  stepped: number
+  /** the call it heard last, by when that began; when it reached this one, and until when it has gone on hearing it */
+  call: number
+  heardAt: number
+  heardTo: number
+  /** whether it turned away because the Voyager came tearing in, and for how long that has been quiet since */
+  startled: boolean
+  calm: number
   task: number
   taskSince: number
   /** which point of its way it is going to, while its task is to walk */
@@ -129,6 +138,15 @@ export type StoryAct = 'quiet' | 'fell' | 'restart'
 export interface PeopleInput {
   time: number
   voyager: V3 | null
+  /** how fast the Voyager goes, metres a second; slowly, if not given */
+  speed?: number
+  /** its last call: from where, when it began, and whether it still lasts */
+  call?: { at: V3; since: number; held: boolean } | null
+  /** a place they all lean toward with their lamps up, to show it to whoever looks */
+  toward?: V3 | null
+  /** Where they are seen from. Those near one of these are brought on every 60th of a second, the rest five times less
+   * often; if it is not given, all of them in every step. */
+  eyes?: readonly V3[]
   /** the falling glass, while it falls */
   glass: V3 | null
   act: StoryAct
@@ -182,6 +200,9 @@ export const BODY = {
   space: 0.25,
 }
 
+/** How full the body is at u, -1 to 1 along it: the share it has there of its width and depth. Below the middle it is 0.8 as deep. */
+export const full = (u: number) => Math.max(1 - Math.abs(u) ** 2.3, 0) ** 0.62 * (1 - 0.12 * u)
+
 /** The leans, radians, and how high the lowest point is held in each. */
 export const LEAN = {
   rest: { tilt: -40 * deg, base: 0.45 },
@@ -214,6 +235,18 @@ export const LEAVE = 90
 export const NOTICE_HOLD = 9
 /** the whole foot is behind it once the Voyager is this far from a being that is watching */
 export const GONE = 250
+/** faster than this it is not a visitor: they do not stand up for it but turn away at once. Slower than the other for a
+ * few seconds, close by, and it is one after all */
+export const FAST = 24
+const QUIET = 5, QUIETS = 2.5
+/** how far a call reaches them, metres, and how fast it travels */
+export const CALL = 80
+const SOUND = 340
+/** a lamp answers a call by going low and coming up once, or for as long as the call lasts, each time over so many seconds */
+export const ANSWER = 2.4
+/** nearer than this to where they are seen from they are brought on often; the seconds between, near and far */
+export const NEAR = 150
+const OFTEN = 1 / 60, SELDOM = 1 / 12
 /** a held-up being waits this long before it steps round; far longer if another close by is already finding its way, so
  * that one goes and the other lets it */
 const patience = (b: BeingState) => (crowd.some((o) => o.id < b.id && (o.blockedSince >= 0 || o.detour) && dist2(o, b) < 7) ? 20 : 2.5)
@@ -234,6 +267,9 @@ const frac = (v: number) => v - Math.floor(v)
 /** Each one's own time: a fixed fraction of the spread. */
 const own = (id: number) => frac(id * 0.618034 + 0.13)
 const dist2 = (a: V2, b: V2) => Math.hypot(a.x - b.x, a.z - b.z)
+
+/** How far off the Voyager is, however high over them. */
+const off = (b: V2, v: V3) => Math.hypot(b.x - v.x, v.y - 3, b.z - v.z)
 
 /** A point in the body's frame (x forward, z right) to the world, for a body at (x, z) with heading h. */
 export function toWorld(x: number, z: number, h: number, p: V2): V2 {
@@ -282,7 +318,12 @@ export function gap(a: Pose, b: Pose): number {
 // length of one step and read only through `others` and `clear`.
 let crowd: BeingState[] = []
 let ground: NonNullable<PeopleInput['ground']> = () => true
-let posts: Pose[] = [], postsFrom: PeopleInput['posts']
+let postsFrom: PeopleInput['posts']
+/** What stands about, by squares of ground: in each, all that a body with its middle there could touch. */
+let posts = new Map<number, Pose[]>()
+const SQUARE = 8, BESIDE = 5
+const square = (x: number, z: number) => Math.floor(x / SQUARE) * 65536 + Math.floor(z / SQUARE)
+const standing = (x: number, z: number) => posts.get(square(x, z)) ?? []
 const other = (id: number) => crowd.find((o) => o.id === id)
 
 /** Too far apart for even two whole lengths to come near each other. */
@@ -302,8 +343,8 @@ function clear(b: BeingState, x: number, z: number, h: number, space = BODY.spac
     const c = claim(o), d = gap(to, c)
     if (d < space && d < gap(now, c) - 1e-9) return false
   }
-  for (const o of posts) {
-    if (Math.abs(o.x - x) > 5 || Math.abs(o.z - z) > 5) continue
+  for (const o of standing(x, z)) {
+    if (Math.abs(o.x - x) > BESIDE || Math.abs(o.z - z) > BESIDE) continue
     const d = gap(to, o)
     if (d < 0.1 && d < gap(now, o) - 1e-9) return false
   }
@@ -325,7 +366,7 @@ const poised = (b: BeingState) => b.propT >= 1 && Math.sign(propFor(b.want)) ===
 
 /** At rest: foot 0 steps to where the lean needs it. Always: the lean goes to what is wanted and settles, slowly. */
 function lean(b: BeingState, dt: number) {
-  if (b.gait === 'stand' && b.odo >= b.prepEnd && b.lie === 0) {
+  if (b.gait === 'stand' && b.odo >= b.prepEnd && b.lie === 0 && tucked(b.base) === 0) {
     if (b.propT >= 1 && Math.abs(propFor(b.want) - b.prop) > 0.25) {
       b.propTo = propFor(b.want)
       b.propT = -0.25
@@ -345,8 +386,15 @@ function lean(b: BeingState, dt: number) {
     }
   }
   // Until foot 0 has let go it cannot tip over to its other end.
-  let to = b.want
+  let to = b.want, base = b.wantBase
   if (b.propT >= 1 && b.lie === 0) to = b.prop < 0 && b.want < 0 ? LEAN.tall.tilt : b.prop > 0 && b.want > 0 ? LEAN.rest.tilt : b.want
+  // All the way down goes by way of its low end: that comes to rest on the stone while the body still stands steep, and
+  // the rest of it follows, about that end. Up again it goes the same way back.
+  if (b.lie === 0 && base <= 0 && tucked(b.base) < 1) to = LEAN.bowed.tilt
+  if (b.lie === 0 && base > 0 && tucked(b.base) > 0 && b.tilt < LEAN.bowed.tilt - 0.12) {
+    base = 0
+    to = LEAN.tall.tilt
+  }
   // Before it lets itself far up or down it passes its load over.
   if (b.lie === 0 && Math.abs(to - b.goal) > 0.3 && (b.pass += dt) < PASS) to = b.goal
   else {
@@ -357,23 +405,24 @@ function lean(b: BeingState, dt: number) {
   const w = SETTLE / Math.sqrt(b.size)
   b.tiltV += (w * w * (to - b.tilt) - 2 * w * b.tiltV) * dt
   b.tilt += b.tiltV * dt
-  b.base += (b.wantBase - b.base) * (1 - Math.exp(-dt / 1.2))
+  b.base += (base - b.base) * (1 - Math.exp(-dt / 1.2))
 }
 
 // ---------------------------------------------------------------- start
 
-export function initPeople(plans: BeingPlan[]): PeopleState {
+/** All of them at rest at the start of their days, leaning as given. */
+export function initPeople(plans: readonly BeingPlan[], at: Lean = LEAN.rest): PeopleState {
   return {
     time: 0,
     beings: plans.map((p) => {
       const b: BeingState = {
         id: p.id, x: p.start.x, z: p.start.z, heading: p.heading, size: p.size ?? 1, lamp: p.lamp ?? 1, speed: 0, rate: 0, odo: 0,
-        act: 'stand', since: 0, mood: 'free', moodSince: 0, task: 0, taskSince: 0, via: join(p.start, p.day[0]), trail: [], lie: 0,
+        act: 'stand', since: 0, mood: 'free', moodSince: 0, stepped: 0, call: -1, heardAt: -1e9, heardTo: -1e9, startled: false, calm: 0, task: 0, taskSince: 0, via: join(p.start, p.day[0]), trail: [], lie: 0,
         feet: [], lift: [0, 0, 0], from: [], look: { x: 0, y: 0, z: 0 }, turnSign: 1, spun: 0,
         gait: 'stand', prepEnd: 0, glow: 1,
-        tilt: LEAN.rest.tilt, tiltV: 0, want: LEAN.rest.tilt, base: LEAN.rest.base, wantBase: LEAN.rest.base,
-        prop: propFor(LEAN.rest.tilt), propTo: propFor(LEAN.rest.tilt), propT: 1,
-        poise: still(), brace: 0, hurry: false, pass: 0, goal: LEAN.rest.tilt, going: false, riseAt: -1, metAt: -1, blockedSince: -1, detour: null,
+        tilt: at.tilt, tiltV: 0, want: at.tilt, base: at.base, wantBase: at.base,
+        prop: propFor(at.tilt), propTo: propFor(at.tilt), propT: 1,
+        poise: still(), brace: 0, hurry: false, pass: 0, goal: at.tilt, going: false, riseAt: -1, metAt: -1, blockedSince: -1, detour: null,
       }
       b.feet = b.lift.map((_, k) => home(k, b.x, b.z, b.heading, b.prop, b.size))
       b.from = b.feet.map((f) => ({ ...f }))
@@ -612,7 +661,7 @@ function held(b: BeingState, stuck: boolean, t: number) {
   for (const side of sides) {
     const p = toWorld(b.x, b.z, b.heading, { x: 2.0, z: side })
     const h = Math.atan2(p.z - b.z, p.x - b.x)
-    if (ground(p.x, p.z) && posts.every((o) => gap({ ...claim(b), x: p.x, z: p.z, heading: h }, o) > 0.1) && crowd.every((o) => o.id === b.id || gap({ ...claim(b), x: p.x, z: p.z, heading: h }, claim(o)) > BODY.space)) {
+    if (ground(p.x, p.z) && standing(p.x, p.z).every((o) => gap({ ...claim(b), x: p.x, z: p.z, heading: h }, o) > 0.1) && crowd.every((o) => o.id === b.id || gap({ ...claim(b), x: p.x, z: p.z, heading: h }, claim(o)) > BODY.space)) {
       b.detour = p
       break
     }
@@ -671,8 +720,8 @@ interface Aim { glow: number; tau: number }
 function runDay(b: BeingState, plan: BeingPlan, dt: number, t: number, aim: Aim) {
   const task = plan.day[b.task % plan.day.length]!
   let done = false
-  // Cleared a step after the greeting ends, not in it: the other one counts from it too, and must end in the same step.
-  if (task.kind !== 'meet') b.metAt = -1
+  // Cleared a moment after the greeting ends, not in it: the other one counts from it too, and may be brought on later.
+  if (task.kind !== 'meet' && t - b.taskSince > 2 * SELDOM) b.metAt = -1
   switch (task.kind) {
     case 'walk': {
       // Leaving a greeting it turns while still tall, where a level body could not, and comes down as it goes.
@@ -823,6 +872,12 @@ function stepBeing(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: bo
     aim.glow = 0.08
     aim.tau = 0.5
   }
+  // A lamp that has heard a call goes low and comes up again, whatever else its bearer does.
+  const heard = input.time - b.heardAt
+  if (heard < ANSWER * Math.max(1, Math.ceil((b.heardTo - b.heardAt) / ANSWER))) {
+    aim.glow = 0.2 + 0.8 * (0.5 + 0.5 * Math.cos((heard / ANSWER) * Math.PI * 2))
+    aim.tau = 0.08
+  }
   if (b.lie > 0.5) aim.glow = Math.min(aim.glow, 0.45)
   b.glow += (aim.glow - b.glow) * (1 - Math.exp(-dt / aim.tau))
 }
@@ -830,7 +885,8 @@ function stepBeing(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: bo
 function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boolean, dt: number, aim: Aim) {
   const t = input.time
   const v = input.voyager
-  const near = v ? dist2(b, v) : Infinity
+  const near = v ? off(b, v) : Infinity
+  const called = hear(b, input)
 
   // The end of the world. Each in its own time, a few seconds apart, brings its lamp up off the stone until it leans as
   // the ring does; then they come up with the ring, 40 degrees to 80, and stay.
@@ -857,6 +913,17 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
     b.look = { ...input.glass }
     return
   }
+  if (input.toward) {
+    // They know the way up, and all of them lean to where it begins.
+    if (b.mood !== 'watching') setMood(b, 'watching', t)
+    b.metAt = -1
+    if (b.lie <= 0.6) {
+      hold(b, LEAN.greet)
+      face(b, Math.atan2(input.toward.z - b.z, input.toward.x - b.x), true, dt, t)
+    }
+    b.look = { ...input.toward }
+    return
+  }
   if (b.mood === 'watching') {
     if (!v || near > GONE) setMood(b, 'away', t)
     else {
@@ -881,10 +948,19 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
     }
   }
 
-  if (b.mood === 'free' && v && alarm) setMood(b, 'noticed', t)
+  if (b.mood === 'free' && v && alarm) {
+    b.startled = (input.speed ?? 0) > FAST
+    setMood(b, b.startled ? 'away' : 'noticed', t)
+  }
+  b.calm = b.startled && alarm && (input.speed ?? 0) < QUIET ? b.calm + dt : 0
+  // Called, or once what tore in has come to rest beside them, they come up after all and light it.
+  if (called || b.calm > QUIETS) {
+    b.startled = false
+    if (b.mood !== 'noticed') setMood(b, 'noticed', t)
+  }
   if (b.mood !== 'free' && plan.stays) {
     // It keeps to what it was doing; only its lamp goes low with the others'.
-    if (b.mood === 'noticed' && t - b.moodSince >= NOTICE_HOLD) setMood(b, 'away', t)
+    if (b.mood === 'noticed' && t - Math.max(b.moodSince, b.heardTo) >= NOTICE_HOLD) setMood(b, 'away', t)
     if (b.mood === 'away' && (!v || near > LEAVE) && t - b.moodSince > 20) setMood(b, 'free', t)
     runDay(b, plan, dt, t, aim)
     return
@@ -892,8 +968,8 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
   if (b.mood === 'noticed') {
     if (b.lie > 0.6) {
       // Down in its seat it does not get up for a stranger. It looks, then lets its attention fall away.
-      b.look = t - b.moodSince < NOTICE_HOLD && v ? { ...v } : ahead(b, 10, 0.2)
-      if (t - b.moodSince > NOTICE_HOLD) setMood(b, 'away', t)
+      b.look = t - Math.max(b.moodSince, b.heardTo) < NOTICE_HOLD && v ? { ...v } : ahead(b, 10, 0.2)
+      if (t - Math.max(b.moodSince, b.heardTo) > NOTICE_HOLD) setMood(b, 'away', t)
       if (b.act === 'lie') lying(b, dt, t, true)
       return
     }
@@ -905,7 +981,7 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
       face(b, v ? Math.atan2(v.z - b.z, v.x - b.x) : b.heading, true, dt, t)
     }
     if (v) b.look = { ...v }
-    if (t - b.moodSince >= NOTICE_HOLD) setMood(b, 'away', t)
+    if (t - Math.max(b.moodSince, b.heardTo) >= NOTICE_HOLD) setMood(b, 'away', t)
     return
   }
   if (b.mood === 'away') {
@@ -942,18 +1018,47 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
   runDay(b, plan, dt, t, aim)
 }
 
-/** One step for all of them. dt in seconds; the game steps at 120 Hz. */
-export function stepPeople(state: PeopleState, plans: BeingPlan[], input: PeopleInput, dt: number): PeopleState {
-  crowd = state.beings.map((b) => ({ ...b, feet: b.feet.map((f) => ({ ...f })), from: b.from.map((f) => ({ ...f })), lift: [...b.lift], look: { ...b.look }, detour: b.detour && { ...b.detour } }))
+/** Whether a call reaches b for the first time in this step. */
+function hear(b: BeingState, { time, call }: PeopleInput): boolean {
+  if (!call || dist2(b, call.at) > CALL || time - call.since < dist2(b, call.at) / SOUND) return false
+  const first = call.since !== b.call
+  if (first) b.heardAt = time
+  if (first || call.held) b.heardTo = time
+  b.call = call.since
+  return first
+}
+
+const copy = (b: BeingState): BeingState => ({ ...b, feet: b.feet.map((f) => ({ ...f })), from: b.from.map((f) => ({ ...f })), lift: [...b.lift], look: { ...b.look }, detour: b.detour && { ...b.detour } })
+
+/** One step for all of them. dt in seconds; the game steps at 120 Hz. The plans stand in the same order as the beings. */
+export function stepPeople(state: PeopleState, plans: readonly BeingPlan[], input: PeopleInput, dt: number): PeopleState {
+  const { eyes, time } = input
+  // Each in its own turn, so that no step has all of them to bring on.
+  const due = (b: BeingState) => {
+    if (!eyes) return true
+    const every = eyes.some((e) => dist2(b, e) < NEAR) ? OFTEN : SELDOM
+    return time - b.stepped > every - 1e-6 && (b.stepped > 0 || Math.floor(time / dt + 0.5) % Math.round(every / dt) === b.id % Math.round(every / dt))
+  }
+  crowd = [...state.beings]
   ground = input.ground ?? (() => true)
   if (input.posts !== postsFrom) {
     postsFrom = input.posts
-    posts = (input.posts ?? []).map((p) => ({ x: p.x, z: p.z, heading: 0, size: (p.r ?? 0.093) / BODY.wide, tilt: Math.PI / 2 }))
+    posts = new Map()
+    for (const p of input.posts ?? []) {
+      const o = { x: p.x, z: p.z, heading: 0, size: (p.r ?? 0.093) / BODY.wide, tilt: Math.PI / 2 }
+      const near = new Set([-BESIDE, 0, BESIDE].flatMap((dx) => [-BESIDE, 0, BESIDE].map((dz) => square(p.x + dx, p.z + dz))))
+      for (const s of near) posts.set(s, [...(posts.get(s) ?? []), o])
+    }
   }
   const v = input.voyager
   // When it comes close to any one of them, they all notice it in the same moment.
-  const alarm = !!v && crowd.some((b) => dist2(b, v) < NOTICE)
-  for (const b of crowd) stepBeing(b, plans.find((p) => p.id === b.id)!, input, alarm, dt)
+  const alarm = !!v && crowd.some((b) => off(b, v) < NOTICE)
+  state.beings.forEach((was, i) => {
+    if (!due(was)) return
+    const b = (crowd[i] = copy(was))
+    stepBeing(b, plans[i]!, input, alarm, eyes ? time - (was.stepped || time - dt) : dt)
+    b.stepped = time
+  })
   const beings = crowd
   crowd = []
   return { time: input.time, beings }

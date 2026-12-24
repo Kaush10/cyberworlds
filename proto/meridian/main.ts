@@ -287,7 +287,7 @@ let steps = 0;
 function live(t: number) {
   while (steps < Math.round(t * 120)) {
     const voyager = run === 'end' || (run === 'visit' && steps < DAY * 120) ? null : craft.pos;
-    people = stepPeople(people, plans, { time: ++steps / 120, voyager, glass: null, act: 'quiet', rise: Math.max(0, (50 - lean) / 40), ground: onQuay, posts: THINGS }, 1 / 120);
+    people = stepPeople(people, plans, { time: ++steps / 120, voyager, glass: null, act: 'quiet', rise: Math.max(0, (50 - lean) / 40), ground: onQuay, posts: THINGS, eyes: [camera.position, craft.pos] }, 1 / 120);
     tended = stepTended(tended, LAMPS, people.beings, 1 / 120);
   }
 }

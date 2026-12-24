@@ -172,6 +172,37 @@ describe('toward the Voyager', () => {
   })
 })
 
+describe('what it does as it comes', () => {
+  const two: BeingPlan[] = [0, 1].map((id) => ({ id, start: { x: id * 9, z: 0 }, heading: 0, day: [{ kind: 'wait', seconds: 999 }] }))
+  it('tearing in, it sends them down at once without a look; come to rest beside them, it is a visitor after all', () => {
+    let first = '', later = ''
+    run(two, 30, (t) => ({ ...quiet(), voyager: { x: 4, y: 1, z: t < 2 ? 200 : 14 }, speed: t < 12 ? 40 : 0 }), (s) => {
+      const b = s.beings[0]!
+      if (b.mood !== 'free') first ||= b.mood
+      if (s.time > 12) later ||= b.mood === 'noticed' ? s.time.toFixed(1) : ''
+    })
+    expect(first).toBe('away')
+    expect(Number(later)).toBeGreaterThan(14)
+    expect(Number(later)).toBeLessThan(15)
+  })
+  it('its call goes out from it as sound does: each stops and its lamp answers when it is reached, and goes on while it lasts', () => {
+    const reached: number[] = [], low: number[] = []
+    run(two, 14, (t) => ({ ...quiet(), voyager: { x: -60, y: 1, z: 0 }, call: t < 1 ? null : { at: { x: -60, y: 1, z: 0 }, since: 1, held: t < 8 } }), (s) => s.beings.forEach((b, i) => {
+      if (b.mood === 'noticed') reached[i] ??= s.time
+      if (s.time > 7 && s.time < 7.5) low[i] = Math.min(low[i] ?? 1, b.glow)
+    }))
+    expect(reached[0]).toBeCloseTo(1 + 60 / 340, 1)
+    expect(reached[1]! - reached[0]!).toBeCloseTo(9 / 340, 1)
+    for (const l of low) expect(l).toBeLessThan(0.4)
+  })
+  it('seen from far off they are brought on seldom, and still come to the same places', () => {
+    const day = (eyes?: V3[]) => run([walker], 60, () => ({ ...quiet(), ...(eyes && { eyes }) }))
+    const [each, seldom] = [day().beings[0]!, day([{ x: 900, y: 2, z: 0 }]).beings[0]!]
+    expect(Math.hypot(each.x - seldom.x, each.z - seldom.z)).toBeLessThan(0.5)
+    expect(seldom.task).toBe(each.task)
+  })
+})
+
 describe('after the glass falls', () => {
   const fall = (t: number) => ({
     voyager: { x: -40, y: 2, z: -20 - Math.max(0, t - 20) * 30 },

@@ -49,10 +49,10 @@ export interface Load {
 export function settle(p: Poise, l: Load, dt: number): Poise {
   const slow = 1 / Math.sqrt(l.size)
   const n = { ...p }
-  const spring = (at: 'side' | 'fore' | 'dip' | 'nod' | 'yaw', to: number, w: number, loose: number) => {
-    const v = `${at}V` as const, k = w * slow
-    n[v] += (k * k * (to - n[at]) - 2 * loose * k * n[v]) * dt
-    n[at] += n[v] * dt
+  /** The speed a spring has a moment later, drawn from `at` to `to`. */
+  const drawn = (at: number, v: number, to: number, w: number, loose: number) => {
+    const k = w * slow
+    return v + (k * k * (to - at) - 2 * loose * k * v) * dt
   }
   const lead = p.side < 0 ? -1 : 1
   // A foot coming down takes the load with a small give; so does the whole body when it has let itself down.
@@ -60,10 +60,15 @@ export function settle(p: Poise, l: Load, dt: number): Poise {
   if (l.arrived) n.sideV -= lead * 0.9
   n.nodV -= 0.5 * l.leaned + 0.12 * l.sped + (l.arrived ? 0.1 : 0)
   n.yawV -= l.turned
-  spring('side', l.off[1] - l.off[2] + l.idle, 5.5, 0.42)
-  spring('fore', l.low * l.off[0], 5.5, 0.42)
-  spring('dip', 0.05 * (l.off[0] + l.off[1] + l.off[2]) - 0.03 * Math.abs(l.swing), 6.5, 0.38)
-  spring('nod', 0.04 * l.swing, 4.2, 0.36)
-  spring('yaw', -0.14 * l.rate * l.upright, 3.2, 0.42)
+  n.sideV = drawn(n.side, n.sideV, l.off[1] - l.off[2] + l.idle, 5.5, 0.42)
+  n.foreV = drawn(n.fore, n.foreV, l.low * l.off[0], 5.5, 0.42)
+  n.dipV = drawn(n.dip, n.dipV, 0.05 * (l.off[0] + l.off[1] + l.off[2]) - 0.03 * Math.abs(l.swing), 6.5, 0.38)
+  n.nodV = drawn(n.nod, n.nodV, 0.04 * l.swing, 4.2, 0.36)
+  n.yawV = drawn(n.yaw, n.yawV, -0.14 * l.rate * l.upright, 3.2, 0.42)
+  n.side += n.sideV * dt
+  n.fore += n.foreV * dt
+  n.dip += n.dipV * dt
+  n.nod += n.nodV * dt
+  n.yaw += n.yawV * dt
   return n
 }
