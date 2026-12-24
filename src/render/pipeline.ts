@@ -381,7 +381,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   // The sun's own width softens the edge of a shadow this long; close by, what throws it stands near.
   vec3 reach = normalize(vec3(L.x, 1e-5, L.z)) * min(tW * 0.12, 130.0);
   float vis = 0.0;
-  for (int k = -4; k <= 4; k++) {
+  if (max(uSunCol.r, max(uSunCol.g, uSunCol.b)) > 0.0) for (int k = -4; k <= 4; k++) {
     float t = float(k) / 5.0;
     vis += (1.0 - t * t) * (1.0 - t * t) * 0.1875 * shadowVis(W + reach * t);
   }
