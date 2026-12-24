@@ -1,0 +1,291 @@
+import { CatmullRomCurve3, MathUtils, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
+import { airFor, QUALITY, WEATHERS } from '../../src/render/hours';
+import { type PassName, Pipeline } from '../../src/render/pipeline';
+import { pose, type VoyagerPose } from '../../src/voyager/pose';
+import { MERIDIAN_AIR } from '../../src/worlds/meridian/hours';
+import { MeridianStage } from '../../src/worlds/meridian/stage';
+
+/**
+ * World I in the game's renderer: ?q=high|medium&hour=dusk|overcast&weather=rain&lean=50&view=name. Without a view the
+ * Voyager crosses the harbour under the glass and a chase camera follows it. `window.meridian` lets a script step the
+ * clock, change the lean, frame a view and read GPU time per pass. H steps the hours, W the weathers, [ and ] the lean.
+ */
+const params = new URLSearchParams(location.search);
+const quality = QUALITY[params.get('q') === 'medium' ? 'medium' : 'high'];
+let hour = params.get('hour') ?? MERIDIAN_AIR.hour;
+let weather = params.get('weather');
+let lean = Number(params.get('lean') ?? 50);
+const hours = [MERIDIAN_AIR.hour, ...Object.keys(MERIDIAN_AIR.hours ?? {})];
+const weathers = [null, ...Object.keys(WEATHERS)];
+
+const canvas = document.querySelector('canvas')!;
+const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.autoClear = false;
+const pipeline = new Pipeline(renderer, quality);
+const air = airFor(MERIDIAN_AIR, hour, weather);
+const stage = await MeridianStage.load(pipeline.shared);
+stage.setHour(air);
+pipeline.setWorld(air, stage.scenery);
+const camera = new PerspectiveCamera(52, innerWidth / innerHeight, 0.5, 120000);
+
+/** The bay's foot line: an arc open to the sea, centre x 930, 1,150 north, radius 1,000. `v` is metres out to sea. */
+function bay(x: number, v: number, y: number): Vector3 {
+  const a = Math.asin((x - 930) / 1000);
+  const r = 1000 - v;
+  return new Vector3(930 + r * Math.sin(a), y, -(1150 - r * Math.cos(a)));
+}
+
+/** Views to judge against the paintings: an eye, a direction, the horizontal field of view in degrees, and where the
+ * Voyager stands in it, if it does. */
+interface View {
+  eye: Vector3;
+  look: Vector3;
+  fov: number;
+  craft?: Placed;
+}
+interface Placed {
+  at: Vector3;
+  heading: number;
+  pitch?: number;
+  bank?: number;
+  pose: VoyagerPose;
+}
+const WATER = pose({ water: 1 });
+const FLIGHT = pose({ flight: 1 });
+const REST = pose({ rest: 1 }, { slit: { pitch: -0.42, light: 0.6 } });
+const VIEWS: Record<string, View> = {
+  harbour: { eye: bay(1230, 230, 2.2), look: new Vector3(-1, 0.22, 0.12), fov: 72, craft: { at: bay(1230, 230, 1.45).add(new Vector3(-24, 0, 7.5)), heading: 1.15, pose: WATER } },
+  ledge: { eye: bay(1312, 40, 5.4), look: new Vector3(-1, 0.2, -0.02), fov: 80, craft: { at: bay(1300, 38, 3.75), heading: 1.9, pose: REST } },
+  wide: { eye: bay(1330, 620, 60), look: new Vector3(-0.86, 0.1, 0.5), fov: 70, craft: { at: bay(1330, 620, 57.6).add(new Vector3(-17.5, 0, 6.6)), heading: 1.1, bank: -0.3, pose: FLIGHT } },
+  arrive: { eye: new Vector3(900, 9, -900), look: new Vector3(-0.35, 0.3, 0.94), fov: 84 },
+  'far-ne': { eye: new Vector3(3600, 40, -4200), look: new Vector3(-0.65, 0.1, 0.72), fov: 60 },
+  'far-s': { eye: new Vector3(-600, 50, 3800), look: new Vector3(0.2, 0.16, -1), fov: 64 },
+  sunset: { eye: new Vector3(2506, 60, 1649), look: new Vector3(-0.765, 0.125, -0.632), fov: 70 },
+  up: { eye: bay(1150, 20, 4), look: new Vector3(-0.15, 1, 0.25), fov: 90 },
+  river: { eye: bay(1290, 40, 6), look: new Vector3(-1, 0.55, 0.05), fov: 84 },
+  water: { eye: bay(1000, 120, 1.6), look: new Vector3(-0.9, -0.08, 0.3), fov: 70, craft: { at: bay(984, 113, 1.45), heading: 0.9, pose: WATER } },
+};
+let view = params.get('view');
+
+/** The Voyager's run across the harbour, under the glass: out of the west shallows, along the quays, past the landing. */
+const route = new CatmullRomCurve3([bay(420, 260, 0), bay(600, 150, 0), bay(800, 95, 0), bay(1000, 80, 0), bay(1180, 90, 0), bay(1330, 130, 0), bay(1500, 260, 0)], false, 'centripetal');
+const runLength = route.getLength();
+const craft = { s: 0, speed: 26, heading: 0, bank: 0, pos: new Vector3() };
+const chase = { pos: new Vector3(), look: new Vector3(), started: false };
+
+/** The first rib by the landing, which the film climbs: its place on the arc and the height of its head (bay.py). */
+const RIB = { x: 1248.3, head: 204 };
+const RIB_FACE: [number, number][] = [[0, 0], [0.05, -0.045], [0.12, -0.1], [0.22, -0.145], [0.35, -0.17], [0.48, -0.16], [0.6, -0.115], [0.72, -0.045], [0.84, 0.065], [0.93, 0.165], [1, 0.26]];
+/** A point `off` metres in front of the rib's face, y metres up. */
+function onRib(y: number, off: number): Vector3 {
+  const t = y / RIB.head;
+  const i = Math.max(1, RIB_FACE.findIndex(([at]) => at >= t));
+  const [a, b] = [RIB_FACE[i - 1]!, RIB_FACE[i]!];
+  const v = a[1] + ((b[1] - a[1]) * (t - a[0])) / (b[0] - a[0]);
+  return bay(RIB.x, v * RIB.head + 7 * Math.max(0, 1 - t / 0.08) ** 2 + off, y);
+}
+
+/** The film, second by second: low over the water, past the quay, and up the first rib. The eye, what it looks at, and
+ * the Voyager it follows. */
+const FILM: { t: number; eye: Vector3; look: Vector3; craft: Vector3 }[] = [
+  { t: 0, eye: bay(1440, 220, 2), look: bay(1150, 140, 48), craft: bay(1420, 209, 1.45) },
+  { t: 3, eye: bay(1374, 140, 1.9), look: bay(1100, 100, 46), craft: bay(1352, 130, 1.45) },
+  { t: 5.5, eye: bay(1322, 88, 2.8), look: bay(1090, 50, 42), craft: bay(1299, 80, 1.45) },
+  { t: 7.5, eye: bay(1284, 74, 6), look: bay(1180, 10, 36), craft: bay(1260, 56, 4) },
+  { t: 9, eye: bay(1276, 62, 13), look: bay(1226, 4, 28), craft: bay(RIB.x, 18, 13) },
+  { t: 11, eye: bay(1270, 42, 40), look: bay(1222, 0, 58), craft: onRib(48, 2) },
+  { t: 13, eye: bay(1278, 40, 90), look: bay(1210, 0, 108), craft: onRib(102, 2) },
+  { t: 15.2, eye: bay(1292, 34, 146), look: bay(1172, 4, 146), craft: onRib(152, 2) },
+];
+/** A smooth path through keys that stand at their own times. */
+function along(key: 'eye' | 'look' | 'craft', t: number): Vector3 {
+  const i = Math.min(Math.max(FILM.findIndex((k) => k.t > t), 1), FILM.length - 1) - 1;
+  const at = (k: number) => FILM[Math.min(Math.max(k, 0), FILM.length - 1)]!;
+  const slope = (k: number) => at(k + 1)[key].clone().sub(at(k - 1)[key]).divideScalar(at(k + 1).t - at(k - 1).t);
+  const [a, b] = [at(i), at(i + 1)];
+  const span = b.t - a.t;
+  const u = Math.min(Math.max((t - a.t) / span, 0), 1);
+  const [m0, m1] = [slope(i).multiplyScalar(span), slope(i + 1).multiplyScalar(span)];
+  return a[key].clone().multiplyScalar(2 * u ** 3 - 3 * u * u + 1).addScaledVector(m0, u ** 3 - 2 * u * u + u).addScaledVector(b[key], 3 * u * u - 2 * u ** 3).addScaledVector(m1, u ** 3 - u * u);
+}
+let film: number | null = null;
+
+/** The Voyager in the film: on the rib it stands on the face, its back to the sea. */
+function filmed(t: number): Placed {
+  const at = along('craft', t);
+  const v = along('craft', t + 0.05).sub(along('craft', t - 0.05));
+  const land = bay(RIB.x, 0, 0).sub(bay(RIB.x, 10, 0)).normalize();
+  const climb = MathUtils.smoothstep(t, 7.6, 10.2);
+  const dir = new Vector3(v.x, 0, v.z).normalize().lerp(land, climb);
+  const flat = dir.normalize().dot(new Vector3(v.x, 0, v.z));
+  const w = 1 - MathUtils.smoothstep(t, 6.2, 7.6);
+  return { at, heading: Math.atan2(-dir.x, -dir.z), pitch: Math.atan2(v.y, flat) * (1 - w), bank: 0.22 * w * Math.sin(t * 0.9), pose: pose({ water: w, flight: 1 - w }) };
+}
+
+function frameView(name: string) {
+  const v = VIEWS[name]!;
+  const aspect = innerWidth / innerHeight;
+  camera.fov = (2 * Math.atan(Math.tan((v.fov * Math.PI) / 360) / aspect) * 180) / Math.PI;
+  camera.position.copy(v.eye);
+  camera.lookAt(v.eye.clone().add(v.look));
+  camera.updateProjectionMatrix();
+}
+
+function fly(t: number, dt: number) {
+  craft.s = (craft.s + (craft.speed * dt) / runLength) % 1;
+  const p = route.getPointAt(craft.s);
+  const tangent = route.getTangentAt(craft.s);
+  const heading = Math.atan2(-tangent.x, -tangent.z);
+  let turn = heading - craft.heading;
+  turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+  craft.heading = heading;
+  craft.bank += ((-turn / Math.max(dt, 1e-3)) * 0.4 - craft.bank) * Math.min(1, dt * 3);
+  craft.pos.set(p.x, 1.45 + Math.sin(t * 1.6) * 0.04, p.z);
+  const fwd = new Vector3(-Math.sin(heading), 0, -Math.cos(heading));
+  const wantPos = craft.pos.clone().addScaledVector(fwd, -13).setY(4.2);
+  const wantLook = craft.pos.clone().addScaledVector(fwd, 40).add(new Vector3(0, 9, 0));
+  if (!chase.started) {
+    chase.pos.copy(wantPos);
+    chase.look.copy(wantLook);
+    chase.started = true;
+  }
+  chase.pos.lerp(wantPos, 1 - Math.exp(-dt * 4));
+  chase.look.lerp(wantLook, 1 - Math.exp(-dt * 6));
+  if (!view) {
+    camera.fov = 58;
+    camera.updateProjectionMatrix();
+    camera.position.copy(chase.pos);
+    camera.lookAt(chase.look);
+  }
+}
+
+function resize() {
+  const w = innerWidth * renderer.getPixelRatio();
+  const h = innerHeight * renderer.getPixelRatio();
+  renderer.setSize(innerWidth, innerHeight, false);
+  pipeline.setSize(w, h);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  if (view) frameView(view);
+}
+resize();
+addEventListener('resize', resize);
+
+function retime(h: string, w: string | null) {
+  hour = h;
+  weather = w;
+  const a = airFor(MERIDIAN_AIR, hour, weather);
+  stage.setHour(a);
+  pipeline.setWorld(a, stage.scenery);
+}
+addEventListener('keydown', (e) => {
+  const next = <T,>(list: T[], at: T) => list[(list.indexOf(at) + 1) % list.length]!;
+  if (e.key === 'h' || e.key === 'H') retime(next(hours, hour), weather);
+  if (e.key === 'w' || e.key === 'W') retime(hour, next(weathers, weather));
+  if (e.key === '[') lean = Math.min(50, lean + 2);
+  if (e.key === ']') lean = Math.max(10, lean - 2);
+});
+
+let time = Number(params.get('t') ?? 0);
+let auto = !params.has('script');
+
+function frame(dt: number) {
+  time += dt;
+  fly(time, dt);
+  let placed: Placed = (view && VIEWS[view]!.craft) || { at: craft.pos, heading: craft.heading, bank: craft.bank, pose: WATER };
+  if (film !== null) {
+    film += dt;
+    placed = filmed(film);
+    camera.fov = 56;
+    camera.updateProjectionMatrix();
+    camera.position.copy(along('eye', film));
+    camera.lookAt(along('look', film));
+  }
+  const { at, heading } = placed;
+  const v = { x: at.x, y: at.y, z: at.z, heading, pitch: placed.pitch ?? 0, bank: placed.bank ?? 0, pose: placed.pose };
+  if (stage.update({ time, lean, voyager: v, ears: [] })) pipeline.reshadow();
+  pipeline.render(camera, time, dt, { x: at.x, z: at.z, heading: Math.atan2(-Math.cos(heading), -Math.sin(heading)), onWater: at.y < 1.6, halfLength: 2.5 });
+}
+
+let last = performance.now();
+function loop(now: number) {
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  if (auto) frame(dt);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]! : 0);
+
+declare global {
+  interface Window {
+    meridian: unknown;
+  }
+}
+
+window.meridian = {
+  get ready() {
+    return pipeline.ready;
+  },
+  views: Object.keys(VIEWS),
+  retime,
+  /** Frames a named view, or null for the chase camera. */
+  view(name: string | null) {
+    view = name;
+    if (name) frameView(name);
+  },
+  /** Puts the eye anywhere: a place, what it looks at, and the horizontal field of view. */
+  place(eye: [number, number, number], at: [number, number, number], fov: number) {
+    const e = new Vector3(...eye);
+    VIEWS.placed = { eye: e, look: new Vector3(...at).sub(e), fov };
+    view = 'placed';
+    frameView(view);
+  },
+  /** Starts the film t seconds in; null goes back to the chase camera. */
+  film(t: number | null) {
+    view = null;
+    film = t;
+  },
+  lean(degrees: number) {
+    lean = degrees;
+  },
+  /** Advances the world clock by `seconds` in steps of `dt`, rendering each step. */
+  step(seconds: number, dt = 1 / 60) {
+    for (let t = 0; t < seconds - 1e-6; t += dt) frame(dt);
+  },
+  read() {
+    return { time, x: craft.pos.x, z: craft.pos.z, lean, triangles: renderer.info.render.triangles, calls: renderer.info.render.calls };
+  },
+  /** Renders `frames` frames back to back and returns the median GPU time of each pass in ms. */
+  async profile(frames = 60) {
+    pipeline.timers.enabled = true;
+    pipeline.timers.reset();
+    for (let i = 0; i < frames; i++) {
+      frame(1 / 60);
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => requestAnimationFrame(r));
+      pipeline.timers.poll();
+    }
+    pipeline.timers.enabled = false;
+    const out: Partial<Record<PassName | 'total', number>> = {};
+    let total = 0;
+    for (const [k, v] of Object.entries(pipeline.timers.samples)) {
+      const m = median(v);
+      out[k as PassName] = +m.toFixed(3);
+      total += m;
+    }
+    out.total = +total.toFixed(3);
+    renderer.info.autoReset = false;
+    renderer.info.reset();
+    frame(1 / 60);
+    renderer.info.autoReset = true;
+    return { available: pipeline.timers.available, ms: out, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+  },
+  play(on: boolean) {
+    auto = on;
+  },
+};

@@ -76,5 +76,5 @@ describe('dives at three angles, a splashdown mid-turn and a run out past the ed
     // Well over the water's own cruise of 36 m/s, a second after the hull settles.
     expect(speed(flight.frames[landed]!)).toBeGreaterThan(62);
     expect(speed(later)).toBeGreaterThan(55);
-  }, 30_000);
+  });
 });

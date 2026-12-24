@@ -84,7 +84,7 @@ export function glassMaterial(cy: number, rIn: number): ShaderMaterial {
         float river = exp(-across * across / 0.007);
         float dust = fbm(sr * 7.0 + 11.0);
         float lanes = smoothstep(0.48, 0.72, fbm(vec2(alongR * 5.0, across * 26.0) + 4.0));
-        vec3 field = vec3(0.021, 0.050, 0.028) * (0.55 + 0.9 * noise(sr * 9.0));
+        vec3 field = vec3(0.028, 0.062, 0.036) * (0.55 + 0.9 * noise(sr * 9.0));
         field += vec3(0.62, 0.47, 0.28) * river * (0.08 + 2.2 * dust * dust * dust) * (1.0 - 0.9 * lanes);
         for (int i = 0; i < 4; i++) {
           float fi = float(i);
@@ -123,10 +123,10 @@ export function glassMaterial(cy: number, rIn: number): ShaderMaterial {
         float flash = spec * (0.7 * spot + 0.10 * exp(-along / 45.0));
         vec3 col = field + glow + mix(uSunColor, vec3(1.0), 0.45) * flash;
         // the faces give back only a little of the sky, more at a slant: the lens stays the darkest thing against it
-        float F = pow(1.0 - abs(dot(n, v)), 4.0) * 0.26 + 0.008 + 0.025 * smoothstep(0.02, 0.075, abs(ang));
+        float F = pow(1.0 - abs(dot(n, v)), 4.0) * 0.26 + 0.003 + 0.010 * smoothstep(0.02, 0.075, abs(ang));
         // upward it holds the photographed sky (blades seen from below by the tear catch the sunset and go gold); downward, the dark sea, which gives back a little of the same sky
         vec3 r = reflect(v, n);
-        vec3 held = r.y > 0.0 ? min(skyAt(r), vec3(v.y < 0.0 ? 2.0 : 12.0)) : skyAt(vec3(r.x, -r.y, r.z)) * 0.08;
+        vec3 held = r.y > 0.0 ? min(skyAt(r), vec3(v.y < 0.0 ? 2.0 : 6.0)) : skyAt(vec3(r.x, -r.y, r.z)) * 0.08;
         col = mix(col, held * vec3(0.55, 0.8, 0.7), min(F, 1.0));
         col = mix(col, vec3(0.012), frame);
         // ages of rain. The blade slopes, so water lies against the frame along its lower edge, widest where the blade
@@ -156,7 +156,7 @@ export function glassMaterial(cy: number, rIn: number): ShaderMaterial {
         // Spread over the pixel when far, so it thins to a faint line instead of breaking up.
         float ew = max(fwidth(e.y), 1e-3);
         float lower = step(vUv.y, 0.5) * (1.0 - smoothstep(0.0, max(1.6, ew * 1.5), e.y)) * min(1.0, 1.6 / ew) * step(1.6, e.x);
-        col += vec3(0.17, 0.86, 0.36) * lower * (0.55 + 0.9 * pow(1.0 - abs(dot(n, v)), 2.0));
+        col += vec3(0.34, 1.0, 0.52) * lower * (1.1 + 0.9 * pow(1.0 - abs(dot(n, v)), 2.0));
         col *= uExposure;
         col = air(col, vWorld);
         gl_FragColor = vec4(col, mix(0.99, 1.0, frame));
@@ -220,7 +220,7 @@ export function lens(ring: LensPlan, glass: ShaderMaterial, metal: Material, til
       }
     }
   });
-  const box = new BoxGeometry(1, 31.2, 0.4);
+  const box = new BoxGeometry(1, 32, 0.4) /* frames touch, row to row: no sky leaks between */;
   const slats = new InstancedMesh(box, glass, slat.length);
   const attr = new Float32Array(slat.length * 3);
   const m = new Matrix4();

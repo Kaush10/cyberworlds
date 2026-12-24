@@ -6,7 +6,7 @@ blender --background --factory-startup --python-exit-code 1 --python assets/blen
     sky  the sky, the lamps and the lit slits;
     albedo  the surfaces' own colour and roughness (tmp/harbour/albedo.npy: rgb, roughness, coverage).
 Writes tmp/harbour/lm-<lean>-<pass>.npy (float32 RGB irradiance, alpha = coverage), read by pack.py, and with the
-ring at its first lean also tmp/harbour/bay.glb, standin.glb and points.json.
+ring at its first lean also tmp/harbour/bay.glb and points.json.
 """
 
 import json
@@ -100,14 +100,13 @@ bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method="FRACTION", margi
 bpy.ops.object.mode_set(mode="OBJECT")
 print(f"uv {len(target.data.polygons)} faces: {time.time() - t0:.1f}s")
 
-# the roof beams turn only now, so that every lean of the ring shares one atlas; the engine reads which is which from
-# a second pair of texture coordinates, which also carries what is worn (bay.Bay.wear)
+# what is worn (bay.Bay.wear) goes to the engine as a second pair of texture coordinates
 mark = target.data.uv_layers.new(name="mark")
-which_rod, wear = target.data.attributes["rod"].data, target.data.attributes["wear"].data
+wear = target.data.attributes["wear"].data
 for l in target.data.loops:
-    r, w = which_rod[l.vertex_index].value, wear[l.vertex_index].vector
-    mark.data[l.index].uv = (r / 32 if r else w[0], w[1])
+    mark.data[l.index].uv = wear[l.vertex_index].vector[:2]
 target.data.uv_layers.active = target.data.uv_layers["lm"]
+# the roof beams turn only now, so that every lean of the ring shares one atlas
 stage.turn_rods(target.data, the_bay.rods, lean)
 
 img = bpy.data.images.new("lm", size, size, alpha=True, float_buffer=True)
@@ -175,13 +174,8 @@ if lean == bay.LEAN:
         ob.select_set(ob is target)
     bpy.ops.export_scene.gltf(filepath=str(WORK / "bay.glb"), use_selection=True, export_format="GLB", export_texcoords=True,
                               export_normals=True, export_materials="EXPORT", export_yup=True, export_apply=False)
-    ring = [bpy.data.objects[n] for n in stage.RING]
-    for ob in scene.objects:
-        ob.select_set(ob in ring)
-    bpy.ops.export_scene.gltf(filepath=str(WORK / "standin.glb"), use_selection=True, export_format="GLB", export_texcoords=False,
-                              export_normals=True, export_materials="EXPORT", export_yup=True)
     # engine axes: x east, y up, z south
     at = lambda p: [round(p[0], 2), round(p[2], 2), round(-p[1], 2)]
-    (WORK / "points.json").write_text(json.dumps({"lamps": [[*at(p), round(h, 2), r] for p, h, r, on in the_bay.lamps], "rods": [at(p) for p in the_bay.rods],
+    (WORK / "points.json").write_text(json.dumps({"lamps": [[*at(p), round(h, 2), r] for p, h, r, on in the_bay.lamps],
                                                   "tracks": the_bay.tracks, "leak": round(bay.LEAK, 2), "span": [bay.U0, bay.U1]}))
     print("wrote", WORK / "bay.glb", len(the_bay.lamps), "lamps")

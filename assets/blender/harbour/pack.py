@@ -1,8 +1,8 @@
 """Turns the bay's baked light into shippable lightmaps, and copies the bay into public/harbour/.
 
-python assets/blender/harbour/pack.py 50 10 albedo sky grain geometry tracks
+python assets/blender/harbour/pack.py 50 10 albedo grain geometry tracks
 Light is denoised inside its charts, dilated past their edges, and stored as sqrt(E / RANGE) in 8 bits (WebP);
-harbour.json holds the lamps, the points the roof beams turn about, and the sun's tint.
+harbour.json holds the lamps, the leak, the bay's ends and the sun's tint.
 """
 
 import json
@@ -19,7 +19,6 @@ ROOT = Path(__file__).resolve().parents[3]
 WORK = ROOT / "tmp" / "harbour"
 OUT = ROOT / "public" / "harbour"
 RANGE = 3.0
-SKY_MAX = 6.0  # the sky is stored as cbrt(L / SKY_MAX)
 
 
 def blur(a, sigma):
@@ -107,25 +106,16 @@ def tracks():
     print("tracks", f"{(OUT / 'tracks.webp').stat().st_size / 1e6:.2f} MB")
 
 
-def sky():
-    rgb = np.load(WORK / "sky.npy")
-    enc = np.cbrt(np.clip(rgb / SKY_MAX, 0, 1))
-    img = Image.fromarray((enc * 255 + np.random.uniform(0, 1, enc.shape)).clip(0, 255).astype(np.uint8), "RGB")
-    img.save(OUT / "sky.webp", quality=98, method=4)
-    print("sky", f"{(OUT / 'sky.webp').stat().st_size / 1e6:.2f} MB")
-
-
 def geometry():
-    """The bay quantized and compressed; the ring's stand-in only compressed, since its glass is drawn from its positions."""
-    pack = shutil.which("npx")
-    for f, flags in (("bay.glb", ["-cc", "-kn", "-km", "-kv", "-vtf", "-vp", "16", "-vt", "16", "-vn", "10"]), ("standin.glb", ["-cc", "-kn", "-km", "-noq"])):
-        subprocess.run([pack, "gltfpack", "-i", str(WORK / f), "-o", str(OUT / f), *flags], check=True, cwd=ROOT)
-        print(f, f"{(OUT / f).stat().st_size / 1e6:.2f} MB")
+    """The bay, quantized and compressed."""
+    flags = ["-cc", "-kn", "-km", "-kv", "-vtf", "-vp", "16", "-vt", "16", "-vn", "10"]
+    subprocess.run([shutil.which("npx"), "gltfpack", "-i", str(WORK / "bay.glb"), "-o", str(OUT / "bay.glb"), *flags], check=True, cwd=ROOT)
+    print("bay.glb", f"{(OUT / 'bay.glb').stat().st_size / 1e6:.2f} MB")
 
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    jobs = {"sky": sky, "tracks": tracks, "albedo": albedo, "geometry": geometry, "grain": grain}
+    jobs = {"tracks": tracks, "albedo": albedo, "geometry": geometry, "grain": grain}
     with ProcessPoolExecutor(4) as pool:
         done = {n: pool.submit(jobs[n]) if n in jobs else pool.submit(lightmap, n) for n in sys.argv[1:]}
         tints = {n: f.result() for n, f in done.items() if n not in jobs}

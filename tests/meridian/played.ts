@@ -1,0 +1,19 @@
+import { step, STEP } from '../../src/sim/world/step';
+import type { Pilot } from '../../src/worlds/meridian/pilot';
+import { ACTS } from '../../src/worlds/meridian/story';
+import type { MeridianState, MeridianWorld } from '../../src/worlds/meridian/world';
+
+/** Plays with the pilot's hands only, watching the rules a play must keep, until it leaves or runs out of time. */
+export function play(world: MeridianWorld, state: MeridianState, pilot: Pilot, limit: number, until = (s: MeridianState) => s.story.act === 'departed') {
+  const acts: string[] = [state.story.act];
+  while (state.time < limit && !until(state)) {
+    step(world, state, pilot.hands(state, STEP), STEP);
+    const v = state.voyager;
+    if (!Number.isFinite(v.at.x + v.at.y + v.at.z)) throw new Error(`lost at ${state.time.toFixed(1)}s in ${pilot.name}`);
+    if (v.at.y < -15) throw new Error(`under the world at ${state.time.toFixed(1)}s in ${pilot.name}`);
+    if (acts[acts.length - 1] !== state.story.act) acts.push(state.story.act);
+  }
+  return acts;
+}
+
+export const inOrder = (acts: string[]) => acts.every((a, i) => i === 0 || ACTS.indexOf(a as never) >= ACTS.indexOf(acts[i - 1] as never));
