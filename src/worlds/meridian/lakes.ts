@@ -85,8 +85,8 @@ vec3 around(vec3 p, vec3 r, float t, float over, float lod) {
 const GROWTH = /* glsl */ `
 vec3 growth(vec2 q, vec3 n) {
   float a = noise2(q * 0.5) * 0.45 + noise2(q * 2.3 + 3.0) * 0.3 + noise2(q * 9.0) * 0.25;
-  vec3 col = mix(vec3(0.06, 0.058, 0.045), vec3(0.19, 0.18, 0.135), smoothstep(0.3, 0.7, a));
-  col = mix(col, vec3(0.26, 0.245, 0.2), smoothstep(0.5, 0.75, noise2(q * 0.13 + 9.0)));
+  vec3 col = mix(vec3(0.085, 0.082, 0.064), vec3(0.24, 0.226, 0.172), smoothstep(0.3, 0.7, a));
+  col = mix(col, vec3(0.31, 0.293, 0.24), smoothstep(0.5, 0.75, noise2(q * 0.13 + 9.0)));
   return col * (uSunCol * max(dot(n, uSunDir), 0.0) * shadowVis(vP + n * 2.0) + uAmb * (0.55 + 0.45 * n.y));
 }
 `;
@@ -247,12 +247,15 @@ void main() {
   float fell = sqrt(max(down, 0.0) * 2.0 + 0.5);
   float across = vUv.x * vFall.x;
   float s = noise2(vec2(across * 7.0 + vFall.w * 40.0, (fell - uTime * 1.6) * 1.7)) * 0.6 + noise2(vec2(across * 19.0, (fell - uTime * 1.6) * 5.0)) * 0.4;
+  // Too far to tell its strands apart, it is a veil.
+  float veil = smoothstep(0.25, 0.8, max(fwidth(across) * 7.0, fwidth(fell) * 1.7));
+  s = mix(s, 0.35 + 0.35 * noise2(vec2(across * 1.3 + vFall.w * 40.0, 0.5)), veil);
   float edge = 1.0 - abs(vUv.x * 2.0 - 1.0);
   float gone = 1.0 - smoothstep(0.35, 1.0, vUv.y) * step(40.0, vFall.z);
-  float a = smoothstep(0.42 + 0.12 * vUv.y, 0.8, s) * smoothstep(0.0, 0.5, edge) * 0.85 * gone;
+  float a = smoothstep(0.36 + 0.12 * vUv.y, 0.76, s) * smoothstep(0.0, 0.45 + 0.55 * veil, edge) * (0.9 - 0.5 * veil) * gone;
   vec3 v = eyeTo();
   float through = pow(max(dot(v, uSunDir), 0.0), 6.0);
-  vec3 col = vec3(0.8, 0.82, 0.85) * (0.75 * uAmb + uSunCol * (0.2 + 1.4 * through));
+  vec3 col = vec3(0.8, 0.82, 0.85) * (1.1 * uAmb + uSunCol * (0.28 + 1.4 * through));
   gl_FragColor = vec4(airPath(col, vP), a);
 }
 `;

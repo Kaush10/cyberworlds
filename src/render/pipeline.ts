@@ -705,8 +705,8 @@ export interface Scenery {
 
 /**
  * A place closed off from the world: a room, or the water under the sea. While the eye is in it, it alone is drawn, by
- * surfaces that carry their own light and air, in two passes at most and the grade. It holds one directional and one
- * hemisphere light, as a scenery does, so that what three lights itself need not be compiled again.
+ * surfaces that carry their own light and air, in two passes at most and the grade. The world's sun does not reach it: a
+ * thing that comes in from the world is lit by what stands round it here.
  */
 export interface Place {
   root: Object3D;
@@ -717,6 +717,8 @@ export interface Place {
 
 /** How much taller than the frame a floor's mirror looks: what hangs over the frame still shows underfoot. */
 const FLOOR_VIEW = 1.35;
+
+const NO_SUN = new Color(0, 0, 0);
 
 /** Meshes on this layer throw the sun's shadow. */
 export const CASTS = 1;
@@ -1261,6 +1263,12 @@ export class Pipeline {
     this.finish(this.hdr.texture, this.grade!, camera);
   }
 
+  /** The scene that holds a place alone. */
+  sceneOf(place: Place): Scene {
+    if (place.root.parent !== this.placeMirror) this.placeMirror.clear().add(place.root);
+    return this.placeScene;
+  }
+
   /** Draws a place by itself, as the frame. */
   renderPlace(place: Place, camera: PerspectiveCamera, time: number) {
     const s = this.shared as Record<string, { value: any }>;
@@ -1268,7 +1276,9 @@ export class Pipeline {
     s.uTime!.value = time;
     camera.updateMatrixWorld();
     s.uPxPerRad!.value = this.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
-    if (place.root.parent !== this.placeMirror) this.placeMirror.clear().add(place.root);
+    const scene = this.sceneOf(place);
+    const sun = s.uSunCol!.value;
+    s.uSunCol!.value = NO_SUN;
     this.timers.poll();
     r.setClearColor(0x000000, 1);
     this.timers.begin('reflection');
@@ -1277,7 +1287,7 @@ export class Pipeline {
       this.flip(place.mirror, this.placeMirror);
       r.setRenderTarget(this.refl);
       r.clear(true, true, false);
-      r.render(this.placeScene, camera);
+      r.render(scene, camera);
       s.uFloor!.value = this.refl.texture;
     }
     this.flip(null, this.placeMirror);
@@ -1285,8 +1295,9 @@ export class Pipeline {
     this.timers.begin('main');
     r.setRenderTarget(this.main);
     r.clear(true, true, false);
-    r.render(this.placeScene, camera);
+    r.render(scene, camera);
     this.timers.end();
+    s.uSunCol!.value = sun;
     this.finish(this.main.texture, place.grade);
   }
 

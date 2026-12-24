@@ -300,7 +300,7 @@ export class MeridianStage {
       // Among the fallen panes the sea lies nearly still.
       calm: { x: 700, z: -780, half: [620, 320], share: 0.72 },
       // Up on the lens, away from the sunset and the lamps, the eye opens to the stars in the glass.
-      opens: (eye) => 1 + 0.65 * this.lakes.nearness(eye),
+      opens: (eye) => 1 + 0.85 * this.lakes.nearness(eye),
     };
   }
 
@@ -369,9 +369,8 @@ export class MeridianStage {
     harbour.rods.rotation.x = info.lean * DEG;
     harbour.rods.position.z = -ROD_DROP;
     ring.add(harbour.rods);
-    group.add(harbour.group, shards(shared, places), bays.images);
+    group.add(harbour.group, shards(shared, places));
 
-    voyager.detail = 'near';
     group.add(voyager.object, shellSea(shared));
     return new MeridianStage(group, voyager, ring, ringInv, glow, shared, harbour, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean, risen: info.leanRestart }, places, lakes, bays, info.deep);
   }

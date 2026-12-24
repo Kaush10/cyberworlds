@@ -146,7 +146,8 @@ export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt 
 
   // The record: one line at a time.
   if (state.words && state.time - state.words.at >= WORDS_FOR) delete state.words;
-  if (!state.words && state.queue.length) state.words = { line: state.queue.shift() as Line, at: state.time };
+  // Under water nothing is said: a line waits until the Voyager is up again.
+  if (!state.words && state.queue.length && state.voyager.mode !== 'dive') state.words = { line: state.queue.shift() as Line, at: state.time };
 
   // Sounds cross the air.
   const me = state.voyager.at;

@@ -132,19 +132,22 @@ function byRim(deg: number, out: number, off: number): Vec3 {
 /**
  * The restart, by its own seconds, each stretch cut to the next. The blades come true, seen from the crown down the
  * glass. Then from the quay among the people, as the roof of the bay lifts and the first light comes in under it. Then
- * from the sea where the Voyager woke: the whole ring standing up against the sunset. The bay again, open. The ring come
+ * from the sea where the Voyager woke: the whole ring standing up against the sunset. Then inside the house, carried by
+ * the ring: the room turns round a plumb line that does not, and the Voyager in the seat. The bay again, open. The ring come
  * to rest. The lamps, counted. Then the eye is back in the seat, for the last call.
  */
 const QUAY_EYE = bayPoint(UC + 22, 40, QUAY + 3.2);
-const TELLING: { from: number; keys: Key[] }[] = [
-  { from: 9.5, keys: [key(9, v3(60, 1346, -1592), v3(120, 380, -420), 64), key(25, v3(-60, 1352, -1560), v3(260, 330, -380), 66)] },
+const TELLING: { from: number; keys: Key[]; carried?: true }[] = [
+  { from: 9.5, keys: [key(9, v3(60, 1362, -1452), v3(120, 380, -420), 64), key(25, v3(-60, 1370, -1436), v3(260, 330, -380), 66)] },
   { from: 24, keys: [key(24, QUAY_EYE, v3(QUAY_EYE.x - 100, 34, QUAY_EYE.z - 34), 86), key(46, v3(QUAY_EYE.x - 4, QUAY_EYE.y + 1, QUAY_EYE.z), v3(QUAY_EYE.x - 100, 46, QUAY_EYE.z - 44), 88)] },
-  { from: 45, keys: [key(45, v3(2360, 34, 1700), v3(-60, 640, -900), 62), key(75, v3(2180, 46, 1540), v3(40, 760, -700), 68)] },
+  { from: 45, keys: [key(45, v3(2360, 34, 1700), v3(-60, 640, -900), 62), key(62, v3(2230, 43, 1590), v3(20, 725, -760), 66)] },
+  // In the ring's own axes, as it carries them.
+  { from: 61, carried: true, keys: [key(61, inHouse(-36, 12, 1), inHouse(-4, 13.5, -13), 48), key(75, inHouse(-34, 12, 1), inHouse(-4, 13, -11), 46)] },
   { from: 74, keys: [key(74, v3(QUAY_EYE.x - 6, QUAY_EYE.y, QUAY_EYE.z + 2), v3(QUAY_EYE.x - 100, 56, QUAY_EYE.z - 52), 88), key(90, v3(QUAY_EYE.x - 12, QUAY_EYE.y + 2, QUAY_EYE.z), v3(QUAY_EYE.x - 100, 66, QUAY_EYE.z - 60), 88)] },
   { from: 89, keys: [key(89, v3(1560, 60, -1340), v3(0, 720, -40), 78), key(109, v3(1400, 74, -1400), v3(0, 820, -40), 78)] },
   { from: 108, keys: [key(108, byRim(76, 40, -220), byRim(103, 0, -61), 60), key(113, byRim(89, 20, -210), byRim(103, 0, -61), 56), key(127, byRim(94, 20, -190), byRim(102, 0, -61), 54)] },
 ];
-const TELLS = TELLING.map(({ from, keys }) => ({ from, track: track(keys) }));
+const TELLS = TELLING.map(({ from, keys, carried }) => ({ from, carried, track: track(keys) }));
 /** Seconds of the restart at which the telling is over and the eye is the player's again. */
 export const TOLD = 126;
 /** The last call is watched from out over the sea before the crown: the lamp opening over the whole ring, and the sunset behind it. */
@@ -592,7 +595,11 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       if (rc < TELLS[0]!.from || rc >= TOLD) return undefined;
       let k = 0;
       while (k < TELLS.length - 1 && rc >= TELLS[k + 1]!.from) k++;
-      return shown(TELLS[k]!.track.at(rc) as number[], k);
+      const { carried, track: seen } = TELLS[k]!;
+      const at = seen.at(rc) as number[];
+      if (!carried) return shown(at, k);
+      const [eye, to] = [onRing(state, v3(at[0], at[1], at[2])), onRing(state, v3(at[3], at[4], at[5]))];
+      return shown([eye.x, eye.y, eye.z, to.x, to.y, to.z, at[6]!], k);
     }
     const shot = shown(SENT.at(state.time - s.sent) as number[], TELLS.length);
     if (s.departed === undefined) return shot;
