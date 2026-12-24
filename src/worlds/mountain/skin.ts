@@ -23,7 +23,6 @@ import {
 import type { Shared } from '../../render/matter';
 import { LANE } from './plan';
 import { AIR } from '../../render/optics';
-import { CASTS } from '../../render/pipeline';
 import { FLOOR, type Rock, SLOPE, TOUCH } from './rock';
 import { GRAIN } from './grain';
 import { LAMPLIGHT } from './lamps';
@@ -31,15 +30,15 @@ import { LAMPLIGHT } from './lamps';
 /**
  * The rock of World V as three skins laid over one grid of heights: the mountain's (its top, and its torn face down to its
  * sole), the stump's (the slit's floor, and its torn face down past the lake), and the roof (the sole, seen from under it).
- * The grid is drawn in squares of 64 cells that halve as the eye comes near, from 16 m a cell to the grid's own 4 m, each
+ * The grid is drawn in squares of 32 cells that halve as the eye comes near, from 32 m a cell to the grid's own 4 m, each
  * keeping to its coarser neighbour's lines along the edge they share, so no crack shows where sizes meet. Heights are fetched on the card, so the mountain moves for nothing.
  */
 
-const CELLS = 64;
+const CELLS = 32;
 /** Cells a side of the largest square, at its stride, and how many halvings down to the grid itself. */
-const LEVELS = 3;
+const LEVELS = 4;
 /** A square splits while the eye is nearer than this many of its own widths. */
-const SPLIT = 1.35;
+const SPLIT = 1.1;
 /** Where nothing is, in the textures of heights. */
 const NONE = -9999;
 
@@ -396,7 +395,6 @@ class Skin {
     geometry.instanceCount = 0;
     this.mesh = new Mesh(geometry, material);
     this.mesh.frustumCulled = false;
-    this.mesh.layers.enable(CASTS);
     // Which cells hold something, summed, so any square can ask at once.
     const sum = new Uint32Array((nx + 1) * (ny + 1));
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) sum[(j + 1) * (nx + 1) + i + 1] = (present(j * nx + i) ? 1 : 0) + sum[j * (nx + 1) + i + 1]! + sum[(j + 1) * (nx + 1) + i]! - sum[j * (nx + 1) + i]!;

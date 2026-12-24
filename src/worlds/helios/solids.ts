@@ -81,20 +81,19 @@ export function piecesOf({ info, bin, kit }: HeliosFiles): Record<SolidGroup, So
   return out;
 }
 
-/** Metres from a point (r out, y up) to a segment of a profile, and the way out, as [distance, dr, dy]. */
-function toSegment(r: number, y: number, a: readonly number[], b: readonly number[]): [number, number, number] {
-  const [dr, dy] = [b[0]! - a[0]!, b[1]! - a[1]!];
-  const k = clamp(((r - a[0]!) * dr + (y - a[1]!) * dy) / (dr * dr + dy * dy || 1), 0, 1);
-  const [ox, oy] = [r - a[0]! - dr * k, y - a[1]! - dy * k];
-  return [Math.hypot(ox, oy), ox, oy];
-}
-
 /**
  * Every ring the picture turns on its lathe, as one body: each profile a face `FACE` thick, laid under what is seen, swept
  * round the bowl or the part of it the ring goes round.
  */
 export function lathe(rings: WorldInfo['rings'], is: string): Shape {
-  const profiles = rings.map((r) => ({ prof: r.prof.map(([pr, y]) => [pr, y - FACE] as const), whole: r.a1 - r.a0 > 6.28, a0: r.a0, a1: r.a1 }));
+  const profiles = rings.map(({ prof, a0, a1 }) => {
+    const edges = prof.slice(1).map(([r, y], i) => {
+      const [start, top] = prof[i]!;
+      const dr = r - start, dy = y - top;
+      return { start, floor: top - FACE, dr, dy, length2: dr * dr + dy * dy || 1 };
+    });
+    return { edges, whole: a1 - a0 > 6.28, a0, a1 };
+  });
   const reach = Math.max(...rings.flatMap((r) => r.prof.map(([pr]) => pr)));
   const [lo, hi] = [Math.min(...rings.flatMap((r) => r.prof.map(([, y]) => y))), Math.max(...rings.flatMap((r) => r.prof.map(([, y]) => y)))];
   return {
@@ -105,17 +104,27 @@ export function lathe(rings: WorldInfo['rings'], is: string): Shape {
       const r = Math.hypot(p.x, p.z);
       // Clockwise from north, as the design counts round the bowl.
       const a = (Math.atan2(p.x, -p.z) + 2 * Math.PI) % (2 * Math.PI);
-      let best = Infinity, nr = 0, ny = 1;
-      for (const { prof, whole, a0, a1 } of profiles) {
+      let best2 = Infinity, nr = 0, ny = 1;
+      for (const { edges, whole, a0, a1 } of profiles) {
         if (!whole && (a < a0 || a > a1)) continue;
-        for (let i = 1; i < prof.length; i++) {
-          const [d, dr, dy] = toSegment(r, p.y, prof[i - 1]!, prof[i]!);
-          if (d < best) [best, nr, ny] = [d, dr, dy];
+        for (const e of edges) {
+          const x = r - e.start, y = p.y - e.floor;
+          const k = clamp((x * e.dr + y * e.dy) / e.length2, 0, 1);
+          const dx = x - e.dr * k, dy = y - e.dy * k;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < best2) {
+            best2 = d2;
+            nr = dx;
+            ny = dy;
+          }
         }
       }
-      const l = Math.hypot(nr, ny) || 1;
-      Object.assign(out, v3(((nr / l) * p.x) / (r || 1), ny / l || (l ? 0 : 1), ((nr / l) * p.z) / (r || 1)));
-      return best - FACE;
+      const distance = Math.sqrt(best2);
+      const radial = nr / (distance || 1) / (r || 1);
+      out.x = radial * p.x;
+      out.y = ny / (distance || 1);
+      out.z = radial * p.z;
+      return distance - FACE;
     },
   };
 }

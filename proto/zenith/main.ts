@@ -197,6 +197,7 @@ function ending(t: number, dt: number) {
 const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]! : 0);
 
 const api = {
+  pipeline,
   get ready() {
     return pipeline.ready;
   },

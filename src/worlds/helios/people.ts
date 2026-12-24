@@ -75,7 +75,7 @@ export class Crowd {
       const each = DETAIL.map(([d]) => new Copies(kit.part(`person_${p}${d}`), material, room, BODY));
       this.bodies.set(p, each);
       each.forEach((c, i) => (c.mesh.renderOrder = nearness(i ? DETAIL[i - 1]![1] : 5)));
-      each.forEach((c, i) => unseenBy(c.mesh, shared, 'water', 'shell', ...(i === 2 ? (['floor'] as const) : [])));
+      each.forEach((c, i) => unseenBy(c.mesh, shared, 'water', ...(i === 2 ? (['floor'] as const) : [])));
       group.add(...each.map((c) => c.mesh));
       for (const c of each.slice(0, 2)) {
         const laid = new Mesh(c.mesh.geometry, thrown);
@@ -92,7 +92,7 @@ export class Crowd {
     this.loads = new Copies(billet, forgeMaterial(shared, forge, 'PART'), 400, PLACED);
     this.shade = new Copies(new CircleGeometry(1, 20).rotateX(-Math.PI / 2), shadeMaterial(shared, forge), 900, { iAt: 3, iSize: 1 });
     this.shade.mesh.renderOrder = 5;
-    group.add(unseenBy(this.loads.mesh, shared, 'water', 'shell'), unseenBy(this.shade.mesh, shared, 'water', 'floor', 'shell'));
+    group.add(unseenBy(this.loads.mesh, shared, 'water'), unseenBy(this.shade.mesh, shared, 'water', 'floor'));
     const up = new Vector3(0, 1, 0);
     this.here = info.people.map((p, i) => {
       const q = new Quaternion().setFromAxisAngle(up, p.yaw);

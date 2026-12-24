@@ -1,9 +1,9 @@
-import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, type Object3D, Quaternion, Sphere, Vector2, Vector3, Vector4, type IUniform, type ShaderMaterial, type WebGLRenderer, type Camera } from 'three';
+import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, type Object3D, Quaternion, Sphere, SphereGeometry, Vector2, Vector3, Vector4, type IUniform, type ShaderMaterial, type WebGLRenderer, type Camera } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type AirSettings, sunVector } from '../../render/hours';
 import type { Shared } from '../../render/matter';
 import { CASTS, type Scenery } from '../../render/pipeline';
-import { shellSea } from '../../voyager/light';
+import { onlyForShell, shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
 import { stroke } from './beat';
@@ -112,8 +112,16 @@ export class HeliosStage {
     this.pall.customDepthMaterial = new MeshDepthMaterial({ side: DoubleSide });
     this.pall.layers.set(CASTS);
     this.pall.frustumCulled = false;
-    group.add(this.pall);
-    this.scenery = { group, shell: [group], bounds: new Sphere(new Vector3(0, 500, 0), 3700), basin: [0, 1500, 0, 30], opens: () => this.pupil, unmetered: true, singlePass: true };
+    const sky = [ringOfLight(shared, forge), sunItself(shared, forge)];
+    group.add(this.pall, ...sky);
+    this.scenery = { group, shell: sky, bounds: new Sphere(new Vector3(0, 500, 0), 3700), basin: [0, 1500, 0, 30], opens: () => this.pupil, unmetered: true, singlePass: true };
+    // The shell's 64-pixel sky needs the eclipse, even when all six faces are drawn together.
+    const iron = new MeshBasicMaterial({ color: 0x17171b, side: DoubleSide });
+    for (const side of [-1, 1]) {
+      const half = new SphereGeometry(600, 20, 16, side * Math.PI / 2, Math.PI, 0, Math.PI * 0.7);
+      half.translate(0, BALL.y, 0);
+      this.put(side < 0 ? 'ballW' : 'ballE', onlyForShell(new Mesh(half, iron)), false);
+    }
   }
 
   get info() {
@@ -163,24 +171,24 @@ export class HeliosStage {
     const sets = new Set<SetName>([...shape.info.sets.map((s) => s.set), ...shape.info.meshes.map((m) => m.set), ...shape.info.rings.map((r) => r.set)]);
     for (const set of sets) {
       for (const { geometry, falls } of shape.boxes(set)) stage.put(set, thinned(drawn(geometry, boxes, shades.boxes), falls, shared));
-      for (const geometry of shape.meshes(set)) stage.put(set, unseenBy(drawn(geometry, meshed, shades.meshed), shared, 'shell'));
+      for (const geometry of shape.meshes(set)) stage.put(set, drawn(geometry, meshed, shades.meshed));
     }
     const tied = casts(drawn(ties, boxes, shades.boxes));
     tied.frustumCulled = false;
-    group.add(unseenBy(tied, shared, 'floor', 'shell'));
-    for (const l of shape.info.lamps) stage.put(l.set, unseenBy(lamps(shared, forge, shape.floats(l.at), shape.floats(l.look)), shared, 'floor', 'shell'), false);
+    group.add(unseenBy(tied, shared, 'floor'));
+    for (const l of shape.info.lamps) stage.put(l.set, unseenBy(lamps(shared, forge, shape.floats(l.at), shape.floats(l.look)), shared, 'floor'), false);
     const part = forgeMaterial(shared, forge, 'PART', DoubleSide);
     const partShade = forgeShadow(shared, forge, 'PART');
     stage.city = new City(group, shape, kit, shared, part, partShade);
     stage.crowd = new Crowd(group, kit, shared, forge, shape.info);
     stage.buildTrains();
     stage.sleds = new Copies(sled(), part, shape.info.sleds.length, PLACED);
-    group.add(unseenBy(stage.sleds.mesh, shared, 'water', 'shell'));
+    group.add(unseenBy(stage.sleds.mesh, shared, 'water'));
     // Each hammer wears its own mark, so all that stand still are one mesh and all that ride the rams another.
     const marks = shape.info.parts.filter((p) => p.part.startsWith(MARK));
     for (const [set, c] of (['hammers', 'ram'] as const).map((s) => [s, new Copies(mergeGeometries(marks.filter((p) => p.set === s).map((p) => kit.part(p.part).clone().applyMatrix4(new Matrix4().makeRotationY(p.yaw).setPosition(...p.at)))), part, 1)] as const)) {
       stage.marks.set(set, c);
-      group.add(unseenBy(c.mesh, shared, 'water', 'floor', 'shell'));
+      group.add(unseenBy(c.mesh, shared, 'water', 'floor'));
     }
     const names = [...shape.info.parts.map((p) => p.part).filter((p) => !p.startsWith(MARK)), ...shape.info.struts.map(() => 'jaw_leg')];
     for (const name of new Set(names)) {
@@ -189,11 +197,11 @@ export class HeliosStage {
       stage.placed.set(name, c);
       const { center, radius } = kit.part(name).boundingSphere!;
       stage.sizes.set(name, { ball: center.length() + radius, reach: radius * 160 });
-      if (radius < 75) unseenBy(c.mesh, shared, 'water', 'floor', 'shell');
-      else unseenBy(c.mesh, shared, 'floor', 'shell');
+      if (radius < 75) unseenBy(c.mesh, shared, 'water', 'floor');
+      else unseenBy(c.mesh, shared, 'floor');
       group.add(radius >= 75 ? casts(c.mesh) : c.mesh);
     }
-    group.add(flares(shared, forge, shape.info.hammers), sparks(shared, forge, shape.info.hammers), wash(shared, forge, shape.info.hammers), ringOfLight(shared, forge), sunItself(shared, forge), steam(shared, forge, shape.info.steam));
+    group.add(flares(shared, forge, shape.info.hammers), sparks(shared, forge, shape.info.hammers), wash(shared, forge, shape.info.hammers), steam(shared, forge, shape.info.steam));
     voyager.detail = 'near';
     group.add(voyager.object, shellSea(shared), firesForShell(shared, forge));
     return stage;
@@ -227,7 +235,7 @@ export class HeliosStage {
       const m = new Mesh(g, material);
       m.frustumCulled = false;
       // The lamps along the rails stand for them in the water.
-      unseenBy(m, this.shared, 'water', 'floor', 'shell');
+      unseenBy(m, this.shared, 'water', 'floor');
       this.scenery.group.add(m);
     }
   }
@@ -458,7 +466,7 @@ export class HeliosStage {
 }
 
 /** The least a box may show, in pixels, to each who looks. A deck's mirror is small, and what matters in it is large or near. */
-const COARSE = { eye: 0.7, water: 5, floor: 10, shell: 2 };
+const COARSE = { eye: 0.7, water: 5, floor: 10 };
 
 /** Draws only as many of a sector's boxes as are big enough to see from here; they lie the biggest first. */
 function thinned(m: Mesh, falls: readonly number[], shared: Shared): Mesh {

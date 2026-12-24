@@ -45,7 +45,7 @@ export class MountainStage {
     private readonly skins: Skins,
     private readonly lake: Mesh,
   ) {
-    this.scenery = { group, shell: [group], bounds: new Sphere(new Vector3(-50, 1100, 0), 3200), basin: [0, 1, 0, 1], waterline: 0 };
+    this.scenery = { group, singlePass: true, shell: [group], bounds: new Sphere(new Vector3(-50, 1100, 0), 3200), basin: [0, 1, 0, 1], waterline: 0 };
   }
 
   static async load(shared: Shared, rock: Rock): Promise<MountainStage> {

@@ -38,7 +38,7 @@ export class City {
       set.outline.mesh.renderOrder = nearness(PLAIN);
       set.bulk.mesh.renderOrder = nearness(OUTLINE);
       // At the scale of a shadow texel or a ripple, each block needs only its silhouette.
-      for (const c of Object.values(set)) unseenBy(c.mesh, shared, 'water', 'floor', 'shell');
+      for (const c of Object.values(set)) unseenBy(c.mesh, shared, 'water', 'floor');
       far.computeBoundingBox();
       const bounds = far.boundingBox!;
       const size = bounds.getSize(new Vector3()), centre = bounds.getCenter(new Vector3());

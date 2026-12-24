@@ -179,7 +179,7 @@ class Town {
   private readonly bones: Mesh[];
   private readonly close: () => Mesh;
   private round: Mesh | undefined;
-  private readonly rooms: Mesh[];
+  readonly rooms: Mesh[];
   private readonly felts: Mesh<Plants>[];
   private readonly harps: Mesh<Plants>;
   private readonly look: { uTown: { value: [number, number] }; uWiden: { value: number } };
@@ -402,6 +402,11 @@ export class City {
     const boats = world.numbers('boats');
     this.marsh.push(lamps(all, points(boats, 9, [LAMP[0] * 3, LAMP[1] * 3.2, LAMP[2] * 3.8])));
     this.group.add(...this.marsh);
+  }
+
+  /** At 64 pixels the lit walls and the lamps carry the image. Leaves and ironwork fall below a pixel. */
+  get shell() {
+    return [...this.towns, this.falling].flatMap((t) => t.rooms).concat(this.calls.map((c) => c.mesh));
   }
 
   /** The four other cities, thin, each lit in its own place. */

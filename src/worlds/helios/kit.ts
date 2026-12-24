@@ -93,10 +93,9 @@ function merged(scene: { updateMatrixWorld(force: boolean): void; traverse(f: (o
   return g;
 }
 
-/** Who is looking: the eye itself, the water's mirror, a wet floor's, or the small picture the Voyager takes to light itself by. */
-type Looker = 'eye' | 'water' | 'floor' | 'shell';
+/** The full view and its two reflections, in the sea and on wet decks. */
+type Looker = 'eye' | 'water' | 'floor';
 export function looker(shared: Shared): Looker {
-  if (shared.uPxPerRad!.value < 64) return 'shell';
   return shared.uReflect!.value > 0 ? (shared.uPlane!.value ? 'floor' : 'water') : 'eye';
 }
 
