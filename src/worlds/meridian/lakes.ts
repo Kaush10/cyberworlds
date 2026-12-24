@@ -1,8 +1,7 @@
-import { BoxGeometry, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, MathUtils, Matrix4, Mesh, PlaneGeometry, Quaternion, type ShaderMaterial, Sphere, type Texture, Vector3 } from 'three';
+import { Box3, BoxGeometry, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, MathUtils, Matrix4, Mesh, PlaneGeometry, Quaternion, type ShaderMaterial, type Texture, Vector3 } from 'three';
 import { type Shared, stoneMaterial } from '../../render/matter';
 import type { Scenery } from '../../render/pipeline';
-import { rng } from '../../sim/world/space';
-import { CURB, HALF, type Lake, LAKES, LEVEL, waterOf } from './panes';
+import { CURB, HALF, type Lake, LAKES, LEVEL, RAINS, waterOf } from './panes';
 import { LEAN_NOW } from './ring';
 import { NEARBY, onlyNear, PANE_FRAG, PANE_VERT, paneMaterial, type Places } from './starglass';
 import { bar, wornIron } from './worn';
@@ -390,7 +389,6 @@ export class Lakes {
   constructor(shared: Shared, places: Places, grain: Texture) {
     this.still = places.uStill;
     this.group.name = 'lakes';
-    const r = rng(77);
     const level = new Quaternion().setFromEuler(new Euler(LEVEL, 0, 0));
     /** From a lake's own frame, level, its west end at 0, to the ring's. */
     const frames = LAKES.map((l) => new Matrix4().compose(new Vector3(l.x0, l.s, l.n), level, new Vector3(1, 1, 1)));
@@ -400,13 +398,8 @@ export class Lakes {
     const next = (l: Lake) => LAKES.some((o) => o.s === l.s + 32 && o.x0 < l.x1 && o.x1 > l.x0);
     const more = new Float32Array(LAKES.flatMap((l) => [l.torn === 'east' ? 1 : l.torn === 'west' ? -1 : 0, next(l) ? 1 : l.id === 'landing' ? 0 : 2]));
 
-    // Where each lake's rain runs over: along its low curb, down 20.6 m onto the next.
-    const threads: { from: number; x: number; w: number; long: number }[] = [];
-    LAKES.forEach((l, i) => {
-      for (let k = Math.floor(r() * 3.4); k > 0; k--) threads.push({ from: i, x: l.x0 + 12 + r() * (l.x1 - l.x0 - 40), w: 0.7 + 2.6 * r(), long: 20 });
-    });
     const falls = new Float32Array(LAKES.flatMap((l) => {
-      const on = threads.filter((f) => LAKES[f.from]!.s === l.s + 32 && f.x > l.x0 && f.x < l.x1).map((f) => f.x - l.x0);
+      const on = RAINS.filter((f) => f.from.s === l.s + 32 && f.x > l.x0 && f.x < l.x1).sort((a, b) => b.wide - a.wide).map((f) => f.x - l.x0);
       return [on[0] ?? 0, on[1] ?? 0, on[2] ?? 0, 0];
     }));
 
@@ -438,11 +431,12 @@ export class Lakes {
     );
 
     this.iron(shared, places, grain, frames, slopes);
-    this.threads(shared, places, threads);
+    this.threads(shared, places);
     this.floors = LAKES.map((l) => {
       const y = waterOf(l);
       const mid = (l.x0 + l.x1) / 2;
-      return { lake: l, floor: { y, reach: new Sphere(new Vector3(mid, y, -(l.s * Math.sin(LEAN_NOW) - l.n * Math.cos(LEAN_NOW))), 260) } };
+      const middle = new Vector3(mid, y, -(l.s * Math.sin(LEAN_NOW) - l.n * Math.cos(LEAN_NOW)));
+      return { lake: l, floor: { y, over: new Box3(middle, middle), near: 260 } };
     });
   }
 
@@ -487,7 +481,7 @@ export class Lakes {
     }
   }
 
-  private threads(shared: Shared, places: Places, threads: { from: number; x: number; w: number; long: number }[]) {
+  private threads(shared: Shared, places: Places) {
     const pos: number[] = [];
     const uv: number[] = [];
     const own: number[] = [];
@@ -511,10 +505,9 @@ export class Lakes {
     const level = new Quaternion().setFromEuler(new Euler(LEVEL, 0, 0));
     const frame = (l: Lake) => new Matrix4().compose(new Vector3(0, l.s, l.n), level, new Vector3(1, 1, 1));
     const low = (l: Lake) => new Vector3(0, -HALF * Math.sin(l.slope) + CURB * 0.8, HALF * Math.cos(l.slope) + 0.7);
-    threads.forEach((f, i) => {
-      const l = LAKES[f.from]!;
-      const p = low(l);
-      sheet(frame(l), new Vector3(f.x - f.w / 2, p.y, p.z), new Vector3(f.x + f.w / 2, p.y, p.z), new Vector3(0, 0, 2.2), f.long, (i * 0.37) % 1);
+    RAINS.forEach(({ from, x, wide }, i) => {
+      const p = low(from);
+      sheet(frame(from), new Vector3(x - wide / 2, p.y, p.z), new Vector3(x + wide / 2, p.y, p.z), new Vector3(0, 0, 2.2), 20, (i * 0.37) % 1);
     });
     // Off the torn ends it goes out into the air, and is gone before the sea.
     for (const l of LAKES) {
@@ -551,7 +544,7 @@ export class Lakes {
     for (const { lake, floor } of this.floors) {
       const up = p.y - floor.y;
       if (up < -1 || p.x < lake.x0 - 10 || p.x > lake.x1 + 10) continue;
-      const off = Math.max(Math.abs(p.z - floor.reach.center.z) - HALF, 0) + up;
+      const off = Math.max(Math.abs(p.z - floor.over.min.z) - HALF, 0) + up;
       if (off < least) [least, best] = [off, floor];
     }
     this.lakeY.value = best?.y ?? -1;

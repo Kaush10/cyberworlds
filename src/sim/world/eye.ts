@@ -32,12 +32,16 @@ interface Hold {
 const FACE = { back: 15, out: 5.5, ahead: 30, lean: 1, fov: 66 };
 const HANG = { aside: 19, back: 5, below: 2.5, down: 0.26, onward: 0.3, fov: 68 };
 const FREE = { aside: 21, back: 7, over: 8, down: 0.62, bank: 0.25, fov: 72 };
+/** Along a level edge, high behind it and level, so what falls away on either hand is seen, and turned a little to the sight. */
+const EDGE = { back: 21, aside: 4, over: 8.5, down: 0.24, toward: 0.3, fov: 72 };
 /** Most the gaze may leave the Voyager, as a share of half the lens: it is never out of the frame, nor at its edge. */
 const KEEPS = 0.6;
 /** Radians either side of that limit over which it takes hold, so the gaze meets it without a kick. */
 const KNEE = 0.14;
 /** Metres ahead on the line that the frame reads what is coming. */
 const FORESEES = 26;
+/** Metres before a run comes level on an edge that the eye goes up for it, so it is there before the stone turns under. */
+const ONTO = 170;
 /**
  * 1/s: how fast the ride takes the eye, and gives it back; how the frame rolls after the Voyager; how its place does;
  * how one hold of a ride gives way to the next.
@@ -52,30 +56,34 @@ const HANDS_BACK = 90;
 /** Seconds the hand's own look is kept on a ride, and its reach, radians. */
 const HAND_HOLDS = 1.5;
 const CLEAR = 1.4;
+/** 1/s: how fast it gives way to what stands too near it. */
+const YIELDS = 7;
 /** 1/s: how slowly a view the story holds is taken up and given back. */
 const STAGES = 0.9;
-/** Metres up from which a fall is watched with the gaze straight down it. */
-const FALLS_FROM = 4000;
+/** What the Voyager heeds draws the eye round it: radians at most across and up, how fast (1/s), and the pace at which it lets be. */
+const HEEDS = { across: 1.25, up: 0.42, rate: 0.9, pace: 24 };
 
 /** The eye on the Voyager in any world: the chase over water, air and floors, and its own way of holding a ride. */
 export class WorldEye {
   readonly view: Eye = { position: v3(), look: v3(), up: v3(0, 1, 0), fov: 58 };
-  private follow: Follow;
-  /** It fell as a seed the step before: the chase is set down afresh where the fall ends. */
-  private fell = false;
+  private readonly follow: Follow;
   /** 0 the chase .. 1 the ride. */
   private readonly riding = spring(0);
   private readonly hanging = spring(0);
   private readonly thrown = spring(0);
   private readonly quick = spring(0);
   /** Which holds the ride last called for. */
-  private hold = { hang: 0, free: 0 };
-  /** What the last ride was to be seen against. */
+  private hold = { hang: 0, free: 0, edge: false };
+  /** What the last ride was to be seen against, and once thrown clear. */
   private sight?: Vec3;
+  private beyond?: Vec3 | undefined;
   private up = v3(0, 1, 0);
   private fwd = v3(0, 0, -1);
   private gaze = v3(0, 0, -1);
+  /** Along an edge: the way the run goes on, level. */
+  private onward = v3(0, 0, -1);
   private eye = v3();
+  private push = v3();
   private hand = { yaw: 0, pitch: 0, idle: 9 };
   private readonly hit = newHit();
   private readonly over = new Mix();
@@ -85,27 +93,30 @@ export class WorldEye {
   /** 0 the player's own eye .. 1 the story's. */
   private readonly staged = spring(0);
   private shot?: Hold;
+  private telling: number | undefined;
+  /** How far round, and up, the eye has gone toward what the Voyager heeds. */
+  private readonly across = spring(0);
+  private readonly lifted = spring(0);
   /** Which way the player's own eye looks, whatever the story shows: a signal is aimed by this. */
   aim: Vec3 = v3(0, 0, -1);
 
-  constructor(state: WorldState, private readonly framing: Framing, private readonly cruise: number, private readonly run: number) {
+  constructor(state: WorldState, framing: Framing, cruise: number, run: number) {
     const v = state.voyager;
     this.follow = new Follow(v.body, framing, cruise, run);
     this.eye = { ...v.at };
-    if (v.mode === 'seed') {
-      this.riding.value = 1;
-      this.fwd = this.gaze = norm(sub(v.vel, scale(v.lie.fwd, -0.1)));
-      this.eye = sub(v.at, scale(this.fwd, FACE.back));
-    }
     this.place(v.at);
   }
 
   step(state: WorldState, lines: ReadonlyMap<string, RunLine>, world: BodyWorld, glance: Glance, dt: number): void {
     this.own(state, lines, world, glance, dt);
+    this.heed(state, world, dt);
     const { view } = this;
     this.aim = norm(sub(view.look, view.position));
     const { shot, voyager } = state;
     stepSpring(this.staged, shot ? 1 : 0, STAGES, dt);
+    // A cut is taken at once, there and back.
+    if (shot?.cut !== this.telling && (shot?.cut ?? this.telling) !== undefined) this.staged.value = shot ? 1 : 0;
+    this.telling = shot?.cut;
     if (shot) this.shot = { from: sub(shot.position, voyager.at), gaze: shot.gaze, up: v3(0, 1, 0), fov: shot.fov };
     const w = this.staged.value;
     if (!this.shot || w <= 0.002) return;
@@ -131,18 +142,15 @@ export class WorldEye {
     return { line: line.id, s: near.s, sense, fwd: scale(near.dir, sense), up: rideAt(line, pose, near.s).up, quick: 0 };
   }
 
-  /** The player's own eye: the chase, a ride, a climb, a fall. */
+  /** The player's own eye: the chase, a ride, a climb. */
   private own(state: WorldState, lines: ReadonlyMap<string, RunLine>, world: BodyWorld, glance: Glance, dt: number): void {
     const v = state.voyager;
-    const falls = v.mode === 'seed';
-    if (this.fell && !falls) this.follow = new Follow(v.body, this.framing, this.cruise, this.run);
-    this.fell = falls;
     this.follow.step(v.body, world, v.ride || state.shot ? { yaw: 0, pitch: 0 } : glance, dt);
     this.look(glance, !!v.ride || !!state.shot, dt);
     const ride = v.ride ?? this.climb(state, lines);
     const line = ride && lines.get(ride.line);
     const leaves = ride && line && (line.up || line.stop) && (ride.sense > 0 ? lineLength(line) - ride.s : ride.s) < HANDS_BACK && ride.s > HANDS_BACK;
-    const takes = (ride && !leaves) || falls;
+    const takes = ride && !leaves;
     stepSpring(this.riding, takes ? 1 : 0, takes ? TAKES : GIVES, dt);
     if (this.riding.value < 0.002 && !takes && !ride) {
       this.up = v3(0, 1, 0);
@@ -153,11 +161,12 @@ export class WorldEye {
       return;
     }
 
+    const ahead = norm(v3(this.fwd.x, 0, this.fwd.z));
     // The way ahead, read off the line itself, so the frame turns into the curl before the Voyager does.
     let way = v.lie.fwd;
     let out = v.lie.up;
     // Let go of, it keeps the hold it had while the chase takes it back: one turn at a time, and the body rights itself on its own.
-    let { hang, free } = this.hold;
+    let { hang, free, edge } = this.hold;
     let sight = this.sight;
     if (ride && line) {
       const pose = state.poses.get(line.part) ?? POSE0;
@@ -168,21 +177,26 @@ export class WorldEye {
       out = ride.up;
       const next = rideAt(line, pose, there);
       free = line.up && next.sway < 0.5 && ride.s > 80 ? 1 : 0;
+      // A level run along an edge has a hold of its own, turned toward what is worth seeing over it.
+      const on = clamp(ride.s + ONTO * ride.sense, 0, total);
+      edge = !line.up && !!line.sight && rideAt(line, pose, on).up.y > 0.5;
+      // It does not lean out over the edge with the Voyager and roll through empty sky: it comes level at once, and looks
+      // along the run it is coming up onto.
+      if (edge) {
+        const { dir } = along(line, pose, on);
+        this.onward = turn(this.onward, scale(norm(v3(dir.x, 0, dir.z)), ride.sense), 3, dt);
+        (out = v3(0, 1, 0)), (way = this.onward);
+      } else this.onward = ahead;
       // Thrown clear, it is still held from the side: it never goes back round behind on the way.
-      hang = next.hub > 0.02 || free ? 1 : 0;
-      this.hold = { hang, free };
+      hang = next.hub > 0.02 || free || edge ? 1 : 0;
+      this.hold = { hang, free, edge };
       if (line.sight) this.sight = sight = apply(pose, line.sight);
-    }
-    if (falls) {
-      // Between worlds there is no ground: it looks the way it falls, and up to the horizon as that comes nearer.
-      way = len(v.vel) > 1 ? this.falling(v.at.y, v.vel) : v.lie.fwd;
-      out = v3(0, 1, 0);
-      this.hold = { hang: (hang = 0), free: (free = 0) };
+      this.beyond = line.beyond && apply(pose, line.beyond);
     }
     stepSpring(this.hanging, hang, CHANGES, dt);
     stepSpring(this.thrown, free, CHANGES, dt);
-    if (ride || falls) {
-      this.fwd = turn(this.fwd, ride ? ride.fwd : way, 6, dt);
+    if (ride) {
+      this.fwd = turn(this.fwd, ride.fwd, 6, dt);
       this.gaze = turn(this.gaze, way, 5, dt);
       this.up = turn(this.up, out, ROLLS, dt);
     }
@@ -197,29 +211,37 @@ export class WorldEye {
       fov: FACE.fov,
     };
     const seen = sight ? norm(v3(sight.x - at.x, 0, sight.z - at.z)) : v3(this.fwd.x, 0, this.fwd.z);
-    const ahead = norm(v3(this.fwd.x, 0, this.fwd.z));
     const aside: Hold = {
       from: add(add(scale(seen, -HANG.aside), scale(this.fwd, -HANG.back)), v3(0, -HANG.below, 0)),
       gaze: norm(add(add(seen, scale(ahead, HANG.onward)), v3(0, -HANG.down, 0))),
       up: v3(0, 1, 0),
       fov: HANG.fov,
     };
+    const ridge: Hold = {
+      from: add(add(scale(seen, -EDGE.aside), scale(this.onward, -EDGE.back)), v3(0, EDGE.over, 0)),
+      gaze: norm(add(add(this.onward, scale(seen, EDGE.toward)), v3(0, -EDGE.down, 0))),
+      up: v3(0, 1, 0),
+      fov: EDGE.fov,
+    };
+    const past = this.beyond ? norm(v3(this.beyond.x - at.x, 0, this.beyond.z - at.z)) : seen;
     const clear: Hold = {
-      from: add(add(scale(seen, -FREE.aside), scale(this.fwd, -FREE.back)), v3(0, FREE.over, 0)),
-      gaze: norm(add(seen, v3(0, -FREE.down, 0))),
+      from: add(add(scale(past, -FREE.aside), scale(this.fwd, -FREE.back)), v3(0, FREE.over, 0)),
+      gaze: norm(add(past, v3(0, -FREE.down, 0))),
       up: norm(add(v3(0, 1, 0), scale(u, FREE.bank))),
       fov: FREE.fov,
     };
-    const held = this.off.of(this.over.of(face, aside, this.hanging.value), clear, this.thrown.value);
+    const held = this.off.of(this.over.of(face, edge ? ridge : aside, this.hanging.value), clear, this.thrown.value);
 
     // It keeps the Voyager's own speed, and only its place about the Voyager is eased.
     const carried = add(this.eye, scale(v.vel, dt));
     this.eye = add(carried, scale(sub(add(at, held.from), carried), 1 - Math.exp(-MOVES * dt)));
     world.solid(this.eye.x, this.eye.y, this.eye.z, this.hit);
-    if (this.hit.distance < CLEAR) this.eye = add(this.eye, scale(v3(this.hit.nx, this.hit.ny, this.hit.nz), CLEAR - this.hit.distance));
+    // Stone and glass push it aside, but as a hand would: a blade it goes through does not throw it.
+    const off = this.hit.distance < CLEAR ? scale(v3(this.hit.nx, this.hit.ny, this.hit.nz), CLEAR - this.hit.distance) : v3();
+    this.push = add(this.push, scale(sub(off, this.push), 1 - Math.exp(-YIELDS * dt)));
 
     stepSpring(this.quick, ride ? clamp(ride.quick / 22, 0, 1) : 0, 2, dt);
-    this.place(at, kept(held.gaze, sub(at, this.eye), (KEEPS * held.fov * Math.PI) / 360), held.up, held.fov + 7 * this.quick.value);
+    this.place(at, kept(held.gaze, sub(at, add(this.eye, this.push)), (KEEPS * held.fov * Math.PI) / 360), held.up, held.fov + 7 * this.quick.value);
   }
 
   /** The hand looks about, within the frame a ride or the story holds, and lets it go again. */
@@ -236,9 +258,34 @@ export class WorldEye {
     }
   }
 
-  private falling(height: number, vel: Vec3): Vec3 {
-    const near = 1 - clamp(height / FALLS_FROM, 0, 1);
-    return norm(add(norm(vel), v3(0, vel.y < 0 ? 0.3 + 0.48 * near : 0, 0)));
+  /** Slow, and with the hand still, the eye goes round the Voyager until it sees past it what the Voyager is looking at. */
+  private heed(state: WorldState, world: BodyWorld, dt: number): void {
+    const { voyager: v, heed, shot } = state;
+    const { view } = this;
+    const gaze = norm(sub(view.look, view.position));
+    let across = 0;
+    let up = 0;
+    if (heed && !shot && !v.ride && this.hand.idle > 1) {
+      const to = norm(sub(heed.at, view.position));
+      const lets = heed.pull * (heed.carried ? 1 : clamp(1.4 - len(v.vel) / HEEDS.pace, 0, 1));
+      const off = Math.atan2(-to.x, -to.z) - Math.atan2(-gaze.x, -gaze.z);
+      across = clamp(Math.atan2(Math.sin(off), Math.cos(off)), -HEEDS.across, HEEDS.across) * lets;
+      up = clamp(Math.asin(clamp(to.y, -1, 1)) - Math.asin(clamp(gaze.y, -1, 1)), -HEEDS.up, HEEDS.up) * lets;
+    }
+    stepSpring(this.across, across, HEEDS.rate, dt);
+    stepSpring(this.lifted, up, HEEDS.rate, dt);
+    if (Math.abs(this.across.value) + Math.abs(this.lifted.value) < 1e-3) return;
+    const round = qAxis(v3(0, 1, 0), this.across.value);
+    const turned = qRot(round, gaze);
+    const right = norm(cross(turned, v3(0, 1, 0)));
+    view.position = add(v.at, qRot(round, sub(view.position, v.at)));
+    world.solid(view.position.x, view.position.y, view.position.z, this.hit);
+    if (this.hit.distance < CLEAR) view.position = add(view.position, scale(v3(this.hit.nx, this.hit.ny, this.hit.nz), CLEAR - this.hit.distance));
+    // However high the thing it looks at, the Voyager stays in the frame.
+    const down = Math.asin(clamp(norm(sub(v.at, view.position)).y, -1, 1)) - Math.asin(clamp(turned.y, -1, 1));
+    const lift = Math.min(this.lifted.value, Math.max(0, down + (KEEPS * view.fov * Math.PI) / 360));
+    view.look = add(view.position, scale(qRot(qAxis(right, lift), turned), 60));
+    view.up = qRot(round, view.up);
   }
 
   private place(at: Vec3, gaze?: Vec3, up = this.up, fov = 0): void {
@@ -251,7 +298,7 @@ export class WorldEye {
     const right = norm(cross(gaze, up));
     const seen = qRot(qAxis(up, this.hand.yaw), qRot(qAxis(right, this.hand.pitch), gaze));
     const chase: Hold = { from: sub(f.position, at), gaze: norm(sub(f.look, f.position)), up: v3(0, 1, 0), fov: f.fov };
-    const v = this.back.of(chase, { from: sub(this.eye, at), gaze: norm(seen), up, fov }, w);
+    const v = this.back.of(chase, { from: sub(add(this.eye, this.push), at), gaze: norm(seen), up, fov }, w);
     this.view.position = add(at, v.from);
     this.view.look = add(this.view.position, scale(v.gaze, 60));
     this.view.up = v.up;

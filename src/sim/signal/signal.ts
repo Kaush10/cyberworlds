@@ -57,7 +57,10 @@ function launch(plan: WorldPlan, frame: Frame, state: WorldState, mem: SignalMem
   return wave;
 }
 
-/** Which ear a carrier is held into: the best aimed within reach, or the nearest. */
+/** How much nearer an ear counts that asks to be called. */
+const ASKED = 0.25;
+
+/** Which ear a carrier is held into: the best aimed within reach, or the nearest; one that asks for it before the rest. */
 function choose(plan: WorldPlan, state: WorldState, wave: Wave, hands: Hands, story: Story<unknown> | undefined): Ear | undefined {
   const v = state.voyager;
   let best: Ear | undefined;
@@ -72,6 +75,7 @@ function choose(plan: WorldPlan, state: WorldState, wave: Wave, hands: Hands, st
       const angle = Math.acos(Math.max(-1, Math.min(1, dot(norm(sub(at, v.at)), hands.aim))));
       score = angle < AIM ? angle * 1000 : 1e6 + d;
     }
+    if (score < 1e6 && story?.asks?.(state, ear.id)) score *= ASKED;
     if (score < bestScore) (bestScore = score), (best = ear);
   }
   return best;

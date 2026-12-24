@@ -4,7 +4,8 @@ import { createWorld, newState, type World } from '../../sim/world/step';
 import { apply, v3 } from '../../sim/world/space';
 import type { WorldState } from '../../sim/world/types';
 import { bayPoint, LANDING_X, QUAY, uOfX } from './bay';
-import { buildMeridian, GIMBAL, stationTop, type SlatInfo } from './plan';
+import { LANDING } from './house';
+import { buildMeridian, LANDING_LAKE, overLake, type SlatInfo } from './plan';
 import { afterRestart, meridianStory, returnTo, TORN, type MeridianScene } from './story';
 
 export type MeridianPlan = ReturnType<typeof buildMeridian>;
@@ -32,11 +33,11 @@ export function restoreMeridian(world: MeridianWorld, save: WorldSave, journeyNo
   const plan = world.plan as MeridianPlan & { slats: SlatInfo[] };
   const beats = new Set(save.beats);
   const v = state.voyager;
-  const place = (x: number, y: number, z: number, part?: string) => {
+  const place = (x: number, y: number, z: number, part?: string, yaw?: number) => {
     state.poses = world.frame.poses(state.angles, state.free, state.poses);
     const local = v3(x, y, z);
     const at = part ? apply(state.poses.get(part)!, local) : local;
-    placeVoyager(v, at, part ? 'skim' : 'skim');
+    placeVoyager(v, at, 'skim', yaw);
   };
   if (beats.has('departed')) {
     returnTo(plan, state, Math.floor(Math.max(0, journeyNow - save.journey) / YEAR));
@@ -48,15 +49,16 @@ export function restoreMeridian(world: MeridianWorld, save: WorldSave, journeyNo
     afterRestart(plan, state);
     state.story.act = 'after';
     state.poses = world.frame.poses(state.angles, state.free, state.poses);
-    place(20, GIMBAL.y, GIMBAL.z, 'governor');
-  } else if (beats.has('seat') || beats.has('crown')) place(20, GIMBAL.y, GIMBAL.z, 'governor');
+    place(LANDING.x, LANDING.y, LANDING.z, 'governor');
+  } else if (beats.has('seat') || beats.has('crown')) place(LANDING.x, LANDING.y, LANDING.z, 'governor');
   else if (beats.has('wound') || beats.has('bays')) {
-    const at = stationTop(1380);
-    place(at.x, at.y, at.z, 'ring');
+    // Where the run up the rib sets it down, the sunset before it.
+    const at = overLake(LANDING_LAKE, 1330, -5);
+    place(at.x, at.y, at.z, 'ring', 1.36);
   } else if (beats.has('descendants') || beats.has('drive-broke')) {
     const at = bayPoint(uOfX(LANDING_X) + 18, 30, QUAY + 1.5);
     place(at.x, at.y, at.z);
-  } else if (beats.has('shards')) place(600, 1.5, -700);
+  } else if (beats.has('shards')) place(270, 1.5, -500);
   if (beats.has('drive-broke')) {
     state.scene.driveLocked = true;
     state.gone.add(TORN);

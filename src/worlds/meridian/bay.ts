@@ -141,10 +141,13 @@ export function baySolids(): Solid[] {
       }
       out.push(oriented(sub(mid, scale(Y, depth / 2)), X, Y, Z, v3(half * 2, depth, length), 'rib'));
     }
-    // The head: stacked iron blocks that take the roof, as drawn. The way up swings wide round them.
-    const vt = h * 0.26;
-    out.push(bayBox(u, vt - 9, h - 9, 19, 17, 7, 'head'), bayBox(u, vt - 3, h - 2, 15, 19, 6, 'head'), bayBox(u, vt + 5, h - 12, 10, 9, 8, 'head'));
-    for (const k of [-1, 1]) out.push(bayBox(u + k * 5.5, vt + 8, h - 8, 3.5, 6, 9, 'head'));
+    // The head: two iron jaws up either side of the roof beam, which lies on the pin between them. The way up swings wide
+    // round them.
+    const top = bayPoint(u, h * 0.26 - 2, h);
+    const jaw = (k: number, up: number, under: number, deep: number, long: number): Solid =>
+      oriented(add(add(top, scale(X, k * 3.7)), add(scale(UPSLOPE, up), scale(UNDER, under))), X, cross(UPSLOPE, X), UPSLOPE, v3(4.6, deep, long), 'head');
+    for (const k of [-1, 1]) out.push(jaw(k, -4, 4.5, 11.5, 22), jaw(k, 12, 0.5, 7, 10));
+    out.push(oriented(add(top, add(scale(UPSLOPE, -1.6), scale(UNDER, 6.9))), X, cross(UPSLOPE, X), UPSLOPE, v3(16.8, 3.9, 3.9), 'head'));
     // Its roof beam, in three tapering lengths.
     const beam = beamOf(i);
     const side = norm(cross(beam.dir, UNDER));
@@ -238,28 +241,50 @@ const ROUND = 1.05;
 /** Under the glass a blade's edge hangs up to 3 m, as they tilt today; a hull's room below that. */
 const BLADES = -5.2;
 
+/** Where the lens hangs level in lakes, their north edges dip this far under the glass's plane. */
+const LAKES_DIP = -10.4;
+const lakesOver = (p: Vec3): number => {
+  const s = Math.min(1, Math.max(0, (p.y - 432) / 24)) * Math.min(1, Math.max(0, (612 - p.y) / 16));
+  return p.x > 296 && p.x < 904 ? s : 0;
+};
+
 /** How far round a beam there is room to swing both ways, short of the blades and of the mullions, 4 m proud of the glass. */
 function swingRoom(at: Vec3, side: Vec3, hub: number): number {
   const clear = (angle: number): boolean =>
     [-1, 1].every((s) => {
       const p = ringOf(add(at, add(scale(side, s * hub * Math.sin(angle)), scale(UNDER, hub * (Math.cos(angle) - 1)))));
-      return p.z < BLADES && MULLIONS.every((m) => Math.abs(p.x - m) > (m === 0 ? 7 : 3) + 4 || p.z < -4 - 3);
+      return p.z < BLADES + (LAKES_DIP - 2.5 - BLADES) * lakesOver(p) && MULLIONS.every((m) => Math.abs(p.x - m) > (m === 0 ? 7 : 3) + 4 || p.z < -4 - 3);
     });
   let angle = 0;
   while (angle < ROUND && clear(angle + 0.05)) angle += 0.05;
   return angle;
 }
 
-/** The way up rib i: across the quay, up the face, over, and out along the beam. */
+/** A way up a rib joins its face this high, having gone over the door at its foot. */
+const FACE_FROM = 30;
+/** One bend from the quay at `a` over the door's roof to the rib's face at `b`, meeting it along `on`. */
+function overDoor(u: number, a: { v: number; up: number }, b: { v: number; up: number }, on: { v: number; up: number }): Way[] {
+  const l = Math.hypot(b.v - a.v, b.up - a.up);
+  return [0, 1, 2, 3, 4, 5, 6].map((k) => {
+    const s = k / 7;
+    const [h1, h2, h3] = [s ** 3 - 2 * s * s + s, 3 * s * s - 2 * s ** 3, s ** 3 - s * s];
+    return {
+      at: bayPoint(u, a.v + (b.v - a.v) * h2 - 0.3 * l * h1 + 0.9 * l * on.v * h3, a.up + (b.up - a.up) * h2 + 0.9 * l * on.up * h3),
+      up: norm(add(scale(outAt(u), s * on.up), v3(0, 1 - s - s * on.v, 0))),
+      sway: 0,
+      hub: 0,
+    };
+  });
+}
+
+/** The way up rib i: across the quay, over the roof of the door at its foot, up the face, over, and out along the beam. */
 export function ribWay(i: number, tail: Way[] = []): Way[] {
   const u = RIBS[i]!;
   const h = ribHeight(u);
   const O = outAt(u);
   const flat = v3(0, 1, 0);
-  const way: Way[] = [
-    { at: bayPoint(u, 46, QUAY + 1.6), up: flat, sway: 0, hub: 0 },
-    { at: bayPoint(u, 24, QUAY + 1.6), up: flat, sway: 0, hub: 0 },
-  ];
+  const flatOut = { at: bayPoint(u, 46, QUAY + 1.6), up: flat, sway: 0, hub: 0 };
+  const way: Way[] = [];
   for (let t = 0.02; t <= 1.0001; t += t < 0.85 ? 0.03 : 0.015) {
     const a = ribFace(h, t - 0.004);
     const b = ribFace(h, t + 0.004);
@@ -270,7 +295,8 @@ export function ribWay(i: number, tail: Way[] = []): Way[] {
     const nz = -dv / l;
     const f = ribFace(h, t);
     const up = nz * OFF + f.up;
-    if (up < QUAY + 4.5) continue;
+    if (up < FACE_FROM) continue;
+    if (way.length === 0) way.push(flatOut, ...overDoor(u, { v: 38, up: QUAY + 1.6 }, { v: f.v + nv * OFF, up }, { v: dv / l, up: dz / l }));
     // Out to a hull's length from the face's edge, coming in from the quay.
     const sway = (ribHalf(Math.min(t, 0.8)) - 2.2) * Math.min(1, Math.max(0, (t - 0.03) / 0.12));
     way.push({ at: bayPoint(u, f.v + nv * OFF, up), up: norm(add(scale(O, nv), v3(0, nz, 0))), sway, hub: 0 });
@@ -278,8 +304,12 @@ export function ribWay(i: number, tail: Way[] = []): Way[] {
   const beam = beamOf(i);
   const under = (l: number): Way => {
     const deep = beamDepth(l / beam.length);
-    const hub = deep / 2 + HANGS;
-    const at = add(add(beam.from, scale(beam.dir, l)), scale(UNDER, deep + HANGS));
+    const on = add(beam.from, scale(beam.dir, l));
+    const near = ringOf(add(on, scale(UNDER, deep + HANGS)));
+    // Under the lakes it hangs lower, clear of their edges.
+    const lower = Math.max(0, near.z - (LAKES_DIP - 4.2)) * lakesOver(near);
+    const hub = deep / 2 + HANGS + lower;
+    const at = add(on, scale(UNDER, deep + HANGS + lower));
     return { at, up: UNDER, sway: hub * swingRoom(at, norm(cross(beam.dir, UNDER)), hub), hub: 1 / hub };
   };
   const join = Math.max(20, dot(sub(way[way.length - 1]!.at, beam.from), beam.dir) + 14);

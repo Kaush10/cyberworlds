@@ -11,6 +11,10 @@ uniform vec3 uSunCol;
 uniform float uSunSize;
 uniform float uSunDisc;
 uniform float uSunDraw;
+uniform vec3 uHazeDir;     // where the light the haze scatters comes from, and how much: the sun's own, unless a world hides its sun
+uniform vec3 uHazeSun;
+uniform vec3 uGlint;       // what that light lays on the water as a broad path of glitter; none unless a world hides its sun
+uniform float uShafts;     // how much of that light the structure's shadow takes out of the air; below 0 the air is dark and the sun lights this much of it where it reaches
 uniform vec3 uAmb;
 uniform vec3 uGround;
 uniform vec3 uB0; uniform float uH0; uniform vec3 uA0; uniform float uG0;
@@ -57,6 +61,8 @@ float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.y
 vec2 hash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
 
 float noise2(vec2 p) { return texture(uNoise2, p * 0.125).r; }
+/** The same, for a pixel that covers that much of p. Only reads that name their own detail let the card skip a branch. */
+float noiseAt(vec2 p, float width) { return textureLod(uNoise2, p * 0.125, log2(max(width * 0.125 * float(textureSize(uNoise2, 0).x), 1.0))).r; }
 float fbm2(vec2 p) { return noise2(p) * 0.5 + noise2(p * 2.03 + 0.17) * 0.27 + noise2(p * 4.11 + 0.41) * 0.15 + noise2(p * 8.3 + 0.7) * 0.08; }
 
 float hg(float mu, float g) { float g2 = g * g; return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * mu, 1e-4), 1.5); }
@@ -92,7 +98,7 @@ void hazeSeg(vec3 a, vec3 dir, float t, out vec3 T, out vec3 I) {
   vec3 low = uB0 * odLayer(a.y, dir.y, t, uH0);
   vec3 veil = uB1 * t;
   T = exp(-low - veil);
-  vec3 lit = uA0 * (0.5 * (uAmb + uGround) + uSunCol * hg(dot(dir, uSunDir), uG0) * 0.0796) + uGlow0;
+  vec3 lit = uA0 * (0.5 * (uAmb + uGround) + uHazeSun * hg(dot(dir, uHazeDir), uG0) * 0.0796) + uGlow0;
   I = (low * lit + veil * uGlow1) / max(low + veil, vec3(1e-9)) * (1.0 - T);
 }
 
@@ -120,6 +126,14 @@ vec3 hazeTo(vec3 col, vec3 from, vec3 to) {
 bool isOpen(float z) { return uReversed > 0.5 ? z <= 0.0 : z >= 1.0; }
 float clipZ(float z) { return uReversed > 0.5 ? z : z * 2.0 - 1.0; }
 
+/** 1 where the shadow map of the structure knows the place. */
+float inShadowMap(vec3 p) {
+  vec4 s = uShadowMat * vec4(p, 1.0);
+  vec3 c = s.xyz / s.w;
+  vec2 e = abs(c.xy - 0.5);
+  return step(max(e.x, e.y), 0.5) * step(0.0, c.z) * step(c.z, 1.0);
+}
+
 /** Sun visibility from the shadow map of the structure. 1 outside it. */
 float shadowVis(vec3 p) {
   vec4 s = uShadowMat * vec4(p, 1.0);
@@ -131,10 +145,10 @@ float shadowVis(vec3 p) {
   vec2 b = (i + 0.5) * uShadowTexel;
   float way = 1.0 - 2.0 * uReversed;
   float z = c.z * way - uShadowBias;
-  float s00 = step(z, way * texture(uShadow, b).r);
-  float s10 = step(z, way * texture(uShadow, b + vec2(uShadowTexel, 0.0)).r);
-  float s01 = step(z, way * texture(uShadow, b + vec2(0.0, uShadowTexel)).r);
-  float s11 = step(z, way * texture(uShadow, b + vec2(uShadowTexel)).r);
+  float s00 = step(z, way * textureLod(uShadow, b, 0.0).r);
+  float s10 = step(z, way * textureLod(uShadow, b + vec2(uShadowTexel, 0.0), 0.0).r);
+  float s01 = step(z, way * textureLod(uShadow, b + vec2(0.0, uShadowTexel), 0.0).r);
+  float s11 = step(z, way * textureLod(uShadow, b + vec2(uShadowTexel), 0.0).r);
   return mix(mix(s00, s10, w.x), mix(s01, s11, w.x), w.y);
 }
 

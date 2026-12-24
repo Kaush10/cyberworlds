@@ -4,7 +4,7 @@ import { NO_HANDS } from '../../src/sim/world/voyager';
 import { createMeridian, meridianState } from '../../src/worlds/meridian/world';
 
 describe('meridian smoke', () => {
-  it('builds and falls', () => {
+  it('builds, and with no hands on it the wind brings the Voyager in and sets it on the water', () => {
     const t0 = performance.now();
     const world = createMeridian();
     const state = meridianState(world);
@@ -13,6 +13,7 @@ describe('meridian smoke', () => {
     const t2 = performance.now();
     console.log('parts', world.plan.parts.length, 'ears', world.plan.ears.length, 'lines', world.plan.lines.length, 'build ms', (t1 - t0).toFixed(0), 'per sim second ms', ((t2 - t1) / 60).toFixed(1));
     console.log(state.voyager.mode, state.voyager.at, state.story.act, [...state.said]);
-    expect(state.voyager.mode).toBe('lift');
+    expect(state.voyager.touch.medium).toBe('water');
+    expect(state.story.act).toBe('shards');
   });
 });

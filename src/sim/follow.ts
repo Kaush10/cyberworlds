@@ -30,12 +30,17 @@ export interface Glance {
 }
 
 const EYE = 0.6;
+/** Metres the last guard may move the eye from one step to the next before that is a turn about, and how fast it goes over, 1/s. */
+const TURNS = 0.3;
+const SLACK = 7;
 /** How briskly the camera swings round after the Voyager, close and running, 1/s. */
 const YAW_OMEGA = { close: 3.4, run: 2.2 };
 /** How briskly it believes a turn, 1/s: a held turn is led, a flick left and right does not whip the view. */
 const BELIEVES = 2.5;
 /** Seconds the hand's view is kept after the hand goes still, before it eases back behind. */
 const HAND_HOLDS = 2.5;
+/** Most the gaze may tip up from the Voyager, as a share of half the lens. */
+const TIP_KEEPS = 0.75;
 /** The elevations it looks up along for a towering face, and how far. */
 const TOWER_RAYS = [14, 26, 38, 50, 62, 74].map((d) => (d * Math.PI) / 180);
 const TOWER_REACH = 420;
@@ -87,6 +92,9 @@ export class Follow {
   private below = 0;
   private readonly room = spring(0);
   /** How far stone is pushing the eye away, eased. */
+  /** How the last guard moved the eye, and what is left of where it was when that turned about. */
+  private readonly stopped = [0, 0, 0];
+  private readonly slack = [0, 0, 0];
   private readonly nudge = { x: spring(0), y: spring(0), z: spring(0) };
   /** The hand's swing and tilt, and seconds since the hand last moved. */
   private readonly hand = { yaw: spring(0), pitch: spring(0), idle: 99 };
@@ -183,7 +191,9 @@ export class Follow {
     // A lift that is about to give out lets the eye come back up before the Voyager clears the rim.
     const lifting = w.lift(v.x, v.y, v.z);
     const leaving = lifting > 4 ? clamp(w.lift(v.x, v.y + v.vy * 0.8, v.z) / lifting, 0, 1) : 1;
-    stepSpring(this.climbing, smoothstep(4, 12, v.vy) * leaving, 2.5, dt);
+    // Only a climb that goes up more than it goes on: borne up a long slope of air, it is still seen from behind.
+    const steep = smoothstep(0.3, 0.65, v.vy / Math.max(Math.hypot(speed, v.vy), 1));
+    stepSpring(this.climbing, smoothstep(4, 12, v.vy) * leaving * steep, 2.5, dt);
     // The eye drops below only as far as there is room under the Voyager for it.
     // The floor under it steps at every edge it crosses, so the room is eased, never taken as it is.
     stepSpring(this.room, smoothstep(4, 18, y - w.floor(v.x, v.z, v.y)), 3, dt);
@@ -289,11 +299,19 @@ export class Follow {
       p.z += this.nudge.z.value;
       // Only if the eased push is outrun does the eye meet a hard stop, and never inside the stone.
       w.solid(p.x, p.y, p.z, hit);
-      if (hit.distance < EYE) {
-        p.x += hit.nx * (EYE - hit.distance);
-        p.y += hit.ny * (EYE - hit.distance);
-        p.z += hit.nz * (EYE - hit.distance);
+      const stop = Math.max(EYE - hit.distance, 0);
+      const { stopped, slack } = this;
+      const to = [hit.nx * stop, hit.ny * stop, hit.nz * stop] as const;
+      // Through a thin blade, or over an edge, the way out turns about at once: the eye goes over to it, and does not jump.
+      const turns = Math.hypot(to[0] - stopped[0]!, to[1] - stopped[1]!, to[2] - stopped[2]!) > TURNS;
+      const eases = Math.exp(-SLACK * dt);
+      for (let k = 0; k < 3; k++) {
+        slack[k] = (slack[k]! + (turns ? stopped[k]! - to[k]! : 0)) * eases;
+        stopped[k] = to[k]!;
       }
+      p.x += to[0] + slack[0]!;
+      p.y += to[1] + slack[1]!;
+      p.z += to[2] + slack[2]!;
     }
     const gaze = this.yaw.value + this.lead.value + this.hand.yaw.value;
     const ahead = this.ahead.value * (1 - 0.85 * this.below);
@@ -302,7 +320,10 @@ export class Follow {
     // Tilt, the camera's own and the hand's, turns the gaze about the eye.
     const flat = Math.hypot(lx - p.x, lz - p.z);
     const base = Math.atan2(this.gazeY.value - p.y, flat);
-    const pitch = clamp(base + this.tip.value + this.hand.pitch.value, -1.2, 1.3);
+    // Tipped up by itself, it still keeps the Voyager in the frame.
+    const down = Math.atan2(this.at.y.value - p.y, Math.hypot(bx - p.x, bz - p.z)) - base;
+    const tip = Math.min(this.tip.value, Math.max(0, down + (TIP_KEEPS * this.fov.value * Math.PI) / 360));
+    const pitch = clamp(base + tip + this.hand.pitch.value, -1.2, 1.3);
     this.view.look.x = lx;
     this.view.look.z = lz;
     this.view.look.y = p.y + Math.tan(pitch) * flat;
