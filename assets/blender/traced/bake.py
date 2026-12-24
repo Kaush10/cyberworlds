@@ -1,6 +1,7 @@
 """Path-traces the light falling on one bake group of the set into its lightmap, on the GPU.
 
-blender --background --factory-startup --python-exit-code 1 --python assets/blender/traced/bake.py -- near 4096 256
+blender --background --factory-startup --python-exit-code 1 --python assets/blender/traced/bake.py -- feet 4096 128 [lean]
+With a lean, in degrees, the ring and all that rides it is set to it first and the map is named lm-<group>-<lean>.
 Writes tmp/traced/lm-<group>.npy (float32 RGB irradiance, alpha = coverage), read by lightmaps.py.
 """
 
@@ -21,10 +22,15 @@ WORK = ROOT / "tmp" / "traced"
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 group, size, samples = argv[0], int(argv[1]), int(argv[2])
+lean = argv[3] if len(argv) > 3 else None
+name = f"{group}-{lean}" if lean else group
 
 bpy.ops.wm.open_mainfile(filepath=str(WORK / "set.blend"))
 scene = bpy.context.scene
 light.setup(scene, samples)
+if lean:
+    for rider in ("ring", "crown", "lens"):
+        bpy.data.objects[rider].rotation_euler.x = -math.radians(float(lean))
 
 img = bpy.data.images.new(f"lm_{group}", size, size, alpha=True, float_buffer=True)
 for mat in bpy.data.materials:
@@ -43,7 +49,7 @@ scene.render.bake.margin = 6
 scene.render.bake.margin_type = "EXTEND"
 t0 = time.time()
 bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, use_clear=True, margin=6)
-print(f"bake {group} {size}px {samples}spp: {time.time() - t0:.1f}s")
+print(f"bake {name} {size}px {samples}spp: {time.time() - t0:.1f}s")
 px = np.empty(size * size * 4, dtype=np.float32)
 img.pixels.foreach_get(px)
-np.save(WORK / f"lm-{group}.npy", px.reshape(size, size, 4))
+np.save(WORK / f"lm-{name}.npy", px.reshape(size, size, 4))

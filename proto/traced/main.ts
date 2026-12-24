@@ -290,7 +290,7 @@ function smallLamps(info: RingInfo): Points {
 
 async function main(): Promise<void> {
   const loader = new GLTFLoader();
-  const [moduleGltf, feetGltf, crownGltf, info, lmRing, lmFeet, lmCrown, skyTex] = await Promise.all([
+  const [moduleGltf, feetGltf, crownGltf, info, lmRing, lmFeet, lmCrown, lmRing10, lmFeet10, skyTex] = await Promise.all([
     loader.loadAsync(BASE + 'module.glb'),
     loader.loadAsync(BASE + 'feet.glb'),
     loader.loadAsync(BASE + 'crown.glb'),
@@ -298,6 +298,8 @@ async function main(): Promise<void> {
     loadTex('lm-ring.webp'),
     loadTex('lm-feet.webp'),
     loadTex('lm-crown.webp'),
+    loadTex('lm-ring-10.webp'),
+    loadTex('lm-feet-10.webp'),
     // the sky is magnified on screen everywhere, so it needs no mipmaps, and they would draw a seam where u wraps
     new TextureLoader().loadAsync(BASE + 'sky.webp').then((t) => {
       t.flipY = false;
@@ -313,9 +315,11 @@ async function main(): Promise<void> {
   const asked = Number(new URLSearchParams(location.search).get('tilt'));
   const lean = Number.isFinite(asked) && asked > 0 ? asked : info.lean;
   const tilt = -(lean * Math.PI) / 180;
+  shared.uRise.value = Math.min(Math.max((info.lean - lean) / (info.lean - info.leanRestart), 0), 1);
   const ALBEDO: Record<string, [number, number, number]> = {
     concrete: [0.47, 0.455, 0.415],
     stone: [0.47, 0.455, 0.415],
+    old: [0.19, 0.18, 0.16],
     metal: [0.05, 0.05, 0.055],
     glow: [1.0, 0.62, 0.25],
     hollow: [0.07, 0.07, 0.065],
@@ -324,7 +328,7 @@ async function main(): Promise<void> {
     albedo: ALBEDO[name] ?? [1, 0, 1],
     sheen: name === 'metal' ? 0.25 : 0,
     emissive: name === 'glow' ? 6.6 : 0,
-    weathered: name === 'stone' || name === 'concrete' || name === 'hollow',
+    weathered: name === 'stone' || name === 'concrete' || name === 'old' || name === 'hollow',
   });
 
   // The ring rides one parent, leaning about the axle at sea level, as the whole instrument will move: the rim, the
@@ -338,7 +342,7 @@ async function main(): Promise<void> {
     const name = ((o.material as Material).name || '').replace(/\.\d+$/, '');
     const geo = o.geometry as BufferGeometry;
     geo.setAttribute('aTile', new InstancedBufferAttribute(tiles, 2));
-    const mesh = new InstancedMesh(geo, bakedMaterial(lmRing, { ...opts(name), tiled: { grid: info.grid, inset: info.inset, centre: info.cz } }), matrices.length);
+    const mesh = new InstancedMesh(geo, bakedMaterial(lmRing, lmRing10, { ...opts(name), tiled: { grid: info.grid, inset: info.inset, centre: info.cz, step: info.step, lean: info.lean } }), matrices.length);
     matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
     mesh.frustumCulled = false;
     ring.add(mesh);
@@ -354,14 +358,14 @@ async function main(): Promise<void> {
   crownGltf.scene.traverse((o) => {
     if (!(o instanceof Mesh)) return;
     const name = ((o.material as Material).name || '').replace(/\.\d+$/, '');
-    o.material = bakedMaterial(lmCrown, opts(name));
+    o.material = bakedMaterial(lmCrown, lmCrown, opts(name));
   });
   ring.add(crownGltf.scene);
   scene.add(ring);
   feetGltf.scene.traverse((o) => {
     if (!(o instanceof Mesh)) return;
     const name = ((o.material as Material).name || '').replace(/\.\d+$/, '');
-    o.material = bakedMaterial(lmFeet, { ...opts(name), double: true });
+    o.material = bakedMaterial(lmFeet, lmFeet10, { ...opts(name), double: true });
   });
   scene.add(feetGltf.scene);
   scene.add(shards(glass));

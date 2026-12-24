@@ -1,4 +1,4 @@
-import { Color, DoubleSide, FrontSide, type IUniform, ShaderChunk, ShaderMaterial, type Texture, Vector3 } from 'three';
+import { Color, DoubleSide, FrontSide, type IUniform, ShaderChunk, ShaderMaterial, type Texture, Vector2, Vector3 } from 'three';
 
 /**
  * Towards the sun, engine axes (x east, y up, z south): in the north-west, 46 degrees north of west, 7 degrees up, in
@@ -14,6 +14,8 @@ export const shared = {
   uExposure: { value: 1 } as IUniform<number>,
   uSunDir: { value: SUN_DIR } as IUniform<Vector3>,
   uSunColor: { value: SUN_COLOR } as IUniform<Color>,
+  /** 0 with the ring as it lies now, 1 once it stands: blends the two bakes */
+  uRise: { value: 0 } as IUniform<number>,
   /** the photographed sky, sky.webp: set once it loads */
   uSky: { value: null } as IUniform<Texture | null>,
 };
@@ -71,7 +73,7 @@ export interface BakedOptions {
   albedo: [number, number, number];
   sheen?: number;
   emissive?: number;
-  tiled?: { grid: number; inset: number; centre: number };
+  tiled?: { grid: number; inset: number; centre: number; step: number; lean: number };
   /** both faces: for shapes drawn without a care for which way their faces turn */
   double?: boolean;
   /** stone that has stood in the weather: blotched light and dark, rain streaks down its faces, plate seams */
@@ -81,9 +83,10 @@ export interface BakedOptions {
 /**
  * Plain matter under traced light: a flat albedo (no texture) times the irradiance Cycles baked. Surfaces come later
  * from the surface library and multiply in here.
+ * `lightmap` was baked with the ring as it lies now, `standing` with the ring raised.
  * `tiled` draws the ring's module once and looks up each copy's own tile of the atlas.
  */
-export function bakedMaterial(lightmap: Texture, opts: BakedOptions): ShaderMaterial {
+export function bakedMaterial(lightmap: Texture, standing: Texture, opts: BakedOptions): ShaderMaterial {
   const tiled = opts.tiled;
   return new ShaderMaterial({
     side: opts.double ? DoubleSide : FrontSide,
@@ -91,12 +94,16 @@ export function bakedMaterial(lightmap: Texture, opts: BakedOptions): ShaderMate
     uniforms: {
       ...shared,
       uLight: { value: lightmap },
+      uStanding: { value: standing },
       uAlbedo: { value: new Color(...opts.albedo) },
       uSheen: { value: opts.sheen ?? 0 },
       uEmit: { value: opts.emissive ?? 0 },
       uGrid: { value: tiled?.grid ?? 1 },
       uInset: { value: tiled?.inset ?? 0 },
       uCentre: { value: tiled?.centre ?? 0 },
+      uJoint: { value: tiled ? tiled.step * 1455 : 0 },
+      // which way rain runs in the ring's own frame, as it has lain all these years: (down the ring, to its north face)
+      uFall: { value: new Vector2(Math.cos(((tiled?.lean ?? 0) * Math.PI) / 180), Math.sin(((tiled?.lean ?? 0) * Math.PI) / 180)) },
     },
     vertexShader: /* glsl */ `
       uniform float uGrid;
@@ -134,10 +141,14 @@ export function bakedMaterial(lightmap: Texture, opts: BakedOptions): ShaderMate
     `,
     fragmentShader: /* glsl */ `
       uniform sampler2D uLight;
+      uniform sampler2D uStanding;
+      uniform float uRise;
       uniform vec3 uAlbedo;
       uniform float uSheen;
       uniform float uEmit;
       uniform float uCentre;
+      uniform float uJoint;
+      uniform vec2 uFall;
       uniform float uExposure;
       uniform vec3 uSunColor;
       varying vec2 vLm;
@@ -153,7 +164,7 @@ export function bakedMaterial(lightmap: Texture, opts: BakedOptions): ShaderMate
         vec3 alb = uAlbedo;
         #ifdef WEATHERED
         {
-          // planar on the face's main axis; on upright faces the second coordinate is height, so streaks run down. Laid
+          // on upright faces the second coordinate is height, so streaks run down. Laid
           // on the matter itself, not the world, so it rides the ring; round the rim it follows the curve
           vec3 an = abs(normalize(vLocalN));
           #ifdef TILED
@@ -163,20 +174,43 @@ export function bakedMaterial(lightmap: Texture, opts: BakedOptions): ShaderMate
             if (abs(rc.x) < 1.0 && rc.y < 0.0) turn = 0.0;
             vec2 pp = vec2(turn, an.z > 0.6 ? length(rc) : vLocal.z);
           #else
-            bool level = an.y > max(an.x, an.z);
-            vec2 pp = level ? vLocal.xz : (an.x > an.z ? vLocal.zy : vLocal.xy);
+            // one coordinate for every upright face, whichever way it turns, so curved ribs show no joins
+            bool level = an.y > 0.86;
+            vec2 pp = level ? vLocal.xz : vec2(vLocal.x + 0.83 * vLocal.z, vLocal.y);
           #endif
           float px = length(fwidth(pp));
           float big = fbm(pp * 0.03 + 7.0);
           float fine = (noise(pp * 0.7) + noise(pp * 2.3 + 3.0) - 1.0) * clamp(1.0 - px * 1.2, 0.0, 1.0);
+          #ifdef TILED
+          float streak = 0.0; // the rim's runs come from its joints, below
+          #else
           float streak = level ? 0.0 : smoothstep(0.5, 0.85, noise(vec2(pp.x * 0.45, pp.y * 0.01 + 3.0))) * clamp(1.0 - px * 0.25, 0.0, 1.0);
+          #endif
           vec2 cell = abs(fract(pp / vec2(9.0, 5.0)) - 0.5) * vec2(9.0, 5.0);
           float seam = (1.0 - smoothstep(0.0, 0.15 + px, min(4.5 - cell.x, 2.5 - cell.y))) * clamp(1.0 - px * 2.0, 0.0, 1.0);
           float k = clamp((big - 0.47) * 2.4 + 0.45 + fine * 0.3, 0.0, 1.0);
           alb *= mix(vec3(0.42, 0.40, 0.37), vec3(1.16, 1.14, 1.10), k) * (1.0 - 0.38 * streak) * (1.0 - 0.35 * seam);
+          #ifdef TILED
+          {
+            // Rain runs out of every joint and down the face below it, the way the ring lies: along the rim on its
+            // flanks, aslant toward the north edge near the crown. Each run is followed back up to the joint it left.
+            float th = turn / 1455.0;
+            float along = uFall.x * sin(th);
+            float run = along > 0.0 ? mod(turn, uJoint) : uJoint - mod(turn, uJoint);
+            bool side = an.z > 0.6;
+            float across = side ? -uFall.x * cos(th) : -uFall.y;
+            float from = pp.y - run * across / max(abs(along), 0.22);
+            float joint = floor(turn / uJoint) + (along > 0.0 ? 0.0 : 1.0);
+            float reach = 12.0 + 90.0 * pow(noise(vec2(from * 0.09, joint * 7.3)), 2.0);
+            float thread = 0.45 + 0.55 * smoothstep(0.3, 0.75, noise(vec2(from * 0.38, joint * 3.1)));
+            float outer = side ? 0.7 : smoothstep(1470.0, 1490.0, length(rc));
+            float stain = exp(-run / reach) * thread * outer * (0.35 + 0.65 * hash(vec2(joint, 4.7)));
+            alb *= mix(vec3(1.0), vec3(0.36, 0.33, 0.28), stain);
+          }
+          #endif
         }
         #endif
-        vec3 e = decodeLight(texture2D(uLight, vLm).rgb);
+        vec3 e = mix(decodeLight(texture2D(uLight, vLm).rgb), decodeLight(texture2D(uStanding, vLm).rgb), uRise);
         vec3 col = alb * e * uExposure;
         if (uSheen > 0.0) {
           vec3 v = normalize(cameraPosition - vWorld);

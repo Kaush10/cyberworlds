@@ -619,6 +619,7 @@ export class Pipeline {
       uPanoW: { value: 1 },
       uBake: { value: 1 },
       uBaked: { value: 0 },
+      uRise: { value: 0 },
       uRoof: { value: new Vector4(1, 0, 0, 0) },
     };
     (this.shared.uPano!.value as DataTexture).needsUpdate = true;

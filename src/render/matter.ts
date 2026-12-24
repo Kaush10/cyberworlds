@@ -1,4 +1,4 @@
-import { AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, type IUniform, type Matrix3, Points, ShaderMaterial, type Texture } from 'three';
+import { AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, type IUniform, type Matrix3, Points, ShaderMaterial, type Texture, Vector2, Vector3 } from 'three';
 import type { RGB } from './hours';
 import { AIR } from './optics';
 
@@ -109,16 +109,23 @@ vec3 wetFloor(vec3 col, vec3 p, vec3 v) {
 
 /**
  * Stone, ceramic and metal. Lit live: the sun with the structure's shadow, sky from above, the dark sea from below.
- * Where a surface has a lightmap, the traced light it stores as sqrt(E / 3) takes over by uBaked, scaled from the
- * bake's sun to this hour's. A tiled mesh is one module drawn many times, each copy reading its own tile.
+ * Where a surface has lightmaps, the traced light they store as sqrt(E / 3) takes over by uBaked, scaled from the
+ * bake's sun to this hour's: one traced with the ring as it lies now, one with it risen, blended by uRise. A tiled mesh
+ * is the rim's module drawn many times, each copy reading its own tile.
  */
 const STONE_FRAG = /* glsl */ `
 ${AIR}
 ${PATH}
 #ifdef BAKED
 uniform sampler2D uLight;
+uniform sampler2D uRisen;
+uniform float uRise;
 uniform float uBake;
 uniform float uBaked;
+#endif
+#ifdef TILED
+uniform vec3 uRim;    // height of the rim's centre in its own frame, its middle radius, metres from joint to joint
+uniform vec2 uFall;   // which way rain runs in the ring's own frame, as it has lain all these years: down it, to its north face
 #endif
 uniform vec3 uAlbedo;
 uniform float uSheen;
@@ -139,13 +146,33 @@ void main() {
   vec3 sky = mix(uGround, skyAt(p, normalize(vec3(n.x, max(n.y, 0.0) + 0.5, n.z))), n.y * 0.5 + 0.5) * (0.55 + 0.45 * smoothstep(-2.0, 40.0, p.y));
   // Weathered stone: blotches, and stains run down by the rain.
   vec3 an = abs(cross(dFdx(vOwn), dFdy(vOwn)));
+#ifdef TILED
+  // Round the rim the marks follow its curve. Rain runs out of every joint and down the face below it, the way the
+  // ring lies: along the rim on its flanks, aslant toward the north edge near the crown.
+  vec2 rc = vec2(vOwn.x, vOwn.y - uRim.x);
+  float th = atan(rc.x, rc.y);
+  bool side = an.z > 0.6 * length(an);
+  vec2 q = vec2(th * uRim.y, side ? length(rc) : vOwn.z);
+  float along = uFall.x * sin(th);
+  float run = along > 0.0 ? mod(q.x, uRim.z) : uRim.z - mod(q.x, uRim.z);
+  float from = q.y - run * (side ? -uFall.x * cos(th) : -uFall.y) / max(abs(along), 0.22);
+  float joint = floor(q.x / uRim.z) + (along > 0.0 ? 0.0 : 1.0);
+  float reach = 12.0 + 90.0 * pow(noise2(vec2(from * 0.09, joint * 7.3)), 2.0);
+  float thread = 0.45 + 0.55 * smoothstep(0.3, 0.75, noise2(vec2(from * 0.38, joint * 3.1)));
+  float rain = exp(-run / reach) * thread * (side ? 0.7 : smoothstep(uRim.y + 15.0, uRim.y + 35.0, length(rc))) * (0.35 + 0.65 * hash12(vec2(joint, 4.7)));
+  float streak = 0.5;
+#else
   vec2 q = an.x > an.y && an.x > an.z ? vOwn.zy : an.z > an.y ? vOwn.xy : vOwn.xz;
-  float st = fbm2(q * 0.11) * 0.3 + smoothstep(0.36, 0.64, fbm2(q * 0.017)) * 0.3 + fbm2(vec2(q.x * 0.6, q.y * 0.05)) * 0.4;
-  vec3 albedo = uAlbedo * mix(1.0, mix(0.38, 1.35, st), uGrain);
+  float rain = 0.0;
+  float streak = fbm2(vec2(q.x * 0.6, q.y * 0.05));
+#endif
+  float st = fbm2(q * 0.11) * 0.3 + smoothstep(0.36, 0.64, fbm2(q * 0.017)) * 0.3 + streak * 0.4;
+  vec3 albedo = uAlbedo * mix(vec3(1.0), mix(0.38, 1.35, st) * mix(vec3(1.0), vec3(0.36, 0.33, 0.28), rain), uGrain);
   vec3 e = uSunCol * max(dot(n, uSunDir), 0.0) * vis + sky;
 #ifdef BAKED
   vec3 t = texture(uLight, vUv).rgb;
-  e = mix(e, t * t * 3.0 * uBake, uBaked);
+  vec3 up = texture(uRisen, vUv).rgb;
+  e = mix(e, mix(t * t, up * up, uRise) * 3.0 * uBake, uBaked);
 #endif
   // Under the sea the light has come down through the water.
   e *= exp(-(uAbsorb * 4.0 + 0.8) * max(-p.y, 0.0));
@@ -165,7 +192,8 @@ export interface Stone {
   emit?: RGB | undefined;
   /** How weathered, 0 to 1. */
   grain?: number;
-  bake?: { map: Texture; tiled?: { grid: number; inset: number } | undefined };
+  /** Light traced with the ring as it lies, and risen; `tiled` for the rim's module, which also says how it lies. */
+  bake?: { map: Texture; risen: Texture; tiled?: { grid: number; inset: number; centre: number; radius: number; joint: number; lean: number } | undefined };
 }
 
 export function stoneMaterial(shared: Shared, o: Stone): ShaderMaterial {
@@ -175,6 +203,9 @@ export function stoneMaterial(shared: Shared, o: Stone): ShaderMaterial {
     uniforms: {
       ...shared,
       uLight: { value: o.bake?.map ?? null },
+      uRisen: { value: o.bake?.risen ?? null },
+      uRim: { value: new Vector3(tiled?.centre, tiled?.radius, tiled?.joint) },
+      uFall: { value: new Vector2(Math.cos(tiled?.lean ?? 0), Math.sin(tiled?.lean ?? 0)) },
       uAlbedo: { value: new Color(...o.albedo) },
       uSheen: { value: o.sheen ?? 0 },
       uEmit: { value: new Color(...(o.emit ?? [0, 0, 0])) },
@@ -221,19 +252,22 @@ void main() {
   vec2 jog = vec2((seed - 0.5) * 0.03, ang * 2.6);
   vec2 lp = vec2(pr.x, pr.y - uCy) / uRin;
   vec2 sq = lp * 0.55 + sd0 * 0.2 + jog * 0.25;
-  float across = dot(sq, vec2(0.62, 0.78)) - 0.03;
+  // The river runs over the quay, with a fainter arm across the middle of the lens.
+  float bend = dot(sq, vec2(0.62, 0.78));
+  float across = bend < 0.17 ? bend + 0.03 : bend - 0.35;
   float alongR = dot(sq, vec2(0.78, -0.62));
-  float river = exp(-across * across / 0.007);
+  float river = exp(-across * across / 0.008) * (bend < 0.17 ? 0.75 : 1.0);
   float dust = fbmS(sq * 5.0 + 11.0);
   float lanes = smoothstep(0.48, 0.72, fbmS(vec2(alongR * 5.0, across * 26.0) + 4.0));
   vec3 field = vec3(0.0025, 0.0045, 0.0025);
-  field += vec3(0.062, 0.055, 0.042) * river * (0.06 + smoothstep(0.36, 0.72, dust)) * (1.0 - 0.75 * lanes);
+  float heart = pow(river, 4.0) * smoothstep(0.45, 0.8, dust) * smoothstep(0.35, 0.75, fbmS(sq * 26.0 + 3.0));
+  field += (vec3(0.05, 0.045, 0.034) * river * (0.06 + smoothstep(0.36, 0.72, dust)) + vec3(0.15, 0.105, 0.055) * heart) * (1.0 - 0.8 * lanes);
   for (int i = 0; i < 4; i++) {
     float fi = float(i);
     float sc = 80.0 * pow(2.15, fi);
     vec2 g = (sd0 + jog * (1.0 + 0.35 * (3.0 - fi))) * sc;
     vec2 c = floor(g);
-    float dens = (0.018 + 0.10 * river * (1.0 - 0.7 * lanes)) * (i == 0 ? 0.25 : 0.8);
+    float dens = (0.024 + 0.5 * river * river * (0.3 + dust) * (1.0 - 0.7 * lanes)) * (i == 0 ? 0.25 : 0.8);
     float star = step(1.0 - dens, hashS(c + fi * 17.0)) * pow(hashS(c + 7.0 + fi), i == 0 ? 2.0 : 5.0);
     vec2 o = vec2(hashS(c + 3.1), hashS(c + 5.7)) - 0.5;
     float px = max(length(fwidth(g)), 1e-4);
@@ -247,7 +281,7 @@ void main() {
   float c = max(dot(v, uSunDir), 0.0);
   float broad = pow(c, 8.0), tight = pow(c, 24.0);
   float pass = (0.7 + 0.6 * seed) * (1.0 - 4.0 * abs(ang));
-  vec3 glow = (vec3(0.004, 0.014, 0.009) * (0.1 + 1.3 * broad) + vec3(0.30, 0.50, 0.38) * tight) * pass;
+  vec3 glow = (vec3(0.004, 0.014, 0.009) * (0.1 + 1.3 * broad) + vec3(0.035, 0.15, 0.085) * tight) * pass;
   // The sun on the near side of the glass lights its underside: a green sheen from the blade's body.
   float under = max(dot(n * sign(dot(n, -v)), uSunDir), 0.0);
   glow += vec3(0.003, 0.008, 0.006) * under * (0.6 + 0.4 * seed);
@@ -271,8 +305,9 @@ void main() {
   vec3 col = (field + glow) * uGlow + mix(sunC, vec3(dot(sunC, vec3(0.33))), 0.45) * flash * 1.6;
   // The faces give back a little of the sky: the lens stays the darkest thing against it.
   vec3 rr = reflect(v, n);
-  float F = pow(1.0 - abs(dot(n, v)), 5.0) * 0.25 + 0.006 + 0.015 * smoothstep(0.02, 0.075, abs(ang));
-  col = mix(col, panoAt(vec3(rr.x, abs(rr.y), rr.z), 4.0) * vec3(0.5, 0.52, 0.34), min(F, 1.0));
+  float F = pow(1.0 - abs(dot(n, v)), 4.0) * 0.5 * (0.3 + seed) + 0.006 + 0.015 * smoothstep(0.02, 0.075, abs(ang));
+  vec3 back = panoAt(vec3(rr.x, abs(rr.y), rr.z), 4.0);
+  col = mix(col, mix(back, vec3(dot(back, vec3(0.2126, 0.7152, 0.0722))), 0.65) * vec3(0.78, 0.76, 0.5), min(F, 1.0));
   col = mix(col, vec3(0.004) * uAmb, side > 0.5 ? 1.0 : frame);
   // In the sea the chop scatters lines this thin.
   lip *= mix(1.0, 0.15, uReflect) * (side > 0.5 ? 1.0 : sqrt(max(pw / 0.5, 1.0)));

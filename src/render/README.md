@@ -41,7 +41,7 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
 | Under water | Refracted scene, light lost along the bent path down to a dark bed or the 1,100 m deep basin, water body colour. |
 | Roof | Each point asks how much sky the leaning lens hides about its normal. Under the glass, only dim green light and the low sun from the stone reach it. |
 | Haze | One exponential layer, integrated in closed form in every shader. It scatters the light from all round once, and the sun's light forward. The stored sky holds the high air. |
-| Traced light | A lightmap holds under the sun and lean it was baked at. A world sets `uBaked` from 1 to 0 as it leaves them, and the live sun and shadow take over. |
+| Traced light | A lightmap holds under the sun it was baked by. Under another, a world sets `uBaked` to 0 and the live sun and shadow take over. Stone takes two maps, for the ring as it lies and risen; `uRise` blends them. |
 | Harbour | `harbour.ts`: World I's bay with its own colour and two traced lights, for the ring at 50 and at 10 degrees, blended by lean. The roof beams belong to the ring and leave their clamps as it rises. |
 | Shafts | The air the structure shades loses its sun light, marched against the shadow map. |
 | Exposure | A frame brighter than dusk is stopped down for its light, so a sunset keeps its colour and the structure goes dark with a burning edge. It never brightens a frame. |

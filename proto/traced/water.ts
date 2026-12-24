@@ -133,11 +133,12 @@ export function createWater(
           float px = length(fwidth(p));
           float gust = mix(0.4, 1.0, smoothstep(0.35, 0.65, noise(p * 0.004 + t * 0.01)));
           vec3 seen = clamp(vec3(3.0, 0.7, 0.18) / max(px, 1e-3) - 0.4, 0.0, 1.0);
-          vec2 d = slope(p * vec2(0.09, 0.21) + t * vec2(0.04, 0.14)) * vec2(0.09, 0.21) * 0.24 * seen.x;
-          d += slope(p * vec2(0.42, 0.95) + t * vec2(-0.15, 0.36)) * vec2(0.42, 0.95) * 0.11 * seen.y;
-          d += slope(p * 2.6 + t * vec2(0.7, 0.5)) * 0.10 * seen.z;
+          vec2 d = slope(p * vec2(0.09, 0.21) + t * vec2(0.04, 0.14)) * vec2(0.09, 0.21) * 0.11 * seen.x;
+          d += slope(p * vec2(0.42, 0.95) + t * vec2(-0.15, 0.36)) * vec2(0.42, 0.95) * 0.27 * seen.y;
+          d += slope(p * 2.6 + t * vec2(0.7, 0.5)) * 0.06 * seen.z;
           d *= gust;
-          float rough = (0.025 + dot(1.0 - seen, vec3(0.02, 0.028, 0.022))) * gust;
+          // kilometres off, only the calm between the gusts shows at so low an angle, and the mirror draws together again
+          float rough = (0.020 + seen.x * (0.026 + dot(1.0 - seen.yz, vec2(0.022, 0.016)))) * gust;
           // the craft's wake: a clean V of white behind it
           vec2 rel = vWorld.xz - uCraft.xz;
           float yaw = uCraft.y;
@@ -158,15 +159,15 @@ export function createWater(
           // ripples spread it, and more towards the sky high up, since their far sides are hidden at a low angle
           vec2 uv0 = vUv.xy / vUv.w;
           vec2 toward = normalize(v.xz + 1e-5);
-          vec2 lean = vec2(dot(n.xz, vec2(-toward.y, toward.x)) * 0.15, -abs(dot(n.xz, toward)) * 0.7 + dot(n.xz, toward) * 0.3) * uMirror;
+          vec2 lean = vec2(dot(n.xz, vec2(-toward.y, toward.x)) * 0.15, -sqrt(dot(n.xz, toward) * dot(n.xz, toward) + 0.0012 * seen.x + 0.0001) * 0.55 + dot(n.xz, toward) * 0.45) * uMirror;
           float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           // a tap as wide as the gap to the next, so the spread is smooth and the jitter never shows as a weave
-          float lod = clamp(log2(rough * uMirror * float(textureSize(tDiffuse, 0).y) * 0.16), 0.0, 4.0);
+          float lod = clamp(log2(rough * uMirror * float(textureSize(tDiffuse, 0).y) * 0.16), 1.2, 4.0);
           vec3 refl = vec3(0.0);
           for (int k = 0; k < 12; k++) {
             float q = (float(k) + jitter) / 12.0;
             vec2 at = uv0 + lean + vec2(0.0, (0.25 - q * (0.6 + 1.6 * q)) * rough * uMirror);
-            refl += textureLod(tDiffuse, clamp(at, 0.002, 0.998), lod).rgb;
+            refl += min(textureLod(tDiffuse, clamp(at, 0.002, 0.998), lod).rgb, vec3(3.0)); // one spark must not scribble
           }
           refl /= 12.0;
           float cosv = max(dot(n, v), 0.0) + rough * 0.9;
@@ -181,10 +182,10 @@ export function createWater(
           float depth = 4.0 + 2.0 * (noise(vWorld.xz * 0.004) - 0.5) * 2.0;
           vec2 rib = abs(fract(vWorld.xz / 140.0 + 0.5) - 0.5) * 140.0;
           float ribs = 1.0 - smoothstep(2.5, 3.5 + fwidth(rib.x) * 1.5, min(rib.x, rib.y));
-          vec3 stone = vec3(0.46, 0.45, 0.40) * (0.85 + 0.3 * noise(vWorld.xz * 0.05)) * (1.0 + 0.35 * ribs);
+          vec3 stone = vec3(0.46, 0.45, 0.40) * (0.85 + 0.3 * noise(vWorld.xz * 0.05)) * (1.0 + 0.1 * ribs);
           vec3 light = uSunColor * 6.37 * max(uSunDir.y, 0.0) * sun + vec3(0.5, 0.46, 0.5);
-          vec3 shallow = stone * light * exp(-depth * vec3(0.62, 0.44, 0.48) * 1.6);
-          vec3 deep = vec3(0.012, 0.022, 0.018) + vec3(0.01, 0.02, 0.018) * sun * max(uSunDir.y, 0.0);
+          vec3 shallow = stone * light * exp(-depth * vec3(0.60, 0.46, 0.48) * 1.05);
+          vec3 deep = vec3(0.036, 0.056, 0.049) + vec3(0.01, 0.02, 0.018) * sun * max(uSunDir.y, 0.0);
           vec3 body = mix(deep, shallow, smoothstep(0.0, 24.0, bd));
           vec3 col = mix(body * uExposure, refl, F);
           vec3 r = reflect(-v, n);
