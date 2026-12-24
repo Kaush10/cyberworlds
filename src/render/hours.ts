@@ -103,6 +103,8 @@ export interface Grade {
   highlights: RGB;
   bloom: number;
   vignette: number;
+  /** Take the film-like curve of the offline renders in place of the neutral one, its middle this steep. */
+  film?: number;
 }
 
 export interface AirSettings {

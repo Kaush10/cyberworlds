@@ -165,6 +165,7 @@ uniform vec4 uSwell;
 uniform vec4 uWakeInfo;
 uniform float uReflSize;   // height of the mirror, pixels
 uniform float uStreak;     // screen heights per radian
+uniform float uSea;        // 0 where the world draws its own water
 uniform float uFar;        // 1 where the whole structure is seen from outside, kilometres off
 varying vec2 vUv;
 
@@ -384,7 +385,7 @@ void main() {
   vec3 W = uCam + dir * min(tW, 5e5);
   vec2 dx = dFdx(W.xz);
   vec2 dy = dFdy(W.xz);
-  if (tW < tScene && tW < 5e5) {
+  if (uSea > 0.5 && tW < tScene && tW < 5e5) {
     float foot = tW * uPx / max(-dir.y, 0.015);
     col = water(W, dx, dy, dir, tW, foot) + (isOpen(z) ? col : vec3(0.0));
   }
@@ -455,6 +456,7 @@ uniform float uSat;
 uniform vec3 uShadowTint;
 uniform vec3 uHighTint;
 uniform float uVignette;
+uniform float uFilm;
 uniform vec2 uRes;
 varying vec2 vUv;
 float tri(vec2 p) { float a = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); float b = fract(sin(dot(p + 0.37, vec2(39.3468, 11.135))) * 24634.6345); return a + b - 1.0; }
@@ -467,7 +469,7 @@ void main() {
   c = mix(c, b, uBloomMix) * uExposure * pow(min(uBright / max(met, 1e-3), 1.0), 1.5);
   vec2 q = vUv - 0.5;
   c *= 1.0 - uVignette * dot(q, q) * 1.6;
-  c = neutral(max(c, 0.0));
+  c = uFilm > 0.0 ? agx(c, uFilm) : neutral(max(c, 0.0));
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c *= mix(uShadowTint, uHighTint, smoothstep(0.02, 0.5, l));
   c = mix(vec3(l), c, uSat);
@@ -532,6 +534,9 @@ export interface Scenery {
   bounds: Sphere;
   /** The basin: half length of its straight sides, radius, z of its middle; and the depth of the shallow sea. */
   basin: readonly [number, number, number, number];
+  /** The world draws its own water and its own air: the height its mirror lies at. The pipeline then lays no sea and no
+   * shafts, and hands the mirror to every material as uMirror, uMirrorTall and uMirrorTaller, read through uMirrorVP. */
+  waterline?: number;
   /** A wet floor, the height it lies at and the ground it covers: from near it, it gets a mirror of its own. */
   floor?: { y: number; reach: Sphere };
 }
@@ -549,6 +554,9 @@ export class Pipeline {
   readonly mirror = new Group();
   readonly timers: Timers;
   readonly wake: Wake;
+  /** How far the eye has opened to the place it is in; multiplies the sheet's exposure. A world may move it every frame. */
+  adapt = 1;
+  private exposure = 1;
   private sky: Mesh;
   private main!: WebGLRenderTarget;
   private refl!: WebGLRenderTarget;
@@ -609,6 +617,10 @@ export class Pipeline {
       uShadowBias: { value: 0.0001 },
       uReflect: { value: 0 },
       uPlane: { value: 0 },
+      uMirror: { value: null },
+      uMirrorTall: { value: null },
+      uMirrorTaller: { value: null },
+      uMirrorVP: { value: this.vpDir },
       uFloor: { value: null },
       uFloorTall: { value: null },
       uFloorVP: { value: new Matrix4() },
@@ -664,6 +676,7 @@ export class Pipeline {
       uWakeInfo: { value: new Vector4() },
       uReflSize: { value: 1 },
       uStreak: { value: 1 },
+      uSea: { value: 1 },
       uFar: { value: 0 },
     });
     this.tall = new Pass(TALL, { uSrc: { value: null }, uTexel: { value: 1 } });
@@ -681,6 +694,7 @@ export class Pipeline {
       uShadowTint: { value: new Color(1, 1, 1) },
       uHighTint: { value: new Color(1, 1, 1) },
       uVignette: { value: 0.3 },
+      uFilm: { value: 0 },
       uRes: { value: new Vector2() },
     });
     this.wake = new Wake(quality.wakeCells, quality.wakeCells === 512 ? 384 : 256);
@@ -784,12 +798,13 @@ export class Pipeline {
     const f = this.final.u;
     const gr = air.grade;
     f.uBloomMix!.value = gr.bloom;
-    f.uExposure!.value = gr.exposure;
+    this.exposure = gr.exposure;
     f.uContrast!.value = gr.contrast;
     f.uSat!.value = gr.saturation;
     f.uShadowTint!.value.setRGB(...gr.shadows);
     f.uHighTint!.value.setRGB(...gr.highlights);
     f.uVignette!.value = gr.vignette;
+    f.uFilm!.value = gr.film ?? 0;
     this.reshadow();
   }
 
@@ -853,14 +868,24 @@ export class Pipeline {
     this.wake.update(r, dt, craft.x, craft.z, craft.heading, craft.halfLength, craft.onWater);
     this.timers.end();
 
+    this.invVP.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse).invert();
+    const view = camera.matrixWorldInverse.clone();
+    view.setPosition(0, 0, 0);
+    this.vpDir.copy(camera.projectionMatrix).multiply(view);
+
+    const waterline = this.scenery?.waterline;
+    s.uMirror!.value = s.uMirrorTall!.value = s.uMirrorTaller!.value = null;
     this.timers.begin('reflection');
-    this.flip(0);
+    this.flip(waterline ?? 0);
     r.setRenderTarget(this.refl);
     r.clear(true, true, false);
     r.render(this.scene, camera);
     this.weather?.drawMirror(r, camera, time, this.refl);
     this.smear(this.refl, this.talls[0]!);
     this.smear(this.talls[0]!, this.talls[1]!);
+    s.uMirror!.value = this.refl.texture;
+    s.uMirrorTall!.value = this.talls[0]!.texture;
+    s.uMirrorTaller!.value = this.talls[1]!.texture;
     this.timers.end();
 
     this.timers.begin('floor');
@@ -892,16 +917,15 @@ export class Pipeline {
     r.render(this.scene, camera);
     this.timers.end();
 
-    this.invVP.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse).invert();
-    const view = camera.matrixWorldInverse.clone();
-    view.setPosition(0, 0, 0);
-    this.vpDir.copy(camera.projectionMatrix).multiply(view);
-
     this.timers.begin('volume');
     const v = this.volume.u;
     v.uDepth!.value = this.main.depthTexture;
     v.uCam!.value.copy(camera.position);
-    this.volume.render(r, this.vol);
+    if (waterline === undefined) this.volume.render(r, this.vol);
+    else {
+      r.setRenderTarget(this.vol);
+      r.clear(true, false, false);
+    }
     this.timers.end();
 
     this.timers.begin('composite');
@@ -917,7 +941,8 @@ export class Pipeline {
     c.uPx!.value = 1 / pxPerRad;
     c.uStreak!.value = pxPerRad / this.height;
     const bounds = this.scenery?.bounds;
-    c.uFar!.value = bounds ? MathUtils.smoothstep(bounds.center.distanceTo(camera.position), bounds.radius * 0.8, bounds.radius * 1.4) : 0;
+    c.uSea!.value = waterline === undefined ? 1 : 0;
+    c.uFar!.value = bounds && waterline === undefined ? MathUtils.smoothstep(bounds.center.distanceTo(camera.position), bounds.radius * 0.8, bounds.radius * 1.4) : 0;
     c.uReflSize!.value = this.refl.height;
     c.uWakeInfo!.value.set(this.wake.origin.x, this.wake.origin.y, this.wake.size, 1 / this.quality.wakeCells);
     this.composite.render(r, this.hdr);
@@ -952,6 +977,7 @@ export class Pipeline {
     }
     const f = this.final.u;
     f.uHdr!.value = this.hdr.texture;
+    f.uExposure!.value = this.exposure * this.adapt;
     f.uBloom!.value = small;
     f.uMeter!.value = this.downs[this.downs.length - 1]!.texture;
     this.final.render(r, null);
