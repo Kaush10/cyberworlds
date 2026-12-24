@@ -18,6 +18,10 @@ export interface Places {
   uStill: IUniform<number>;
 }
 
+/** How far off a place on the lens is still shown, metres. */
+const REACH = 790;
+/** The part of the lens that holds them all, across and up, with room for the rain that hangs below. */
+const SPAN = { x: [Math.min(...LAKES.map((l) => l.x0)), Math.max(...LAKES.map((l) => l.x1))], s: [LAKES[0]!.s - 60, Math.max(...LAKES.map((l) => l.s)) + 20] } as const;
 /** How near the eye is, 0 to 1, to a place on the lens whose middle is `c` in the world. */
 export const NEARBY = /* glsl */ `
 uniform mat3 uRingInv;
@@ -27,14 +31,15 @@ float nearby(vec3 c) {
   float over = smoothstep(-3.0, 5.0, e.z);
   vec3 q = max(abs(e - vec3(1050.0, 546.0, 0.0)) - vec3(150.0, 64.0, 15.0), 0.0);
   float street = 1.0 - smoothstep(14.0, 30.0, length(q));
-  return max(over, street) * (1.0 - smoothstep(775.0, 790.0, distance(cameraPosition, c))) * uStill;
+  return max(over, street) * (1.0 - smoothstep(775.0, ${REACH.toFixed(1)}, distance(cameraPosition, c))) * uStill;
 }
 `;
 /** Whether `nearby` is more than nothing for any place on the lens, or may be: what is only drawn near can be left out when not. */
 export function anyNear(eye: Vector3, places: Places): boolean {
   const e = eye.clone().applyMatrix3(places.uRingInv.value);
   const street = Math.hypot(Math.max(Math.abs(e.x - 1050) - 150, 0), Math.max(Math.abs(e.y - 546) - 64, 0), Math.max(Math.abs(e.z) - 15, 0));
-  return places.uStill.value > 0 && (e.z > -3 || street < 30);
+  const off = Math.hypot(Math.max(SPAN.x[0] - e.x, e.x - SPAN.x[1], 0), Math.max(SPAN.s[0] - e.y, e.y - SPAN.s[1], 0), e.z);
+  return places.uStill.value > 0 && ((e.z > -3 && off < REACH) || street < 30);
 }
 const DITHER = /* glsl */ `
 float dither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }

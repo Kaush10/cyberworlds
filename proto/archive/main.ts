@@ -46,6 +46,8 @@ Object.assign(VIEWS, {
 let after = params.has('after') ? 1 : 0;
 const CALM = airFor(ARCHIVE_AIR, 'after', null);
 pipeline.setWorld(airFor(ARCHIVE_AIR, 'storm', null), stage.scenery);
+let whole = false;
+void pipeline.whole().then(() => (whole = true));
 
 let across = 60;
 const free = { pos: new Vector3(), yaw: 0, pitch: 0 };
@@ -181,7 +183,7 @@ const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[Math.fl
 
 const api = {
   get ready() {
-    return pipeline.ready;
+    return whole && pipeline.ready;
   },
   views: Object.keys(VIEWS),
   view(name: string) {

@@ -345,6 +345,7 @@ export class MeridianStage {
     const glass = lens(info, lensGlass(glassMaterial(shared, info.cz, info.rIn, ringInv, glow), places), blackMetal);
     const [whole, broken, mullions] = glass.children as [Object3D, Object3D, Object3D];
     const shell = [...ring.children, whole, broken, mullions, feetGltf.scene, crownGltf.scene, ...harbour.great, ...lakes.great];
+    lakes.group.visible = bays.group.visible = false;  // until `meet` finds the eye near them
     ring.add(glass, rimLamps(info, shared, blackMetal), lakes.group, bays.group);
     crownGltf.scene.traverse((o) => {
       if (!(o instanceof Mesh)) return;

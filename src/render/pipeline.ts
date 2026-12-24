@@ -30,7 +30,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { seenByShell } from '../voyager/light';
-import { arrive, greatView, onArrival, theRest } from './arrivals';
+import { arrive, greatView, onArrival, plainThings, theRest } from './arrivals';
 import { chopTexture } from './chop';
 import { type AirSettings, type Quality, sunVector } from './hours';
 import { DUST, type Shared } from './matter';
@@ -793,6 +793,8 @@ export class Pipeline {
   private loading = 0;
   private beginning: Promise<void> | null = null;
   private begun = false;
+  private after: Promise<unknown> | null = null;
+  private plain: (wear: boolean) => void = () => {};
   private shadowStale = false;
   private generation = 0;
   /** The hour's own sky, and the one it is run into while an hour turns. */
@@ -969,24 +971,47 @@ export class Pipeline {
   /** Fetches the near things too, for a camera that takes one picture and must not miss them. */
   async whole() {
     await this.beginning;
-    await theRest();
+    await this.afterFirst();
+  }
+
+  /** After the first view: builds what the world keeps hidden, puts the full materials on, and fetches the near things. */
+  private afterFirst() {
+    return (this.after ??= (() => {
+      this.plain(false);
+      const built = this.build(this.scene);
+      this.plain(true);
+      return Promise.all([built.then(() => this.plain(false)), theRest()]);
+    })());
+  }
+
+  /** Builds the shaders of all that hangs from these, side by side. */
+  private build(...things: Object3D[]): Promise<unknown> {
+    const r = this.renderer;
+    const eye = new PerspectiveCamera();
+    const target = r.getRenderTarget();
+    r.setRenderTarget(this.shadow);  // any but the screen, whose shaders differ
+    const built = things.map((o) => r.compileAsync(o, eye));
+    r.setRenderTarget(target);
+    return Promise.all(built);
   }
 
   /**
-   * Builds every shader of the world at once, while its pictures are still on their way: the card's driver does many
-   * side by side, and one after another only when each is first drawn with. Nothing is drawn before.
+   * Builds the shaders of the first view at once, while its pictures are still on their way: the card's driver does many
+   * side by side, and one after another only when each is first drawn with. Nothing is drawn before. What the world
+   * keeps hidden is built after that view.
    */
   private async begin() {
-    const r = this.renderer;
-    const eye = new PerspectiveCamera();
     this.samples.adopt(this.scene);
+    this.plain = plainThings();
+    this.plain(true);
+    const shown: Object3D[] = [];
+    this.scene.traverseVisible((o) => 'material' in o && shown.push(o));
     const shadows = new Scene().add(new Mesh(new PlaneGeometry(), this.shadowDepth), new InstancedMesh(new PlaneGeometry(), this.shadowDepth, 1));
     const passes = [this.volume, this.composite, this.tall, this.down, this.up, ...(this.quality.scale < 1 ? [this.final] : [])];
-    r.setRenderTarget(this.shadow);  // any but the screen, whose shaders differ
-    const built = [this.scene, shadows, this.wake.scene, ...(this.weather?.scenes ?? []), ...passes.map((p) => p.scene)].map((s) => r.compileAsync(s, eye));
-    r.setRenderTarget(null);
-    built.push(r.compileAsync((this.quality.scale < 1 ? this.upscale : this.final).scene, eye));
-    await Promise.all([...built, greatView()]);
+    const built = this.build(...shown, shadows, this.wake.scene, ...(this.weather?.scenes ?? []), ...passes.map((p) => p.scene));
+    this.renderer.setRenderTarget(null);
+    const last = this.renderer.compileAsync((this.quality.scale < 1 ? this.upscale : this.final).scene, new PerspectiveCamera());
+    await Promise.all([built, last, greatView()]);
     this.begun = true;
   }
 
@@ -1212,7 +1237,7 @@ export class Pipeline {
       gl.deleteSync(this.shown);
       this.shown = null;
       performance.mark('first view');
-      void theRest();
+      void this.afterFirst();
     }
   }
 

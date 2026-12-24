@@ -1,4 +1,4 @@
-import { LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace, Texture } from 'three';
+import { LinearMipmapLinearFilter, type Material, type Mesh, RepeatWrapping, SRGBColorSpace, Texture } from 'three';
 
 /**
  * The pictures of a world, in the order a visitor needs them. A texture is handed out at once and filled when its file
@@ -71,6 +71,18 @@ export async function greatView() {
     first = [];
     await Promise.all(now);
   }
+}
+
+const plain = new Map<Mesh, Material>();
+/** Draws a thing with a plainer material until the great view has been shown: for one whose own takes long to build. */
+export function plainFirst(thing: Mesh, material: Material) {
+  plain.set(thing, material);
+}
+/** All those things with their own materials; `wear(true)` puts the plainer ones on, `wear(false)` takes them off. */
+export function plainThings(): (wear: boolean) => void {
+  const things = [...plain].map(([thing, material]) => ({ thing, material, own: thing.material }));
+  plain.clear();
+  return (wear) => things.forEach((t) => (t.thing.material = wear ? t.material : t.own));
 }
 
 let rest: Promise<void> | null = null;

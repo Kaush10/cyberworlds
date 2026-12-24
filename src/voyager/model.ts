@@ -23,6 +23,7 @@ import {
 } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { plainFirst } from '../render/arrivals';
 import type { Shared } from '../render/matter';
 import { ShellLight } from './light';
 import {
@@ -109,6 +110,7 @@ export class Voyager {
       });
     this.near = new Mesh(near, material(false));
     this.far = new Mesh(far, material(true));
+    plainFirst(this.near, this.far.material as ShaderMaterial);
     for (const mesh of [this.near, this.far, this.shade]) {
       mesh.morphTargetInfluences = this.weights;
       mesh.frustumCulled = false;

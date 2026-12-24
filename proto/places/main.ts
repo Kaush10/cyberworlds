@@ -22,6 +22,8 @@ const [house, deep] = await Promise.all([House.load(pipeline.shared), Deep.load(
 const air = airFor(MERIDIAN_AIR, MERIDIAN_AIR.hour, null);
 stage.setHour(air);
 pipeline.setWorld(air, stage.scenery);
+let whole = false;
+void pipeline.whole().then(() => (whole = true));
 const camera = new PerspectiveCamera(60, innerWidth / innerHeight, 0.3, 120000);
 renderer.setSize(innerWidth, innerHeight, false);
 pipeline.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
@@ -70,7 +72,7 @@ declare global {
 }
 window.places = {
   get ready() {
-    return pipeline.ready;
+    return whole && pipeline.ready;
   },
   set: (o: Partial<typeof at>) => Object.assign(at, o),
   /** An eye, the way it looks, and the horizontal field of view in degrees. */

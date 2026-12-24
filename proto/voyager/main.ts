@@ -153,6 +153,8 @@ if (world === '1') {
   scenery.group.add(voyager.object);
   pipeline.setWorld(air, scenery);
 }
+let whole = false;
+void pipeline.whole().then(() => (whole = true));
 
 const FORMS: Record<string, VoyagerPose> = {
   water: pose({ water: 1 }),
@@ -241,7 +243,7 @@ const median = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length
 const api = {
   moments: MOMENTS,
   get ready() {
-    return pipeline.ready;
+    return whole && pipeline.ready;
   },
   /** Draws a still until its light, its wake and the water have settled. */
   shot(s: Shot, frames = 14) {
