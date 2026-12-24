@@ -62,7 +62,7 @@ const MATTER: Readonly<Record<string, Matter>> = {
   butt: rust(0.3, [400, 6], 1.6, [0.036, 0.033, 0.031], [0.2, 0.07, 0.026], 0.15),
   armour: rust(0.74, [43, 30], 2.6, [0.035, 0.03, 0.027], [0.22, 0.085, 0.04]),
   rib: rust(0.5, [40, 18], 2, [0.03, 0.027, 0.025], [0.17, 0.07, 0.035]),
-  rust: rust(0.5, [9, 40], 1.3, [0.022, 0.02, 0.019], [0.25, 0.082, 0.026]),
+  rust: rust(0.5, [17, 62], 1.3, [0.022, 0.02, 0.019], [0.25, 0.082, 0.026]),
   dark: rust(0.3, [5, 30], 0.8, [0.02, 0.018, 0.017]),
   leaf: rust(0.4, [30, 30], 0.3, [0.05, 0.046, 0.042]),
   near: rust(0.55, [3.2, 2.2], 0.12, [0.028, 0.025, 0.023], [0.16, 0.055, 0.02], 0.5),
@@ -359,10 +359,28 @@ void main() {
 #endif
   vP = w.xyz;
   if (uReflect > 0.5) vP.y = -vP.y;
+#if defined(BOXES) || defined(KIT)
+  // A wall ends just under the water. Whatever lay behind spray and drowned with it would punch a hole in the spray.
+  float drowned = -0.3 - vP.y;
+#ifdef KIT
+  float rise = iS.w > 0.5 ? 0.0 : 1.0 / iS.y;
+#else
+  float rise = 1.0;
+#endif
+  if (drowned > 0.0 && rise > 0.0) {
+    vP.y = -0.3;
+    w.y = uReflect > 0.5 ? 0.3 : -0.3;
+    if (abs(vN.y) < 0.3) vUv.y += drowned * rise;
+  }
+#endif
 #ifdef KIT
   vLit = lightHere(vP, dot(vN, cameraPosition - w.xyz) < 0.0 ? -vN : vN, box);
 #endif
   gl_Position = projectionMatrix * viewMatrix * w;
+#ifdef BOXES
+  // Nor is there any use in one that is drowned to its roof.
+  if (s.z - l.z < drowned) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+#endif
 }
 `;
 
@@ -606,9 +624,9 @@ void main() {
   alb = mix(alb, mode == 1 ? vec3(0.03, 0.026, 0.025) : vec3(0.046, 0.048, 0.050), top * 0.6);
   rough = mix(rough, pool, top) + seam * 0.4;
   alb = mix(alb, vec3(0.006, 0.005, 0.005), seam * (1.0 - 0.45 * top));
-#ifndef PLAIN
-  // Close by, a plate was mended before it was mended: patches welded over patches, a lip on each seam, rust run down from it.
-  float close = mode == 0 && size < 2.9 ? 1.0 - smoothstep(0.03, 0.14, max(px.x, px.y)) : 0.0;
+#if !defined(PLAIN) && !defined(KIT)
+  // Close by, a plate has been mended and mended again: patches welded over patches, a lip on each seam, rust run down from it.
+  float close = mode == 0 && size < 2.9 ? 1.0 - smoothstep(0.012, 0.045, max(px.x, px.y)) : 0.0;
   if (close > 0.0) {
     float lip = 0.0;
     for (int k = 0; k < 2; k++) {
@@ -616,19 +634,19 @@ void main() {
       vec2 g = vUv / grid + vec2(0.0, float(k) * 0.37);
       g.x += hash3(vec3(floor(g.y), float(k), 6.0)).x;
       vec3 r = hash3(vec3(floor(g), 9.0 + float(k)));
-      if (r.x > 0.3) continue;
+      if (r.x > 0.13) continue;
       vec2 in_ = (0.5 - abs(fract(g) - 0.5) - 0.04 - 0.22 * r.yz) * grid + (n3(vec3(vUv * 1.7, float(k))) - 0.5) * 0.12;
       float e = min(in_.x, in_.y);
       float on = smoothstep(-0.01, 0.01 + px.y, e);
       alb = mix(alb, mix(A.rgb * 1.5, B.rgb * 0.7, r.y) * (0.7 + 0.6 * fine), on * 0.6 * close);
-      lip = max(lip, smoothstep(0.09 + px.y, 0.02, abs(e - 0.03)));
+      lip = max(lip, smoothstep(0.05 + px.y, 0.01, abs(e - 0.02)));
     }
     vec2 off = e2 * C.xy;
     lip = max(lip, smoothstep(0.12 + px.y, 0.03, abs(min(off.x, off.y) - 0.3 * size - 0.05)) * 0.8);
     float below = (1.0 - plate.y) * C.y;
     float drip = rng(n3(vec3(vUv.x * 4.3, vUv.y * 0.12, h.x * 9.0)), 0.52, 0.7) * exp(-below / (0.6 + 2.6 * h.z));
     alb = mix(alb, B.rgb * 0.55, drip * 0.8 * close * float(side));
-    alb += (alb + 0.02) * lip * 0.9 * close;
+    alb += (alb + 0.01) * lip * 0.35 * close;
     rough = mix(rough, 0.3, lip * 0.5 * close);
   }
 #endif
@@ -636,6 +654,10 @@ void main() {
 #ifdef KIT
   // Rain lies on every roof of a house, and the sky lies in the rain.
   alb = mix(alb, vec3(0.15, 0.16, 0.17), rng(n.y, 0.22, 0.75) * 0.8 * E.w);
+#ifndef LIVES
+  // Handled and rained on for longer than the wall behind it: browner, and less red.
+  alb = mix(alb, dot(alb, vec3(0.3, 0.55, 0.15)) * vec3(1.15, 0.98, 0.7), 0.5);
+#endif
 #endif
 #ifdef KIT
   vec3 light = vLit;
@@ -651,7 +673,7 @@ void main() {
     alb = mix(alb, vec3(0.005, 0.006, 0.007), (1.0 - line) * vUv.y * 0.55);
     rough = rng(n3(vOwn * 3.0), 0.35, 0.65, 0.2, 0.46);
     metal = 0.0; top = 0.0;
-    light *= 1.7;
+    light = max(light * 1.7, vec3(0.62, 0.58, 0.5));
   } else if (mode == 8) {
     float f = pow(abs(fract(vUv.y * 5.0 + (n3(vOwn * 7.0) - 0.5) * 0.7) * 2.0 - 1.0), 1.5);
     f = mix(f, 0.4, smoothstep(0.03, 0.12, fwidth(vUv.y)));
@@ -672,7 +694,8 @@ void main() {
 #endif
   vec3 r = reflect(-v, w);
   float nv = clamp(dot(w, v), 0.0, 1.0);
-  vec3 F = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - nv, 5.0);
+  // An underside looks down into the dark, and has no glancing shine.
+  vec3 F = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - nv, 5.0) * (1.0 - 0.9 * rng(-n.y, 0.4, 0.8));
   // What the shine shows: the sky where the bake says the place is open to it, else the lit city.
   float open = clamp(dot(light, vec3(0.1, 0.3, 0.9)) * 3.2, 0.0, 1.0) * mix(0.6, 1.0, top);
   // What lies flat lies under the sky here, however dark the place.

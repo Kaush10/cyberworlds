@@ -56,6 +56,7 @@ export function watch(world: ArchiveWorld, state: ArchiveState, hands: (state: A
   let last: Vec3[] | undefined;
   let spin = v3();
   let lifted = -9;
+  let telling: number | undefined;
   for (let k = 0; more(state); k++) {
     const was = state.voyager.at;
     const { risen } = state.scene;
@@ -84,6 +85,9 @@ export function watch(world: ArchiveWorld, state: ArchiveState, hands: (state: A
     const gaze = norm(sub(look, position));
     const right = norm(cross(gaze, up));
     const now = [gaze, right, cross(right, gaze)];
+    // The story's own cuts, there and back, are no kicks.
+    if (state.shot?.cut !== telling) last = undefined;
+    telling = state.shot?.cut;
     if (last) {
       const turned = scale(now.reduce((s, a, j) => add(s, cross(last![j]!, a)), v3()), 90 / (4 * STEP * Math.PI));
       if (k > 360) {

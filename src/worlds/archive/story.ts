@@ -74,8 +74,8 @@ function toward(at: Vec3, what: Vec3, back: number, up: number, fov: number): Sh
 const WATCHES = 5;
 /** The eye on the lip of the wall, over the whole drop: whoever stands on the walk behind it sees only the sea. */
 const LIP = v3(1160, 1226, 80);
-/** Over the roofs beside the first pump: its price is out there, not at the wheel. */
-const PRICE = { position: v3(960, 110, 420), gaze: norm(v3(-0.7, -0.26, 0.8)), fov: 68 };
+/** Over the roofs beside the first pump: its price is out there, not at the wheel. A cut, there and back: between the two hang houses. */
+const PRICE = { cut: 1,  position: v3(960, 110, 420), gaze: norm(v3(-0.7, -0.26, 0.8)), fov: 68 };
 /** Off over the roofs in the west, where the wall, the breach and what sits in it are one picture. */
 const WHOLE = { position: v3(-1230, 455, 1900), gaze: norm(v3(1350, -70, -1570)), fov: 60 };
 /** From over the breaker, past the Voyager at it, down the length of the wall to the west and the city under it. */
@@ -254,7 +254,8 @@ export function archiveStory(plan: ArchivePlan): Story<ArchiveScene> {
       ending(plan, state);
       if (state.story.act !== 'start') {
         const shot = watched(state, hands);
-        if (shot) state.shot = eased(s, shot, dt);
+        if (shot?.cut) (state.shot = shot), delete s.shots;
+        else if (shot) state.shot = eased(s, shot, dt);
         else {
           delete state.shot;
           delete s.shots;
