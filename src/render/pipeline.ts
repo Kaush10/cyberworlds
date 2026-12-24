@@ -159,6 +159,8 @@ uniform vec3 uScatter;
 uniform vec4 uBasin;       // half length of its straight sides, radius, z of its middle, depth of the shallows
 uniform float uRain;
 uniform vec4 uSwell;
+uniform vec4 uCalm;        // middle and half size of the water kept from the wind
+uniform float uCalmBy;
 uniform vec4 uWakeInfo;
 uniform vec4 uHulls[3];       // place and heading of each hull under way; no heading, no hull
 uniform float uReflSize;   // height of the mirror, pixels
@@ -293,11 +295,12 @@ vec2 hullWake(vec2 x, float foot, inout vec2 g, inout float lost) {
 }
 
 vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
+  vec2 lee = abs(W.xz - uCalm.xy) - uCalm.zw;
   float lost;
   float roughen = 0.0;
   vec2 hg_ = vec2(0.0);
   vec2 hulls = hullWake(W.xz, foot, hg_, roughen);
-  float paws = gusts(W.xz) * (1.0 - 0.75 * hulls.x);
+  float paws = gusts(W.xz) * (1.0 - 0.75 * hulls.x) * (1.0 - uCalmBy * (1.0 - smoothstep(-90.0, 60.0, max(lee.x, lee.y))));
   vec2 g = slope(W.xz, dx, dy, foot, paws, lost) + hg_;
   lost += roughen;
   vec2 wg;
@@ -605,6 +608,10 @@ export interface Scenery {
   basin: readonly [number, number, number, number];
   /** A wet floor, the height it lies at and the ground it covers: from near it, it gets a mirror of its own. */
   floor?: { y: number; reach: Sphere };
+  /** Water that something standing in it keeps from the wind: middle, half its size, and the share of the chop it loses. */
+  calm?: { x: number; z: number; half: readonly [number, number]; share: number };
+  /** How far the eye opens where it stands, 1 for the hour's own exposure. */
+  opens?: (eye: Vector3) => number;
 }
 
 /** How much taller than the frame a floor's mirror looks: what hangs over the frame still shows underfoot. */
@@ -641,6 +648,7 @@ export class Pipeline {
   private final: Pass;
   private scenery: Scenery | null = null;
   private weather: WeatherLayer | null = null;
+  private exposure = 1;
   private loading = 0;
   private generation = 0;
   /** The hour's own sky, and the one it is run into while an hour turns. */
@@ -746,6 +754,8 @@ export class Pipeline {
       uBasin: { value: new Vector4() },
       uRain: { value: 0 },
       uSwell: { value: new Vector4() },
+      uCalm: { value: new Vector4() },
+      uCalmBy: { value: 0 },
       uWakeInfo: { value: new Vector4() },
       uReflSize: { value: 1 },
       uStreak: { value: 1 },
@@ -871,13 +881,16 @@ export class Pipeline {
     c.uGust!.value = w.gust;
     c.uScatter!.value.set(...w.scatter);
     c.uBasin!.value.set(...scenery.basin);
+    const calm = scenery.calm;
+    c.uCalmBy!.value = calm?.share ?? 0;
+    if (calm) c.uCalm!.value.set(calm.x, calm.z, ...calm.half);
     c.uRain!.value = w.rain;
     c.uSwell!.value.set(w.swell.amplitude, (Math.PI * 2) / w.swell.length, w.swell.heading, 0);
     c.uWind!.value = w.wind;
     const f = this.final.u;
     const gr = air.grade;
     f.uBloomMix!.value = gr.bloom;
-    f.uExposure!.value = gr.exposure;
+    this.exposure = gr.exposure;
     f.uContrast!.value = gr.contrast;
     f.uSat!.value = gr.saturation;
     f.uShadowTint!.value.setRGB(...gr.shadows);
@@ -1080,6 +1093,7 @@ export class Pipeline {
       small = this.ups[i]!.texture;
     }
     const f = this.final.u;
+    f.uExposure!.value = this.exposure * (this.scenery?.opens?.(camera.position) ?? 1);
     f.uHdr!.value = this.hdr.texture;
     f.uBloom!.value = small;
     const sun = (s.uSunDir!.value as Vector3).clone().transformDirection(camera.matrixWorldInverse);

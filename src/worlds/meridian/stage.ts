@@ -12,6 +12,7 @@ import {
   InstancedMesh,
   LinearMipmapLinearFilter,
   type Material,
+  MathUtils,
   Matrix3,
   Matrix4,
   Mesh,
@@ -32,7 +33,12 @@ import { CASTS, type Scenery } from '../../render/pipeline';
 import { shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
+import { Bays } from './bays';
+import { Lakes } from './lakes';
 import { Life } from './life';
+import { rowAt } from './ring';
+import { shards } from './shards';
+import { lensGlass, type Places } from './starglass';
 
 /** What ring.py writes beside the bake: the plan's numbers, the module copies and their atlas tiles. */
 interface RingInfo {
@@ -52,8 +58,8 @@ interface RingInfo {
   sun: [number, number, number];
   /** The pit the lower ring swings in: half its length east and west, how far it runs south and north of the axle. */
   deep: { x: number; south: number; north: number };
-  /** The lens's rows up its own plane; on each, where the whole glass ends going east, or null; where M+1200 snapped. */
-  lens: { row0: number; row: number; snap: number; tear: (number | null)[] };
+  /** On each row of the lens, where the whole glass ends going east, or null; where M+1200 snapped. */
+  lens: { snap: number; tear: (number | null)[] };
 }
 
 /** All the picture needs to know of the world at one moment. */
@@ -156,7 +162,7 @@ export function brokenBlade(): BufferGeometry {
 function lens(info: RingInfo, glass: Material, metal: Material): Group {
   const r = rand(11);
   const clipR = info.rIn - 3;
-  const { row0, row, snap, tear } = info.lens;
+  const { snap, tear } = info.lens;
   const halfW = (x: number) => (x === 0 ? 7 : 3);
   const whole: { matrix: Matrix4; slat: [number, number, number] }[] = [];
   const broken: typeof whole = [];
@@ -169,7 +175,7 @@ function lens(info: RingInfo, glass: Material, metal: Material): Group {
       .multiply(new Matrix4().makeRotationAxis(Z, -droop))
       .multiply(new Matrix4().compose(new Vector3(len / 2, 0, 0), new Quaternion().setFromAxisAngle(X, ang), new Vector3(len, 1, 1)));
   tear.forEach((end, k) => {
-    const y = row0 + row * k;
+    const y = rowAt(k + 2);
     const w = Math.sqrt(Math.max(clipR * clipR - (y - info.cz) ** 2, 0));
     const posts = MULLIONS.filter((m) => Math.abs(m) < w - 10 && !(m === 1200 && y > snap));
     const from = [-w, ...posts.map((m) => m + halfW(m))];
@@ -272,6 +278,9 @@ export class MeridianStage {
     private readonly shared: Shared,
     private readonly harbour: Harbour,
     private readonly bake: { sun: Vector3; lean: number; risen: number },
+    private readonly places: Places,
+    private readonly lakes: Lakes,
+    readonly bays: Bays,
     deep: RingInfo['deep'],
   ) {
     this.ears = lampPoints(shared, [], 3, EAR);
@@ -282,6 +291,10 @@ export class MeridianStage {
       bounds: new Sphere(new Vector3(0, 600, -400), 2300),
       basin: [deep.x - (deep.south + deep.north) / 2, (deep.south + deep.north) / 2, (deep.south - deep.north) / 2, SHALLOWS],
       floor: QUAY,
+      // Among the fallen panes the sea lies nearly still.
+      calm: { x: 700, z: -780, half: [620, 320], share: 0.72 },
+      // Up on the lens, away from the sunset and the lamps, the eye opens to the stars in the glass.
+      opens: (eye) => 1 + 0.85 * this.lakes.nearness(eye),
     };
   }
 
@@ -324,7 +337,10 @@ export class MeridianStage {
       ring.add(casts(mesh));
     });
     const blackMetal = stoneMaterial(shared, { albedo: [0.035, 0.035, 0.04], sheen: 0.15 });
-    ring.add(lens(info, glassMaterial(shared, info.cz, info.rIn, ringInv, glow), blackMetal), rimLamps(info, shared, blackMetal));
+    const places: Places = { uRingInv: { value: ringInv }, uStill: { value: 1 } };
+    const lakes = new Lakes(shared, places);
+    const bays = new Bays(shared, places, voyager);
+    ring.add(lens(info, lensGlass(glassMaterial(shared, info.cz, info.rIn, ringInv, glow), places), blackMetal), rimLamps(info, shared, blackMetal), lakes.group, bays.group);
     crownGltf.scene.traverse((o) => {
       if (!(o instanceof Mesh)) return;
       o.material = look(nameOf(o), { map: lmCrown, risen: lmCrown });
@@ -347,10 +363,10 @@ export class MeridianStage {
     harbour.rods.rotation.x = info.lean * DEG;
     harbour.rods.position.z = -ROD_DROP;
     ring.add(harbour.rods);
-    group.add(harbour.group);
+    group.add(harbour.group, shards(shared, places));
 
     group.add(voyager.object, shellSea(shared));
-    return new MeridianStage(group, voyager, ring, ringInv, glow, shared, harbour, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean, risen: info.leanRestart }, info.deep);
+    return new MeridianStage(group, voyager, ring, ringInv, glow, shared, harbour, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean, risen: info.leanRestart }, places, lakes, bays, info.deep);
   }
 
   setHour(air: AirSettings) {
@@ -369,6 +385,7 @@ export class MeridianStage {
     this.voyager.apply(v.pose);
     this.life.update(state.time);
     this.harbour.setTime(state.time);
+    this.scenery.floor = this.lakes.floorUnder(o.position) ?? QUAY;
     const moved = state.lean !== this.lean;
     if (moved) {
       this.lean = state.lean;
@@ -377,9 +394,13 @@ export class MeridianStage {
       const rise = Math.min(Math.max((this.bake.lean - state.lean) / (this.bake.lean - this.bake.risen), 0), 1);
       this.shared.uRise!.value = rise;
       this.harbour.setRisen(rise);
+      // As the ring stands up its panes come true and the lens is one sheet again.
+      this.places.uStill.value = MathUtils.smoothstep(state.lean, this.bake.lean - 6, this.bake.lean - 2);
       this.ringInv.setFromMatrix4(this.ring.matrixWorld).transpose();
       (this.shared.uRoof!.value as Vector4).setX(Math.sin(state.lean * DEG)).setY(Math.cos(state.lean * DEG));
     }
+    o.updateMatrixWorld(true);
+    this.bays.meet(this.voyager, this.ring.matrixWorld);
     const at: number[] = [];
     const lit: number[] = [];
     const p = new Vector3();
