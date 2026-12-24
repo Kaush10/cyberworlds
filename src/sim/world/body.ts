@@ -5,7 +5,7 @@ import { swellAt, windAt } from './airs';
 import type { Frame } from './frame';
 import { lineLength, lineNear, nearestOnLine } from './lines';
 import { add, apply, clamp, cross, dist, dot, len, norm, POSE0, qAxis, qConj, qMul, qRot, scale, unapply, v3, type Pose, type Vec3 } from './space';
-import type { RunLine, WorldPlan, WorldState } from './types';
+import type { Medium, RunLine, WorldPlan, WorldState } from './types';
 import { followRide, newRide, RIDE_RUN, steerRide, swung } from './ride';
 import type { Hands, Mode, VoyagerState } from './voyager';
 
@@ -137,7 +137,7 @@ export function newVoyager(plan: WorldPlan): VoyagerState {
 }
 
 /** Puts the body at a point, still: for a restored save or a test. */
-export function placeVoyager(v: VoyagerState, at: Vec3, mode: Exclude<Mode, 'adrift' | 'seat'> = 'skim', yaw = v.yaw): void {
+export function placeVoyager(v: VoyagerState, at: Vec3, mode: Exclude<Mode, 'adrift' | 'seat' | 'dive'> = 'skim', yaw = v.yaw): void {
   const b = newBody(at.x, at.z, yaw);
   b.y = at.y;
   b.mode = mode === 'run' ? 'skim' : mode;
@@ -163,8 +163,14 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
 
   // Leaving, the story carries it: the body is closed, and only the signal still answers the hands.
   if (v.mode === 'adrift') {
-    adriftSignal(v, hands, dt);
+    closedSignal(v, hands, dt);
     v.touch = { medium: v.at.y > VOID_ABOVE ? 'void' : 'air' };
+    return;
+  }
+
+  if (v.mode === 'dive') {
+    closedSignal(v, hands, dt, 'water');
+    ctx.plan.dive!.step(state, hands, dt);
     return;
   }
 
@@ -190,7 +196,9 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
   if (v.ride && riding) steerRide(v.ride, riding, hands.steer, dt);
   const tuning = v.ride ? { ...TUNING, run: RIDE_RUN + v.ride.quick } : TUNING;
   stepBodyPhysics(b, hands, bodyWorld(ctx), tuning, dt, (e) => events.push(e));
+  let under = false;
   for (const e of events) {
+    if (e.kind === 'plunge') under = true;
     if (e.kind === 'pulse') v.signal.pulse = true;
     if (e.kind === 'touch' || e.kind === 'plunge') state.events.push({ kind: 'landed', medium: b.touching });
   }
@@ -273,6 +281,7 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
   } else delete v.on;
   const medium = v.at.y > VOID_ABOVE ? 'void' : b.touching;
   v.touch = medium === 'structure' && part ? { medium, part } : medium === 'structure' ? { medium: 'air' } : { medium };
+  if (under && ctx.plan.dive?.takes(v.at)) ctx.plan.dive.enter(state);
 }
 
 /** How the body lies: as its ride holds it, or by its own heading, nose and bank, and never a jump between the two. */
@@ -299,10 +308,11 @@ function yawOfPose(pose: Pose): number {
   return Math.atan2(-f.x, -f.z);
 }
 
-function adriftSignal(v: VoyagerState, hands: Hands, dt: number): void {
+/** Between worlds and deep down, the body is closed: the signal still answers the hands. */
+function closedSignal(v: VoyagerState, hands: Hands, dt: number, through: Medium = v.at.y > VOID_ABOVE ? 'void' : 'air'): void {
   const s = v.signal;
   if (hands.signal && !s.last) s.pulse = true;
   s.last = hands.signal;
   s.held = hands.signal ? s.held + dt : 0;
-  s.carrier = hands.signal && s.held >= TAP ? (v.at.y > VOID_ABOVE ? 'void' : 'air') : null;
+  s.carrier = hands.signal && s.held >= TAP ? through : null;
 }

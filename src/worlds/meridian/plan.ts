@@ -3,6 +3,7 @@ import type { Wind } from '../../sim/world/airs';
 import type { Ear, Link, Part, Place, RunLine, Solid, WorldPlan } from '../../sim/world/types';
 import { curved } from '../../sim/world/path';
 import { BAY, bayPoint, baySolids, beamEnd, LANDING_X, QUAY, ribLines, RIBS, ROUTE_RIB, uOfX, type Way } from './bay';
+import { DeepDive } from './dive';
 import { type Standing, standingSolids } from './harbour';
 import { EAR, FOLD, HOUSE, houseSolids, inHouse, poolSolid, SEAT, wayIn, wayToSeat } from './house';
 import { BAYS, bayAngle, HALF, type Lake, LAKES, LEVEL, onLake, RAINS, type Shard, SHARDS, shoreOf, waterOf } from './panes';
@@ -367,6 +368,7 @@ export function buildMeridian(standing: readonly Standing[] = []): WorldPlan & {
     seats: [{ id: 'lean-board', part: 'governor', at: SEAT_AT, yaw: Math.PI }],
     words: WORDS,
     bound: { at: v3(0, 0, -300), radius: 4000 },
+    dive: new DeepDive(),
     start: { at: v3(2488, 54, 1634), yaw: Math.atan2(0.72, 0.69), mode: 'air', pace: 84 },
     winds: WINDS,
     // North-west, 46 degrees north of west, 7 up.

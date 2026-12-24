@@ -664,6 +664,18 @@ export interface Scenery {
   opens?: (eye: Vector3) => number;
 }
 
+/**
+ * A place closed off from the world: a room, or the water under the sea. While the eye is in it, it alone is drawn, by
+ * surfaces that carry their own light and air, in two passes at most and the grade. It holds one directional and one
+ * hemisphere light, as a scenery does, so that what three lights itself need not be compiled again.
+ */
+export interface Place {
+  root: Object3D;
+  /** Height of a level mirror in it: its surfaces find their upside-down picture in uFloor, pixel for pixel. */
+  mirror?: number | undefined;
+  grade: AirSettings['grade'];
+}
+
 /** How much taller than the frame a floor's mirror looks: what hangs over the frame still shows underfoot. */
 const FLOOR_VIEW = 1.35;
 
@@ -697,8 +709,10 @@ export class Pipeline {
   private up: Pass;
   private final: Pass;
   private scenery: Scenery | null = null;
+  private grade: AirSettings['grade'] | null = null;
+  private readonly placeScene = new Scene();
+  private readonly placeMirror = new Group();
   private weather: WeatherLayer | null = null;
-  private exposure = 1;
   private loading = 0;
   private generation = 0;
   private textures = new Map<string, Promise<Texture>>();
@@ -765,6 +779,7 @@ export class Pipeline {
     this.sky.frustumCulled = false;
     this.sky.renderOrder = -1000;
     this.scene.add(this.sky, this.mirror);
+    this.placeScene.add(this.placeMirror);
     this.volume = new Pass(VOLUME, {
       ...this.shared,
       uDepth: { value: null },
@@ -920,15 +935,7 @@ export class Pipeline {
     c.uRain!.value = w.rain;
     c.uSwell!.value.set(w.swell.amplitude, (Math.PI * 2) / w.swell.length, w.swell.heading, 0);
     c.uWind!.value = w.wind;
-    const f = this.final.u;
-    const gr = air.grade;
-    f.uBloomMix!.value = gr.bloom;
-    this.exposure = gr.exposure;
-    f.uContrast!.value = gr.contrast;
-    f.uSat!.value = gr.saturation;
-    f.uShadowTint!.value.setRGB(...gr.shadows);
-    f.uHighTint!.value.setRGB(...gr.highlights);
-    f.uVignette!.value = gr.vignette;
+    this.grade = air.grade;
     this.reshadow();
   }
 
@@ -962,12 +969,12 @@ export class Pipeline {
   }
 
   /** Turns the world over in a level mirror at height y, or sets it upright again. */
-  private flip(y: number | null) {
+  private flip(y: number | null, turned = this.mirror) {
     this.shared.uReflect!.value = y === null ? 0 : 1;
     this.shared.uPlane!.value = y ?? 0;
-    this.mirror.scale.y = y === null ? 1 : -1;
-    this.mirror.position.y = 2 * (y ?? 0);
-    this.mirror.updateMatrixWorld(true);
+    turned.scale.y = y === null ? 1 : -1;
+    turned.position.y = 2 * (y ?? 0);
+    turned.updateMatrixWorld(true);
   }
 
   /** A quarter of the height: the image smeared up and down. */
@@ -1075,8 +1082,43 @@ export class Pipeline {
     this.weather?.draw(r, camera, time, this.hdr, this.main.depthTexture!, this.invVP);
     this.timers.end();
 
+    this.finish(this.hdr.texture, this.grade!, camera);
+  }
+
+  /** Draws a place by itself, as the frame. */
+  renderPlace(place: Place, camera: PerspectiveCamera, time: number) {
+    const s = this.shared as Record<string, { value: any }>;
+    const r = this.renderer;
+    s.uTime!.value = time;
+    camera.updateMatrixWorld();
+    s.uPxPerRad!.value = this.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    if (place.root.parent !== this.placeMirror) this.placeMirror.clear().add(place.root);
+    this.timers.poll();
+    r.setClearColor(0x000000, 1);
+    this.timers.begin('reflection');
+    s.uFloor!.value = null;
+    if (place.mirror !== undefined) {
+      this.flip(place.mirror, this.placeMirror);
+      r.setRenderTarget(this.refl);
+      r.clear(true, true, false);
+      r.render(this.placeScene, camera);
+      s.uFloor!.value = this.refl.texture;
+    }
+    this.flip(null, this.placeMirror);
+    this.timers.end();
+    this.timers.begin('main');
+    r.setRenderTarget(this.main);
+    r.clear(true, true, false);
+    r.render(this.placeScene, camera);
+    this.timers.end();
+    this.finish(this.main.texture, place.grade);
+  }
+
+  /** Bloom, tone and grade: from a frame of light to the screen. Under the open sky the eye opens where it stands, and the sun glares in it. */
+  private finish(frame: Texture, gr: AirSettings['grade'], camera?: PerspectiveCamera) {
+    const r = this.renderer;
     this.timers.begin('bloom+grade');
-    let src: Texture = this.hdr.texture;
+    let src = frame;
     let sw = this.width;
     let sh = this.height;
     this.downs.forEach((t, i) => {
@@ -1099,13 +1141,23 @@ export class Pipeline {
       small = this.ups[i]!.texture;
     }
     const f = this.final.u;
-    f.uExposure!.value = this.exposure * (this.scenery?.opens?.(camera.position) ?? 1);
-    f.uHdr!.value = this.hdr.texture;
+    f.uBloomMix!.value = gr.bloom;
+    f.uExposure!.value = gr.exposure * ((camera && this.scenery?.opens?.(camera.position)) ?? 1);
+    f.uContrast!.value = gr.contrast;
+    f.uSat!.value = gr.saturation;
+    f.uShadowTint!.value.setRGB(...gr.shadows);
+    f.uHighTint!.value.setRGB(...gr.highlights);
+    f.uVignette!.value = gr.vignette;
+    f.uHdr!.value = frame;
     f.uBloom!.value = small;
-    const sun = (s.uSunDir!.value as Vector3).clone().transformDirection(camera.matrixWorldInverse);
-    const ahead = s.uSunDraw!.value * MathUtils.smoothstep(-sun.z, 0.1, 0.4);
-    sun.applyMatrix4(camera.projectionMatrix);
-    f.uGlare!.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5, camera.aspect, ahead * 0.1);
+    f.uGlare!.value.set(0, 0, 1, 0);
+    if (camera) {
+      const s = this.shared as Record<string, { value: any }>;
+      const sun = (s.uSunDir!.value as Vector3).clone().transformDirection(camera.matrixWorldInverse);
+      const ahead = s.uSunDraw!.value * MathUtils.smoothstep(-sun.z, 0.1, 0.4);
+      sun.applyMatrix4(camera.projectionMatrix);
+      f.uGlare!.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5, camera.aspect, ahead * 0.1);
+    }
     f.uMeter!.value = this.downs[this.downs.length - 1]!.texture;
     this.final.render(r, null);
     this.timers.end();
