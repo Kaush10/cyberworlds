@@ -332,7 +332,7 @@ export class City {
       this.sunk.push([1, 2].map((i) => standing(world.lit(kit.bone[i]!.shape, `bone${light}`, kit.bone[i]!.near), kit.boneLook)));
     }
     const boats = world.numbers('boats');
-    this.marsh.push(lamps(all, points(boats, 1.8, [LAMP[0] * 1.5, LAMP[1] * 1.5, LAMP[2] * 1.5])));
+    this.marsh.push(lamps(all, points(boats, 9, [LAMP[0] * 3, LAMP[1] * 3.2, LAMP[2] * 3.8])));
     this.group.add(...this.marsh);
   }
 
