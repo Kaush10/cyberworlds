@@ -33,6 +33,9 @@ export interface Hit {
 
 const CELL = 64;
 const TALL = CELL * 6;
+/** Metres from the Voyager past which a moving part is filed again only one call in so many. */
+const FAR = 90;
+const LATE = 12;
 
 export class Frame {
   readonly order: Part[];
@@ -46,6 +49,7 @@ export class Frame {
   /** The pose each part was last filed at; undefined for a part that is gone. */
   private seen = new Map<PartId, Pose | undefined>();
   private stamp = 0;
+  private calls = 0;
 
   constructor(readonly plan: WorldPlan) {
     for (const part of plan.parts) this.byId.set(part.id, part);
@@ -94,13 +98,22 @@ export class Frame {
     return out;
   }
 
-  /** Re-files the boxes of every part that moved, came or went since the last call, and leaves the rest where they are. */
-  refresh(poses: Map<PartId, Pose>, gone: Set<PartId>): void {
+  /**
+   * Re-files the boxes of every part that moved, came or went since the last call, and leaves the rest where they are.
+   * What moves far from `about` waits its turn, one call in LATE: when the whole ring turns, that is nearly all of it.
+   */
+  refresh(poses: Map<PartId, Pose>, gone: Set<PartId>, about?: Vec3): void {
+    this.calls++;
+    let i = 0;
     for (const [id, pose] of poses) {
+      i++;
       const now = gone.has(id) ? undefined : pose;
-      if (this.seen.has(id) && this.seen.get(id) === now) continue;
+      const known = this.seen.has(id);
+      if (known && this.seen.get(id) === now) continue;
+      const boxes = this.byPart.get(id);
+      if (known && now && about && boxes && (i + this.calls) % LATE !== 0 && boxes.every((b) => b.radius >= 0 && Math.hypot(b.wat.x - about.x, b.wat.y - about.y, b.wat.z - about.z) > b.radius + FAR)) continue;
       this.seen.set(id, now);
-      for (const box of this.byPart.get(id) ?? []) this.file(box, now);
+      for (const box of boxes ?? []) this.file(box, now);
     }
   }
 

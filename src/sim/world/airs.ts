@@ -60,6 +60,21 @@ export function windAt(winds: readonly Wind[] | undefined, at: Vec3, lulled?: Re
   return best;
 }
 
+/** Where the wind that has a body will take it, `metres` on, and how steeply it goes there; nothing in still air. */
+export function windAhead(winds: readonly Wind[] | undefined, at: Vec3, metres: number, lulled?: ReadonlySet<string>): { at: Vec3; dir: Vec3 } | undefined {
+  let best: { at: Vec3; dir: Vec3 } | undefined;
+  let least = Infinity;
+  for (const w of winds ?? []) {
+    if (lulled?.has(w.id)) continue;
+    const path = windPath(w);
+    const n = path.nearest(at);
+    if (n.gap >= Math.min(least, w.points[n.i]!.reach)) continue;
+    least = n.gap;
+    best = alongPath(path, n.s + metres);
+  }
+  return best;
+}
+
 const swellPaths = new WeakMap<Vec3[], Path>();
 export const swellPath = (s: Swell): Path => {
   let p = swellPaths.get(s.points);

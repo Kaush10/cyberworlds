@@ -109,7 +109,7 @@ export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt 
   state.events = [];
   state.heard = [];
   state.poses = frame.poses(state.angles, state.free, state.poses);
-  frame.refresh(state.poses, state.gone);
+  frame.refresh(state.poses, state.gone, state.voyager.at);
 
   stepBody(world.body, state as WorldState, hands, dt);
   edge(plan, state as WorldState, dt);

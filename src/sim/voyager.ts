@@ -176,6 +176,9 @@ const LEE = 0.7;
 /** 1/s: how firmly a swell takes up what it lifts, and how firmly wind or swell turns a body that nobody steers. */
 const SURF = 3;
 const SWINGS = 1.2;
+/** Radians a swell lets the hands turn off its way before it draws the bow back, and how hard: a leap leaves it, a carve does not. */
+const LEEWAY = 0.4;
+const STEADIES = 3.5;
 /** 1/s: how briskly it may close on stone. */
 const SHY = 3;
 
@@ -343,6 +346,10 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   // Carried, and nobody steering, it swings round to go with what carries it.
   const [cx, cz, by] = swell && swell.hold > 0.1 && v.support > 0.3 ? [swell.vx, swell.vz, swell.hold * 1.8] : wind && v.mode === 'lift' ? [wind.x, wind.z, 1] : [0, 0, 0];
   if (by > 0 && Math.hypot(cx, cz) > 6) rate += clamp(wrapAngle(Math.atan2(-cx, -cz) - v.yaw) * SWINGS * by, -1, 1) * (1 - Math.abs(want));
+  if (swell && swell.hold > 0.1 && v.support > 0.3) {
+    const off = wrapAngle(Math.atan2(-swell.vx, -swell.vz) - v.yaw);
+    rate += (off - clamp(off, -LEEWAY, LEEWAY)) * STEADIES * swell.hold;
+  }
   const unwinding = Math.abs(rate) < Math.abs(v.yawRate) && rate * v.yawRate >= 0;
   v.yawRate = damp(v.yawRate, rate, unwinding ? t.bite * 0.6 : t.bite, dt);
   v.yaw = wrapAngle(v.yaw + v.yawRate * dt);

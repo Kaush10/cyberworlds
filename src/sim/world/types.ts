@@ -71,6 +71,8 @@ export interface RunLine {
    * hangs, and on any other line while that is level.
    */
   sight?: Vec3;
+  /** The same, once a ride has thrown the Voyager clear of the stone. */
+  beyond?: Vec3;
 }
 
 export type JobId = string;
@@ -265,4 +267,6 @@ export interface Story<Scene> {
   step(plan: WorldPlan, state: WorldState<Scene>, hands: Hands, dt: number): void;
   /** May this ear be driven by a carrier now? */
   deaf?(state: WorldState<Scene>, ear: string): boolean;
+  /** Whether an ear asks to be called now: it is chosen before others near it. */
+  asks?(state: WorldState<Scene>, ear: string): boolean;
 }
