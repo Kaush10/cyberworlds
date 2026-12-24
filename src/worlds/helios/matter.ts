@@ -92,7 +92,7 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
   float up = dot(n, uSunWay) * 0.5 + 0.5;
   o.e = mix(uGround, mix(uAmb, uSkyLit, up * up * up), n.y * 0.5 + 0.5) * open;
   // Ten million lamps light the smoke, and the smoke what faces it: a little from everywhere, most from below.
-  o.e += vec3(0.075, 0.076, 0.079) * (0.62 - 0.38 * n.y) * uWindows * open;
+  o.e += vec3(0.075, 0.076, 0.079) * (0.68 - 0.26 * n.y) * uWindows * open;
   o.s = o.g = vec3(0.0);
   float a2 = max(rough * rough, 0.02); a2 *= a2;
   vec3 b = uBall - p;
@@ -142,8 +142,9 @@ vec3 smoke(vec3 col, vec3 from, vec3 to) {
   if (t < 1.0) return col;
   float bank = noise2(to.xy * 0.0021 + vec2(uTime * 0.004, to.z * 0.0011)) * 0.62 + noise2(to.zy * 0.0047 + vec2(3.7 - uTime * 0.006, to.x * 0.0017)) * 0.38;
   vec3 T, I;
-  // Where the shafts take shaded air away again, the banks lie still: the shafts do not know of them.
-  hazeSeg(from, d / t, t * mix(mix(uShafts < 0.0 ? 0.8 : 0.5, uShafts < 0.0 ? 1.3 : 1.75, smoothstep(0.3, 0.7, bank)), 1.0, clamp(uShafts, 0.0, 1.0)), T, I);
+  // Where the shafts take shaded air away again, the banks lie still: the shafts do not know of them. From above,
+  // one looks through them all.
+  hazeSeg(from, d / t, t * mix(mix(uShafts < 0.0 ? 0.8 : 0.5, uShafts < 0.0 ? 1.3 : 1.75, smoothstep(0.3, 0.7, bank)), 1.0, max(clamp(uShafts, 0.0, 1.0), smoothstep(0.1, 0.55, abs(d.y) / t))), T, I);
   return col * T + I;
 }
 #endif
@@ -539,7 +540,7 @@ void main() {
   vec3 r = reflect(-v, n);
   float ru = dot(r, uSunWay) * 0.5 + 0.5;
   vec3 back = mix(uGround, mix(uAmb, uSkyLit, ru * ru * ru), smoothstep(-0.2, 0.4, r.y)) * open;
-  back += vec3(0.075, 0.076, 0.079) * (0.62 - 0.38 * r.y) * uWindows * open;
+  back += vec3(0.075, 0.076, 0.079) * (0.68 - 0.26 * r.y) * uWindows * open;
   vec3 col = albedo * (1.0 - metal) * o.e + f0 * o.s + o.g + (f0 + (max(vec3(1.0 - rough), f0) - f0) * fres) * back;
   gl_FragColor = vec4(sight(col + glow, p), 1.0);
 }

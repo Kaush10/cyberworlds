@@ -113,6 +113,9 @@ def bowl():
         a = np.arange(n) / n * math.tau
         s = (fbm(a, k + 0.5, 7) > -0.25) & (rng.random(n) < 0.92)
         lamps('lamp', polar(r, a[s], z + 5), 0.5)
+        if k < 10:
+            # Between the edge and the rail the shift goes round every terrace, on the same beat as everything else.
+            REC.files.append(dict(set=STATE.set, name=f'round{k}', p0=(0.0, float(R_[k] + 7.5), float(z)), p1=math.tau, spacing=4.6, arc=float(R_[k] + 7.5), load=9 if k % 3 == 1 else 0, skip=(17, 11), mark=False))
         rr = R_[k] + 14 if k < 10 else 3240
         nT = 9
         a0 = rng.random(nT) * math.tau

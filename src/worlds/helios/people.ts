@@ -18,6 +18,10 @@ const SOLE = 0.34;                       // that middle above the ground when th
 const deg = Math.PI / 180;
 const HALF = LIMB * Math.sin(60 * deg);  // what one turn, a sixth of a circle, carries a body: a stride a beat
 
+/** A file that goes all the way round a terrace is thousands long: only this many are worked out, about where the eye is. */
+const ROUND = 110;
+const goesRound = (f: FileOfPeople) => f.arc > 0 && (f.p1 as number) > 6.28;
+const mod = (x: number, n: number) => ((x % n) + n) % n;
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 
 /**
@@ -53,7 +57,7 @@ export class Crowd {
   ) {
     const material = forgeMaterial(shared, forge, 'BODY');
     const thrown = thrownShadow(shared, forge);
-    const walkers = info.files.reduce((n, f) => n + count(f), 0) + 60;
+    const walkers = info.files.reduce((n, f) => n + (goesRound(f) ? ROUND : count(f)), 0) + 60;
     for (const p of POSES) {
       const room = p === 'turn' ? walkers : info.people.filter((o) => o.pose === p || (p === 'open' && o.pose === 'mark')).length + 1;
       const each = DETAIL.map(([d]) => new Copies(kit.part(`person_${p}${d}`), material, room, BODY));
@@ -113,6 +117,15 @@ export class Crowd {
     const whole = Math.floor(beat);
     const part = beat - whole;
     const long = n * f.spacing;
+    let first = 0;
+    let last = n;
+    if (goesRound(f)) {
+      const { x, y, z } = gaze.eye;
+      if (Math.hypot(Math.hypot(x, z) - f.arc, y - f.p0[1]) > (ROUND / 2) * f.spacing) return;
+      const s = (Math.atan2(x, -z) - Math.atan2(f.p0[0], -f.p0[2])) * f.arc;
+      first = Math.round((s - whole * HALF) / f.spacing) - ROUND / 2;
+      last = first + ROUND;
+    }
     const place = line(f);
     const q = new Quaternion();
     const up = new Vector3(0, 1, 0);
@@ -126,7 +139,8 @@ export class Crowd {
     };
     const o = { x: 0, y: 0, z: 0, yaw: 0 };
     const l = { x: 0, y: 0, z: 0, yaw: 0 };
-    for (let i = 0; i < n; i++) {
+    for (let j = first; j < last; j++) {
+      const i = mod(j, n);
       if (f.skip && i % f.skip[0] >= f.skip[1]) continue;
       const odd = (i + whole) % 2;                                // 0 stands on two when the beat falls, 1 on one
       const r = rolled(whole + (i % 2) + going(part, odd === 0));
