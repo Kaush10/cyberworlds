@@ -1,4 +1,4 @@
-import { BoxGeometry, Euler, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, Matrix4, Mesh, type MeshPhysicalMaterial, Quaternion, Vector3 } from 'three';
+import { BoxGeometry, Euler, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, Matrix4, Mesh, Quaternion, ShaderMaterial, Vector3 } from 'three';
 import { type Shared, stoneMaterial } from '../../render/matter';
 import type { Voyager } from '../../voyager/model';
 import { bayAngle, BAYS, TRUE_SHEET } from './panes';
@@ -112,9 +112,8 @@ uniform mat4 uSeen;        // world to clip
 uniform float uReversedZ;
 uniform float uThrough;    // what is left of it after so many mirrors
 uniform float uSilver;     // 1 where the wall has a true sheet
-varying vec3 vImage;
 void showImage(out float share) {
-  vec3 e = uRingInv * cameraPosition, p = uRingInv * vImage;
+  vec3 e = uRingInv * cameraPosition, p = uRingInv * vSeen;
   vec2 m = vec2(-uShows.z, uShows.y);
   float a = dot(e.yz - vec2(uShows.x, 0.0), m), b = dot(p.yz - vec2(uShows.x, 0.0), m);
   if (a * b >= 0.0 || abs(a) < 0.3) discard;
@@ -128,18 +127,26 @@ void showImage(out float share) {
   bool silver = uSilver > 0.5 && abs(h.x - ${((TRUE_SHEET.x0 + TRUE_SHEET.x1) / 2).toFixed(1)}) < ${((TRUE_SHEET.x1 - TRUE_SHEET.x0) / 2 + 0.4).toFixed(1)};
   share = silver ? 0.96 : 0.22 * uThrough * uThrough;
   // The image lies on the wall a hair before it, the nearer of two images nearer still.
-  float hair = 0.02 + 0.2 / (1.0 + 0.02 * distance(cameraPosition, vImage));
-  vec4 clip = uSeen * vec4(mix(cameraPosition, vImage, s * (1.0 - hair / max(s * distance(cameraPosition, vImage), 1.0))), 1.0);
+  float hair = 0.02 + 0.2 / (1.0 + 0.02 * distance(cameraPosition, vSeen));
+  vec4 clip = uSeen * vec4(mix(cameraPosition, vSeen, s * (1.0 - hair / max(s * distance(cameraPosition, vSeen), 1.0))), 1.0);
   float z = clip.z / clip.w;
   gl_FragDepth = uReversedZ > 0.5 ? z : z * 0.5 + 0.5;
 }
 `;
 
-interface Image { mesh: Mesh; first: 0 | 1; mirrors: number; shows: IUniform<Vector3>; silver: IUniform<number> }
+interface Image {
+  mesh: Mesh;
+  first: 0 | 1;
+  mirrors: number;
+  shows: IUniform<Vector3>;
+  silver: IUniform<number>;
+  /** From the image back to the thing itself. */
+  unfold: IUniform<Matrix4>;
+}
 
 export class Bays {
   readonly group = new Group();
-  /** The Voyager's images, in the world's space and not the ring's. */
+  /** The Voyager's images. They hang on it, so that it does not see them when it looks at the world. */
   readonly images = new Group();
   private readonly walls: Vector3[];
   private readonly parts: { mesh: InstancedMesh; row: number[]; local: Matrix4[] }[] = [];
@@ -170,19 +177,28 @@ export class Bays {
     BAYS.rows.forEach((_, i) => this.turn(i, bayAngle(i)));
 
     const seen: IUniform<Matrix4> = { value: new Matrix4() };
+    const uPart = (voyager.near.material as ShaderMaterial).uniforms.uPart as IUniform<Matrix4[]>;
     for (const mirrors of [3, 2, 1])
       for (const first of [0, 1] as const) {
         const shows = { value: new Vector3() };
         const silver = { value: 0 };
-        const mesh = new Mesh(voyager.near.geometry, this.image(voyager, { ...places, uShows: shows, uSeen: seen, uSilver: silver, uReversedZ: shared.uReversed!, uThrough: { value: 0.85 ** mirrors } }));
+        const unfold = { value: new Matrix4() };
+        const core = { value: new Vector3() };
+        const mesh = new Mesh(voyager.near.geometry, image(voyager, { ...places, uShows: shows, uSeen: seen, uSilver: silver, uUnfold: unfold, uCamCore: core, uReversedZ: shared.uReversed!, uThrough: { value: 0.85 ** mirrors } }));
         mesh.morphTargetInfluences = voyager.near.morphTargetInfluences!;
         mesh.matrixAutoUpdate = false;
         mesh.frustumCulled = false;
         mesh.renderOrder = 10 - mirrors;
-        mesh.onBeforeRender = (_r, _s, camera) => void seen.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        mesh.onBeforeRender = (_r, _s, camera) => {
+          seen.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+          // The slit's recess, from where the eye would stand if there were no mirrors.
+          const toCore = new Matrix4().multiplyMatrices(voyager.near.matrixWorld, uPart.value[0]!).invert();
+          core.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(unfold.value).applyMatrix4(toCore);
+        };
         this.images.add(mesh);
-        this.echoes.push({ mesh, first, mirrors, shows, silver });
+        this.echoes.push({ mesh, first, mirrors, shows, silver, unfold });
       }
+    voyager.object.add(this.images);
   }
 
   private part(g: BoxGeometry, m: ConstructorParameters<typeof InstancedMesh>[1], list: [number, Matrix4][]) {
@@ -190,25 +206,6 @@ export class Bays {
     mesh.frustumCulled = false;
     this.group.add(mesh);
     this.parts.push({ mesh, row: list.map(([row]) => row), local: list.map(([, l]) => l) });
-  }
-
-  private image(voyager: Voyager, own: Record<string, IUniform>): MeshPhysicalMaterial {
-    const from = voyager.near.material as MeshPhysicalMaterial;
-    // As it is now: later the pipeline adds its own step to every material, this one too.
-    const build = from.onBeforeCompile;
-    const m = from.clone();
-    m.transparent = true;
-    m.onBeforeCompile = (shader, renderer) => {
-      build.call(from, shader, renderer);
-      Object.assign(shader.uniforms, own);
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vImage;').replace('#include <project_vertex>', '#include <project_vertex>\nvImage = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${IMAGE_FRAG}`)
-        .replace(/void main\(\)\s*{/, 'void main() {\n  float imageShare;\n  showImage(imageShare);')
-        .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  gl_FragColor = vec4(gl_FragColor.rgb * uThrough * vec3(0.9, 1.0, 0.97), imageShare);');
-    };
-    m.customProgramCacheKey = () => 'voyager-image';
-    return m;
   }
 
   /** Turns the sheets of row i: 0 on edge, a quarter turn flat in the lens, as a slat's angle runs. */
@@ -240,13 +237,42 @@ export class Bays {
       const d = n.y * w.x;
       return ring.clone().multiply(new Matrix4().set(1, 0, 0, 0, 0, 1 - 2 * n.y * n.y, -2 * n.y * n.z, 2 * d * n.y, 0, -2 * n.y * n.z, 1 - 2 * n.z * n.z, 2 * d * n.z, 0, 0, 0, 1)).multiply(toRing);
     });
-    for (const { mesh, first, mirrors, shows, silver } of this.echoes) {
+    for (const { mesh, first, mirrors, shows, silver, unfold } of this.echoes) {
       const m = new Matrix4();
       for (let k = 0; k < mirrors; k++) m.multiply(flips[(first + k) % 2]!);
-      mesh.matrix.copy(m).multiply(body.matrixWorld);
+      unfold.value.copy(m).invert();
+      mesh.matrix.copy(body.matrixWorld).invert().multiply(m).multiply(body.matrixWorld);
       mesh.matrixWorldNeedsUpdate = true;
       shows.value.copy(pair[first]!);
       silver.value = i + first === 1 || i + first === 2 ? 1 : 0;
     }
   }
+}
+
+/** The Voyager's own surface as wall after wall gives it back: lit where the thing itself stands, drawn where it is seen. */
+function image(voyager: Voyager, own: Record<string, IUniform>): ShaderMaterial {
+  const from = voyager.near.material as ShaderMaterial;
+  const edit = (source: string, changes: [string, string][]) =>
+    changes.reduce((s, [a, b]) => {
+      if (!s.includes(a)) throw new Error(`The Voyager's shader has no "${a}" for its images to change.`);
+      return s.replace(a, b);
+    }, source);
+  const flip = 'if (uReflect > 0.5) { vP.y = 2.0 * uPlane - vP.y; vN.y = -vN.y; }';
+  const eye = 'vec3 v = normalize(E - vP);';
+  const out = 'gl_FragColor = vec4(hazeTo(col, cameraPosition, vSeen), 1.0);';
+  return new ShaderMaterial({
+    defines: from.defines,
+    side: from.side,
+    transparent: true,
+    uniforms: { ...from.uniforms, ...own },
+    vertexShader: edit(from.vertexShader, [
+      ['void main() {', 'uniform mat4 uUnfold;\nvoid main() {'],
+      [flip, `${flip}\n  vP = (uUnfold * vec4(vP, 1.0)).xyz;\n  vN = normalize(mat3(uUnfold) * vN);`],
+    ]),
+    fragmentShader: edit(from.fragmentShader, [
+      ['void main() {', `uniform mat4 uUnfold;\n${IMAGE_FRAG}\nvoid main() {\n  float imageShare;\n  showImage(imageShare);`],
+      [eye, `E = (uUnfold * vec4(E, 1.0)).xyz;\n  ${eye}`],
+      [out, 'gl_FragColor = vec4(hazeTo(col, cameraPosition, vSeen) * uThrough * vec3(0.9, 1.0, 0.97), imageShare);'],
+    ]),
+  });
 }
