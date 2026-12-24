@@ -273,7 +273,7 @@ void main() {
   float river = exp(-across * across / 0.008) * (bend < 0.17 ? 0.75 : 1.0);
   float dust = fbmS(sq * 5.0 + 11.0);
   float lanes = smoothstep(0.48, 0.72, fbmS(vec2(alongR * 5.0, across * 26.0) + 4.0));
-  vec3 field = vec3(0.0025, 0.0045, 0.0025);
+  vec3 field = vec3(0.004, 0.009, 0.0075);
   // Its golden heart stands over the harbour, aslant to the river: stars packed too close to tell apart.
   float aslant = across + 0.3 * (alongR - 0.06);
   float core = bend < 0.17 ? exp(-aslant * aslant / 0.0011 - (alongR - 0.06) * (alongR - 0.06) / 0.045) : 0.35 * pow(river, 5.0);

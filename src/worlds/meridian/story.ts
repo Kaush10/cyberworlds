@@ -245,7 +245,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       return job === 'still';
     },
 
-    asks: (state, ear) => asks(plan, state, state.scene.woken, ear) > 0,
+    asks: (state, ear) => asks(plan, state, state.scene.woken, earJob.get(ear)!) > 0,
 
     step(plan, state, hands, dt) {
       const s = state.scene;

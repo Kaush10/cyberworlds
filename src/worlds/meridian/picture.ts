@@ -100,7 +100,7 @@ export function picture(world: MeridianWorld, state: MeridianState): MeridianPic
     lamps: Array.from({ length: LAMP_COUNT }, (_, i) => ({ at: apply(ring, lampAt(i)), lit: i >= LAMP_COUNT - s.lampsLit })),
     ears: world.plan.ears.map((e) => {
       const st = state.ears.get(e.id);
-      return { id: e.id, at: apply(state.poses.get(e.part) ?? POSE0, e.at), lit: st ? Math.max(0, 1 - (state.time - st.lit)) : 0, hearing: st?.hearing ?? false, latched: st?.latched ?? false, asks: asks(world.plan, state, s.woken, e.id) };
+      return { id: e.id, at: apply(state.poses.get(e.part) ?? POSE0, e.at), lit: st ? Math.max(0, 1 - (state.time - st.lit)) : 0, hearing: st?.hearing ?? false, latched: st?.latched ?? false, asks: asks(world.plan, state, s.woken, e) };
     }),
     waves: state.waves
       .filter((w) => state.time - w.born < WAVE_SHOWN || (w.carrier && w.ended === undefined))
