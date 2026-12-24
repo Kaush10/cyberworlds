@@ -143,10 +143,13 @@ export function baySolids(): Solid[] {
       }
       out.push(oriented(sub(mid, scale(Y, depth / 2)), X, Y, Z, v3(half * 2, depth, length), 'rib'));
     }
-    // The head: stacked iron blocks that take the roof, as drawn. The way up swings wide round them.
-    const vt = h * 0.26;
-    out.push(bayBox(u, vt - 9, h - 9, 19, 17, 7, 'head'), bayBox(u, vt - 3, h - 2, 15, 19, 6, 'head'), bayBox(u, vt + 5, h - 12, 10, 9, 8, 'head'));
-    for (const k of [-1, 1]) out.push(bayBox(u + k * 5.5, vt + 8, h - 8, 3.5, 6, 9, 'head'));
+    // The head: two iron jaws up either side of the roof beam, which lies on the pin between them. The way up swings wide
+    // round them.
+    const top = bayPoint(u, h * 0.26 - 2, h);
+    const jaw = (k: number, up: number, under: number, deep: number, long: number): Solid =>
+      oriented(add(add(top, scale(X, k * 3.7)), add(scale(UPSLOPE, up), scale(UNDER, under))), X, cross(UPSLOPE, X), UPSLOPE, v3(4.6, deep, long), 'head');
+    for (const k of [-1, 1]) out.push(jaw(k, -4, 4.5, 11.5, 22), jaw(k, 12, 0.5, 7, 10));
+    out.push(oriented(add(top, add(scale(UPSLOPE, -1.6), scale(UNDER, 6.9))), X, cross(UPSLOPE, X), UPSLOPE, v3(16.8, 3.9, 3.9), 'head'));
     // Its roof beam, in three tapering lengths.
     const beam = beamOf(i);
     const side = norm(cross(beam.dir, UNDER));

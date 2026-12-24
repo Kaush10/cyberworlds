@@ -1,12 +1,13 @@
+import harbour from '../../../public/harbour/harbour.json';
 import { norm, v3, type Vec3 } from '../../sim/world/space';
 import type { Solid } from '../../sim/world/types';
 
 /**
- * What stands on the quay, as `harbour.json` gives it: the spurs of stone the doors are cut in, the casks, the nets, the
- * seats. One list, so what is drawn there and what is solid there cannot come apart.
+ * What stands on the quay, as `harbour.json` gives it: the spurs of stone the doors are cut in, the rests, the stores,
+ * the nets, the seats. One list, so what is drawn there and what is solid there cannot come apart.
  */
 export interface Standing {
-  /** 'spur', 'cask', 'net', 'seat' ... */
+  /** 'spur', 'rest', 'seat', 'store', 'net', 'slats'. */
   is: string;
   /** The middle of its foot. */
   at: readonly [number, number, number];
@@ -17,6 +18,9 @@ export interface Standing {
   /** Metres its flat top climbs from its front to its back: a thing with a back like this is a ramp. */
   climbs?: number;
 }
+
+/** All of it, as the harbour was built. */
+export const STANDING = harbour.standing as unknown as readonly Standing[];
 
 /** The solids of what stands there. A sloping back is one box laid along the slope over another that fills it up. */
 export function standingSolids(list: readonly Standing[]): Solid[] {
@@ -33,7 +37,7 @@ export function standingSolids(list: readonly Standing[]): Solid[] {
     const up = norm(v3(-back.x * climbs, deep, -back.z * climbs));
     const mid = y + (low + high) / 2;
     return [
-      { at: v3(x - (up.x * thick) / 2, mid - (up.y * thick) / 2, z - (up.z * thick) / 2), size: v3(wide, thick, Math.hypot(deep, climbs)), rot: v3(slope, yaw, 0), is: s.is },
+      { at: v3(x - (up.x * thick) / 2, mid - (up.y * thick) / 2, z - (up.z * thick) / 2), size: v3(wide, thick, Math.hypot(deep, climbs)), rot: v3(-slope, yaw, 0), is: s.is },
       { at: v3(x, y + (low - thick / 2) / 2, z), size: v3(wide, low - thick / 2, deep), rot: v3(0, yaw, 0), is: s.is },
     ];
   });

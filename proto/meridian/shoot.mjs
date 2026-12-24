@@ -2,16 +2,17 @@
 //
 //   node proto/meridian/shoot.mjs <out folder> [--views harbour,ledge,...] [--unplanned 3] [--every 4] [--q high|medium]
 //                                 [--size 1440x900] [--dpr 2] [--film 15] [--over] [--fps 30] [--profile] [--hour overcast]
-//                                 [--weather rain] [--lean 50] [--scatter 3 --seed 1] [--slide 12]
+//                                 [--weather rain] [--lean 50] [--scatter 3 --seed 1] [--slide 12] [--places file.json]
 //
 // --film films the climb up the first rib, or with --over the way over the torn edge into the lakes; --from starts it so
 // many seconds in.
 // --slide films each named view for 1.5 s while the eye drifts sideways at so many metres a second, without loss, so that
 // scripts/shimmer.py can count what crawls or sparkles.
 // --scatter takes that many frames from chance places about 60 m from the harbour's foot, and as many 3 km off.
+// --places adds views of its own to the named ones: { "name": [eye x, y, z, looks at x, y, z, field of view] }.
 // Named views are framed exactly; unplanned frames are taken every --every seconds of the Voyager's run, wherever it is.
 import { execFileSync } from 'node:child_process';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createServer } from 'vite';
@@ -38,6 +39,7 @@ const { values, positionals } = parseArgs({
     scatter: { type: 'string', default: '0' },
     seed: { type: 'string', default: '1' },
     slide: { type: 'string', default: '0' },
+    places: { type: 'string', default: '' },
   },
 });
 const out = path.resolve(positionals[0] ?? 'tmp/meridian');
@@ -59,9 +61,11 @@ try {
   console.log(`first view ready in ${((Date.now() - t0) / 1000).toFixed(1)} s (dev server, cold)`);
   const step = (s, dt = 1 / 60) => page.evaluate(([s, dt]) => window.meridian.step(s, dt), [s, dt]);
   await step(Number(values.warm));
-  const views = values.views ? values.views.split(',') : [];
+  const places = values.places ? JSON.parse(await readFile(values.places, 'utf8')) : {};
+  const views = values.views ? values.views.split(',') : Object.keys(places);
+  const go = (v) => page.evaluate(([v, p]) => (p ? window.meridian.place(p.slice(0, 3), p.slice(3, 6), p[6]) : window.meridian.view(v)), [v, places[v]]);
   for (const v of views) {
-    await page.evaluate((v) => window.meridian.view(v), v);
+    await go(v);
     await step(0.1);
     const file = path.join(out, `${v}-${tag}.png`);
     await page.screenshot({ path: file });
@@ -84,7 +88,7 @@ try {
   for (const v of Number(values.slide) ? views : []) {
     const dir = path.join(out, `slide-${v}`);
     await mkdir(dir, { recursive: true });
-    await page.evaluate((v) => window.meridian.view(v), v);
+    await go(v);
     for (let f = 0; f < 1.5 * Number(values.fps); f++) {
       await page.evaluate((m) => window.meridian.slide(m), Number(values.slide) / Number(values.fps));
       await step(1 / Number(values.fps), 1 / Number(values.fps));

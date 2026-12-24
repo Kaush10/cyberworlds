@@ -15,7 +15,6 @@ import { Life } from '../../src/voyager/life';
 import { fromShell } from '../../src/voyager/pose';
 import { MERIDIAN_AIR } from '../../src/worlds/meridian/hours';
 import { Feels, towardIt } from '../../src/worlds/meridian/feels';
-import type { Standing } from '../../src/worlds/meridian/harbour';
 import { picture } from '../../src/worlds/meridian/picture';
 import { Pilot } from '../../src/worlds/meridian/pilot';
 import { MeridianStage } from '../../src/worlds/meridian/stage';
@@ -31,8 +30,7 @@ import { Sound } from './sound';
  * `window.play` lets a script hold the clock and take frames.
  */
 const params = new URLSearchParams(location.search);
-const standing = (await (await fetch(`${import.meta.env.BASE_URL}harbour/harbour.json`)).json()) as { standing?: Standing[] };
-const world = createMeridian(standing.standing);
+const world = createMeridian();
 /** Metres up a rib and round its curl at which the shown ride leaps. */
 const LETS_GO = 300;
 const FROM: Record<string, { act: string; beats: string[]; phase: string }> = {

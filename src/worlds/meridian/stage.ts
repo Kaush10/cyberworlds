@@ -1,4 +1,5 @@
 import {
+  Box3,
   BoxGeometry,
   BufferGeometry,
   CircleGeometry,
@@ -41,6 +42,7 @@ import { Life } from './life';
 import { rowAt } from './ring';
 import { shards } from './shards';
 import { lensGlass, type Places } from './starglass';
+import { bar, wornIron, wornStone } from './worn';
 
 /** What ring.py writes beside the bake: the plan's numbers, the module copies and their atlas tiles. */
 interface RingInfo {
@@ -96,8 +98,8 @@ const RIM_CLEAR = 112;
 const ROD_DROP = 1.5;
 /** The years still left when the count was made. */
 const LIT = 23;
-/** The wet quay round the landing, whose top lies 2.3 m over the sea. */
-const QUAY = { y: 2.3, reach: new Sphere(new Vector3(1300, 2, -200), 260) };
+/** The wet quay from end to end, whose top lies 2.3 m over the sea. */
+const QUAY = { y: 2.3, over: new Box3(new Vector3(440, 2, -300), new Vector3(1400, 21, -150)), near: 170 };
 const MULLIONS = [-1200, -900, -600, -300, 0, 300, 600, 900, 1200];
 /** Depth of the sea round the pit, metres. */
 const SHALLOWS = 26;
@@ -206,18 +208,23 @@ function lens(info: RingInfo, glass: Material, metal: Material): Group {
     return casts(mesh);
   };
 
-  const m = new Matrix4();
-  const mullions = new InstancedMesh(new BoxGeometry(1, 1, 1), metal, MULLIONS.length);
-  MULLIONS.forEach((x, i) => {
+  const block = (x: number, y: number, z: number, w: number, h: number, d: number) => new Matrix4().makeScale(w, h, d).setPosition(x, y, z);
+  const bars = (list: Matrix4[]) => {
+    const mesh = new InstancedMesh(bar(), metal, list.length);
+    list.forEach((b, i) => mesh.setMatrixAt(i, b));
+    return mesh;
+  };
+  // A mullion is two broad plates and the web that holds them apart.
+  const mullions = MULLIONS.flatMap((x) => {
     const h = Math.sqrt(info.rIn * info.rIn - x * x);
-    const y0 = Math.max(-60, info.cz - h);
-    const y1 = x === 1200 ? snap : info.cz + h;
-    m.compose(new Vector3(x, (y0 + y1) / 2, 0), new Quaternion(), new Vector3(halfW(x) * 2, y1 - y0, x === 0 ? 10 : 6));
-    mullions.setMatrixAt(i, m);
+    const [y0, y1] = [Math.max(-60, info.cz - h), x === 1200 ? snap : info.cz + h];
+    const [w, d, plate] = [halfW(x) * 2, x === 0 ? 10 : 6, x === 0 ? 1.6 : 1.1];
+    const put = (z: number, wide: number, deep: number) => block(x, (y0 + y1) / 2, z, wide, y1 - y0, deep);
+    return [put((d - plate) / 2, w, plate), put((plate - d) / 2, w, plate), put(0, w * 0.62, d - 2 * plate)];
   });
-  const shoes = new InstancedMesh(new BoxGeometry(4, 5, 6), metal, shoe.length);
-  shoe.forEach(([x, y], i) => shoes.setMatrixAt(i, m.makeTranslation(x, y, 0)));
-  const group = new Group().add(blades(new BoxGeometry(1, 32, 0.4), whole), blades(brokenBlade(), broken), casts(mullions), shoes);
+  // A shoe is two jaws on the blade's end, a gap between them, and the thin broad wedge that draws them shut.
+  const shoes = shoe.flatMap(([x, y]) => [block(x, y, 1.6, 4, 5, 2.7), block(x, y, -1.6, 4, 5, 2.7), block(x, y, 0, 3.2, 3.6, 1), block(x, y + 0.7 * Math.sin(x * 7 + y), 0.35, 2.3, 0.3, 6.8)]);
+  const group = new Group().add(blades(new BoxGeometry(1, 32, 0.4), whole), blades(brokenBlade(), broken), casts(bars(mullions)), bars(shoes));
   for (const o of group.children) o.frustumCulled = false;
   group.name = 'lens';
   return group;
@@ -320,11 +327,12 @@ export class MeridianStage {
       loadLightmap('lm-crown.webp'),
       Voyager.load(shared),
     ]);
-    const look = (name: string, bake: NonNullable<Stone['bake']>): Material =>
+    const look = (name: string, bake: NonNullable<Stone['bake']>) =>
       stoneMaterial(shared, { albedo: ALBEDO[name] ?? ALBEDO.stone!, sheen: name === 'metal' ? 0.25 : 0, emit: name === 'glow' ? [2.2, 1.4, 0.55] : undefined, grain: name === 'metal' ? 0 : 0.8, bake });
     const group = new Group();
     const ring = new Group();
     const ringInv = new Matrix3();
+    const places: Places = { uRingInv: { value: ringInv }, uStill: { value: 1 } };
     (shared.uRoof!.value as Vector4).setZ(info.cz).setW(info.rIn);
     const glow = { value: 2.2 };
 
@@ -337,16 +345,17 @@ export class MeridianStage {
       if (!(o instanceof Mesh)) return;
       const geo = o.geometry as BufferGeometry;
       geo.setAttribute('aTile', new InstancedBufferAttribute(tiles, 2));
-      const mesh = new InstancedMesh(geo, look(nameOf(o), { map: lmRing, risen: lmRing10, tiled }), matrices.length);
+      const name = nameOf(o);
+      const plain = look(name, { map: lmRing, risen: lmRing10, tiled });
+      const mesh = new InstancedMesh(geo, name === 'concrete' ? wornStone(plain, places, harbour.grain) : plain, matrices.length);
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.frustumCulled = false;
       ring.add(casts(mesh));
     });
-    const blackMetal = stoneMaterial(shared, { albedo: [0.035, 0.035, 0.04], sheen: 0.15 });
-    const places: Places = { uRingInv: { value: ringInv }, uStill: { value: 1 } };
-    const lakes = new Lakes(shared, places);
-    const bays = new Bays(shared, places, voyager);
-    ring.add(lens(info, lensGlass(glassMaterial(shared, info.cz, info.rIn, ringInv, glow), places), blackMetal), rimLamps(info, shared, blackMetal), lakes.group, bays.group);
+    const blackMetal = () => stoneMaterial(shared, { albedo: [0.035, 0.035, 0.04], sheen: 0.15 });
+    const lakes = new Lakes(shared, places, harbour.grain);
+    const bays = new Bays(shared, places, voyager, harbour.grain);
+    ring.add(lens(info, lensGlass(glassMaterial(shared, info.cz, info.rIn, ringInv, glow), places), wornIron(blackMetal(), places, harbour.grain)), rimLamps(info, shared, blackMetal()), lakes.group, bays.group);
     crownGltf.scene.traverse((o) => {
       if (!(o instanceof Mesh)) return;
       o.material = look(nameOf(o), { map: lmCrown, risen: lmCrown });

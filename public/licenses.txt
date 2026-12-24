@@ -36,11 +36,16 @@ Reworked: colour removed, large scale filtered out, repacked; see assets/surface
 
 Skies of World I (public/sky/w1-dusk.jpg, public/sky/w1-overcast.jpg), turned, rescaled and re-encoded
 "Belfast Sunset (Pure Sky)" by Greg Zaal, Dimitrios Savva and Jarod Guest, https://polyhaven.com/a/belfast_sunset_puresky
+"Qwantani Dusk 2 (Pure Sky)" by Greg Zaal and Jarod Guest, https://polyhaven.com/a/qwantani_dusk_2_puresky
 "Overcast Soil (Pure Sky)" by Sergej Majboroda and Jarod Guest, https://polyhaven.com/a/overcast_soil_puresky
 Poly Haven, CC0 1.0 Universal (public domain dedication): https://creativecommons.org/publicdomain/zero/1.0/
 
 Skies of World IV (public/sky/w4-storm.jpg, public/sky/w4-after.jpg), graded, rescaled and re-encoded
 "Mud Road (Pure Sky)" by Sergey Rudavin and Jarod Guest, https://polyhaven.com/a/mud_road_puresky
+"Kloofendal Overcast (Pure Sky)" by Greg Zaal, https://polyhaven.com/a/kloofendal_overcast_puresky
+Poly Haven, CC0 1.0 Universal (public domain dedication): https://creativecommons.org/publicdomain/zero/1.0/
+
+Skies of World VI (public/sky/w6-pall.jpg, public/sky/w6-day.jpg), turned, rescaled, regraded and re-encoded
 "Kloofendal Overcast (Pure Sky)" by Greg Zaal, https://polyhaven.com/a/kloofendal_overcast_puresky
 Poly Haven, CC0 1.0 Universal (public domain dedication): https://creativecommons.org/publicdomain/zero/1.0/
 

@@ -11,6 +11,10 @@ uniform vec3 uSunCol;
 uniform float uSunSize;
 uniform float uSunDisc;
 uniform float uSunDraw;
+uniform vec3 uHazeDir;     // where the light the haze scatters comes from, and how much: the sun's own, unless a world hides its sun
+uniform vec3 uHazeSun;
+uniform vec3 uGlint;       // what that light lays on the water as a broad path of glitter; none unless a world hides its sun
+uniform float uShafts;     // how much of that light the structure's shadow takes out of the air; below 0 the air is dark and the sun lights this much of it where it reaches
 uniform vec3 uAmb;
 uniform vec3 uGround;
 uniform vec3 uB0; uniform float uH0; uniform vec3 uA0; uniform float uG0;
@@ -94,7 +98,7 @@ void hazeSeg(vec3 a, vec3 dir, float t, out vec3 T, out vec3 I) {
   vec3 low = uB0 * odLayer(a.y, dir.y, t, uH0);
   vec3 veil = uB1 * t;
   T = exp(-low - veil);
-  vec3 lit = uA0 * (0.5 * (uAmb + uGround) + uSunCol * hg(dot(dir, uSunDir), uG0) * 0.0796) + uGlow0;
+  vec3 lit = uA0 * (0.5 * (uAmb + uGround) + uHazeSun * hg(dot(dir, uHazeDir), uG0) * 0.0796) + uGlow0;
   I = (low * lit + veil * uGlow1) / max(low + veil, vec3(1e-9)) * (1.0 - T);
 }
 
@@ -121,6 +125,14 @@ vec3 hazeTo(vec3 col, vec3 from, vec3 to) {
 /** A stored depth: whether nothing was drawn there, and as the z that the inverse projection takes. */
 bool isOpen(float z) { return uReversed > 0.5 ? z <= 0.0 : z >= 1.0; }
 float clipZ(float z) { return uReversed > 0.5 ? z : z * 2.0 - 1.0; }
+
+/** 1 where the shadow map of the structure knows the place. */
+float inShadowMap(vec3 p) {
+  vec4 s = uShadowMat * vec4(p, 1.0);
+  vec3 c = s.xyz / s.w;
+  vec2 e = abs(c.xy - 0.5);
+  return step(max(e.x, e.y), 0.5) * step(0.0, c.z) * step(c.z, 1.0);
+}
 
 /** Sun visibility from the shadow map of the structure. 1 outside it. */
 float shadowVis(vec3 p) {

@@ -4,7 +4,7 @@ import type { Ear, Link, Part, Place, RunLine, Solid, WorldPlan } from '../../si
 import { curved } from '../../sim/world/path';
 import { BAY, bayPoint, baySolids, beamEnd, LANDING_X, QUAY, ribLines, RIBS, ROUTE_RIB, uOfX, type Way } from './bay';
 import { DeepDive } from './dive';
-import { type Standing, standingSolids } from './harbour';
+import { STANDING, standingSolids } from './harbour';
 import { EAR, FOLD, HOUSE, houseSolids, inHouse, poolSolid, SEAT, wayIn, wayToSeat } from './house';
 import { BAYS, bayAngle, HALF, type Lake, LAKES, LEVEL, onLake, RAINS, type Shard, SHARDS, shoreOf, waterOf } from './panes';
 import { innerHalf, MULLIONS, onRing, RING, ringOf, rowAt, TEAR, tearEnd, TILT_NOW } from './ring';
@@ -149,7 +149,7 @@ function lakeSolids(l: Lake, middle: Vec3): Solid[] {
   return [box(add(middle, v3(0, -0.25, 0)), v3(l.x1 - l.x0, 0.5, HALF * 2), 'lake'), box(at, v3(l.x1 - l.x0, 0.4, HALF + shore), 'lake', level), ...brims];
 }
 
-export function buildMeridian(standing: readonly Standing[] = []): WorldPlan & { slats: SlatInfo[] } {
+export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   const parts: Part[] = [];
   const links: Link[] = [];
   const lines: RunLine[] = [];
@@ -318,10 +318,8 @@ export function buildMeridian(standing: readonly Standing[] = []): WorldPlan & {
   links.push({ a: 'drive', b: 'bay', metres: 40 });
   ears.push({ id: 'drive', part: 'drive', at: PINION_EYE, job: 'drive', hold: 60, wet: true, tone: 110 });
   // What stands on the quay.
-  if (standing.length > 0) {
-    parts.push({ id: 'quayside', solids: standingSolids(standing) });
-    links.push({ a: 'quayside', b: 'bay', metres: 2 });
-  }
+  parts.push({ id: 'quayside', solids: standingSolids(STANDING) });
+  links.push({ a: 'quayside', b: 'bay', metres: 2 });
   // A walkway of salvaged plate laid across the bearing gap; the restart tears it.
   parts.push({ id: 'walkway', parent: 'cradle-e', solids: [box(v3(1400, 12, -30), v3(30, 1.5, 6), 'walkway')] });
 

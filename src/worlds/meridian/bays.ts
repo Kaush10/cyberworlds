@@ -1,8 +1,9 @@
-import { BoxGeometry, Euler, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, Matrix4, Mesh, Quaternion, ShaderMaterial, Vector3 } from 'three';
+import { BoxGeometry, type BufferGeometry, Euler, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, Matrix4, Mesh, Quaternion, ShaderMaterial, type Texture, Vector3 } from 'three';
 import { type Shared, stoneMaterial } from '../../render/matter';
 import type { Voyager } from '../../voyager/model';
 import { bayAngle, BAYS, TRUE_SHEET } from './panes';
 import { NEARBY, onlyNear, PANE_FRAG, PANE_VERT, paneMaterial, type Places } from './starglass';
+import { bar, wornIron } from './worn';
 
 /**
  * The bays: four rows of the lens that stand on edge, 28 m deep and 32 m apart, a sky in every sheet. Two sheets stand
@@ -41,10 +42,16 @@ varying float vRow;
 void main() {
   if (cutAway()) discard;
   if (max(abs(vL.x) - ${(SHEET / 2 - 0.17).toFixed(2)}, abs(vL.z) - ${(BAYS.half - 0.02).toFixed(2)}) > 0.0) {
-    gl_FragColor = vec4(airPath(vec3(0.1, 0.4, 0.28) * uAmb * 0.5 + vec3(0.16, 0.75, 0.52) * 0.3, vP), 1.0);
+    bool end = abs(vL.x) > ${(SHEET / 2 - 0.17).toFixed(2)};
+    vec3 out_ = normalize(cross(dFdx(vP), dFdy(vP)));
+    float across = abs(vL.y) < 0.199 ? vL.y * 2.5 + 0.5 : end ? (${(SHEET / 2).toFixed(2)} - abs(vL.x)) * 5.0 : 0.5;
+    gl_FragColor = vec4(airPath(cutEdge(vec2(end ? vL.z : vL.x, across), 0.4, eyeTo(), out_, transpose(uRingInv) * vec3(0.0, -uWall[int(vRow + 0.5)].z, uWall[int(vRow + 0.5)].y), uAmb * 1.4 + vec3(0.6, 0.8, 0.7), vRow * 0.21), vP), 1.0);
     return;
   }
   vec3 o = uRingInv * vP, d = uRingInv * eyeTo();
+  // How the ray turns from pixel to pixel, and how far it has come: what a pixel covers on any pane follows from it.
+  vec3 dx = dFdx(d), dy = dFdy(d);
+  float gone = distance(vP, vec3(cameraPosition.x, uReflect > 0.5 ? 2.0 * uPlane - cameraPosition.y : cameraPosition.y, cameraPosition.z));
   int j = int(vRow + 0.5);
   vec3 col = vec3(0.0), left = vec3(1.0);
   for (int i = 0; i < 6; i++) {
@@ -65,7 +72,9 @@ void main() {
     vec2 par = vec2(d.x, dot(d.yz, wall.yz)) / max(c, 0.1);
     float river = (fract(own * 0.618) - 0.5) * 16.0 + dot(vec2(own * 37.0, own * 91.0), vec2(sin(0.6), -cos(0.6)));
     // Only the first pane is seen as sharp as the screen; the later ones are far down the street.
-    vec3 em = starfield(q, par, silver ? vec2(0.25, 0.10) : vec2(1.9, 0.55), vec3(river, 13.0, 0.6), 1.3);
+    float facing = (dot(d, n) < 0.0 ? -1.0 : 1.0) * max(c, 0.02);
+    vec3 sx = gone * (dx - d * dot(dx, n) / facing), sy = gone * (dy - d * dot(dy, n) / facing);
+    vec3 em = starfield(q, par, silver ? vec2(0.25, 0.10) : vec2(1.9, 0.55), vec3(river, 13.0, 0.6), 1.3, vec2(sx.x, dot(sx.yz, wall.yz)), vec2(sy.x, dot(sy.yz, wall.yz)));
     float give = silver ? 0.82 + 0.15 * schlick(c, 0.03) : 0.20 + 0.3 * schlick(c, 0.03);
     col += left * em * (1.0 - give);
     left *= give * (silver ? vec3(0.80, 0.93, 0.90) : vec3(0.36, 0.62, 0.56));
@@ -74,6 +83,8 @@ void main() {
     vec2 w = (vec2(noise2(vec2(at, u) * 0.25 + own * 3.0), noise2(vec2(u, at) * 0.25 + own * 5.0)) - 0.5) * 0.006;
     n = normalize(n * sign(-dot(n, d)) + vec3(w.x, wall.y * w.y, wall.z * w.y));
     d = reflect(d, n);
+    dx = reflect(dx, n);
+    dy = reflect(dy, n);
     // On to the next wall, up or down the lens, if the ray meets it before it leaves the street.
     int k = d.y > 0.0 ? j + 1 : j - 1;
     if (k >= 0 && k < ROWS) {
@@ -83,6 +94,7 @@ void main() {
       vec3 h = o + d * s;
       if (s > 0.0 && abs(dot(h.yz - vec2(next.x, 0.0), next.yz)) < HALF + 1.4 && h.x > X0 && h.x < X1) {
         o = h;
+        gone += s;
         j = k;
         continue;
       }
@@ -152,7 +164,7 @@ export class Bays {
   private readonly parts: { mesh: InstancedMesh; row: number[]; local: Matrix4[] }[] = [];
   private readonly echoes: Image[] = [];
 
-  constructor(shared: Shared, private readonly places: Places, voyager: Voyager) {
+  constructor(shared: Shared, private readonly places: Places, voyager: Voyager, grain: Texture) {
     this.group.name = 'bays';
     this.walls = BAYS.rows.map((s) => new Vector3(s, 9, 9));
     const at = (x: number, z: number, w: number, h: number, d: number) => new Matrix4().compose(new Vector3(x, 0, z), new Quaternion(), new Vector3(w, h, d));
@@ -171,9 +183,9 @@ export class Bays {
     }
     const glass = new BoxGeometry(SHEET - 0.3, 0.4, 2 * BAYS.half);
     glass.setAttribute('aRow', new InstancedBufferAttribute(new Float32Array(sheets.map(([row]) => row)), 1));
-    const metal = onlyNear(stoneMaterial(shared, { albedo: [0.1, 0.105, 0.11], sheen: 0.2, grain: 0.6 }), places);
+    const metal = onlyNear(wornIron(stoneMaterial(shared, { albedo: [0.1, 0.105, 0.11], sheen: 0.2, grain: 0.6 }), places, grain, 0.09), places);
     this.part(glass, paneMaterial(shared, { ...places, uWall: { value: this.walls } }, SHEET_VERT, SHEET_FRAG), sheets);
-    this.part(new BoxGeometry(1, 1, 1), metal, iron);
+    this.part(bar(), metal, iron);
     BAYS.rows.forEach((_, i) => this.turn(i, bayAngle(i)));
 
     const seen: IUniform<Matrix4> = { value: new Matrix4() };
@@ -201,7 +213,7 @@ export class Bays {
     voyager.object.add(this.images);
   }
 
-  private part(g: BoxGeometry, m: ConstructorParameters<typeof InstancedMesh>[1], list: [number, Matrix4][]) {
+  private part(g: BufferGeometry, m: ConstructorParameters<typeof InstancedMesh>[1], list: [number, Matrix4][]) {
     const mesh = new InstancedMesh(g, m, list.length);
     mesh.frustumCulled = false;
     this.group.add(mesh);
