@@ -158,7 +158,7 @@ float thick(vec3 p, float t, float lod, out float depth, out float cave) {
     if (b > 0.0) { float m = textureLod(uBillow, q.zxy / 210.0 + 0.3, max(log2(max(t * uPx, 0.3) * 64.0 / 210.0), 0.0)).r - 0.55; h += m * 80.0 * b; cave -= m * 0.34 * b; }
     depth = h - p.y;
   }
-  return clamp(depth / EDGE, 0.0, 1.0) * THICK * leftBy(p) * smoothstep(${(LEVEL - 1500).toFixed(1)}, ${(LEVEL - 1000).toFixed(1)}, p.y);
+  return clamp(depth / max(EDGE, t * 0.0065), 0.0, 1.0) * THICK * leftBy(p) * smoothstep(${(LEVEL - 1500).toFixed(1)}, ${(LEVEL - 1000).toFixed(1)}, p.y);
 }
 
 vec3 lightOn(vec3 p, float lod, float depth, float cave) {

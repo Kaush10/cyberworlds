@@ -73,7 +73,7 @@ void main() {
   vec3 c = mix(vec3(0.012, 0.034, 0.013), vec3(0.060, 0.098, 0.032), k.x * 0.8);
   float up = 0.35 + 0.5 * k.y;
   if (a < 0.02) discard;
-  gl_FragColor = vec4(throughAir(c * vLight * mix(0.4, 1.5, up)) * a, a);
+  gl_FragColor = vec4(throughAir(c * (vLight * 1.6 + uAmb * 0.3) * mix(0.4, 1.5, up)) * a, a);
 }
 `;
 
@@ -112,10 +112,13 @@ void main() {
   // Leaves a hand to a metre across: they break up the light, and past a pixel only their mean is left.
   float l1 = max(log2(px * 0.55 * 16.0), 0.0), l2 = max(log2(px * 2.1 * 16.0), 0.0);
   float g = softAt(vP * 0.55, l1), f = softAt(vP * 2.1, l2);
+  // Near enough to tell leaves apart, a crown ends in leaves and not in the edge of a pod.
+  if (abs(dot(n, eyeWay())) < (0.2 + 1.7 * (f - 0.35)) * (1.0 - smoothstep(0.1, 0.35, px))) discard;
   float leaf = clamp(1.0 + (g - 0.5) * 3.2 + (f - 0.5) * 3.6, 0.12, 2.2);
   float up = (0.5 + 0.5 * n.y) * mix(0.35, 1.0, clamp(vPod.x * 0.9 + 0.1, 0.0, 1.0));
   vec3 c = mix(vec3(0.010, 0.029, 0.012), vec3(0.048, 0.082, 0.026), clamp(0.15 + 0.5 * vPod.y + (g - 0.5) * 1.6, 0.0, 1.0));
-  vec3 col = c * vLight * leaf * mix(0.35, 1.45, up);
+  float near = 1.0 - smoothstep(0.05, 0.4, px);
+  vec3 col = c * (vLight * (1.0 + near) + uAmb * 0.35 * near) * leaf * mix(0.35, 1.45, up);
   // The low sun comes through the thin ones.
   col += vec3(0.16, 0.22, 0.035) * uSunCol * 0.030 * pow(max(dot(eyeWay(), uSunDir), 0.0), 3.0) * leaf;
   gl_FragColor = vec4(throughAir(col), 1.0);
