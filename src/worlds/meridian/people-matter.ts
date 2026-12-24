@@ -1,4 +1,4 @@
-import { Color, FrontSide, ShaderMaterial } from 'three';
+import { Color, DoubleSide, FrontSide, ShaderMaterial } from 'three';
 import { type LampField, LAMPLIGHT } from '../../render/lamplight';
 import { PATH, type Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
@@ -20,6 +20,7 @@ varying vec3 vObjN;
 varying vec4 vLook;
 varying vec3 vInst;
 varying vec2 vUv;
+varying vec3 vFrom; // from the middle of the thing, in its own size
 void main() {
   mat4 m = modelMatrix;
 #ifdef USE_INSTANCING
@@ -46,9 +47,10 @@ void main() {
   vec4 w = m * vec4(at, 1.0);
   vec3 n = normalize(transpose(inverse(mat3(m))) * face);
   vMirror = w.xyz;
+  vFrom = (w.xyz - m[3].xyz) / length(m[0].xyz);
   vP = w.xyz;
   vN = n;
-  if (uReflect > 0.5) { vP.y = -vP.y; vN.y = -vN.y; }
+  if (uReflect > 0.5) { vP.y = -vP.y; vN.y = -vN.y; vFrom.y = -vFrom.y; }
   vObjN = normal;
   vLook = aLook;
   vUv = uv;
@@ -70,6 +72,7 @@ varying vec3 vObj;
 varying vec3 vObjN;
 varying vec4 vLook;
 varying vec3 vInst;
+varying vec3 vFrom;
 /** Bends the normal by a height field h over the surface, from screen derivatives. */
 vec3 bumpN(vec3 n, vec3 p, float h, float k) {
   k *= smoothstep(0.0, 0.4, dot(n, -eyeTo())); // seen edge on, a pixel spans too much of it to have a slope
@@ -215,6 +218,12 @@ void main() {
   n = bumpN(n, p, h, 1.0);
   wet = 0.3;
   gloss = 14.0;
+#elif defined(CASE)
+  // The shell of a lamp: banded as they are, and lit from inside by its own flame.
+  float band = smoothstep(-0.5, 0.5, sin(vObj.x * 7.0 + 0.8 * sin(vObj.x * 2.3)));
+  col = mix(vec3(0.03, 0.024, 0.019), vec3(0.12, 0.088, 0.062), band);
+  wet = 0.35;
+  gloss = 30.0;
 #elif defined(IRON)
   col *= 0.8 + 0.4 * fbm2(vObj.xy * 4.0 + vObj.z);
   wet = 0.4;
@@ -234,6 +243,10 @@ void main() {
   env = mix(uGround * 0.3, env, smoothstep(-0.1, 0.3, r.y));
   c += (env * F + spec * mix(0.15, 1.0, wet)) * wet;
   c += uSunCol * pow(max(dot(r, uSunDir), 0.0), gloss) * vis * wet * F * 2.0;
+#ifdef CASE
+  float near = max(dot(vFrom, vFrom), 0.3);
+  c += col * vLook.x * vec3(26.0, 11.0, 3.4) * (max(dot(n, -vFrom) / sqrt(near), 0.0) + 0.02) / near;
+#endif
   gl_FragColor = vec4(airPath(c, p), 1.0);
 }
 `;
@@ -244,13 +257,13 @@ export const girth = (d: number) => {
   return 0.038 + 0.1 * t * t * (3 - 2 * t);
 };
 
-export type Matter = 'SHELL' | 'HORN' | 'HOOF' | 'FOLD' | 'STRAP' | 'IRON';
+export type Matter = 'SHELL' | 'HORN' | 'HOOF' | 'FOLD' | 'STRAP' | 'CASE' | 'IRON';
 
 export function peopleMaterial(shared: Shared, lamps: LampField, kind: Matter, albedo: [number, number, number] = [0.5, 0.5, 0.5]): ShaderMaterial {
   return new ShaderMaterial({
     uniforms: { ...shared, ...lamps.uniforms, uAlbedo: { value: new Color(...albedo) } },
     defines: { [kind]: 1 },
-    side: FrontSide,
+    side: kind === 'CASE' ? DoubleSide : FrontSide,
     vertexShader: VERT,
     fragmentShader: FRAG,
   });
@@ -259,18 +272,19 @@ export function peopleMaterial(shared: Shared, lamps: LampField, kind: Matter, a
 const GLOW_FRAG = /* glsl */ `
 ${AIR}
 ${PATH}
-uniform vec3 uTint;
 varying vec3 vInst;
+varying vec3 vFrom;
 void main() {
   if (uReflect > 0.5 && vP.y < -0.05) discard;
-  // Glass with a hot core: brightest seen face on, a dim cold glass when the lamp is low or dead.
-  float face = max(dot(normalize(vN), -eyeTo()), 0.0);
-  vec3 c = uTint * vInst.r * (0.35 + 0.65 * face * face) + vec3(0.012, 0.012, 0.011);
+  // Old amber glass, thick at its edges, with one small flame hanging in it; cold and dim when the lamp is low or dead.
+  vec3 v = -eyeTo();
+  float edge = 1.0 - abs(dot(normalize(vN), v)), miss = length(cross(vFrom, v));
+  vec3 c = vInst.r * (vec3(3.2, 1.3, 0.32) * mix(1.0, 0.3, edge * edge) + vec3(12.0, 5.8, 1.8) * exp(-miss * miss * 7.0)) + vec3(0.012, 0.012, 0.011);
   gl_FragColor = vec4(airPath(c, vP), 1.0);
 }
 `;
 
-/** Lamp glass: gives off its tint times the instance's red channel, how bright it burns now. */
-export function lampGlass(shared: Shared, tint: Color): ShaderMaterial {
-  return new ShaderMaterial({ uniforms: { ...shared, uTint: { value: tint } }, vertexShader: VERT, fragmentShader: GLOW_FRAG });
+/** Lamp glass: the instance's red channel is how bright it burns now. */
+export function lampGlass(shared: Shared): ShaderMaterial {
+  return new ShaderMaterial({ uniforms: { ...shared }, vertexShader: VERT, fragmentShader: GLOW_FRAG });
 }

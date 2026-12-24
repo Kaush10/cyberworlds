@@ -26,14 +26,15 @@ export type Mood = 'free' | 'noticed' | 'away' | 'watching'
 
 /** One step of a being's own day, repeated forever. */
 export type Task =
-  | { kind: 'walk'; to: V2 }
+  /** To a place; by way of these points, if given, each passed without a stop. */
+  | { kind: 'walk'; to: V2; by?: readonly V2[] }
   | { kind: 'wait'; seconds: number; look?: V3 }
   | { kind: 'face'; heading: number }
   | { kind: 'lie'; seconds: number; look?: V3 } // must stand at its seat, facing along it
   /** Come up tall short of `at`, step in to it facing `heading`; once `with` has come to its own place, lean together
    * until the tips touch, for `seconds`, both lamps breathing as one. Places are ARCH either side of where they meet. */
-  | { kind: 'meet'; at: V2; heading: number; seconds: number; with: number }
-  /** Keep `gap` metres behind being `id` for `seconds`. */
+  | { kind: 'meet'; at: V2; heading: number; seconds: number; with: number; by?: readonly V2[] }
+  /** In its footsteps, keep `gap` metres behind being `id` for `seconds`. */
   | { kind: 'follow'; id: number; gap: number; seconds: number }
 
 export interface BeingPlan {
@@ -70,6 +71,10 @@ export interface BeingState {
   moodSince: number
   task: number
   taskSince: number
+  /** which point of its way it is going to, while its task is to walk */
+  via: number
+  /** where the one it follows has walked, and it has not yet */
+  trail: V2[]
   /** 0 standing, 1 down in the seat */
   lie: number
   /** where each foot stands (y = 0) or is in the air; lift 0 on the ground, 0..1 through a swing. Foot 0 is the one
@@ -129,8 +134,8 @@ export interface PeopleInput {
   rise?: number
   /** may a body stand with its middle here? Anywhere, if not given */
   ground?: (x: number, z: number) => boolean
-  /** lamp posts and the like, that they walk round */
-  posts?: readonly V2[]
+  /** lamp posts, seats and the like, that they walk round: a place and how thick, a hand's breadth when left out */
+  posts?: readonly (V2 & { r?: number })[]
 }
 
 export interface PeopleState { time: number; beings: BeingState[] }
@@ -295,7 +300,7 @@ function clear(b: BeingState, x: number, z: number, h: number, space = BODY.spac
     if (d < space && d < gap(now, c) - 1e-9) return false
   }
   for (const o of posts) {
-    if (Math.abs(o.x - x) > 4 || Math.abs(o.z - z) > 4) continue
+    if (Math.abs(o.x - x) > 5 || Math.abs(o.z - z) > 5) continue
     const d = gap(to, o)
     if (d < 0.1 && d < gap(now, o) - 1e-9) return false
   }
@@ -360,7 +365,7 @@ export function initPeople(plans: BeingPlan[]): PeopleState {
     beings: plans.map((p) => {
       const b: BeingState = {
         id: p.id, x: p.start.x, z: p.start.z, heading: p.heading, size: p.size ?? 1, lamp: p.lamp ?? 1, speed: 0, rate: 0, odo: 0,
-        act: 'stand', since: 0, mood: 'free', moodSince: 0, task: 0, taskSince: 0, lie: 0,
+        act: 'stand', since: 0, mood: 'free', moodSince: 0, task: 0, taskSince: 0, via: join(p.start, p.day[0]), trail: [], lie: 0,
         feet: [], lift: [0, 0, 0], from: [], look: { x: 0, y: 0, z: 0 }, turnSign: 1,
         gait: 'stand', prepEnd: 0, glow: 1,
         tilt: LEAN.rest.tilt, tiltV: 0, want: LEAN.rest.tilt, base: LEAN.rest.base, wantBase: LEAN.rest.base,
@@ -507,9 +512,25 @@ function turnTo(b: BeingState, h: number, dt: number, t: number): boolean {
   return false
 }
 
-/** Walk to a point: turn first if it is well off to one side, then go, easing to a stop on it. Slows and stops for
- * another body in the way, and after a while steps round it. */
-function walkTo(b: BeingState, to: V2, dt: number, t: number, pace = 1): boolean {
+/** Where it joins the way of a task it now begins: at the nearest point, or not at all if it is nearer still to its end. */
+function join(b: V2, task: Task | undefined): number {
+  if (task?.kind !== 'walk' && task?.kind !== 'meet') return 0
+  const by = task.by ?? [], off = by.map((p) => dist2(b, p)), least = Math.min(...off)
+  return least < dist2(b, task.kind === 'walk' ? task.to : task.at) ? off.indexOf(least) : by.length
+}
+
+/** The next point of its way that is still ahead of b; past the last of them, `to`. */
+function next(b: BeingState, by: readonly V2[] = [], to: V2): V2 {
+  for (; b.via < by.length; b.via++) {
+    const p = by[b.via]!, q = by[b.via + 1] ?? to
+    if (dist2(b, p) >= 1.4 && (b.x - p.x) * (q.x - p.x) + (b.z - p.z) * (q.z - p.z) <= 0) return p
+  }
+  return to
+}
+
+/** Walk to a point: turn first if it is well off to one side, then go, easing to a stop on it unless it goes `on` from
+ * there. Slows and stops for another body in the way, and after a while steps round it. */
+function walkTo(b: BeingState, to: V2, dt: number, t: number, pace = 1, on = false): boolean {
   if (b.detour && (dist2(b, b.detour) < 0.4 || dist2(b, to) < 1.5)) b.detour = null
   const goal = b.detour ?? to
   const d = dist2(b, goal)
@@ -533,7 +554,7 @@ function walkTo(b: BeingState, to: V2, dt: number, t: number, pace = 1): boolean
   setAct(b, 'walk', t)
   const top = BODY.speed * pace * Math.sqrt(b.size)
   const stopAt = (b.speed * b.speed) / (2 * BODY.accel) + 0.02
-  let target = d > stopAt ? top : Math.max(0.03, top * Math.sqrt(d / (stopAt + 0.1)))
+  let target = on || d > stopAt ? top : Math.max(0.03, top * Math.sqrt(d / (stopAt + 0.1)))
   const c = Math.cos(b.heading), s = Math.sin(b.heading)
   const look = Math.min(d, stopAt + 0.4)
   const blocked = !clear(b, b.x + c * look, b.z + s * look, b.heading)
@@ -571,9 +592,10 @@ function held(b: BeingState, stuck: boolean, t: number) {
   }
   if (b.blockedSince < 0) b.blockedSince = t
   if (t - b.blockedSince < patience(b)) return
-  const sides = b.detour ? [-1, 1] : [1, -1]
+  // Well to one side if there is stone enough, closer by if not.
+  const sides = (b.detour ? [-1, 1] : [1, -1]).flatMap((s) => [3 * s, 1.9 * s]).sort((a, c) => Math.abs(c) - Math.abs(a))
   for (const side of sides) {
-    const p = toWorld(b.x, b.z, b.heading, { x: 2.0, z: 3.0 * side })
+    const p = toWorld(b.x, b.z, b.heading, { x: 2.0, z: side })
     const h = Math.atan2(p.z - b.z, p.x - b.x)
     if (ground(p.x, p.z) && posts.every((o) => gap({ ...claim(b), x: p.x, z: p.z, heading: h }, o) > 0.1) && crowd.every((o) => o.id === b.id || gap({ ...claim(b), x: p.x, z: p.z, heading: h }, claim(o)) > BODY.space)) {
       b.detour = p
@@ -637,9 +659,9 @@ function runDay(b: BeingState, plan: BeingPlan, dt: number, t: number, aim: Aim)
   switch (task.kind) {
     case 'walk': {
       // Leaving a greeting it turns while still tall, where a level body could not, and comes down as it goes.
-      const off = Math.abs(wrap(Math.atan2(task.to.z - b.z, task.to.x - b.x) - b.heading))
-      hold(b, upright(b) && off > 0.2 && dist2(b, task.to) > 0.3 ? LEAN.tall : LEAN.walk)
-      done = walkTo(b, task.to, dt, t)
+      const to = next(b, task.by, task.to), off = Math.abs(wrap(Math.atan2(to.z - b.z, to.x - b.x) - b.heading))
+      hold(b, upright(b) && off > 0.2 && dist2(b, to) > 0.3 ? LEAN.tall : LEAN.walk)
+      done = walkTo(b, to, dt, t, 1, to !== task.to) && to === task.to
       break
     }
     case 'face':
@@ -670,8 +692,10 @@ function runDay(b: BeingState, plan: BeingPlan, dt: number, t: number, aim: Aim)
         const along = (b.x - task.at.x) * Math.cos(task.heading) + (b.z - task.at.z) * Math.sin(task.heading)
         const across = -(b.x - task.at.x) * Math.sin(task.heading) + (b.z - task.at.z) * Math.cos(task.heading)
         const onLine = Math.abs(across) < 0.02 && along < 0.01 && Math.abs(wrap(b.heading - task.heading)) < 0.02
+        const to = next(b, task.by, back)
         hold(b, onLine && along > -1.7 * b.size ? LEAN.tall : LEAN.walk)
-        if (dist2(b, task.at) <= 1e-3) {
+        if (to !== back) walkTo(b, to, dt, t, 1, true)
+        else if (dist2(b, task.at) <= 1e-3) {
           if (rest(b, dt, t)) b.metAt = t
         } else if (onLine && along > -1.7 * b.size) {
           if (upright(b) && b.tilt > LEAN.tall.tilt - 0.15) walkTo(b, task.at, dt, t, 0.7)
@@ -697,11 +721,14 @@ function runDay(b: BeingState, plan: BeingPlan, dt: number, t: number, aim: Aim)
     case 'follow': {
       const lead = other(task.id)
       if (lead) {
-        const back = toWorld(lead.x, lead.z, lead.heading, { x: -task.gap, z: 0 })
-        // Where the other turns at an edge, the place behind it is over nothing: it waits.
-        const d = ground(back.x, back.z) ? dist2(b, back) : 0
+        // It walks where the other walked. When the other turns and comes back past it, it waits, and then goes after it.
+        const last = b.trail.at(-1)
+        if (dist2(b, lead) < task.gap) b.trail = [{ x: lead.x, z: lead.z }]
+        else if (!last || dist2(last, lead) > 0.8) b.trail = [...b.trail, { x: lead.x, z: lead.z }]
+        while (b.trail.length > 1 && dist2(b, b.trail[0]!) < 0.9) b.trail = b.trail.slice(1)
+        const d = [...b.trail, lead].reduce((sum, p, i) => sum + dist2(i ? b.trail[i - 1]! : b, p), -task.gap)
         hold(b, b.gait === 'walk' || d > 1.2 ? LEAN.walk : LEAN.rest)
-        if (d > 1.2 || (b.gait === 'walk' && d > 0.05)) walkTo(b, back, dt, t, 1.25)
+        if (d > 1.2 || (b.gait === 'walk' && d > 0.05)) walkTo(b, b.trail[0]!, dt, t, 1.25, true)
         else {
           rest(b, dt, t)
           b.look = { x: lead.x, y: 1.0, z: lead.z }
@@ -713,6 +740,7 @@ function runDay(b: BeingState, plan: BeingPlan, dt: number, t: number, aim: Aim)
   }
   if (done) {
     b.task = (b.task + 1) % plan.day.length
+    b.via = join(b, plan.day[b.task])
     b.taskSince = t
   }
 }
@@ -903,7 +931,7 @@ export function stepPeople(state: PeopleState, plans: BeingPlan[], input: People
   ground = input.ground ?? (() => true)
   if (input.posts !== postsFrom) {
     postsFrom = input.posts
-    posts = (input.posts ?? []).map((p) => ({ x: p.x, z: p.z, heading: 0, size: 0.15, tilt: Math.PI / 2 }))
+    posts = (input.posts ?? []).map((p) => ({ x: p.x, z: p.z, heading: 0, size: (p.r ?? 0.093) / BODY.wide, tilt: Math.PI / 2 }))
   }
   const v = input.voyager
   // When it comes close to any one of them, they all notice it in the same moment.

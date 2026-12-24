@@ -24,6 +24,8 @@ export class LampField {
     uLampC: { value: Array.from({ length: MAX_LAMPS }, () => new Vector3()) },
     uLampN: { value: 0 },
     uBody: { value: Array.from({ length: MAX_BODIES }, () => new Matrix4()) },
+    /** where each is, and how far it reaches from there */
+    uBodyAt: { value: Array.from({ length: MAX_BODIES }, () => new Vector4()) },
     uBodyN: { value: 0 },
   };
 
@@ -38,7 +40,7 @@ export class LampField {
     const eye = camera.position;
     camera.updateMatrixWorld();
     const [left, right] = this.view.setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).planes;
-    const { uLampP, uLampC, uLampN, uBody, uBodyN } = this.uniforms;
+    const { uLampP, uLampC, uLampN, uBody, uBodyAt, uBodyN } = this.uniforms;
     const near = [...this.fixed, ...carried].filter((l) => l.lit > 0.002).map((l) => ({ l, d: l.at.distanceTo(eye) })).sort((a, b) => a.d - b.d);
     const end = near[MAX_LAMPS]?.d ?? Infinity;
     let n = 0;
@@ -50,7 +52,11 @@ export class LampField {
     }
     uLampN.value = n;
     uBodyN.value = Math.min(bodies.length, MAX_BODIES);
-    for (let i = 0; i < uBodyN.value; i++) uBody.value[i]!.copy(bodies[i]!).invert();
+    for (let i = 0; i < uBodyN.value; i++) {
+      const e = bodies[i]!.elements;
+      uBody.value[i]!.copy(bodies[i]!).invert();
+      uBodyAt.value[i]!.set(e[12]!, e[13]!, e[14]!, bodies[i]!.getMaxScaleOnAxis());
+    }
   }
 
   /** No lamp and no body at all, until the next `set`. */
@@ -64,12 +70,17 @@ uniform vec4 uLampP[${MAX_LAMPS}];
 uniform vec3 uLampC[${MAX_LAMPS}];
 uniform int uLampN;
 uniform mat4 uBody[${MAX_BODIES}];
+uniform vec4 uBodyAt[${MAX_BODIES}];
 uniform int uBodyN;
 /** What the bodies let through to p: x of the sun, in long shadows softer the further they fall; y of the sky. */
 vec2 bodyShade(vec3 p, vec3 l) {
   vec2 vis = vec2(1.0);
   for (int i = 0; i < ${MAX_BODIES}; i++) {
     if (i >= uBodyN) break;
+    // Its shade on p is nothing twice its length to the side of the way to the sun, and of the way up.
+    vec3 c = uBodyAt[i].xyz - p;
+    float along = dot(c, l), wide = 4.0 * uBodyAt[i].w * uBodyAt[i].w;
+    if ((along < -uBodyAt[i].w || dot(c, c) - along * along > wide) && (c.y < -uBodyAt[i].w || dot(c.xz, c.xz) > wide)) continue;
     vec3 o = (uBody[i] * vec4(p, 1.0)).xyz;
     if (dot(o, o) < 1.4) continue;
     mat3 m = mat3(uBody[i]);

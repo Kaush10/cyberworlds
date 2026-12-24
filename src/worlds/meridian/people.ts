@@ -8,8 +8,9 @@
 
 import {
   BufferAttribute, BufferGeometry, type Camera, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh,
-  Matrix4, Object3D, type Points, type ShaderMaterial, Quaternion, SphereGeometry, TorusGeometry, Vector3,
+  Matrix4, Object3D, type Points, type ShaderMaterial, Quaternion, TorusGeometry, Vector3,
 } from 'three'
+import { lampGlassShape, lampShellShape } from '../../render/lamp'
 import type { Lamp, LampField } from '../../render/lamplight'
 import { lampPoints, type Shared } from '../../render/matter'
 import { bayGround, CARRIED, KEEPER } from '../../sim/bay'
@@ -21,8 +22,10 @@ import { girth, lampGlass, type Matter, peopleMaterial } from './people-matter'
 const LODS = [{ to: 25, n: 44, k: 28 }, { to: 70, n: 24, k: 16 }, { to: 150, n: 12, k: 10 }, { to: Infinity, n: 6, k: 6 }]
 /** where the band and its lamp sit, over the half length: near the end it leads with */
 const BAND = 0.7
-/** the same fire as the harbour's lamps: the light at a metre, the glass, and the spark it is from far off */
-const LIGHT = new Color(1.9, 1.08, 0.4), GLASS = new Color(5.5, 2.9, 1.0), SPARK = new Color(60, 33, 11)
+/** the glass of a lamp one can carry, metres: those that stand are two and three times that */
+const GLASS = 0.15
+/** the same fire as the harbour's lamps: the light at a metre, and the spark it is from far off */
+const LIGHT = new Color(1.9, 1.08, 0.4), SPARK = new Color(60, 33, 11)
 /** How wide the glow round a lamp is from far off, metres: on any day, and once every one of them stands upright under the raised ring. */
 const GLOW = { day: 0.42, all: 2.6 }
 
@@ -69,7 +72,7 @@ function individual(id: number): Look {
   return { seed: r(1), old: r(2), tone: r(5), mends: id % 11 === 3 ? 1 : 0, breath: 5.2 + 2.2 * r(3), phase: r(4) * 10 }
 }
 
-const m4 = new Matrix4(), q4 = new Quaternion(), s3 = new Vector3(), up1 = new Vector3(0, 1, 0), p3 = new Vector3(), q3 = new Vector3()
+const m4 = new Matrix4(), m5 = new Matrix4(), q4 = new Quaternion(), s3 = new Vector3(), up1 = new Vector3(0, 1, 0), p3 = new Vector3(), q3 = new Vector3()
 
 /** Things drawn many times over, each with what makes it itself. */
 interface Part { mesh: InstancedMesh; look: InstancedBufferAttribute }
@@ -90,7 +93,7 @@ export class PeoplePicture {
   /** shafts, feet and roots, each with what makes it itself (seed, age, tone, bow) */
   private legs: { shaft: Part; foot: Part; root: Part }
   private bands: InstancedMesh
-  private housings: InstancedMesh
+  private shells: Part
   private glass: InstancedMesh
   private looks = new Map<number, Look>()
   /** the way each foot was set down: it does not turn on the ground */
@@ -118,14 +121,16 @@ export class PeoplePicture {
     // The band: a strap laid round the shell, thick in the middle.
     const rows = [[-0.09, 0.004], [-0.07, 0.03], [0.07, 0.03], [0.09, 0.004]]
     this.bands = add(new InstancedMesh(tube(3, (i) => BAND + rows[i]![0]! / BODY.half, 40, (i) => rows[i]![1]!), strap, max))
-    this.housings = add(new InstancedMesh(new TorusGeometry(0.115, 0.03, 8, 20), iron, max))
-    this.glass = add(new InstancedMesh(new SphereGeometry(0.115, 16, 10), lampGlass(shared, GLASS), max))
+    // The lamp is the one that stands on the quay, off its stilt and small enough to carry.
+    this.shells = part(lampShellShape(), matter('CASE'), max)
+    this.glass = add(new InstancedMesh(lampGlassShape(), lampGlass(shared), max))
     this.glass.setColorAt(0, new Color())
     // Things they carry: a coil of rope lashed on the back, a row of hung tools, a line let down into the water.
     this.coils = add(new InstancedMesh(new TorusGeometry(0.27, 0.036, 6, 24).rotateX(Math.PI / 2), strap, CARRIED.coils.length * 3))
     this.tools = add(new InstancedMesh(new CylinderGeometry(0.018, 0.028, 1, 6).translate(0, -0.5, 0), iron, CARRIED.tools.length * 6))
     this.line = add(new InstancedMesh(new CylinderGeometry(0.014, 0.014, 1, 5).translate(0, 0.5, 0), strap, 14))
     this.sparks = lampPoints(shared, new Array<number>(max * 3).fill(0), GLOW.day, SPARK)
+    this.sparks.geometry.setDrawRange(0, 0)
     this.group.add(this.sparks)
   }
 
@@ -140,7 +145,7 @@ export class PeoplePicture {
       m.instanceMatrix.needsUpdate = true
       if (m.instanceColor) m.instanceColor.needsUpdate = true
     }
-    for (const p of [...this.lods, ...Object.values(this.legs)]) p.look.needsUpdate = true
+    for (const p of [...this.lods, ...Object.values(this.legs), this.shells]) p.look.needsUpdate = true
     // From far off the glow round a lamp is all there is to see, and the body never quite hides it.
     const at = this.sparks.geometry.getAttribute('position'), lit = this.sparks.geometry.getAttribute('lit')
     const up = clamp((Math.min(...state.beings.map((b) => b.tilt)) - 1.05) / 0.3, 0, 1)
@@ -220,8 +225,9 @@ export class PeoplePicture {
     if (b.lamp > 0) this.lamps.push({ at: lp.clone(), color: LIGHT, lit: glow, reach: 9 })
     if (lod === 3) return
     this.bands.setMatrixAt(this.bands.count++, body)
-    m4.compose(lp, q4.setFromUnitVectors(new Vector3(0, 0, 1), new Vector3(0, -1, 0).transformDirection(body)), s3.setScalar(sc))
-    this.housings.setMatrixAt(this.housings.count++, m4)
+    // Its glass at the end that leads, its open side to the ground.
+    m4.copy(body).multiply(m5.makeScale(-GLASS, GLASS, -GLASS)).setPosition(lp)
+    this.set(this.shells, m4, glow, 0, 0, 0)
     this.glass.setMatrixAt(this.glass.count, m4)
     this.glass.setColorAt(this.glass.count++, new Color(glow, 0, 0))
 
