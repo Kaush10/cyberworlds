@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
+import { LAMPLIGHT } from '../src/render/lamplight';
+import { PATH, WET_FLOOR } from '../src/render/matter';
+import { AIR } from '../src/render/optics';
 
-const sources = import.meta.glob<string>('../src/render/**/*.ts', { query: '?raw', import: 'default', eager: true });
+const sources = import.meta.glob<string>(['../src/render/**/*.ts', '../src/voyager/*.ts', '../src/worlds/meridian/people-matter.ts'], { query: '?raw', import: 'default', eager: true });
 
 const NAME = /(?<![\w.])[A-Za-z_][\w.]*(\[[^\]]*\])?!?/g;
 const names = (edge: string): string[] => edge.match(NAME) ?? [];
@@ -18,4 +21,20 @@ it('never hands a shader a smoothstep with falling edges, which GLSL leaves unde
   );
   expect(Object.keys(sources).length).toBeGreaterThan(20);
   expect(falling).toEqual([]);
+});
+
+it('never declares again, in a shader that takes the shared air, a uniform the air already has: that shader would not compile, and only the world it belongs to would show it', () => {
+  const all = import.meta.glob<string>('../src/**/*.ts', { query: '?raw', import: 'default', eager: true });
+  const uniforms = (source: string) => [...source.matchAll(/uniform\s+(?:highp\s+|mediump\s+)?\w+\s+(\w+)/g)].map(([, name]) => name!);
+  const air = new Set(uniforms(all['../src/render/optics.ts']!));
+  const shaders = (source: string) => [...source.matchAll(/`((?:[^`\\]|\\.)*)`/g)].map(([, text]) => text!).filter((text) => text.includes('${AIR}'));
+  const again = Object.entries(all).flatMap(([file, source]) => shaders(source).flatMap((text) => uniforms(text).filter((name) => air.has(name)).map((name) => `${file}: ${name}`)));
+  expect(air.size).toBeGreaterThan(20);
+  expect(again).toEqual([]);
+});
+
+it('the pieces that shaders are put together from never declare the same name twice', () => {
+  const declared = [AIR, PATH, LAMPLIGHT, WET_FLOOR].flatMap((piece) => [...piece.matchAll(/^(?:uniform|varying)\s+\w+\s+([^;]+);/gm)].flatMap(([, list]) => list!.split(',').map((name) => name.trim().replace(/\[.*/, ''))));
+  expect(declared.length).toBeGreaterThan(30);
+  expect(declared.filter((name, i) => declared.indexOf(name) !== i)).toEqual([]);
 });

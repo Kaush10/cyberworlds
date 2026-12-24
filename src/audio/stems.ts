@@ -1,6 +1,5 @@
 import type { Note, Part } from './arrange';
-import type { RealmScore } from './contract';
-import { degreeHz } from './theory';
+import { degreeHz, type Song } from './theory';
 import { bowed, createChannel, createFlute, createVowelBank, drum, glassBow, hasRoom, smooth, struck, type Rig } from './voices';
 
 /**
@@ -9,7 +8,7 @@ import { bowed, createChannel, createFlute, createVowelBank, drum, glassBow, has
  */
 interface Band {
   setLevels(levels: readonly number[], time: number): void;
-  play(note: Note, time: number, beat: number, score: RealmScore): void;
+  play(note: Note, time: number, beat: number, score: Song): void;
   /** 0..1: how high the skiff soars. Above the water the flute is shadowed by bowed glass an octave up. */
   soar: number;
   /** While the music holds its breath in a dive, the drum is silent. */
@@ -42,7 +41,7 @@ export function createBand(rig: Rig, out: AudioNode): Band {
       const to = bus[n.part];
       switch (n.voice) {
         case 'flute':
-          flute.note(t, hz, seconds, 0.13 * n.vel, n.vel);
+          flute.note(t, hz, seconds, 0.09 * n.vel, n.vel);
           if (band.soar > 0.25 && seconds >= beat && hasRoom(rig, 12)) glassBow(rig, solo, t + 0.06, hz * 2, 0.018 * band.soar * n.vel, seconds, 0.3);
           break;
         case 'harp':
