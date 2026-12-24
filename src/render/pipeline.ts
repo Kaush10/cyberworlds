@@ -362,6 +362,25 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   return (refl + (1.0 - F) * under + spec) * T + I;
 }
 
+/** Light added to dark air ends sharply at whatever stands before it: the small picture is taken up by depth, a wide soft tent of it. */
+vec3 shaftsByDepth(float here) {
+  vec2 g = vUv / uVolTexel - 0.5;
+  vec2 i = floor(g + 0.5);
+  vec3 sum = vec3(0.0);
+  float all = 0.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
+    vec2 at = i + vec2(x, y);
+    vec2 uv = (at + 0.5) * uVolTexel;
+    float z = texture(uDepth, uv).r;
+    float d = isOpen(z) ? 2e4 : min(distance(worldAt(uv, z), uCam), 2e4);
+    vec2 t = max(1.5 - abs(at - g), 0.0);
+    float w = t.x * t.y * (exp(-12.0 * abs(d - here) / here) + 1e-4);
+    sum += texture(uVol, uv).rgb * w;
+    all += w;
+  }
+  return sum / all;
+}
+
 void main() {
   float z = texture(uDepth, vUv).r;
   vec3 dir = normalize(worldAt(vUv, 1.0 - uReversed) - uCam);
@@ -377,6 +396,7 @@ void main() {
   }
   vec2 o = uVolTexel * 0.5;
   vec3 loss = 0.25 * (texture(uVol, vUv + vec2(-o.x, -o.y)) + texture(uVol, vUv + vec2(o.x, -o.y)) + texture(uVol, vUv + vec2(-o.x, o.y)) + texture(uVol, vUv + vec2(o.x, o.y))).rgb;
+  if (uShafts < 0.0) loss = shaftsByDepth(min(min(tScene, tW), 2e4));
   col = max(col - loss, col * 0.15);
   gl_FragColor = vec4(col, 1.0);
 }
