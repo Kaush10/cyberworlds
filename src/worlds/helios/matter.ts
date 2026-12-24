@@ -135,15 +135,18 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
     if (uFireCol[i].r * (uFireAt[i].w > 1.5 ? 4.0 : 1.0) < 0.0015 * l2) continue;
     addLight(o, n, v, a2, l * inversesqrt(l2), uFireCol[i] * (uFireAt[i].w > 1.5 ? blow(sqrt(l2)) : 1.0) / max(l2, 0.4));
   }
-  // The water throws the white back up: a net of light that crawls over whatever hangs low above it.
+#if !defined(PART) && !defined(BODY)
+  // The water throws the white back up: a net of light that crawls over whatever hangs low above it. The hammers and
+  // their people stand on a deck, which keeps it from them.
   float low = (1.0 - smoothstep(25.0, 110.0, p.y)) * (0.5 - 0.6 * n.y);
   if (low > 0.0 && uSeamK > 0.0 && dot(p.xz, p.xz) < 1.7e6) {
-    vec2 q = p.xz * 0.11 + n.xz * p.y * 0.11;
+    vec2 q = (p.xz + p.y * vec2(0.8, 0.6)) * 0.11;
     q += 0.9 * vec2(noise2(q * 0.7 + uTime * 0.21), noise2(q * 0.7 + 7.3 - uTime * 0.17));
     float a = 1.0 - abs(2.0 * noise2(q + uTime * 0.13) - 1.0), c = 1.0 - abs(2.0 * noise2(q * 1.31 - uTime * 0.16 + 3.1) - 1.0);
     float net = pow(a, 7.0) + pow(c, 7.0);
     o.e += vec3(0.93, 0.97, 1.0) * low * uWork * mix(1.0, 0.45 + 2.6 * net, 1.0 - smoothstep(120.0, 420.0, distance(p, cameraPosition)));
   }
+#endif
   // What the melt throws up at the ball, the bridges and the jaws over it.
   vec3 m = vec3(0.0, 60.0, 0.0) - p;
   float m2 = dot(m, m);
