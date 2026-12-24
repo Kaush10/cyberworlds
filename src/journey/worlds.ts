@@ -28,6 +28,7 @@ export const WORLDS: readonly WorldOf[] = [
     fetch: () => import('../worlds/meridian/realm'),
   },
   {
+    fetch: () => import('../worlds/canopy/realm'),
     id: 'verdant-canopy', numeral: 'II', name: 'The Verdant Canopy', line: 'A forest that learned to hold a star.', hues: ['#a9c46c', '#2f5a46'],
     song: { tonic: 82.41, mode: [0, 2, 3, 5, 7, 9, 10], tempo: 58 }, air: { low: 0.1, wind: 0.25, fine: 0.45 },
     light: { sun: [1.7, 1.35, 0.62], high: [0.1, 0.17, 0.2], low: [0.42, 0.45, 0.27], shade: [0.04, 0.07, 0.06] },

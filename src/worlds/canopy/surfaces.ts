@@ -276,7 +276,7 @@ float topAt(vec2 xz) { return roofAt(xz).x + leavesUp(xz); }
 void main() {
   vec3 p = vP;
   vec2 roof = roofAt(p.xz);
-  if (roof.x < 60.0 || riftAt(p.xz) < 0.0) discard;
+  if (roof.x < 60.0 || riftAt(p.xz) < 0.0 || length(p.xz) < uOpen) discard;
   float px = max(length(fwidth(p.xz)), 0.05);
   float e = max(px, 1.0);
   vec3 n = normalize(vec3(topAt(p.xz - vec2(e, 0.0)) - topAt(p.xz + vec2(e, 0.0)), 2.0 * e, topAt(p.xz - vec2(0.0, e)) - topAt(p.xz + vec2(0.0, e))));
@@ -314,7 +314,7 @@ void main() {
   vec3 p = vP;
   if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
   vec2 roof = roofAt(p.xz);
-  if (roof.x < 60.0 || riftAt(p.xz) < 0.0) discard;
+  if (roof.x < 60.0 || riftAt(p.xz) < 0.0 || length(p.xz) < uOpen) discard;
   float px = max(length(fwidth(p.xz)), 0.05);
   float e = max(px, 1.0);
   vec3 n = -normalize(vec3(underAt(p.xz + vec2(e, 0.0)) - underAt(p.xz - vec2(e, 0.0)), 2.0 * e, underAt(p.xz + vec2(0.0, e)) - underAt(p.xz - vec2(0.0, e))));

@@ -1,0 +1,126 @@
+import { RIDE } from '../../sim/voyager';
+import { placeVoyager } from '../../sim/world/body';
+import { lead, newGuide, type Guide } from '../../sim/world/guide';
+import type { WorldSave } from '../../sim/world/save';
+import { add, dist, lerpV, norm, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
+import { createWorld, newState, say, type World } from '../../sim/world/step';
+import type { WorldPlan } from '../../sim/world/types';
+import type { Land } from './land';
+import { boughShape, groundShape, HUB, hubShape, lesserShape, ringShape, roofShape, trunkShape } from './solids';
+
+const FIRST = v3(-40, RIDE, 580);
+export const GATE = v3(270, 17, -245);
+const OPEN = 420;
+const WOVEN = 'woven';
+interface Garden {
+  guide: Guide;
+  open: number;
+  leaving?: Vec3;
+}
+
+export function garden(land: Land) {
+  const { info } = land;
+  const star = v3(...info.star.at);
+  const trees = info.great.flatMap((t) => [trunkShape(t), boughShape(t)]);
+  const iron = info.rings.map((r) => ringShape(r, star));
+  const plan: WorldPlan = {
+    id: 'canopy', start: { at: v3(40, 72, 1720), yaw: 0, mode: 'air' },
+    parts: [
+      { id: 'garden', solids: [], shapes: [groundShape(land), lesserShape(land), ...trees, ...iron,
+        hubShape(add(star, v3(0, -HUB.below, 0))), roofShape(land, OPEN, 4200, 'roof')] },
+      { id: WOVEN, solids: [], shapes: [roofShape(land, -1, OPEN, WOVEN)] },
+    ],
+    ears: [v3(-300, 11, 315), v3(60, 11, 337), v3(350, 11, 60)].map((at, i) =>
+      ({ at, id: ['root', 'leaf', 'fruit'][i]!, job: 'unweave', part: 'garden', wet: true, hold: 58, latchSeconds: 2.5 })),
+    links: [], lines: [], seats: [], places: [], bound: { at: v3(), radius: 2250 }, sun: v3(0, 1, 0),
+    words: [
+      { id: 'arrive', text: 'They grew a roof to keep one small star warm.' },
+      { id: 'call', text: 'Three seeds still float. Hold your call beside each one.' },
+      { id: 'root', text: 'The roots remember rain.' },
+      { id: 'leaf', text: 'The leaves remember wind.' },
+      { id: 'fruit', text: 'Inside the fruit, a little of the sky.' },
+      { id: 'open', text: 'For the first time in a thousand years, noon.' },
+      { id: 'gate', text: 'Cross the Meridian Gate in the sunlit water.' },
+    ],
+  };
+  return createWorld<Garden>(plan, {
+    scene: () => ({ guide: newGuide(), open: 0 }),
+    deaf: (state, id) => plan.ears.find((e) => !state.ears.get(e.id)!.latched)?.id !== id,
+    step(plan, state, hands, dt) {
+      const { voyager: v, story, scene: s } = state;
+      const t = story.since;
+      if (story.act === 'start') {
+        say(plan, state, 'arrive');
+        const start = plan.start.at;
+        const u = Math.min(1, t / 18);
+        v.mode = 'adrift';
+        v.at = lerpV(start, FIRST, u * (2 - u));
+        v.at.y += 95 * Math.sin(Math.PI * u) ** 2;
+        v.vel = scale(sub(FIRST, start), (1 - u) / 9);
+        const position = add(v.at, v3(6, 5, 25));
+        state.shot = { position, gaze: norm(lerpV(v3(0, 0.23, -1), v3(-0.7, -0.1, -1), smooth((u - 0.65) / 0.35))), fov: 58 };
+        if (u < 1) return;
+        placeVoyager(v, FIRST, 'skim', 0.76);
+        delete state.shot;
+        story.act = 'visit';
+        story.since = 0;
+        say(plan, state, 'call');
+      }
+      if (story.act === 'visit') {
+        for (const event of state.events) if (event.kind === 'latched') {
+          story.beats.add(event.ear);
+          say(plan, state, event.ear);
+        }
+        const next = plan.ears.find((e) => !state.ears.get(e.id)!.latched);
+        if (next) return lead(plan, state, s.guide, { ...next, ear: next.id }, dt);
+        story.act = 'after';
+        story.since = 0;
+        say(plan, state, 'open');
+        return;
+      }
+      s.open = s.leaving ? OPEN : OPEN * smooth(t / 11);
+      if (t >= 11) {
+        state.gone.add(WOVEN);
+        say(plan, state, 'gate');
+      }
+      if (!s.leaving && t < 11 && !story.beats.has('free')) {
+        if (t > 2 && (hands.throttle || hands.steer || hands.leap)) story.beats.add('free');
+        const position = add(v.at, v3(12, 6, 35));
+        state.shot = { position, gaze: norm(sub(v3(0, 640, 0), position)), fov: 86 };
+      } else delete state.shot;
+      if (!s.leaving && t >= 11 && dist(v.at, GATE) < 36) {
+        s.leaving = { ...v.at };
+        story.beats.add('leaving');
+        story.since = 0;
+        return;
+      }
+      if (!s.leaving) return lead(plan, state, s.guide, t < 11 ? undefined : { id: 'gate', at: GATE }, dt);
+      v.mode = 'adrift';
+      v.at = lerpV(s.leaving, v3(220, 0, -130), smooth(t / 7));
+      v.at.y = s.leaving.y + 14 * t * t;
+      v.vel = v3(0, 28 * t, 0);
+      const position = add(v.at, v3(20, -Math.min(t * 3, 18), 37));
+      state.shot = { position, gaze: norm(sub(v.at, position)), fov: 73 };
+      if (t > 11.5) story.act = 'departed';
+    },
+  });
+}
+
+export function gardenState(world: World<Garden>, saved?: WorldSave) {
+  const state = newState(world);
+  if (!saved || saved.act === 'start') return state;
+  let at = FIRST;
+  for (const ear of world.plan.ears) {
+    if (!saved.latches.includes(ear.id)) break;
+    state.ears.get(ear.id)!.latched = true;
+    state.story.beats.add(ear.id);
+    at = { ...ear.at, y: RIDE };
+  }
+  const open = saved.act === 'after' || saved.act === 'departed';
+  state.story.act = open ? 'after' : 'visit';
+  state.story.since = open ? 12 : 0;
+  if (open) state.gone.add(WOVEN);
+  placeVoyager(state.voyager, at, 'skim', 0);
+  say(world.plan, state, open ? 'gate' : 'call');
+  return state;
+}
