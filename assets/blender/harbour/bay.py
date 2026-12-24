@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 from mathutils import Vector
+from mathutils.geometry import tessellate_polygon
 
 ROOT = Path(__file__).resolve().parents[3]
 SKY = ROOT / "tmp" / "sky" / "belfast_sunset_puresky.hdr"
@@ -62,6 +63,7 @@ def smooth_front(t):
 FINS = [float(u) for u in np.arange(U0 + 30, U1 - 20, 62.0)]
 
 PIPES = [(UC - 25, UC + 89, -4.0, 10.4, 1.1), (UC - 212, UC - 128, -4.0, 9.9, .7), (UC - 520, UC - 430, -4.0, 10.4, 1.1)]  # u from, to, v, z, radius
+LEAK = UC - 12.0  # where the first pipe's joint has split
 
 
 class Bay:
@@ -69,21 +71,25 @@ class Bay:
         self.groups = {}
         self.lamps = []
         self.rods = []
+        self.wear = {}  # group: {vertex: (x, y)}, read by the engine's shaders; what x and y mean is the group's own
+        self.tracks = []  # where people walk: lines of (u, v) on the quay
         self.rng = random.Random(5)
 
-    def emit(self, name, V, F):
+    def emit(self, name, V, F, wear=None):
         v, f = self.groups.setdefault(name, ([], []))
         n = len(v)
+        if wear:
+            self.wear.setdefault(name, {}).update((n + i, w) for i, w in enumerate(wear))
         v.extend(V)
         f.extend(tuple(i + n for i in q) for q in F)
 
-    def loft(self, name, rings, caps=True):
+    def loft(self, name, rings, caps=True, wear=None):
         m = len(rings[0])
         V = [p for r in rings for p in r]
         F = [(i * m + k, i * m + (k + 1) % m, (i + 1) * m + (k + 1) % m, (i + 1) * m + k) for i in range(len(rings) - 1) for k in range(m)]
         if caps:
             F += [tuple(range(m - 1, -1, -1)), tuple((len(rings) - 1) * m + k for k in range(m))]
-        self.emit(name, V, F)
+        self.emit(name, V, F, wear)
 
     def box(self, name, u, v, z, su, sv, sz, yaw=0.0):
         c = []
@@ -213,35 +219,72 @@ class Bay:
             rings.append(ring)
         self.loft(name, rings)
 
-    def door(self, u, v, z, w, hh, lit, back=.6):
-        """Wider than tall, for a body lying across its stilts: a thick iron lip, a leaf that rolls aside along a track,
-        and three deep holes to take the stilts' tips. `back`: how far the lip reaches into the wall."""
-        n = 64
+    def door(self, u, v, z, w, hh, lit, side, deep, back):
+        """A mouth in a spur of stone, wider than tall, its jambs leaning as the ring and the people lean. Far in hangs a
+        heavy iron plate that rolls aside; three stilts push it, and have worn three long gouges in it.
+        side: which way it leans, -1 or 1; deep: from the spur's face to the plate; back: (depth at the foot, depth at the
+        top, metres wider, metres higher) where the spur runs into the wall."""
+        lean, top = hh * .4, w * .43
 
-        def oval(sx, sz, dv):
-            out = []
-            for k in range(n):
-                a = math.tau * k / n
-                c, s = math.cos(a), math.sin(a)
-                x, y = math.copysign(abs(c) ** .55, c), math.copysign(abs(s) ** .55, s)
-                out.append(P(ang(u + x * w * sx), v + dv, z + hh * .5 + y * hh * sz))
+        def put(x, y, d):
+            return P(ang(u + side * x), v + d, z + y)
+
+        def ring(corners, ease, depths):
+            """Corners from the sill's low side round, each eased by a short curve; depths at the foot and at the top."""
+            out, high = [], max(y for _, y in corners)
+            for i, c in enumerate(corners):
+                c, a, b = (Vector(q) for q in (c, corners[i - 1], corners[(i + 1) % 4]))
+                p, q = c + (a - c).normalized() * ease, c + (b - c).normalized() * ease
+                for t in (0, .25, .5, .75, 1):
+                    x, y = p * (1 - t) ** 2 + c * 2 * t * (1 - t) + q * t * t
+                    out.append(put(x, y, depths[0] + (depths[1] - depths[0]) * max(y, 0) / high))
             return out
 
-        self.loft("iron", [oval(.58, .6, -back), oval(.58, .6, .1), oval(.565, .58, .32), oval(.53, .535, .9), oval(.505, .505, .9), oval(.5, .5, .75), oval(.5, .5, -.5)], caps=False)
-        leaf = [oval(.5, .5, -.5), oval(.46, .455, -.42), oval(.45, .44, -.42), oval(.44, .43, -.34)]
-        self.loft("leaf", leaf, caps=False)
-        self.emit("leaf", leaf[-1], [tuple(range(n))])
-        for dx, dz in ((0, .22), (-.11, -.05), (.11, -.05)):
-            r, at = hh * .075, (u + dx * w, v - .34, z + hh * (.5 + dz))
-            self.turned("iron", at, ((1, 0, 0), (0, 0, 1), (0, 1, 0)), [(r * 1.45, 0), (r * 1.38, .09), (r * 1.08, .13), (r, .1), (r * .97, .02)], 18)
-            c = [P(ang(at[0] + math.cos(math.tau * k / 18) * r * .98), at[1] + .03, at[2] + math.sin(math.tau * k / 18) * r * .98) for k in range(18)]
-            self.emit("dark", c, [tuple(range(18))])
-        self.box("iron", u + w * .35, v + 1.1, z - .3, w * 1.9, .3, .12)  # the track it rolls on
+        def mouth(g, foot):
+            return [(-w / 2 - g, foot), (w / 2 + g, foot), (lean + top + g, hh * 1.06 + g), (lean - top - g, hh * .94 + g)]
+
+        def mass(g, up):
+            return [(-w / 2 - 1.5 - g, -.6), (lean + top + 1.7 + g, -.6), (lean + top + .8 + g * .8, hh + .9 + up), (lean - top - 1.4 - g * .8, hh + .7 + up)]
+
+        self.loft("wall", [ring(mass(back[2], back[3]), .5, back[:2]), ring(mass(.12, .12), .2, (.3, 0)), ring(mass(0, 0), .16, (.5, .15)), ring(mouth(.1, -.02), .3, (.5, .15)), ring(mouth(0, 0), .3, (.38, .02)),
+                           ring(mouth(-.06, 0), .3, (-deep - .6, -deep - .6))], caps=False)
+        gap = .3 if lit else -.15  # it stands open a hand on its low side
+        slope = (lean - top + w / 2) / (hh * .94)
+        jamb = lambda y, d: (-w / 2 + slope * y + d, y)
+        plate = [jamb(-.05, gap), (w / 2 + .3, -.05), (lean + top + .5, hh * 1.2), jamb(hh * 1.2, gap)]
+        k, holes, m = .35 + .65 * hh / 5, [], 15
+        for cx, cy, half, r in ((-.16, .2, .25, .2), (.13, .43, .19, .17), (.05, .7, .14, .15)):
+            cx, half, r = cx * w + lean * cy, half * w, r * k
+            line = [(cx + half * t, cy * hh + half * (.17 * t - .1 * t * t)) for t in np.linspace(-1, 1, m)]
+            rings, wear = [], []
+            for q, d, worn in ((1.4, 0, 0), (1.18, .03, .7), (1.0, .015, 1), (.84, -.07, .9), (.6, -.16, .5), (.32, -.2, .2), (.08, -.21, .1)):
+                loop = []
+                for i, sg in [(i, 1) for i in range(m)] + [(i, -1) for i in range(m - 1, -1, -1)]:
+                    (xa, ya), (xb, yb) = line[max(i - 1, 0)], line[min(i + 1, m - 1)]
+                    L = math.hypot(xb - xa, yb - ya)
+                    tx, ty = (xb - xa) / L, (yb - ya) / L
+                    t = i / (m - 1)
+                    f = (.4 + .6 * math.sin(math.pi * t ** .6)) * (1.25 - .7 * t)  # pushed hard at one end, running out at the other
+                    e = q * r * .6 * (-1 if i == 0 else 1 if i == m - 1 else 0)
+                    loop.append((line[i][0] - ty * sg * q * r * f + tx * e, line[i][1] + tx * sg * q * r * f + ty * e))
+                rings.append([put(x, y, -deep + d * k) for x, y in loop])
+                wear += [(0, worn)] * len(loop)
+                if q == 1.4:
+                    holes.append(loop)
+            self.loft("leaf", rings, caps=False, wear=wear)
+            self.emit("leaf", rings[-1], [tuple(range(2 * m))])
+        flat = plate + [q for h in holes for q in h]
+        tris = tessellate_polygon([[Vector((x, y, 0)) for x, y in loop] for loop in [plate] + holes])
+        self.emit("leaf", [put(x, y, -deep) for x, y in flat], [tuple(t) for t in tris])
+        lap = [jamb(hh * .86, gap), (w / 2 + .3, hh * .82), (lean + top + .5, hh * 1.2), jamb(hh * 1.2, gap)]  # a second plate over the first
+        self.loft("leaf", [[put(x, y, -deep + d) for x, y in lap] for d in (-.02, .1)])
         if lit:
-            self.box("slit", u + w * .47, v - .1, z + hh * .27, .16, .3, hh * .46)
+            self.emit("slit", [put(*jamb(y, d), -deep - .4) for y, d in ((0, -.15), (0, gap + .2), (hh, gap + .2), (hh, -.15))], [(0, 1, 2, 3)])
+            self.loft("leaf", [[put(*jamb(y, gap + d), -deep + f) for d, f in ((0, 0), (.05, 0), (.05, -.38), (0, -.38))] for y in (0, hh)])
+        self.box("iron", u + side * w * .06, v - deep + .3, z - .02, w * .96, .22, .07)  # the track it rolls on
 
     def lamp(self, u, v, z, h=2.6, r=.34, on=True):
-        """Glass in a round frame on a post. The engine draws and raises them; the bake needs only their light."""
+        """The engine draws them, and raises them with the ring; the bake needs only their light."""
         self.lamps.append((P(ang(u), v, z), h + r * .7, r, on))
 
     def free(self, k, u, half):
@@ -259,13 +302,14 @@ class Bay:
         for i, (a, b) in enumerate(zip(FINS[:-1], FINS[1:])):
             if i % 2 == 0:
                 self.taken[i // 2 % 2].append(((a + b) / 2 - 13, (a + b) / 2 + 13))
+        self.taken[0].append((LEAK - 5, LEAK + 5))
         self.taken[1] += [(p[0] - 2, p[1] + 2) for p in PIPES]
         for u in FINS:
             lit = rng.random() < .55
-            self.door(u - 1, 7.4, QUAY + .3, 11, 5.4, lit or abs(u - UC) < 140)
+            self.door(u - 1, 8.2, QUAY + .3, 10, 5.0, lit or abs(u - UC) < 140, rng.choice((-1, 1)), 2.2, (-7, -19, 3.2, 6.5))
             for s in (-1, 1):
                 if rng.random() < .7:
-                    self.lamp(u + s * rng.uniform(9, 14), 9.5, QUAY)
+                    self.lamp(u + s * rng.uniform(9, 14), 10.4, QUAY)
         for a, b in zip(FINS[:-1], FINS[1:]):  # homes between the ribs, in knots, with long dark stretches
             life = rng.random()
             for k, (v, z0, z1) in enumerate(TIERS):
@@ -274,13 +318,13 @@ class Bay:
                 for _ in range(rng.choice((0, 1, 1, 2))):
                     u = rng.uniform(a + 14, b - 14)
                     w, lit, knot = rng.uniform(4.6, 7), rng.random() < .5, [rng.uniform(-7, 7) for _ in range(rng.choice((1, 2, 2, 3)))]
-                    u = self.free(k, u, w * .6 + .5)
+                    u = self.free(k, u, w * .5 + 2.2)
                     if u is None:
                         continue
-                    self.taken[k].append((u - w * .6, u + w * .6))
-                    self.door(u, v + 2.9, z0 + .2, w, 3.0, lit, back=2.4)
+                    self.taken[k].append((u - w * .5 - 2, u + w * .5 + 2))
+                    self.door(u, v + 3.7, z0 + .2, w, 3.0, lit, rng.choice((-1, 1)), 1.3, (-3.8, -4.8, .7, 1.1))
                     for du in knot:
-                        self.lamp(u + du, v + 4.2 if k else 9, z0, 2.0, .28)
+                        self.lamp(u + du, v + 5.3 if k else 9, z0, 2.0, .28)
                 for _ in range(rng.choice((0, 1, 2))):
                     self.lamp(rng.uniform(a + 8, b - 8), v + .2, z1, 1.6, .26)
         for u in np.arange(U0, UC + 40, 47):
@@ -315,15 +359,121 @@ class Bay:
             assert v + 3 < self.quay_v(UC + du), "a seat over the water"
             self.seat(UC + du, v)
 
-    def line(self, a, b, sag, r=.055):
+    def rope(self, pts, r=.075):
+        """A laid line through points (u, v, z). Its wear is its length in units of 64 m, for the twist of its strands."""
+        rings, wear, run = [], [], 0.0
+        for i, p in enumerate(pts):
+            a, b = pts[max(i - 1, 0)], pts[min(i + 1, len(pts) - 1)]
+            t = Vector([b[j] - a[j] for j in range(3)]).normalized()
+            x = t.cross(Vector((0, 0, 1))).normalized()
+            y = x.cross(t)
+            run += math.dist(p, pts[i - 1]) if i else 0
+            rings.append([P(ang(p[0] + d[0]), p[1] + d[1], p[2] + d[2]) for d in (x * r * math.cos(q) + y * r * math.sin(q) for q in np.linspace(0, math.tau, 8)[:-1])])
+            wear += [(run % 64 / 64, 0)] * 7
+        self.loft("rope", rings, wear=wear)
+
+    def coil(self, u, v, z, R=.85, turns=5, tail=(1.8, .4)):
+        """A line laid down in a coil, not quite round, its end trailing off."""
+        rng, pts = self.rng, []
+        ph, n = rng.uniform(0, math.tau), int(turns * 22)
+        for i in range(n):
+            q, lay = ph + math.tau * i / 22, i / 22
+            r = R * (1 - .13 * (lay % 2.5) + .05 * math.sin(q * 1.37 + ph))
+            pts.append((u + r * math.cos(q) + .05 * math.sin(lay * 2), v + r * math.sin(q) * .93, z + .08 + .12 * (lay // 2.5) + .02 * math.sin(q * 3)))
+        a = pts[-1]
+        for i in range(1, 9):
+            t = i / 8
+            pts.append((a[0] + tail[0] * t, a[1] + tail[1] * t + .35 * math.sin(t * 5), z + .08 + (a[2] - z - .08) * max(1 - 3 * t, 0)))
+        self.rope(pts)
+
+    def cask(self, u, v, z, yaw, L=2.9, r=.47):
+        """A seed-shaped vessel, banded like the people's own shells, lying down."""
+        c, s = math.cos(yaw), math.sin(yaw)
+        prof = [(max(r * (1 - abs(t) ** 2.4) ** .75, .05), t * L / 2) for t in np.linspace(-1, 1, 15)]
+        for t in (-.42, .05, .5):
+            q = r * (1 - abs(t) ** 2.4) ** .75
+            self.turned("iron", (u, v, z + r), ((-s, c, 0), (0, 0, 1), (c, s, 0)), [(q * .97, t * L / 2 - .09), (q * 1.07, t * L / 2 - .07), (q * 1.07, t * L / 2 + .07), (q * .97, t * L / 2 + .09)], 16)
+        self.turned("leaf", (u, v, z + r), ((-s, c, 0), (0, 0, 1), (c, s, 0)), prof, 16)
+
+    def casks(self, u, v, z, yaw, n):
+        """Up to three side by side, the rest on top in the hollows between."""
+        c, s, low = -math.sin(yaw), math.cos(yaw), min(n, 3)
+        for t in (-.7, .7):  # two baulks to keep them off the wet
+            self.box("iron", u + math.cos(yaw) * t, v + math.sin(yaw) * t, z - .1, .2, low * .98 + .5, .22, yaw)
+        for i in range(n):
+            k, up = (i - (low - 1) / 2, 0) if i < low else (i - low - (low - 2) / 2, .8)
+            self.cask(u + c * k * .98 + math.cos(yaw) * self.rng.uniform(-.2, .2), v + s * k * .98, z + up, yaw + self.rng.uniform(-.05, .05))
+
+    def net(self, u, v, z, yaw, W=7.0, H=2.7):
+        """Hung to dry between leaning stilts, its foot heaped on the stone. Wear: place in the mesh, in units of 16 m."""
+        c, s, m, n = math.cos(yaw), math.sin(yaw), 29, 11
+        lean = .55  # the stilts lean as people do
+        at = lambda x, y, h: P(ang(u + x * c - y * s), v + x * s + y * c, z + h)
+        for x in (-W / 2, .1 * W, W / 2):
+            b, t = Vector(at(x - .5, -.9, 0)), Vector(at(x + .35, H * lean, H + .5))
+            d = (t - b).normalized()
+            e = d.cross(Vector((0, 0, 1))).normalized()
+            f = e.cross(d)
+            self.loft("iron", [[tuple(q + e * r * math.cos(a) + f * r * math.sin(a)) for a in np.linspace(0, math.tau, 11)[:-1]] for q, r in ((b, .11), (b + d * .12, .06), (t, .05))])
+        V, wear = [], []
+        for j in range(n):
+            q = j / (n - 1)
+            for i in range(m):
+                x = -W / 2 + W * i / (m - 1)
+                near = min(abs(x - p) for p in (-W / 2, .1 * W, W / 2))
+                top = H - .34 * math.sin(min(near / (W * .28), 1) * math.pi / 2)
+                fold = math.sin(x * 3.1 + 2 * q) * .16 * q + math.sin(x * 7.3) * .05
+                h = max(top * (1 - q * 1.22), .03 + .1 * abs(math.sin(x * 4 + j * 2)))
+                V.append(at(x, h * lean * .75 - .1 + fold - max(q * 1.22 - 1, 0) * 4.5, h))
+                wear.append(((x + W / 2) / 16, q * H * 1.25 / 16))
+        self.emit("net", V, [(j * m + i, j * m + i + 1, (j + 1) * m + i + 1, (j + 1) * m + i) for j in range(n - 1) for i in range(m - 1)], wear)
+
+    def slats(self, u, v, z, n):
+        """Broken slats of the ring's glass, brought in by boat and stood on edge against a frame, leaning."""
+        rng = self.rng
+        for i in range(n):
+            L, h, y, t = rng.uniform(4.5, 7.5), rng.uniform(1.5, 2.3), v + i * .38, .62
+            x = u + rng.uniform(-.7, .7)
+            cut = rng.uniform(-.9, .9)
+            quad = [(x - L / 2, 0), (x + L / 2, 0), (x + L / 2 - .6 + cut, h), (x - L / 2 + rng.uniform(0, .7), h * rng.uniform(.75, 1))]
+            self.loft("shard", [[P(ang(a), y + d - b * t, z + .12 + b) for a, b in quad] for d in (0, .13)])
+        for dx in (-1.9, 1.7):
+            self.box("iron", u + dx, v + n * .19 - .4, z, .22, n * .38 + 1.6, .14)
+            self.loft("iron", [[P(ang(u + dx + a), v + y0 + b, z + h) for a, b in ((-.08, -.08), (.08, -.08), (.08, .08), (-.08, .08))] for y0, h in ((-.15, 0), (-1.45, 2.1))])
+
+    def weed(self):
+        """What hangs from the quay's edge at the waterline: one strip, cut into strands by the engine."""
+        us = np.arange(U0, U1 + .1, 1.5)
+        V = [P(ang(u), self.quay_v(u) + d, z) for u in us for d, z in ((.95, 1.12), (.8, .5), (.72, -.5))]
+        self.emit("weed", V, [(i * 3 + k, i * 3 + k + 1, (i + 1) * 3 + k + 1, (i + 1) * 3 + k) for i in range(len(us) - 1) for k in range(2)])
+
+    def work(self):
+        """What a working day leaves lying about, and the ways worn between."""
+        for du, v, turns in ((-15.2, 53.6, 6), (-20.2, 42.3, 5), (-11.4, 61.2 - 2.6, 4), (11, 21, 5), (-90, 38, 6), (-187, 33, 5), (-334, 39, 6), (-498, 34, 4)):
+            self.coil(UC + du, v, QUAY + .1, tail=(self.rng.uniform(-2.4, 2.4), self.rng.uniform(-1.6, .3)))
+        for du, v, yaw, n in ((-10.5, 40, .5, 5), (-1.5, 13.6, .1, 3), (31, 13.6, -.1, 2), (-84, 33, 1.2, 3), (-196, 30, .3, 5), (-324, 36, .9, 3), (-62, 12.6, .05, 3), (-148, 12.4, -.1, 2)):
+            self.casks(UC + du, v, QUAY + (.17 if v > 16 else .08), yaw, n)
+        for du, v, yaw in ((-14, 19.5, .12), (-97, 27, 1.35), (-336, 28, 1.2), (52, 55.5, .1)):
+            self.net(UC + du, v, QUAY + .1, yaw)
+        for du, v, n in ((44, 11.8, 5), (-190, 13.2, 6)):
+            self.slats(UC + du, v, QUAY + .05, n)
+        self.weed()
+        self.turned("wall", (LEAK, .9, QUAY - .1), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), [(1.7, 0), (1.45, .13), (1.0, .2), (.6, .29), (.25, .38), (.05, .4)], 18)  # what it has laid down
+        wander = lambda u: 12.6 + .7 * math.sin(u / 23) + .4 * math.sin(u / 9.1)
+        self.tracks.append([(float(u), wander(u)) for u in np.arange(U0 + 4, U1 - 4, 4)])
+        for u in FINS:
+            self.tracks.append([(u - 1, 8.4), (u - .4, 10.2), (u + 3.5, wander(u + 6)), (u + 9, wander(u + 9))])
+            self.tracks.append([(u - 1, 8.4), (u - 1.8, 10.4), (u - 6, wander(u - 7)), (u - 11, wander(u - 11))])
+        for way in ([(-34, 12.3), (-24, 17), (-19, 27), (-19.5, 38)], [(-19.5, 38), (-15.6, 45), (-14.8, 51.5)], [(-19, 27), (-8, 34), (4, 36), (22, 33), (34, 30), (52, 29)],
+                    [(4, 36), (14, 43), (33, 44.5), (54, 44)], [(8, 12.6), (4, 22), (4, 36)], [(4, 36), (-2, 48), (-11, 56)], [(-92, 12.6), (-91, 24), (-92, 38)], [(-190, 12.6), (-191, 22), (-190, 34)],
+                    [(-330, 12.6), (-331, 26), (-330, 40)], [(-500, 12.6), (-501, 24), (-500, 34)]):
+            q = [(UC + a, b) for a, b in way]
+            self.tracks.append([tuple(np.mean([np.array(q[max(i, 0)]) * (1 - t) + np.array(q[min(i + 1, len(q) - 1)]) * t for t in (t0 - .25, t0, t0 + .25)], 0)) if 0 < i + t0 < len(q) - 1 else q[i]
+                                for i in range(len(q) - 1) for t0 in (0, .2, .4, .6, .8)] + [q[-1]])
+
+    def line(self, a, b, sag):
         """A mooring line hanging between two points."""
-        rings = []
-        for j in range(17):
-            t = j / 16
-            c = [a[i] + (b[i] - a[i]) * t for i in range(3)]
-            c[2] -= sag * 4 * t * (1 - t)
-            rings.append([P(ang(c[0] + r * math.cos(q) * .7), c[1] + r * math.cos(q) * .7, c[2] + r * math.sin(q)) for q in np.linspace(0, math.tau, 7)[:-1]])
-        self.loft("iron", rings)
+        self.rope([(*(a[i] + (b[i] - a[i]) * t for i in range(2)), a[2] + (b[2] - a[2]) * t - sag * 4 * t * (1 - t)) for t in np.linspace(0, 1, 25)])
 
     def craft(self, u, v, L, yaw, z=.25):
         """A long low hull drawn to a raked point at both ends, with a lipped well a body can lie in."""
@@ -386,6 +536,7 @@ def build():
     b.terraces()
     b.homes()
     b.landing()
+    b.work()
     return b
 
 

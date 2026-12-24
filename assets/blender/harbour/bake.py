@@ -101,11 +101,12 @@ bpy.ops.object.mode_set(mode="OBJECT")
 print(f"uv {len(target.data.polygons)} faces: {time.time() - t0:.1f}s")
 
 # the roof beams turn only now, so that every lean of the ring shares one atlas; the engine reads which is which from
-# a second pair of texture coordinates
+# a second pair of texture coordinates, which also carries what is worn (bay.Bay.wear)
 mark = target.data.uv_layers.new(name="mark")
-which_rod = target.data.attributes["rod"].data
+which_rod, wear = target.data.attributes["rod"].data, target.data.attributes["wear"].data
 for l in target.data.loops:
-    mark.data[l.index].uv = (which_rod[l.vertex_index].value / 32, 0.0)
+    r, w = which_rod[l.vertex_index].value, wear[l.vertex_index].vector
+    mark.data[l.index].uv = (r / 32 if r else w[0], w[1])
 target.data.uv_layers.active = target.data.uv_layers["lm"]
 stage.turn_rods(target.data, the_bay.rods, lean)
 
@@ -181,5 +182,6 @@ if lean == bay.LEAN:
                               export_normals=True, export_materials="EXPORT", export_yup=True)
     # engine axes: x east, y up, z south
     at = lambda p: [round(p[0], 2), round(p[2], 2), round(-p[1], 2)]
-    (WORK / "points.json").write_text(json.dumps({"lamps": [[*at(p), round(h, 2), r] for p, h, r, on in the_bay.lamps], "rods": [at(p) for p in the_bay.rods]}))
+    (WORK / "points.json").write_text(json.dumps({"lamps": [[*at(p), round(h, 2), r] for p, h, r, on in the_bay.lamps], "rods": [at(p) for p in the_bay.rods],
+                                                  "tracks": the_bay.tracks, "leak": round(bay.LEAK, 2), "span": [bay.U0, bay.U1]}))
     print("wrote", WORK / "bay.glb", len(the_bay.lamps), "lamps")
