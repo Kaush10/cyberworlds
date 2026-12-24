@@ -60,7 +60,7 @@ def main():
     w = sstep(0, 24, d)
     h = (h * w + wide * (1 - w)).astype(np.float32)
     far = np.minimum.reduce([np.hypot(X - x, Y - y) for x, y in PLACES])
-    slack = np.clip(2.2 + .0034 * (far - 700), 2.2, 16.0)
+    slack = np.clip(2.6 + .0042 * (far - 700), 2.6, 19.0)
     slack[i0 - 1:i0 + m + 2, j0 - 1:j0 + m + 2] = np.minimum(slack[i0 - 1:i0 + m + 2, j0 - 1:j0 + m + 2], 1.2)
     for s in (np.s_[i0, j0:j0 + m + 1], np.s_[i0 + m, j0:j0 + m + 1], np.s_[i0:i0 + m + 1, j0], np.s_[i0:i0 + m + 1, j0 + m]):
         slack[s] = 1e-4
@@ -69,7 +69,7 @@ def main():
     print("island", len(P), len(T))
     x, y = grid(NEAR, FINE)
     close = np.minimum.reduce([np.hypot(x - a, y - b) for a, b in PLACES])
-    sl = np.clip(.06 + .0016 * (close - 40), .06, 1.0).astype(np.float32)
+    sl = np.clip(.07 + .0020 * (close - 40), .07, 1.1).astype(np.float32)
     sl[[0, -1]] = 1e-4
     sl[:, [0, -1]] = 1e-4
     p, t = mesh(h, sl, lambda i, j: h[np.int32(i), np.int32(j)] > -26)

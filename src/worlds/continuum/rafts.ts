@@ -238,7 +238,7 @@ void main() {
     col = mix(vec3(0.085, 0.078, 0.022), vec3(0.235, 0.165, 0.050), part(a.r * 0.6 + b.r * 0.5 + (vSeed - 0.5) * 0.2, 0.40, 0.74));
     through = 0.55;
   }
-  vec3 lit = skyLit(n) * (0.45 + 0.4 * n.y) + through * 0.5 * skyLit(-n) + uStarLit * max(dot(n, uStarWay), 0.0);
+  vec3 lit = skyLit(n) * (0.20 + 0.35 * n.y) + through * 0.5 * skyLit(-n) + uStarLit * max(dot(n, uStarWay), 0.0);
   if (uSunCol.r > 0.0) {
     float c = dot(n, uSunDir);
     lit += uSunCol * (max(c, 0.0) + through * max(-c, 0.0)) * shadowVis(p + n * 0.1) / PI;
@@ -247,7 +247,8 @@ void main() {
   float q = dot(d, d), c = dot(n, d) * inversesqrt(max(q, 1e-4));
   lit += vec3(1.0, 0.42, 0.13) * vFire.w / (q + 0.6) * (max((c + 0.15) / 1.15, 0.0) + through * max(-c, 0.0));
   vec3 light = col * lit;
-  float F = 0.03 + 0.25 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  // Reed is rough: it does not shine, however low it is looked along.
+  float F = 0.02 + 0.03 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
   vec3 r = reflect(-v, n);
   light += F * softSky(bearing(normalize(vec3(r.x, abs(r.y) + 0.05, r.z)))) * 0.6;
   gl_FragColor = vec4(airPath(light), 1.0);
@@ -255,7 +256,7 @@ void main() {
 `;
 
 /** Metres to which a raft is drawn in full, and plainly. */
-const REACH = [75, 330] as const;
+const REACH = [65, 220] as const;
 /** How many of one kind there may be at each level. */
 const ROOM = [40, 160, 420] as const;
 
@@ -280,7 +281,8 @@ export class Rafts {
         const m = new Mesh(g, material);
         m.customDepthMaterial = shade;
         m.frustumCulled = false;
-        m.layers.enable(CASTS);
+        // The farthest throw no shadow anyone could see.
+        if (level < 2) m.layers.enable(CASTS);
         this.group.add(m);
         return g;
       }));

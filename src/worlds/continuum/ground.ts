@@ -120,7 +120,7 @@ void main() {
   float star = max(dot(n, uStarWay), 0.0) * sky;
   float sun = 0.0;
   if (uSunCol.r > 0.0) sun = max(dot(n, uSunDir), 0.0) * shadowVis(p + n0 * 0.6);
-  vec3 lit = skyLit(n) * max(sky, 0.42) + uStarLit * star + uSunCol * sun / PI + hearthLit(p, n);
+  vec3 lit = skyLit(n) * max(sky, 0.65) + uStarLit * star + uSunCol * sun / PI + hearthLit(p, n);
   vec3 light = col * lit;
 
   vec3 v = toEye();

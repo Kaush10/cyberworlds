@@ -116,7 +116,7 @@ vec3 softSky(vec2 b) {
 vec3 skyLit(vec3 n) {
   float x = n.x, y = -n.z, z = n.y;
   return max(uLight[0] * 0.282095 + 0.488603 * (uLight[1] * y + uLight[2] * z + uLight[3] * x) + 1.092548 * (uLight[4] * x * y + uLight[5] * y * z + uLight[7] * x * z)
-    + uLight[6] * 0.315392 * (3.0 * z * z - 1.0) + uLight[8] * 0.546274 * (x * x - y * y), 0.0) + uLight[0] * 0.282095 * 0.45;
+    + uLight[6] * 0.315392 * (3.0 * z * z - 1.0) + uLight[8] * 0.546274 * (x * x - y * y), 0.0) + uLight[0] * 0.282095 * 0.75;
 }
 
 /** Far things take the colour of the sky behind them, more so low down. */

@@ -178,7 +178,7 @@ class Bodies {
   count = 0;
   private readonly data: Float32Array[];
 
-  constructor(fineness: number, room: number, material: ShaderMaterial, shade: ShaderMaterial, mirrored: boolean, realm: Realm) {
+  constructor(fineness: number, room: number, material: ShaderMaterial, shade: ShaderMaterial, casts: boolean, mirrored: boolean, realm: Realm) {
     const g = body(FINENESS[fineness]!);
     this.data = FIELDS.map((name) => {
       const a = new InstancedBufferAttribute(new Float32Array(room * 4), 4);
@@ -189,7 +189,7 @@ class Bodies {
     this.mesh = new Mesh(g, material);
     this.mesh.customDepthMaterial = shade;
     this.mesh.frustumCulled = false;
-    if (!mirrored) this.mesh.layers.enable(CASTS);
+    if (casts) this.mesh.layers.enable(CASTS);
     this.mesh.onBeforeRender = () => void (g.instanceCount = realm.uReflect!.value > 0 === mirrored ? this.count : 0);
   }
 
@@ -229,8 +229,8 @@ export class People {
   constructor(realm: Realm, private readonly sparks: Sparks) {
     const material = new ShaderMaterial({ uniforms: realm, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide });
     const shade = new ShaderMaterial({ uniforms: realm, vertexShader: `${PLACE}\n${BODY_VERT}\nvoid main() { stand(); }`, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', side: DoubleSide });
-    this.bodies = [40, 220, 700, 1400].map((room, k) => new Bodies(k, room, material, shade, false, realm));
-    this.mirrored = new Bodies(3, 700, material, shade, true, realm);
+    this.bodies = [40, 220, 700, 1400].map((room, k) => new Bodies(k, room, material, shade, k < 3, false, realm));
+    this.mirrored = new Bodies(3, 700, material, shade, false, true, realm);
     for (const b of [...this.bodies, this.mirrored]) this.group.add(b.mesh);
   }
 

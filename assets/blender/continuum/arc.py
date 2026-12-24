@@ -191,7 +191,7 @@ def thin(k, P, T_, W, lift, n, mo, rows, cols, name):
 
 def main():
     t0 = time.time()
-    halves = [a for a in ((0, 3072, 560, 208, 760, (122, 34)), (1, 1024, 160, 96, 260, (24, 14))) if len(sys.argv) < 2 or str(a[0]) == sys.argv[1]]
+    halves = [a for a in ((0, 3072, 560, 208, 660, (112, 30)), (1, 1024, 160, 96, 260, (24, 14))) if len(sys.argv) < 2 or str(a[0]) == sys.argv[1]]
     for k, n, mo, mu, rows, cols in halves:
         P, T_, W, lift, A, fr = build(k, n, mo, mu)
         nor = dress(k, P, fr, mo, "arc%d" % k)

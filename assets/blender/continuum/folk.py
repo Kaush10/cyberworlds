@@ -171,16 +171,28 @@ def town(s, spots, n, level, folk=1.7, burning=.35, keep=lambda x, y: True, clos
                 s.person(px, py, level + DECK * k, face, pose, r.uniform(.45, .65) if who == CHILD else r.uniform(.84, 1.06), who, (CARRIES if r.random() < .2 else 0) | (FEEDS if j == 0 else 0), 2.0)
 
 
+def at_sea(x, y, room=22):
+    """Whether a raft may lie there: well out from the lip, on the sea's side of it (its line is weir.ts's own)."""
+    c = np.array([[-1392.0, 8232.0], [700.0, 8120.0], [4900.0, 6300.0], [2650.0, 1700.0]])
+    t = np.linspace(0, 1, 900)[:, None]
+    q = (1 - t) ** 3 * c[0] + 3 * t * (1 - t) ** 2 * c[1] + 3 * t * t * (1 - t) * c[2] + t ** 3 * c[3]
+    i = int(np.argmin(np.hypot(*(q - (x, y)).T)))
+    along = q[min(i + 1, 899)] - q[max(i - 1, 0)]
+    out = np.array([-along[1], along[0]]) / np.hypot(*along)
+    return float(out @ (np.array([x, y]) - q[i])) > room
+
+
 def crossing():
     s = Scene("crossing", BLUFF, -31)
     g = lambda a, b: (*s.rel(a, b), float(land(*[np.array([q]) for q in s.rel(a, b)])[0]))
-    s.person(*g(10.5, 5.2), s.yaw + np.radians(5), "stand", 1.06, flags=FEEDS)
+    s.person(*g(10.5, 5.2), s.yaw + np.radians(5), "stand", 1.06)
+    s.folk[-1][5] = 0.0          # it stands easy: the coals in it are to be seen from the ledge
     s.fires.append([*g(12.2, 8.6), .62])
     near = -8
-    for ahead, left, n, wide in ((400, 80, 46, 52), (640, 150, 70, 90), (1150, 300, 80, 150), (2100, 520, 60, 230)):
+    for ahead, left, n, wide in ((400, 80, 46, 52), (640, 150, 70, 90), (1150, 300, 80, 150), (2100, 520, 44, 230)):
         a = np.radians(near)
         x, y = s.eye[0] + ahead * np.cos(a) - left * np.sin(a), s.eye[1] + ahead * np.sin(a) + left * np.cos(a)
-        town(s, zip(x + r.normal(0, wide, n * 4), y + r.normal(0, wide, n * 4)), n, 0.0, close=1.05, burning=.55, blaze=1.35)
+        town(s, zip(x + r.normal(0, wide, n * 4), y + r.normal(0, wide, n * 4)), n, 0.0, keep=at_sea, close=1.05, burning=.55, blaze=1.35)
     x, y, z, d = shore(s, 260, 60, 1500, 50, -17, 14)
     for i in np.argsort(d):
         if len(s.fires) < 190 and d[i] > 60 and all(np.hypot(x[i] - f[0], y[i] - f[1]) > 16 + d[i] * .03 for f in s.fires):
