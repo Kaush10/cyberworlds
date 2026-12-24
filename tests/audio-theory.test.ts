@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { RealmScore } from '../src/audio/contract';
-import { chordAtBar, degreeHz, degreeSemitones, gridFor, initialVoicing, isChordTone, pitchClass, voiceLead } from '../src/audio/theory';
+import { CHORDS } from '../src/audio/theme';
+import { degreeHz, degreeSemitones, initialVoicing, isChordTone, pitchClass, type Song, voiceLead } from '../src/audio/theory';
 
-const LYDIAN: RealmScore = {
+const LYDIAN: Song = {
   tonic: 73.42,
   mode: [0, 2, 4, 6, 7, 9, 11],
-  chords: [[0, 2, 4, 8], [1, 4, 6, 8], [5, 7, 9, 11], [3, 5, 7, 9]],
-  chordSeconds: 12,
   tempo: 63,
 };
 
@@ -30,20 +28,12 @@ describe('degreeHz', () => {
   });
 });
 
-describe('gridFor', () => {
-  it('holds each chord for whole bars close to chordSeconds', () => {
-    const grid = gridFor(LYDIAN);
-    expect(Math.abs(grid.bar * grid.barsPerChord - LYDIAN.chordSeconds)).toBeLessThanOrEqual(grid.bar / 2);
-    expect(chordAtBar(LYDIAN, grid, grid.barsPerChord)).toBe(LYDIAN.chords[1]);
-  });
-});
-
 describe('voiceLead', () => {
   it('moves each voice a little to a full statement of the next chord', () => {
     const n = LYDIAN.mode.length;
-    let voices = initialVoicing(LYDIAN.chords[0]!, n, 4, 7);
+    let voices = initialVoicing(CHORDS[0]!, n, 4, 7);
     for (let i = 1; i <= 12; i++) {
-      const chord = LYDIAN.chords[i % LYDIAN.chords.length]!;
+      const chord = CHORDS[i % CHORDS.length]!;
       const next = voiceLead(voices, chord, LYDIAN.mode, 7, 17);
 
       expect(next.every((d) => isChordTone(d, chord, n))).toBe(true);

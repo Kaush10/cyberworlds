@@ -12,14 +12,11 @@
     "dev": "vite",
     "feel": "vite --open /cyberworlds/proto/feel/",
     "feel:film": "node scripts/feel-film.mjs tmp/feel",
-    "feel:plots": "node scripts/feel-plots.mjs tmp/feel tmp/feel",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "vite build",
-    "build:models": "node scripts/build-models.mjs",
-    "build:paintings": "node scripts/build-paintings.mjs",
     "build:voyager": "node scripts/build-voyager.mjs",
-    "verify": "node scripts/verify.mjs"
+    "journey": "node scripts/journey.mjs tmp/journey tap:Space @cloud part @world fps"
   },
   "dependencies": {
     "@fontsource/forum": "^5.3.1",

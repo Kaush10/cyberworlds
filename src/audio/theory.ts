@@ -1,4 +1,12 @@
-import type { RealmScore } from './contract';
+/** What a world sings the one shared theme in. */
+export interface Song {
+  /** Hz of the tonic in its lowest useful octave. */
+  tonic: number;
+  /** Semitone offsets of its seven-note mode within one octave. */
+  mode: readonly number[];
+  /** Beats per minute. */
+  tempo: number;
+}
 
 /** Seeded PRNG (mulberry32). Every generative choice flows through one of these. */
 export type Rng = () => number;
@@ -23,8 +31,8 @@ export function hashSeed(...parts: number[]): number {
   return h >>> 0;
 }
 
-export function scoreSeed(score: RealmScore): number {
-  return hashSeed(score.tonic, score.tempo, ...score.mode, ...score.chords.flat());
+export function scoreSeed(score: Song): number {
+  return hashSeed(score.tonic, score.tempo, ...score.mode);
 }
 
 export function pick<T>(rng: Rng, items: readonly T[]): T {
@@ -40,7 +48,7 @@ export function degreeSemitones(mode: readonly number[], degree: number): number
   return mode[degree - octave * mode.length]! + 12 * octave;
 }
 
-export function degreeHz(score: Pick<RealmScore, 'tonic' | 'mode'>, degree: number): number {
+export function degreeHz(score: Pick<Song, 'tonic' | 'mode'>, degree: number): number {
   return score.tonic * 2 ** (degreeSemitones(score.mode, degree) / 12);
 }
 
@@ -54,37 +62,6 @@ export function chordLadder(chord: readonly number[], modeSize: number, lo: numb
   const ladder: number[] = [];
   for (let d = lo; d <= hi; d++) if (isChordTone(d, chord, modeSize)) ladder.push(d);
   return ladder;
-}
-
-/** What every musical layer reads about the realm that is playing. */
-export interface Music {
-  score: RealmScore;
-  grid: Grid;
-  seed: number;
-}
-
-/** Bars and beats every stem shares, so all of them stay in time. */
-export interface Grid {
-  beat: number;
-  beatsPerBar: number;
-  bar: number;
-  barsPerChord: number;
-}
-
-export function gridFor(score: RealmScore): Grid {
-  const beat = 60 / score.tempo;
-  const beatsPerBar = 4;
-  const bar = beat * beatsPerBar;
-  // A chord holds a whole number of bars so harmony and pulse never drift apart; chordSeconds is rounded to fit.
-  return { beat, beatsPerBar, bar, barsPerChord: Math.max(1, Math.round(score.chordSeconds / bar)) };
-}
-
-function chordIndexAtBar(score: RealmScore, grid: Grid, bar: number): number {
-  return Math.floor(bar / grid.barsPerChord) % score.chords.length;
-}
-
-export function chordAtBar(score: RealmScore, grid: Grid, bar: number): readonly number[] {
-  return score.chords[chordIndexAtBar(score, grid, bar)]!;
 }
 
 /** Places a chord's literal degrees as one close voicing whose lowest note sits at or above lo. */

@@ -71,7 +71,7 @@ export class Play {
       glance.yaw = glance.pitch = 0;
       stepShell(this.shell, state.voyager.body, hands.steer, state.heed ? [{ ...state.heed.at, urgent: true }] : realm.sights, 0, STEP);
       this.feels.step(state, hands, this.shell.pose.mood, STEP);
-      this.voice?.step();
+      this.voice?.step?.();
     }
   }
 

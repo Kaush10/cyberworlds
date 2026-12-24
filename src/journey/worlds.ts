@@ -1,0 +1,61 @@
+import type { CloudLight } from './crossing/light';
+import type { OpenRealm } from './realm';
+import type { Sings } from './sound';
+
+/** One of the seven, as the journey and its atlas know it before it is opened. */
+export interface WorldOf extends Sings {
+  id: string;
+  numeral: string;
+  name: string;
+  line: string;
+  /** Its two colours on the chart. */
+  hues: readonly [string, string];
+  /** The light of the cloud one comes to it through: its own first light. */
+  light: CloudLight;
+  /** Fetches the world itself; a world still being built has none. */
+  fetch?(): Promise<{ open: OpenRealm }>;
+}
+
+/**
+ * The seven worlds, in the order the journey takes them. They sing one theme: the first on D with its fourth raised, so that
+ * it never comes to rest, and the last on the same D with the fourth let down.
+ */
+export const WORLDS: readonly WorldOf[] = [
+  {
+    id: 'glass-meridian', numeral: 'I', name: 'The Glass Meridian', line: 'Where they measured the sky by its reflection.', hues: ['#e9b777', '#4f8f95'],
+    song: { tonic: 73.42, mode: [0, 2, 4, 6, 7, 9, 11], tempo: 63 }, air: { low: 0.4, wind: 0.3, fine: 0.05 },
+    light: { sun: [2.1, 1.02, 0.4], high: [0.085, 0.082, 0.165], low: [0.5, 0.25, 0.19], shade: [0.042, 0.036, 0.075] },
+    fetch: () => import('../worlds/meridian/realm'),
+  },
+  {
+    id: 'verdant-canopy', numeral: 'II', name: 'The Verdant Canopy', line: 'A forest that learned to hold a star.', hues: ['#a9c46c', '#2f5a46'],
+    song: { tonic: 82.41, mode: [0, 2, 3, 5, 7, 9, 10], tempo: 58 }, air: { low: 0.1, wind: 0.25, fine: 0.45 },
+    light: { sun: [1.7, 1.35, 0.62], high: [0.1, 0.17, 0.2], low: [0.42, 0.45, 0.27], shade: [0.04, 0.07, 0.06] },
+  },
+  {
+    id: 'alabaster-zenith', numeral: 'III', name: 'The Alabaster Zenith', line: 'Cathedrals that forgot the ground.', hues: ['#f3e3c3', '#8fb2cf'],
+    song: { tonic: 87.31, mode: [0, 2, 4, 5, 7, 9, 11], tempo: 60 }, air: { low: 0.15, wind: 0.6, fine: 0.05 },
+    light: { sun: [2.3, 1.2, 0.58], high: [0.14, 0.13, 0.2], low: [0.62, 0.42, 0.34], shade: [0.08, 0.072, 0.11] },
+  },
+  {
+    id: 'rust-tide-archive', numeral: 'IV', name: 'The Rust-Tide Archive', line: 'Every name they had, behind one wall.', hues: ['#c9763f', '#4b4a52'],
+    song: { tonic: 65.41, mode: [0, 2, 3, 5, 7, 8, 10], tempo: 54 }, air: { low: 0.8, wind: 0.4, fine: 0.7 },
+    light: { sun: [0.2, 0.26, 0.36], high: [0.018, 0.028, 0.045], low: [0.075, 0.085, 0.11], shade: [0.018, 0.018, 0.024] },
+    fetch: () => import('../worlds/archive/realm'),
+  },
+  {
+    id: 'crystalline-conduit', numeral: 'V', name: 'The Crystalline Conduit', line: 'Salt so still that light gets lost in it.', hues: ['#d9b8e8', '#6d7fc4'],
+    song: { tonic: 77.78, mode: [0, 2, 4, 5, 7, 9, 10], tempo: 64 }, air: { low: 0.6, wind: 0.2, fine: 0.35 },
+    light: { sun: [1.5, 1.3, 1.25], high: [0.13, 0.16, 0.3], low: [0.45, 0.42, 0.52], shade: [0.07, 0.075, 0.13] },
+  },
+  {
+    id: 'helios-forge', numeral: 'VI', name: 'The Helios Forge', line: 'The kiln where they fired suns.', hues: ['#f08a4b', '#3a2230'],
+    song: { tonic: 61.74, mode: [0, 2, 3, 5, 7, 8, 11], tempo: 72 }, air: { low: 0.5, wind: 0.25, fine: 0 },
+    light: { sun: [1.1, 0.4, 0.14], high: [0.02, 0.02, 0.024], low: [0.13, 0.075, 0.055], shade: [0.012, 0.01, 0.012] },
+  },
+  {
+    id: 'quiet-continuum', numeral: 'VII', name: 'The Quiet Continuum', line: 'Where all of the lamps were pointing.', hues: ['#cfe3f2', '#27335c'],
+    song: { tonic: 73.42, mode: [0, 2, 4, 5, 7, 9, 11], tempo: 56 }, air: { low: 0.35, wind: 0.3, fine: 0.15 },
+    light: { sun: [0.9, 0.42, 0.26], high: [0.014, 0.02, 0.055], low: [0.13, 0.085, 0.13], shade: [0.012, 0.014, 0.03] },
+  },
+];

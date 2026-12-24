@@ -37,8 +37,8 @@ export interface Realm {
   /** Draws the world as its rules now stand. */
   draw(sight: Sight): void;
   save(journey: number): WorldSave;
-  /** Its own sounds, from the player's first press on. */
-  voice?(context: AudioContext, out: AudioNode): Voice;
+  /** What only this world has to say, from the player's first press on: all that worlds share is sounded for it (`Sound`). */
+  voice?(context: BaseAudioContext, out: AudioNode): Voice;
 }
 
 /** What one drawing of a world is made with. */
@@ -54,8 +54,10 @@ export interface Sight {
 }
 
 export interface Voice {
+  /** It brings a score of its own: the journey's then keeps silent. */
+  readonly scored?: boolean;
   /** After each step of the rules, with what reached the Voyager in it (`state.heard`, `state.events`). */
-  step(): void;
+  step?(): void;
   /** Once a frame. */
   frame(camera: PerspectiveCamera, dt: number): void;
   stop(): void;

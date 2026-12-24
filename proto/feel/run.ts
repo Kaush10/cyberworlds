@@ -1,5 +1,5 @@
 import { Follow, type Glance } from '../../src/sim/follow';
-import { STEP } from '../../src/sim/game';
+import { STEP } from '../../src/sim/world/step';
 import { lerp, lerpAngle } from '../../src/sim/math';
 import { FORMS, newShell, PARTS, stepShell, type Shell, type ShellPose } from '../../src/sim/shell';
 import { newVoyager, speedOf, stepVoyager, type Hands, type Medium, type Mode, type Voyager, type VoyagerEvent, type World } from '../../src/sim/voyager';

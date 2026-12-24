@@ -1,0 +1,234 @@
+@font-face {
+  font-family: 'Forum';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/forum/files/forum-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Jost';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/jost/files/jost-latin-400-normal.woff2') format('woff2');
+}
+
+:root {
+  --ivory: #f6efdf;
+  --ivory-2: rgb(246 239 223 / 0.78);
+  --gold: #f1cd8e;
+  --ink: 16 15 24;
+  --display: 'Forum', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --text: 'Jost', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --halo: 0 0 2px rgb(var(--ink) / 0.6), 0 0 9px rgb(var(--ink) / 0.42), 0 1px 26px rgb(var(--ink) / 0.34);
+  --line-halo: drop-shadow(0 0 1.5px rgb(var(--ink) / 0.55)) drop-shadow(0 0 10px rgb(var(--ink) / 0.3));
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --edge: clamp(22px, 4vw, 64px);
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  /* The cloud's own light, until its first frame is up. */
+  background: linear-gradient(#8a6d79, #b98f7d 45%, #7b5d66);
+  color: var(--ivory);
+  font-family: var(--text);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+#world,
+#world canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+#world .crossing {
+  z-index: 1;
+}
+
+#world .crossing[hidden] {
+  display: none;
+}
+
+.said {
+  position: fixed;
+  z-index: 2;
+  left: var(--edge);
+  bottom: calc(var(--safe-b) + 9vh);
+  max-width: min(44vw, 620px);
+  font: 400 clamp(19px, 1.75vw, 27px) / 1.4 var(--display);
+  text-shadow: var(--halo);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.keys {
+  position: fixed;
+  z-index: 2;
+  right: var(--edge);
+  bottom: calc(var(--safe-b) + 4vh);
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 5px 14px;
+  font: 400 15px / 1.4 var(--text);
+  text-shadow: var(--halo);
+  opacity: 0;
+  transition: opacity 0.7s ease;
+  pointer-events: none;
+}
+
+.keys.is-shown {
+  opacity: 0.92;
+}
+
+.keys dt {
+  text-align: right;
+  color: var(--gold);
+}
+
+.keys dd {
+  margin: 0;
+}
+
+/* The name over the first sky, and each world's as its cloud thins. */
+.name {
+  position: fixed;
+  z-index: 2;
+  left: 50%;
+  top: 17vh;
+  width: min(760px, 86vw);
+  transform: translateX(-50%);
+  text-align: center;
+  text-shadow: var(--halo);
+  opacity: 0;
+  transition: opacity 0.9s ease;
+  pointer-events: none;
+}
+
+/* A breath of shade, so that light words stand on lit cloud. */
+.name::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -70% -22%;
+  background: radial-gradient(closest-side, rgb(var(--ink) / 0.5), rgb(var(--ink) / 0.32) 40%, rgb(var(--ink) / 0.1) 75%, transparent);
+}
+
+.name.is-shown {
+  opacity: 1;
+  animation: named 1.6s ease;
+}
+
+@keyframes named {
+  from {
+    opacity: 0;
+  }
+}
+
+.name span {
+  display: block;
+  font: 21px / 1 var(--display);
+  color: var(--gold);
+}
+
+.name h1 {
+  margin: 12px 0 10px;
+  font: 400 clamp(32px, 4.4vw, 64px) / 1.05 var(--display);
+}
+
+.name p {
+  font: clamp(17px, 1.6vw, 23px) / 1.4 var(--display);
+}
+
+.wordmark {
+  display: block;
+  width: min(560px, 74vw);
+  height: auto;
+  margin: 0 auto;
+  overflow: visible;
+  fill: none;
+  stroke: var(--ivory);
+  stroke-width: 2;
+  stroke-linejoin: miter;
+  stroke-miterlimit: 3;
+  filter: var(--line-halo);
+}
+
+/* Cut one after another, in the order a hand would. */
+.wordmark path {
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1;
+  animation: cut 0.7s ease-out calc(0.6s + var(--i) * 0.07s) forwards;
+}
+
+@keyframes cut {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.wordmark .wm-axis,
+.wordmark .wm-inner {
+  stroke-width: 1;
+  stroke: var(--gold);
+}
+
+.failure {
+  position: fixed;
+  z-index: 4;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 12px;
+  padding: var(--edge);
+  background: rgb(var(--ink) / 0.86);
+  text-align: center;
+}
+
+.failure h1 {
+  font: 400 32px / 1.2 var(--display);
+}
+
+.failure p {
+  max-width: 46ch;
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+@media (max-aspect-ratio: 4/5) {
+  .said {
+    bottom: calc(var(--safe-b) + 34vh);
+    max-width: 86vw;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wordmark path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
