@@ -1,8 +1,9 @@
 import { type Guide, lead, newGuide, type Next } from '../../sim/world/guide';
 import { along as alongPath, type Path, pathOf } from '../../sim/world/path';
-import { add, approach, clamp, cross, dist, dot, len, lerpV, norm, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
+import { add, approach, clamp, cross, dist, dot, len, norm, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
 import { say, sound } from '../../sim/world/step';
 import type { Shot, Story, WorldState } from '../../sim/world/types';
+import { eased, toward } from '../../sim/world/shot';
 import type { Hands } from '../../sim/world/voyager';
 import { BEAT, stroke } from './beat';
 import { type HeliosPlan, housing, OPEN, RAM, slid } from './plan';
@@ -64,12 +65,6 @@ const frac = (b: number) => b - Math.floor(b);
 const hours = (open: number, since: number): number =>
   open < 40 ? 0 : open < 250 ? smooth((open - 40) / 210) : open < OPEN ? 1 + smooth((open - 250) / (OPEN - 250)) : 2 + smooth(since / DAY);
 
-/** Over the Voyager's shoulder, at something far greater than it. */
-function toward(at: Vec3, what: Vec3, back: number, up: number, fov: number): Shot {
-  const flat = norm(v3(what.x - at.x, 0, what.z - at.z));
-  const position = add(at, add(scale(flat, -back), add(scale(cross(flat, v3(0, 1, 0)), back * 0.3), v3(0, up, 0))));
-  return { position, gaze: norm(sub(what, position)), fov };
-}
 const looking = (cut: number, position: Vec3, at: Vec3, fov: number): Shot => ({ cut, position, gaze: norm(sub(at, position)), fov });
 
 /** The views the ending is told in: the last blows, the claw at the ball, the first light on the landing, the sun, and day. */
@@ -78,17 +73,6 @@ const CLAW = looking(2, v3(980, 1160, 520), v3(380, 820, 0), 58);
 const FIRST = looking(3, v3(-2350, 800, 1000), v3(0, 420, 1180), 52);
 const SUN = looking(4, v3(0, 61, 1575), v3(0, 545, 0), 64);
 const DAYLIGHT = looking(5, v3(-475, 917.5, -3000), v3(130, 345, 0), 60);
-
-/** One shot goes over into the next with a soft start and a soft end: two followers, each after the one before. */
-function eased(s: HeliosScene, want: Shot, dt: number): Shot {
-  const after = (a: Shot, b: Shot): Shot => {
-    const k = 1 - Math.exp(-dt * 1.7);
-    return { position: lerpV(a.position, b.position, k), gaze: norm(lerpV(a.gaze, b.gaze, k)), fov: a.fov + (b.fov - a.fov) * k };
-  };
-  const first = after(s.shots?.[0] ?? want, want);
-  s.shots = [first, after(s.shots?.[1] ?? want, first)];
-  return s.shots[1];
-}
 
 /** What the story asks to be watched: the way in, the hammers as they stop, and the halves as they part. */
 function watched(state: WorldState<HeliosScene>, hands: Hands): Shot | undefined {
@@ -433,15 +417,13 @@ export function heliosStory(plan: HeliosPlan): Story<HeliosScene> {
       if (v.mode !== 'adrift' && !state.scene.carry) tame(state);
       notes(plan, state);
       story(plan, state);
+      const was = v.at;
       leaves(plan, state, hands, dt);
       const s = state.scene;
       const shot = s.left ? leaving(state) : watched(state, hands);
       if (shot?.cut) (state.shot = shot), delete s.shots;
-      else if (shot && s.left) {
-        // Eased about the Voyager, which goes out faster than any easing could follow.
-        const eye = eased(s, { ...shot, position: sub(shot.position, v.at) }, dt);
-        state.shot = { ...eye, position: add(eye.position, v.at) };
-      } else if (shot) state.shot = eased(s, shot, dt);
+      // The way out goes faster than any easing could follow: its shot goes along with the Voyager.
+      else if (shot) state.shot = eased(s, shot, dt, s.left ? sub(v.at, was) : undefined);
       else {
         delete state.shot;
         delete s.shots;

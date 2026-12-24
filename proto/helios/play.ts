@@ -1,4 +1,4 @@
-import { Pilot } from '../../src/worlds/helios/pilot';
+import { heliosPilot } from '../../src/worlds/helios/pilot';
 import { open } from '../../src/worlds/helios/realm';
 import { piloted, show } from '../shared/play';
 
@@ -10,6 +10,6 @@ await show({
     silence: { act: 'silence', beats: ['opens', 'listening'], latches: ['beat'] },
     after: { act: 'after', beats: ['opens', 'listening', 'free', 'chose'], latches: ['beat', 'jaws'] },
   },
-  player: ({ world }, params) => (params.has('pilot') ? piloted(new Pilot(world)) : undefined),
+  player: ({ world }, params) => (params.has('pilot') ? piloted(heliosPilot(world)) : undefined),
   read: ({ state }) => ({ beat: +state.scene.beat.toFixed(2), work: +state.scene.work.toFixed(2), open: Math.round(state.scene.open), light: +state.scene.light.toFixed(2) }),
 });

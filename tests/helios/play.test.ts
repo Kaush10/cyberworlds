@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest';
 import { heliosState } from '../../src/worlds/helios/play';
-import { Pilot } from '../../src/worlds/helios/pilot';
+import { heliosPilot } from '../../src/worlds/helios/pilot';
 import { helios, play } from './played';
 
 test('a player who knows the way plays World VI from the haze to the light that carries it out', () => {
   const world = helios();
   const state = heliosState(world);
-  const pilot = new Pilot(world);
+  const pilot = heliosPilot(world);
   const told = play(world, state, (s) => pilot.hands(s, 1 / 120), (s) => s.story.act !== 'departed' && s.time < 600);
 
   expect(told.acts.map((a) => a.act)).toEqual(['start', 'visit', 'stopping', 'silence', 'after', 'departed']);
