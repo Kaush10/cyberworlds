@@ -148,6 +148,7 @@ void main() {
   if (uTraced.x < 0.5) sun = uSunCol * max(dot(n, uSunDir), 0.0) * shadowVis(p + n0 * 2.0);
   // The bright sea lights undersides and hollows too, which the bake leaves out.
   vec3 sky = (l.rgb + uFill * (0.6 - 0.4 * n0.y)) * uTraced.y;
+  sky = sky * underBody(p, n0) + lampOn(p, n);
   float drowned = exp(-(uAbsorb.g * 4.0 + 0.8) * max(-p.y, 0.0));
   sky *= drowned;
   sun *= drowned;

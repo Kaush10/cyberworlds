@@ -174,6 +174,7 @@ void main() {
   vec3 up = texture(uRisen, vUv).rgb;
   e = mix(e, mix(t * t, up * up, uRise) * 3.0 * uBake, uBaked);
 #endif
+  e = e * underBody(p, n) + lampOn(p, n);
   // Under the sea the light has come down through the water.
   e *= exp(-(uAbsorb * 4.0 + 0.8) * max(-p.y, 0.0));
   vec3 col = albedo * e;
