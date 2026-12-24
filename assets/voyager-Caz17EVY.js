@@ -1,0 +1,1 @@
+var e=Object.freeze({steer:0,throttle:0,leap:!1,signal:!1});export{e as t};
