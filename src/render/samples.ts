@@ -1,4 +1,4 @@
-import { AdditiveBlending, CustomBlending, type IUniform, type Material, type Object3D, OneFactor, OneMinusDstColorFactor, ZeroFactor } from 'three';
+import { AdditiveBlending, CustomBlending, DstColorFactor, type IUniform, type Material, type Object3D, OneFactor, OneMinusDstColorFactor, ZeroFactor } from 'three';
 
 /**
  * Smooth edges against bright light. The card averages a pixel's samples as they are stored, and as plain light one
@@ -12,11 +12,12 @@ vec3 untoned(vec3 c) { return c / max(1.0 - max(c.r, max(c.g, c.b)), 1.0 / 1024.
 `;
 
 /** What a material's colour is to its alpha when it blends. */
-type Kind = 'plain' | 'premultiplied' | 'added';
+type Kind = 'plain' | 'premultiplied' | 'added' | 'multiplied';
 const LIGHT: Record<Kind, string> = {
   plain: 'toned(c.rgb)',
   premultiplied: 'c.a > 1e-3 ? toned(c.rgb / c.a) * c.a : toned(c.rgb)',
   added: 'toned(c.rgb * c.a)',
+  multiplied: 'c.rgb', // a share of the light already there, such as a painted shadow: no light of its own to tone
 };
 
 const materialsOf = (o: Object3D): Material[] => {
@@ -42,7 +43,8 @@ export class Samples {
   }
 
   private teach(m: Material) {
-    const kind: Kind = m.blending === AdditiveBlending ? 'added' : m.premultipliedAlpha || (m.blending === CustomBlending && m.blendSrc === OneFactor) ? 'premultiplied' : 'plain';
+    const custom = m.blending === CustomBlending;
+    const kind: Kind = m.blending === AdditiveBlending ? 'added' : custom && m.blendSrc === DstColorFactor ? 'multiplied' : m.premultipliedAlpha || (custom && m.blendSrc === OneFactor) ? 'premultiplied' : 'plain';
     const key = m.customProgramCacheKey();
     const build = m.onBeforeCompile;
     m.onBeforeCompile = (shader, renderer) => {
