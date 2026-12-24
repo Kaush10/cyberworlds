@@ -27,7 +27,11 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
 | Sky | Take an unclipped CC0 equirectangular HDR, run `python scripts/bake-sky.py <in.hdr> public/sky/<name>.jpg --width 8192` and put `sky: { file, sunU, below: 2, gain: 1 }` in the sheet. If the photo hides its sun, take `sunU` from the brightest column. The panorama is turned so `sunU` stands at `sun.azimuth`. Record the source in `public/licenses.txt`. |
 | Hour | Add an entry to `hours`: only what differs (sun, ambient, haze, sky, water, grade, weather). |
 | Haze | `haze.extinction` and `haze.height`. It is a low sea haze: it thickens with distance and toward the water. |
-| Weather | `weather.falls` (rain in a box around the eye) and `weather.plumes` (`{ ...SMOKE, at }`). |
+| Haze that glows | `haze.glow`: light the haze gives of itself, for a city under fog. `veil`: a thin even layer at every height, far rain or dust, into which the stored sky sinks at the horizon. |
+| Weather | `weather.falls` (rain in a box around the eye; `box` sizes it, `behind` lights it only by what stands behind it) and `weather.plumes` (`{ ...SMOKE, at }`). |
+| Water between walls | `uShelter`: the colour that hides the sky where the mirror does not reach, and how much of it. |
+| An hour that turns while one looks | `pipeline.turn(sky, k, rain)`: runs the stored sky into another's and thins the rain, with no cut. Both skies keep their sun in the same column. |
+| Curve | `grade.film`: the film curve of the offline renders in place of the neutral one, its middle this steep. |
 
 ## How it works
 
