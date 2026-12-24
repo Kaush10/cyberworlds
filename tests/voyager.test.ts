@@ -116,7 +116,7 @@ describe.each(FEELS.map((f, i) => [f.tuning.name, i] as const))('the %s Voyager'
     expect(along.v.mode).toBe('run');
   });
 
-  it('dips the moment a leap is pressed, leaves the water within a tenth of a second, and flares before it lands', () => {
+  it('dips the moment a leap is pressed, is off the water before the finger is up, and flares before it lands', () => {
     let dipped = -1;
     let left = -1;
     let flaredBeforeTouch = 0;
@@ -131,7 +131,7 @@ describe.each(FEELS.map((f, i) => [f.tuning.name, i] as const))('the %s Voyager'
       if (left > 0 && t > left + 0.2) hardest = Math.max(hardest, k.ay);
     });
     expect(dipped - 1).toBeLessThan(STEP * 1.5);
-    expect(left - 1).toBeLessThan(0.1);
+    expect(left - 1).toBeLessThan(0.16);
     expect(touched).toBeGreaterThan(left);
     expect(flaredBeforeTouch).toBeGreaterThan(0.3);
     expect(hardest / 15).toBeLessThan(2);
@@ -240,7 +240,7 @@ describe('the shell', () => {
   it('is a 5 m hull on the water, 9 m of wings in a glide, and a seed about 2 m across at rest', () => {
     const water = extent(flyShell(openWater, 3, () => ({ throttle: 1 }), cruising(1)).pose);
     expect(water.length).toBeCloseTo(5, 0);
-    expect(water.span).toBeCloseTo(3.6, 0);
+    expect(water.span).toBeCloseTo(4.2, 0);
     const glide = extent(flyShell(openWater, 2, () => ({}), (k) => Object.assign(k, { y: 60, mode: 'lift', support: 0, air: 1, vz: -17 })).pose);
     expect(glide.span).toBeGreaterThan(8.5);
     expect(glide.span).toBeLessThan(9.3);

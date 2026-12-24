@@ -1,8 +1,8 @@
 """Turns the bay's baked light into shippable lightmaps, and copies the bay into public/harbour/.
 
-python assets/blender/harbour/pack.py 50 10 albedo grain geometry
+python assets/blender/harbour/pack.py 50 10 albedo grain geometry tracks
 Light is denoised inside its charts, dilated past their edges, and stored as sqrt(E / RANGE) in 8 bits (WebP);
-harbour.json holds the lamps, the points the roof beams turn about, and the sun's tint.
+harbour.json holds the lamps, the leak, the bay's ends and the sun's tint.
 """
 
 import json
@@ -61,7 +61,7 @@ def lightmap(lean):
     enc = np.sqrt(np.clip(np.concatenate([sky, y[..., None]], -1) / RANGE, 0, 1))
     img = Image.fromarray((enc * 255 + np.random.uniform(0, 1, enc.shape)).clip(0, 255).astype(np.uint8), "RGBA")
     path = OUT / f"lm-{lean}.webp"
-    img.save(path, quality=88, method=4, alpha_quality=85, exact=True)
+    img.save(path, quality=86, method=4, alpha_quality=85, exact=True)
     print(f"lm-{lean}", f"{path.stat().st_size / 1e6:.2f} MB", "sun tint", tint,
           "sky p50/p95:", np.percentile(sky[cover].mean(1), [50, 95]).round(3), "sun p95:", np.percentile(y[cover], 95).round(3))
     return tint
@@ -89,16 +89,33 @@ def grain():
     Image.fromarray(np.dstack([a[..., 0], a[..., 2], a[..., 3]])).save(OUT / "grain.webp", quality=82, method=6)
 
 
+def tracks():
+    """The ways worn into the quay: how far each point lies from the nearest, 0 to 3 m. Along the bay, then 0 to 64 m out."""
+    at = json.loads((WORK / "points.json").read_text())
+    W, H, (u0, u1) = 4096, 512, at["span"]
+    u, v = np.meshgrid(u0 + (u1 - u0) * (np.arange(W) + .5) / W, 64 * (np.arange(H) + .5) / H)
+    far = np.full((H, W), 3.0, np.float32)
+    for way in at["tracks"]:
+        for (a, b), (c, d) in zip(way[:-1], way[1:]):
+            i0, i1 = (int((x - u0) / (u1 - u0) * W) for x in (min(a, c) - 3, max(a, c) + 3))
+            box = np.s_[:, max(i0, 0):i1 + 1]
+            x, y, L = u[box] - a, v[box] - b, (c - a) ** 2 + (d - b) ** 2
+            t = np.clip((x * (c - a) + y * (d - b)) / L, 0, 1)
+            far[box] = np.minimum(far[box], np.hypot(x - t * (c - a), y - t * (d - b)))
+    Image.fromarray((far / 3 * 255 + .5).astype(np.uint8), "L").save(OUT / "tracks.webp", lossless=True, method=6)
+    print("tracks", f"{(OUT / 'tracks.webp').stat().st_size / 1e6:.2f} MB")
+
+
 def geometry():
     """The bay, quantized and compressed."""
-    flags = ["-cc", "-kn", "-km", "-kv", "-vtf", "-vp", "16", "-vn", "10"]
+    flags = ["-cc", "-kn", "-km", "-kv", "-vtf", "-vp", "16", "-vt", "16", "-vn", "10"]
     subprocess.run([shutil.which("npx"), "gltfpack", "-i", str(WORK / "bay.glb"), "-o", str(OUT / "bay.glb"), *flags], check=True, cwd=ROOT)
     print("bay.glb", f"{(OUT / 'bay.glb').stat().st_size / 1e6:.2f} MB")
 
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    jobs = {"albedo": albedo, "geometry": geometry, "grain": grain}
+    jobs = {"tracks": tracks, "albedo": albedo, "geometry": geometry, "grain": grain}
     with ProcessPoolExecutor(4) as pool:
         done = {n: pool.submit(jobs[n]) if n in jobs else pool.submit(lightmap, n) for n in sys.argv[1:]}
         tints = {n: f.result() for n, f in done.items() if n not in jobs}
@@ -107,4 +124,4 @@ if __name__ == "__main__":
     if tints:
         meta = OUT / "harbour.json"
         old = json.loads(meta.read_text())["sunTint"] if meta.exists() else {}
-        meta.write_text(json.dumps({"range": RANGE, "sunTint": {**old, **tints}, **json.loads((WORK / "points.json").read_text())}))
+        meta.write_text(json.dumps({"range": RANGE, "sunTint": {**old, **tints}, **{k: v for k, v in json.loads((WORK / "points.json").read_text()).items() if k != "tracks"}}))

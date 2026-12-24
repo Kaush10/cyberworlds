@@ -44,6 +44,7 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
 | Chop | One tile of wind waves (`chop.ts`) laid at five sizes, 117 m to under a metre, over a slow swell and patched by gusts. Its mipmaps say how much slope a pixel cannot see, and that becomes roughness. |
 | Wake | Damped wave equation on a grid that follows the craft. |
 | Hulls | Up to three hulls under way in `uHulls` (place and heading). The sea draws each a smooth lane, two arms of short waves and a little churned white. |
+| Places closed off | A room, or the water under the sea: `renderPlace(place, camera, time)` draws its `root` alone, with its own `grade` and one level `mirror` if it has one, and the world outside costs nothing. No sun reaches it: its surfaces carry their own light, and the Voyager is lit by `sceneOf(place)`. |
 | Under water | Refracted scene, light lost along the bent path down to a dark bed or the 1,100 m deep basin, water body colour. |
 | Roof | Each point asks how much sky the leaning lens hides about its normal. Under the glass, only dim green light and the low sun from the stone reach it. |
 | Haze | One exponential layer, integrated in closed form in every shader. It scatters the light from all round once, and the sun's light forward. The stored sky holds the high air. |
