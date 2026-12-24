@@ -58,7 +58,8 @@ export const HELIOS = `${import.meta.env.BASE_URL}helios/`;
 export class Shape {
   private constructor(
     readonly info: WorldInfo,
-    private readonly bin: ArrayBuffer,
+    /** The buffer `info` points into: the rules read the same boxes. */
+    readonly bin: ArrayBuffer,
   ) {}
 
   static async load(): Promise<Shape> {

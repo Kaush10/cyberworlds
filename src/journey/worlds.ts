@@ -54,6 +54,7 @@ export const WORLDS: readonly WorldOf[] = [
     id: 'helios-forge', numeral: 'VI', name: 'The Helios Forge', line: 'The kiln where they fired suns.', hues: ['#f08a4b', '#3a2230'],
     song: { tonic: 61.74, mode: [0, 2, 3, 5, 7, 8, 11], tempo: 72 }, air: { low: 0.5, wind: 0.25, fine: 0 },
     light: { sun: [1.1, 0.4, 0.14], high: [0.02, 0.02, 0.024], low: [0.13, 0.075, 0.055], shade: [0.012, 0.01, 0.012] },
+    fetch: () => import('../worlds/helios/realm'),
   },
   {
     id: 'quiet-continuum', numeral: 'VII', name: 'The Quiet Continuum', line: 'Where all of the lamps were pointing.', hues: ['#cfe3f2', '#27335c'],

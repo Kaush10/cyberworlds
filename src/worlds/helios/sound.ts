@@ -1,5 +1,5 @@
 import { type PerspectiveCamera, Vector3 } from 'three';
-import { createMaster } from '../../audio/master';
+import { createReverb } from '../../audio/reverb';
 import { createRig, noiseSource, panner, retire, type Rig } from '../../audio/voices';
 import { BEAT } from './beat';
 import type { WorldInfo } from './shape';
@@ -16,10 +16,13 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x
  * What the forge sounds like: every blow of the hammers, all of them at once, the bowl's answer half a beat later, the
  * feet of the files that land with it, and the fire under it all. Sound is slower than light and the bowl is kilometres
  * wide, but the beat never changes, so a blow is heard as the one that is seen falls: nobody can tell it is an older one.
- * Hand the result every stretch of the world's time once.
+ * Hand the result every stretch of the world's time once. `out` is a dry input of a master.
  */
 export function beatHeard(ctx: BaseAudioContext, out: AudioNode, info: Pick<WorldInfo, 'hammers' | 'files'>): (from: number, seconds: number, when: number, camera: PerspectiveCamera) => void {
-  const { foley } = createMaster(ctx, out, HALL);
+  // The bowl's own long hall, over whatever master `out` goes into.
+  const hall = createReverb(ctx, HALL);
+  hall.output.connect(out);
+  const foley = { dry: out, send: hall.input };
   const rig = createRig(ctx, foley.send, HALL);
   const blow = ctx.createGain();
   blow.connect(foley.dry);

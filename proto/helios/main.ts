@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { createMaster } from '../../src/audio/master';
 import { atHour } from '../../src/render/hours';
 import { pose } from '../../src/voyager/pose';
 import { FORGE_LIGHT, HELIOS_AIR } from '../../src/worlds/helios/hours';
@@ -140,7 +141,7 @@ viewer.show({
     if (own !== hour) setHour(own);
   },
   sound: (ctx, out) => {
-    const heard = beatHeard(ctx, out, stage.info);
+    const heard = beatHeard(ctx, createMaster(ctx, out, 0x5e11).foley.dry, stage.info);
     return (from, seconds, when, camera) => hour === 'eclipse' && heard(from, seconds, when, camera);
   },
   key(k) {

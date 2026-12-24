@@ -69,6 +69,8 @@ export interface RunLine {
   gentle?: boolean;
   /** At its end the Voyager steps off onto the surface there and stops, instead of flying on. */
   stop?: boolean;
+  /** The share of a run's own speed it carries a body at, if not all of it: a line that keeps time with something. */
+  pace?: number;
   /** At each point, the way out from the stone the line is laid on. A line that has it is a ride: the hands carve it. */
   up?: Vec3[];
   /** At each point of a line that climbs or turns over an edge, the way the eye should hold up. The hands do not carve it. */

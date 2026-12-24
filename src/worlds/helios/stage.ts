@@ -120,6 +120,11 @@ export class HeliosStage {
     return this.shape.info;
   }
 
+  /** The world's numbers and their buffer, as the rules read them too. */
+  get files() {
+    return { info: this.shape.info, bin: this.shape.bin };
+  }
+
   static async load(shared: Shared): Promise<HeliosStage> {
     const reading = Shape.load();
     const parts = reading.then((s) => Kit.load([...new Set([...s.info.parts.map((p) => p.part), 'jaw_leg', ...City.files(s.info.houses.kinds), ...PEOPLE_FILES])]));

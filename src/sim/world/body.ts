@@ -100,7 +100,7 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
         out.pz = n.point.z;
         out.exact = true;
         // Only going toward its end: leaving it, a line that stops is a run like any other.
-        out.pace = line.gentle ? 0.2 : line.stop && dot(n.dir, vel) >= 0 ? clamp((lineLength(line) - n.s) / 95, 0.1, 1) : 1;
+        out.pace = line.gentle ? 0.2 : line.stop && dot(n.dir, vel) >= 0 ? clamp((lineLength(line) - n.s) / 95, 0.1, 1) : (line.pace ?? 1);
         out.takes = line.gentle ? 2.5 : undefined;
         out.inner = line.width / 2 + 1.5;
         out.outer = reach;
