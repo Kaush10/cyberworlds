@@ -11,7 +11,6 @@ import { bayPoint, LANDING_X, QUAY, RIB_NOTES, ribHead, RIBS, ROUTE_RIB, TIERS, 
 import { asks, guide, type Guide, newGuide } from './guide';
 import { CROWN_LAMP, inHouse } from './house';
 import { LAKES } from './panes';
-import { onRing as ringAt } from './ring';
 import { DRIVE_AT, JAM, lampAt, LAMP_COUNT, LEAN_AFTER, LIT_NOW, SET_ANGLE, SWELL, TILT_AFTER, TILT_NOW, type SlatInfo } from './plan';
 
 /** How fast the ring sinks back to rest once the drive lets it go, radians a second. It comes to rest: while it moves, all of it does. */
