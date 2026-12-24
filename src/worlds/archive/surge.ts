@@ -40,6 +40,7 @@ varying vec3 vN;
 varying vec3 vMirror;
 varying vec2 vUv;
 varying vec4 vLook;       // age 0..1, how thick, its own number, how small
+varying vec2 vWide;       // metres across, and up
 void main() {
   // The place on the seaward side of the back where this handful of water leaves the iron.
   float x = iSeed.x, up = mix(0.62, 1.25, iSeed.y);
@@ -76,14 +77,15 @@ void main() {
     life = 8.0;
     age = clamp(t / life, 0.0, 1.0);
     float d = max(t, 0.0);
-    at = vec3(x + 40.0 * (own.x - 0.5) + 5.0 * d, crest + 25.0 - 14.0 * d - 2.6 * d * d, mix(120.0, 330.0, iSeed.y) + 16.0 * d);
-    size = mix(46.0, 88.0, own.y) * (0.7 + 0.5 * age);
-    drawn = 1.5 + 1.5 * age;
+    at = vec3(x + 40.0 * (own.x - 0.5) + 5.0 * d, crest + 25.0 - 14.0 * d - 2.6 * d * d, mix(90.0, 240.0, iSeed.y) + 7.0 * d);
+    size = mix(60.0, 110.0, own.y) * (0.75 + 0.9 * age);
+    drawn = 1.25 + 0.5 * age;
     tall = vec3(0.0, 1.0, 0.0);
     to = at - cameraPosition;
     side = normalize(vec3(-to.z, 0.0, to.x) + 1e-4);
   }
   vec4 w = modelMatrix * vec4(at + side * position.x * size + tall * position.y * size * drawn, 1.0);
+  vWide = size * vec2(1.0, drawn);
   vMirror = w.xyz;
   vP = w.xyz;
   vN = side;
@@ -101,20 +103,27 @@ ${TOOLS}
 uniform vec3 uCity;
 uniform float uSunk;
 varying vec4 vLook;
+varying vec2 vWide;
 void main() {
   float r = length(vUv);
   if (r > 1.0) discard;
   float age = vLook.x;
-  // Torn, not puffed: thick cords at first, eaten to threads and then to rain.
   bool spill = vLook.w > 1.5;
-  vec2 u = spill ? vec2(vUv.x * 4.2, vUv.y * 0.9 + age * 3.0) : vUv * mix(vec2(1.7, 1.1), vec2(3.6, 1.3), vLook.w);
-  float n = n3(vec3(u + vLook.z, age * 1.5)) * 0.55 + m3(vec3(u * 2.7 - vLook.z, age * 2.0)) * 0.29 + n3(vec3(u * vec2(8.5, 6.0) + vLook.z, 1.0)) * 0.16;
-  float body = smoothstep(0.0, 0.14, n - mix(0.36, 0.52, age) - 0.14 * r * r) * (1.0 - r * r);
-  float a = body * vLook.y * mix(0.95, 0.42, age) * (spill ? 0.8 : mix(0.8, 1.0, vLook.w));
+  // A soft body in metres of its own, not strokes: folds the wind has rolled, drawn out a little the way it falls, and
+  // the water inside it falling faster than the whole.
+  vec2 u = vUv * vWide * vec2(0.5, 0.31) / (spill ? 30.0 : mix(34.0, 16.0, vLook.w));
+  u.y += age * (spill ? 3.4 : 1.6);
+  float own = vLook.z;
+  u += (vec2(n3(vec3(u * 0.6, own)), n3(vec3(u * 0.6 + 4.0, own + 3.0))) - 0.5) * 3.4;
+  float n = n3(vec3(u, own + age)) * 0.6 + m3(vec3(u * 2.3, own - age)) * 0.27 + n3(vec3(u * 5.7, own)) * 0.13;
+  // Whole in its middle, eaten into bays and rags at its edge, and worn through everywhere as it thins to mist.
+  float whole = (1.0 - r * r) * 0.42 - 0.24;
+  float body = smoothstep(-0.05, mix(0.10, 0.22, age), n - mix(0.47, 0.545, age) + whole) * smoothstep(1.0, 0.62, r);
+  float a = body * vLook.y * mix(0.72, 0.24, sqrt(age));
   if (a < 0.004) discard;
   // Red water beaten white: grey sky on it from above, the red of the sea through it, the city's lamps from below as it comes down.
   float under = clamp((620.0 - vP.y + uSunk) / 260.0, 0.0, 1.0) * smoothstep(-160.0, 120.0, vP.z);
-  float thick = smoothstep(0.42, 0.62, n);
+  float thick = smoothstep(0.42, 0.62, n + whole * 0.4);
   // Cloud light, most of its blue taken by the iron in the water.
   vec3 grey = mix(vec3(dot(uAmb, vec3(0.3, 0.55, 0.15))), uAmb, 0.3) * 2.8 + 0.10;
   vec3 col = mix(vec3(0.34, 0.075, 0.065), vec3(0.64, 0.55, 0.52), thick * (1.0 - 0.5 * age)) * grey + vec3(0.05, 0.006, 0.008) * (1.0 - thick) + uCity * 0.16 * under;

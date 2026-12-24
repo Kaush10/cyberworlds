@@ -33,6 +33,8 @@ const [width, height] = values.size.split('x').map(Number);
 const server = await (await createServer({ logLevel: 'error', server: { port: 0, hmr: false, watch: null } })).listen();
 const { port } = server.httpServer.address();
 const browser = await launch();
+// A page that died answers nothing, and this job would hold its place at the card for good.
+setTimeout(() => shut(browser).finally(() => process.exit(2)), (values.film ? 25 : 5) * 60e3).unref();
 const problems = [];
 try {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: Number(values.dpr) });

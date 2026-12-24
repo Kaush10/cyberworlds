@@ -37,10 +37,19 @@ ${DYNAMIC}
 uniform float uPower;
 void main() {
   if (uReflect > 0.5 && vP.y < 0.0) discard;
-  float across = vP.x - vP.z;
-  float n = n3(vec3(across * 0.34, (vP.y + uTime * 26.0) * 0.020, 1.0)) * 0.6 + n3(vec3(across * 1.3, (vP.y + uTime * 34.0) * 0.05, 7.0)) * 0.4;
-  float edge = rng(vUv.x, 0.0, 0.18) * rng(vUv.x, 1.0, 0.82) * rng(vUv.y, 1.0, 0.97) * rng(vUv.y, 0.0, 0.25, 0.35, 1.0);
-  float a = rng(n, 0.42, 0.66) * edge * 0.7 * uPower;
+  // One rope of water where it leaves the edge; the air tears its sides, spreads it and wears it to mist on the way down.
+  float across = vP.x - vP.z, down = 1.0 - vUv.y;
+  vec2 u = vec2(across * 0.085, (vP.y + uTime * 24.0) * 0.024);
+  u += (vec2(n3(vec3(u * 0.7, uTime * 0.2)), n3(vec3(u * 0.7 + 5.0, 2.0))) - 0.5) * vec2(2.2, 3.0);
+  float n = n3(vec3(u, 1.0 + uTime * 0.1)) * 0.58 + m3(vec3(u * 2.4, 7.0)) * 0.28 + n3(vec3(u * 6.0, 3.0)) * 0.14;
+  float aside = abs(vUv.x - 0.5) * 2.0 / mix(0.55, 1.0, sqrt(down));
+  float body = smoothstep(-0.04, mix(0.12, 0.2, down), n - mix(0.47, 0.52, down) + 0.17 - 0.34 * aside * aside) * (1.0 - smoothstep(0.7, 1.0, aside));
+  // Close by, the rope is seen to be many threads, and rain-dark between them.
+  float close = 1.0 - smoothstep(0.03, 0.22, fwidth(across));
+  float fly = (vP.y + uTime * 26.0) * 0.03;
+  float thread = n3(vec3(across * 0.8 + n3(vec3(across * 0.2, fly * 0.4, 4.0)) * 1.6, fly, 2.0)) * 0.6 + m3(vec3(across * 3.1, fly * 2.2, 5.0)) * 0.4;
+  body *= mix(1.0, rng(thread, mix(0.5, 0.44, down), 0.66) * 0.85, close);
+  float a = body * mix(0.75, 0.32, down) * rng(vUv.y, 1.0, 0.97) * rng(vUv.y, 0.0, 0.2) * uPower;
   if (a < 0.004) discard;
   vec3 col = vec3(0.30, 0.29, 0.28) * 0.12 + 0.35 * lightOn(vP, vec3(0.0));
   gl_FragColor = vec4(airPath(col, vP) * a, a);

@@ -11,6 +11,9 @@ import {
   Vector3,
 } from 'three';
 import type { RGB } from '../../render/hours';
+import type { KitFiles } from './kit';
+import { type KitInfo, placed } from './places';
+import { BOX, VERT } from './solids';
 
 export const BASE = `${import.meta.env.BASE_URL}archive/`;
 
@@ -21,18 +24,6 @@ export interface Part {
   group: string;
   at: Triple;
   r: number;
-}
-
-/** One of the people, as the design hung them: hands are right, up and forward of the middle; null trails. */
-export interface Hanging {
-  group: string;
-  o: Triple;
-  right: Triple;
-  hands: (Triple | null)[];
-  lean: number;
-  s: number;
-  turn: number;
-  load: number | null;
 }
 
 /** A bar the people live on: they swing along it, hang still from it, or pass cans up it. */
@@ -57,7 +48,8 @@ export interface WorldInfo {
   boats: number[][];
   /** Name, place, width, height. */
   cards: [string, number, number, number, number, number][];
-  bodies: Hanging[];
+  /** The parts of the near kit that places.bin names by number. */
+  places: string[];
   bars: Bar[];
   /** The one lamp, now and when the ending has turned it. */
   lamp: { at: Triple; to: Triple; after: { at: Triple; to: Triple } };
@@ -90,15 +82,13 @@ export interface World {
   lamps: LampPart[];
 }
 
-/** Bytes of one box and of one vertex, as export.py packs them. */
-const BOX = 28;
-const VERT = 20;
 
 /** The six faces of a box, four corners each: which face, and where on it. */
+/** Three faces, the most an eye can see of a box; the shader picks which. */
 function corners(): { corner: BufferAttribute; index: BufferAttribute } {
   const at: number[] = [];
   const index: number[] = [];
-  for (let f = 0; f < 6; f++) {
+  for (let f = 0; f < 3; f++) {
     at.push(f, 0, 0, f, 1, 0, f, 1, 1, f, 0, 1);
     index.push(...[0, 1, 2, 0, 2, 3].map((k) => k + f * 4));
   }
@@ -127,10 +117,13 @@ const lightmap = (name: string): Promise<Texture> =>
 
 const sphere = (p: Part) => new Sphere(new Vector3(...p.at), p.r);
 
-export async function loadWorld(): Promise<World & { light: { before: Texture; after: Texture } }> {
-  const [info, bin, before, after] = await Promise.all([
+export async function loadWorld(): Promise<World & { bin: ArrayBuffer; kit: KitFiles; light: { before: Texture; after: Texture } }> {
+  const [info, bin, kit, shapes, places, before, after] = await Promise.all([
     fetch(`${BASE}world.json`).then((r) => r.json() as Promise<WorldInfo>),
     unpacked(`${BASE}world.bin.gz`),
+    fetch(`${BASE}kit.json`).then((r) => r.json() as Promise<KitInfo>),
+    unpacked(`${BASE}kit.bin.gz`),
+    unpacked(`${BASE}places.bin.gz`),
     lightmap('light-before.webp'),
     lightmap('light-after.webp'),
   ]);
@@ -210,5 +203,5 @@ export async function loadWorld(): Promise<World & { light: { before: Texture; a
     o += arm.verts * 4;
   }
   if (o !== bin.byteLength) throw new Error(`world.bin does not match world.json: read ${o} of ${bin.byteLength} bytes`);
-  return { info, boxes, meshes, lamps, light: { before, after } };
+  return { info, bin, kit: { info: kit, bin: shapes, places: placed(info.places, places) }, boxes, meshes, lamps, light: { before, after } };
 }

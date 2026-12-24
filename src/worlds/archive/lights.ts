@@ -1,8 +1,6 @@
-import { BoxGeometry, type BufferGeometry, type Color, DataTexture, DoubleSide, FloatType, InstancedBufferAttribute, InstancedBufferGeometry, type IUniform, Mesh, NearestFilter, PlaneGeometry, RGBAFormat, ShaderMaterial } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BoxGeometry, type BufferGeometry, DataTexture, DoubleSide, FloatType, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, NearestFilter, PlaneGeometry, RGBAFormat, ShaderMaterial } from 'three';
 import { PATH, type Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
-import { DYNAMIC } from './matter';
 import type { LampPart, WorldInfo } from './world';
 
 /** Small lamps: amber, warm, red, teal, in the order of the shapes file, as radiance. */
@@ -16,6 +14,7 @@ const LAMP_VERT = /* glsl */ `
 ${COLORS}
 uniform float uReflect;
 uniform float uPxPerRad;
+uniform vec4 uDraw;        // where a pump drinks the living's share: x, z, metres about it, how much
 attribute vec3 iAt;
 attribute vec4 iSize;      // across, up, through, turn
 attribute float iName;
@@ -30,7 +29,7 @@ void main() {
   float c = cos(iSize.w), d = sin(iSize.w);
   vec3 l = position * s;
   vec4 w = modelMatrix * vec4(iAt + vec3(l.x * c - l.z * d, l.y, -(l.x * d + l.z * c)), 1.0);
-  vCol = lampOf(int(iName)) * (iSize.x * iSize.y) / (s.x * s.y);
+  vCol = lampOf(int(iName)) * (iSize.x * iSize.y) / (s.x * s.y) * (1.0 - uDraw.w * (1.0 - smoothstep(uDraw.z * 0.7, uDraw.z, distance(iAt.xz, uDraw.xy))));
   vMirror = w.xyz;
   vP = w.xyz;
   if (uReflect > 0.5) vP.y = -vP.y;
@@ -60,7 +59,7 @@ export function instanced(shape: BufferGeometry, count: number): InstancedBuffer
 }
 
 /** Lit boxes that stand still, by the thousand. */
-export function lampBoxes(shared: Shared, part: LampPart): Mesh {
+export function lampBoxes(shared: Shared, own: Shared, part: Pick<LampPart, 'rows'>): Mesh {
   const n = part.rows.length / 8;
   const g = instanced(new BoxGeometry(1, 1, 1), n);
   const pick = (from: number, width: number) => {
@@ -71,7 +70,7 @@ export function lampBoxes(shared: Shared, part: LampPart): Mesh {
   g.setAttribute('iAt', pick(0, 3));
   g.setAttribute('iSize', pick(3, 4));
   g.setAttribute('iName', pick(7, 1));
-  const mesh = new Mesh(g, new ShaderMaterial({ uniforms: shared, vertexShader: LAMP_VERT, fragmentShader: LAMP_FRAG }));
+  const mesh = new Mesh(g, new ShaderMaterial({ uniforms: { ...shared, ...own }, vertexShader: LAMP_VERT, fragmentShader: LAMP_FRAG }));
   mesh.frustumCulled = false;
   return mesh;
 }
@@ -100,44 +99,7 @@ void craft(out vec3 p, out vec3 f, out float s) {
 }
 `;
 
-const HULL_VERT = /* glsl */ `
-uniform float uReflect;
-${LANE}
-varying vec3 vP;
-varying vec3 vN;
-varying vec3 vMirror;
-varying vec2 vUv;
-void main() {
-  vec3 at, f; float s;
-  craft(at, f, s);
-  vec3 r = normalize(vec3(-f.z, 0.0, f.x));
-  vec3 u = cross(r, f);
-  vec4 w = modelMatrix * vec4(at + (f * position.x + u * position.y + r * position.z) * s, 1.0);
-  vN = f * normal.x + u * normal.y + r * normal.z;
-  vMirror = w.xyz;
-  vP = w.xyz;
-  if (uReflect > 0.5) vP.y = -vP.y;
-  vUv = position.xz;
-  gl_Position = projectionMatrix * viewMatrix * w;
-}
-`;
-
-const HULL_FRAG = /* glsl */ `
-${AIR}
-${PATH}
-${DYNAMIC}
-void main() {
-  vec3 n = normalize(vN);
-  vec3 v = -eyeTo();
-  vec3 e = lightOn(vP, n);
-  vec3 r = reflect(-v, n);
-  float F = 0.06 + 0.6 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
-  vec3 col = vec3(0.045, 0.034, 0.028) * e + F * panoAt(vec3(r.x, abs(r.y), r.z), 5.0) * step(0.0, r.y);
-  gl_FragColor = vec4(airPath(col, vP), 1.0);
-}
-`;
-
-/** Lamps on the craft: flat sparks that face the eye. Two reds at each end, a run of amber along each side. */
+/** What a craft too far to see still shows: flat sparks that face the eye. A red at each end, and its riders' rings between them. */
 const SPARK_VERT = /* glsl */ `
 ${COLORS}
 uniform float uReflect;
@@ -152,6 +114,8 @@ varying vec3 vCol;
 void main() {
   vec3 at, f; float s;
   craft(at, f, s);
+  // Near to, the craft shows its own.
+  s *= smoothstep(210.0, 250.0, distance(cameraPosition, at));
   vec3 r = normalize(vec3(-f.z, 0.0, f.x));
   vec3 p = at + (f * iLamp.x + vec3(0.0, iLamp.y, 0.0) + r * iLamp.z) * s;
   vec4 w = modelMatrix * vec4(p, 1.0);
@@ -170,10 +134,21 @@ void main() {
 }
 `;
 
-/** Every craft on every lane, moving: one drawing for the hulls, one for their lamps. */
-export function traffic(shared: Shared, uCity: IUniform<Color>, info: WorldInfo): Mesh[] {
+/** Where the craft are: the lanes at even steps, and each craft's lane, start, size and speed. */
+export interface Lanes {
+  rows: Float32Array;
+  craft: Float32Array;
+  count: number;
+  /** Tells where each craft is at a moment, which way it goes, and how big: the same sum the sparks are drawn by. */
+  each(time: number, tell: (x: number, y: number, z: number, fx: number, fy: number, fz: number, size: number, seed: number) => void): void;
+}
+const ease = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+export function lanes(info: WorldInfo): Lanes {
   const rows = new Float32Array(STEPS * info.lanes.length * 4);
-  const craft: number[] = [];
+  const list: number[] = [];
   info.lanes.forEach((lane, row) => {
     const cum = [0];
     lane.at.forEach((p, i) => i && cum.push(cum[i - 1]! + Math.hypot(...p.map((v, k) => v - lane.at[i - 1]![k]!))));
@@ -186,31 +161,48 @@ export function traffic(shared: Shared, uCity: IUniform<Color>, info: WorldInfo)
       rows[(row * STEPS + j) * 4 + 3] = L;
     }
     const speed = lane.every ? 7 : lane.s > 1.5 ? 34 : 26;
-    lane.at.forEach((_, i) => i % (lane.every ?? 1) === 0 && craft.push(row, cum[i]!, lane.s, speed));
+    lane.at.forEach((_, i) => i % (lane.every ?? 1) === 0 && list.push(row, cum[i]!, lane.s, speed));
   });
-  const lanes = new DataTexture(rows, STEPS, info.lanes.length, RGBAFormat, FloatType);
+  const craft = Float32Array.from(list);
+  const count = craft.length / 4;
+  return {
+    rows,
+    craft,
+    count,
+    each(time, tell) {
+      for (let c = 0; c < count; c++) {
+        const base = craft[c * 4]! * STEPS * 4;
+        const L = rows[base + 3]!;
+        const start = craft[c * 4 + 1]!;
+        const go = (start + craft[c * 4 + 3]! * time) / L;
+        const t = go - Math.floor(go);
+        const x = t * (STEPS - 1);
+        const i = Math.min(Math.floor(x), STEPS - 2);
+        const o = base + i * 4;
+        const f = x - i;
+        const [dx, dy, dz] = [rows[o + 4]! - rows[o]!, rows[o + 5]! - rows[o + 1]!, rows[o + 6]! - rows[o + 2]!];
+        // Its nose comes round over a few metres, not in one step at a corner of the lane.
+        const w = f < 0.5 ? o - (i > 0 ? 4 : 0) : o + (i < STEPS - 2 ? 4 : 0);
+        const k = Math.abs(f - 0.5);
+        const [ex, ey, ez] = [rows[w + 4]! - rows[w]!, rows[w + 5]! - rows[w + 1]!, rows[w + 6]! - rows[w + 2]!];
+        const [fx, fy, fz] = [dx * (1 - k) + ex * k, dy * (1 - k) + ey * k, dz * (1 - k) + ez * k];
+        const l = Math.hypot(fx, fy, fz) || 1;
+        tell(rows[o]! + dx * f, rows[o + 1]! + dy * f + Math.sin(time * 0.7 + start * 1.3) * 0.7, rows[o + 2]! + dz * f, fx / l, fy / l, fz / l, craft[c * 4 + 2]! * ease(0, 0.012, t) * (1 - ease(0.988, 1, t)), (start * 0.137) % 1);
+      }
+    },
+  };
+}
+
+/** The sparks of every craft on every lane, moving. */
+export function traffic(shared: Shared, { rows, craft, count }: Lanes): Mesh {
+  const lanes = new DataTexture(rows, STEPS, rows.length / STEPS / 4, RGBAFormat, FloatType);
   lanes.minFilter = lanes.magFilter = NearestFilter;
   lanes.needsUpdate = true;
-  const uniforms = { ...shared, uLanes: { value: lanes } };
-  const crafts = new InstancedBufferAttribute(new Float32Array(craft), 4);
-  const n = craft.length / 4;
-
-  const boxes = [
-    [17, 3.4, 6.4, 1.7],
-    [13.6, 1.5, 5, 4.15],
-    [11.9, 1.3, 4, -0.55],
-  ].map(([x, y, z, up]) => new BoxGeometry(x, y, z).translate(0, up!, 0));
-  const hull = instanced(mergeGeometries(boxes), n);
-  hull.setAttribute('iCraft', crafts);
-  const hulls = new Mesh(hull, new ShaderMaterial({ uniforms: { ...uniforms, uCity }, vertexShader: HULL_VERT, fragmentShader: HULL_FRAG }));
-
-  const places: number[][] = [];
-  for (const x of [-5, -1.7, 1.7, 5]) for (const z of [-3.4, 3.4]) places.push([x, 1.9, z, 0]);
-  for (const x of [-8.7, 8.7]) for (const z of [-2.6, 2.6]) places.push([x, 2.1, z, 2]);
-  const spark = instanced(new PlaneGeometry(1, 1), n * places.length);
-  spark.setAttribute('iCraft', new InstancedBufferAttribute(Float32Array.from({ length: n * places.length * 4 }, (_, i) => craft[Math.floor(i / 4 / places.length) * 4 + (i % 4)]!), 4));
-  spark.setAttribute('iLamp', new InstancedBufferAttribute(new Float32Array(Array.from({ length: n }, () => places).flat(2)), 4));
-  const sparks = new Mesh(spark, new ShaderMaterial({ uniforms, vertexShader: SPARK_VERT, fragmentShader: LAMP_FRAG, side: DoubleSide }));
-  for (const m of [hulls, sparks]) m.frustumCulled = false;
-  return [hulls, sparks];
+  const places = [...[-4.6, -1.5, 1.5, 4.6].map((x) => [x, 0.7, 0, 0]), [-8.7, 2.4, 0, 2], [8.7, 2.4, 0, 2]];
+  const spark = instanced(new PlaneGeometry(1, 1), count * places.length);
+  spark.setAttribute('iCraft', new InstancedBufferAttribute(Float32Array.from({ length: count * places.length * 4 }, (_, i) => craft[Math.floor(i / 4 / places.length) * 4 + (i % 4)]!), 4));
+  spark.setAttribute('iLamp', new InstancedBufferAttribute(new Float32Array(Array.from({ length: count }, () => places).flat(2)), 4));
+  const sparks = new Mesh(spark, new ShaderMaterial({ uniforms: { ...shared, uLanes: { value: lanes } }, vertexShader: SPARK_VERT, fragmentShader: LAMP_FRAG, side: DoubleSide }));
+  sparks.frustumCulled = false;
+  return sparks;
 }

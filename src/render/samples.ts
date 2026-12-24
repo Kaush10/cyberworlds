@@ -1,4 +1,4 @@
-import { AdditiveBlending, CustomBlending, DstColorFactor, type IUniform, type Material, type Object3D, OneFactor, OneMinusDstColorFactor, ZeroFactor } from 'three';
+import { AdditiveBlending, CustomBlending, DstColorFactor, type IUniform, type Material, type Mesh, type Object3D, OneFactor, OneMinusDstColorFactor, ZeroFactor } from 'three';
 
 /**
  * Smooth edges against bright light. The card averages a pixel's samples as they are stored, and as plain light one
@@ -38,6 +38,9 @@ export function endsEarly(shade: string): string | null {
 /**
  * Teaches every material it meets, three's own or a world's, to store toned light while `begin` holds, and to lay down
  * its depth alone, so that the frame then works out only the stone that shows.
+ *
+ * A material may say itself how its depth is laid down, in `userData.depth`: by another, lighter material, or, with null,
+ * not at all. A long shader wants that: the browser's compiler on Windows can crash on one that is cut short.
  */
 export class Samples {
   private toned: IUniform<number> = { value: 0 };
@@ -46,13 +49,17 @@ export class Samples {
   private solid = new WeakSet<Material>();
   private materials = new Set<Material>();
   private added = new Set<Material>();
+  /** What brings its own material for its depth. */
+  private lighter = new Map<Mesh, [Material, Material]>();
 
   /** Call before anything of the frame is drawn, so that no material is built twice. */
   adopt(scene: Object3D) {
     this.added.clear();
     this.materials.clear();
+    this.lighter.clear();
     scene.traverse((o) => {
       for (const m of materialsOf(o)) {
+        if (m.userData.depth) this.lighter.set(o as Mesh, [m, m.userData.depth as Material]);
         if (!this.known.has(m)) this.teach(m);
         this.materials.add(m);
         if (m.blending === AdditiveBlending) this.added.add(m);
@@ -70,8 +77,8 @@ export class Samples {
       shader.uniforms.uToned = this.toned;
       shader.uniforms.uFirst = this.first;
       const shade = shader.fragmentShader.replace(/void\s+main\s*\(\s*(void)?\s*\)/, 'void shade()');
-      const early = m.transparent || !m.depthWrite || !m.depthTest || m.alphaTest > 0 ? null : endsEarly(shade);
-      if (early) this.solid.add(m);
+      const early = m.userData.depth !== undefined || m.transparent || !m.depthWrite || !m.depthTest || m.alphaTest > 0 ? null : endsEarly(shade);
+      if (early || m.userData.depth) this.solid.add(m);
       shader.fragmentShader = `uniform float uFirst;
 ${early ?? shade}
 uniform float uToned;
@@ -99,7 +106,9 @@ void main() {
     for (const first of [true, false]) {
       this.first.value = first ? 1 : 0;
       for (const m of shown) set(m, first, true);
+      if (first) for (const [o, [, light]] of this.lighter) o.material = light;
       draw(first);
+      if (first) for (const [o, [own]] of this.lighter) o.material = own;
       for (const m of shown) set(m, first, false);
     }
   }
