@@ -3,7 +3,8 @@
 One tone curve, one haze, one sun and one sea for everything in a world. A world gives it an `AirSettings` sheet
 and a `Scenery` (its group, bounds and sea basin). The world builds its own picture with the materials here.
 World I is `src/worlds/meridian/`. Look at it through `/cyberworlds/proto/meridian/index.html?q=high|medium&lean=10..50&view=harbour`
-on the dev server.
+on the dev server. World VI is `src/worlds/helios/`, on the page every later world can use: `proto/shared/viewer.ts`
+(named views, free camera, chase, script) with `node proto/shared/shoot.mjs <world> <out> --views a,b --film 15 --profile`.
 Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a metre apart flicker 3 km off. H steps through the hours, W through the weathers, and [ and ] lean the ring.
 
 ## Using it in a world
@@ -20,6 +21,18 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
    reflection pass `uReflect` is 1: discard below the water, and haze along the bent path (`airPath`).
 5. Set `uRoof` (sine and cosine of the lean, centre height in the ring's plane, radius) to give the light under a
    roof. It shades the sky for every surface and for the sea.
+
+6. A mesh with vertices of its own (instances, bodies) throws its own shadow through `customDepthMaterial`.
+7. Near things first: set a negative `renderOrder` above -1000, where the sky is painted. Nothing sorts instances for you.
+
+If the sun is hidden, or lights only some of the air, set these in `pipeline.shared` every frame, after `setWorld`:
+
+| Uniform | What it does | Unless set |
+| --- | --- | --- |
+| `uHazeDir`, `uHazeSun` | Where the light that the haze scatters comes from, and how much | The sun |
+| `uShafts` | 1: shaded air loses that light. 0: no shafts, and no pass. Below 0: the air is dark, and the sun lights this much of it where it reaches | 1 |
+| `uGlint` | A broad path of glitter on the water from `uHazeDir` | None |
+| `pipeline.adapt` | How far the eye has opened to where it stands, times the exposure | 1 |
 
 ## Giving a world a new sky, hour or weather
 
@@ -41,7 +54,7 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
 | Roof | Each point asks how much sky the leaning lens hides about its normal. Under the glass, only dim green light and the low sun from the stone reach it. |
 | Haze | One exponential layer, integrated in closed form in every shader. It scatters the light from all round once, and the sun's light forward. The stored sky holds the high air. |
 | Traced light | A lightmap holds under the sun and lean it was baked at. A world sets `uBaked` from 1 to 0 as it leaves them, and the live sun and shadow take over. |
-| Shafts | The air the structure shades loses its sun light, marched against the shadow map. |
+| Shafts | The air the structure shades loses its sun light, marched against the shadow map; or the little that is lit gains it. |
 | Grade | Bloom pyramid, hue-keeping shoulder, split tone, S-curve, dither. |
 
 `node proto/meridian/shoot.mjs <out> --views harbour,ledge --unplanned 3 --film 15 --profile [--q medium] [--lean 10]`
