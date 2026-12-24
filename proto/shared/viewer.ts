@@ -9,6 +9,12 @@ export interface View {
   fov: number;
 }
 
+export type Hear = (from: number, seconds: number, when: number, camera: PerspectiveCamera) => void;
+/** Seconds the sound is set down before it is heard. */
+const AHEAD = 0.15;
+/** Seconds of the world's sound that ring on into a film's first frame. */
+const BEFORE = 6;
+
 type Craft = Parameters<Pipeline['render']>[3];
 
 /** What a world's page gives the viewer. */
@@ -20,6 +26,8 @@ export interface Exhibit {
   chase?(camera: PerspectiveCamera, time: number, dt: number): void;
   /** The page's own keys. The viewer has W A S D, Q, E, Shift, the mouse, V for the next view and C for the chase. */
   key?(key: string): void;
+  /** Builds the world's sound on a context. What it returns is given every stretch of the world's time once, a little ahead: from when, how long, when that is on the context's clock, and where the ear is. */
+  sound?(ctx: BaseAudioContext, out: AudioNode): Hear;
   /** Called with each named view as it is framed, for a scene that needs the world in a certain state. */
   entered?(view: string): void;
 }
@@ -38,6 +46,9 @@ export class Viewer {
   private time = Number(this.params.get('t') ?? 0);
   private auto = !this.params.has('script');
   private exhibit!: Exhibit;
+  private live: { ctx: AudioContext; hear: Hear; to: number } | null = null;
+  /** While a film is made: when each frame was, and where its eye stood. */
+  private filmed: { time: number; camera: PerspectiveCamera }[] | null = null;
   private readonly held = new Set<string>();
   private yaw = 0;
   private pitch = 0;
@@ -96,6 +107,10 @@ export class Viewer {
 
   private listen() {
     const names = Object.keys(this.exhibit.views);
+    // A browser lets a page be heard only once somebody has touched it.
+    const wake = () => this.wake();
+    addEventListener('keydown', wake, { once: true });
+    addEventListener('pointerdown', wake, { once: true });
     addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
       this.held.add(k);
@@ -112,6 +127,36 @@ export class Viewer {
       this.yaw -= e.movementX * 0.003;
       this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - e.movementY * 0.003));
     });
+  }
+
+  private wake() {
+    if (this.live || !this.auto || !this.exhibit.sound) return;
+    const ctx = new AudioContext();
+    this.live = { ctx, hear: this.exhibit.sound(ctx, ctx.destination), to: this.time + AHEAD };
+  }
+
+  private listenOn() {
+    const { live, camera, time } = this;
+    if (live && time + AHEAD > live.to) {
+      live.hear(live.to, time + AHEAD - live.to, live.ctx.currentTime + live.to - time, camera);
+      live.to = time + AHEAD;
+    }
+    this.filmed?.push({ time, camera: camera.clone() });
+  }
+
+  /** What a film's frames were filmed to, as a wave file in base64. */
+  private async soundtrack(fps: number): Promise<string | null> {
+    const frames = this.filmed!;
+    this.filmed = null;
+    if (!this.exhibit.sound || !frames.length) return null;
+    const rate = 48000;
+    const long = frames.length / fps;
+    const ctx = new OfflineAudioContext(2, Math.ceil((BEFORE + long) * rate), rate);
+    const hear = this.exhibit.sound(ctx, ctx.destination);
+    hear(frames[0]!.time - BEFORE, BEFORE, 0, frames[0]!.camera);
+    frames.forEach((f, i) => hear(f.time, 1 / fps, BEFORE + i / fps, f.camera));
+    const heard = await ctx.startRendering();
+    return wave([heard.getChannelData(0), heard.getChannelData(1)].map((c) => c.subarray(BEFORE * rate)), rate);
   }
 
   /** Hands the camera to the keys and the mouse from where it stands. */
@@ -136,6 +181,7 @@ export class Viewer {
     else if (!this.view) this.exhibit.chase?.(this.camera, this.time, dt);
     const craft = this.exhibit.update(this.time, dt, this.view);
     this.pipeline.render(this.camera, this.time, dt, craft);
+    this.listenOn();
   }
 
   private script() {
@@ -162,6 +208,9 @@ export class Viewer {
       step: (seconds: number, dt = 1 / 60) => {
         for (let t = 0; t < seconds - 1e-6; t += dt) this.frame(dt);
       },
+      /** Begins to note what the frames that follow sound like. */
+      record: () => void (this.filmed = []),
+      soundtrack: (fps: number) => this.soundtrack(fps),
       play: (on: boolean) => void (this.auto = on),
       set time(t: number) {
         self.time = t;
@@ -197,4 +246,21 @@ export class Viewer {
       },
     };
   }
+}
+
+/** Sixteen-bit stereo as a wave file, in base64 so that a script can carry it out of the page. */
+function wave(channels: readonly Float32Array[], rate: number): string {
+  const n = channels[0]!.length;
+  const bytes = new DataView(new ArrayBuffer(44 + n * 4));
+  const text = (at: number, s: string) => [...s].forEach((c, i) => bytes.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF');
+  bytes.setUint32(4, 36 + n * 4, true);
+  text(8, 'WAVEfmt ');
+  [[16, 16, 4], [20, 1, 2], [22, 2, 2], [24, rate, 4], [28, rate * 4, 4], [32, 4, 2], [34, 16, 2], [40, n * 4, 4]].forEach(([at, v, size]) => (size === 4 ? bytes.setUint32(at!, v!, true) : bytes.setUint16(at!, v!, true)));
+  text(36, 'data');
+  for (let i = 0; i < n; i++) channels.forEach((c, k) => bytes.setInt16(44 + i * 4 + k * 2, Math.max(-1, Math.min(1, c[i]!)) * 32767, true));
+  const all = new Uint8Array(bytes.buffer);
+  let out = '';
+  for (let i = 0; i < all.length; i += 0x8000) out += String.fromCharCode(...all.subarray(i, i + 0x8000));
+  return btoa(out);
 }

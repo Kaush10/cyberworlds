@@ -5,10 +5,10 @@
 //                               [--query "hour=sun"] [--jpg]
 //
 // <world> is a folder under proto/ whose page is made with proto/shared/viewer.ts. Named views are framed exactly; --at
-// puts the eye anywhere; unplanned frames are taken every --every seconds of the Voyager's run, wherever it is. --film follows the run, or holds the last view named.
+// puts the eye anywhere; unplanned frames are taken every --every seconds of the Voyager's run, wherever it is. --film follows the run, or holds the last view named, and carries the world's sound if its page has any.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createServer } from 'vite';
@@ -75,12 +75,21 @@ try {
     const fps = Number(values.fps);
     const film = path.join(out, `film-${tag}.mp4`);
     const ffmpeg = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', '-', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '19', '-vf', 'scale=1440:-2', film], { windowsHide: true, stdio: ['pipe', 'inherit', 'inherit'] });
+    await page.evaluate(() => window.viewer.record());
     for (let f = 0; f < seconds * fps; f++) {
       await step(1 / fps, 1 / fps);
       if (!ffmpeg.stdin.write(await page.screenshot({ type: 'jpeg', quality: 92 }))) await once(ffmpeg.stdin, 'drain');
     }
     ffmpeg.stdin.end();
     await once(ffmpeg, 'close');
+    const sound = await page.evaluate((fps) => window.viewer.soundtrack(fps), fps);
+    if (sound) {
+      const [wav, silent] = [film.replace(/mp4$/, 'wav'), film.replace(/mp4$/, 'silent.mp4')];
+      await writeFile(wav, Buffer.from(sound, 'base64'));
+      await rename(film, silent);
+      await once(spawn('ffmpeg', ['-y', '-loglevel', 'error', '-i', silent, '-i', wav, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '224k', '-shortest', film], { windowsHide: true, stdio: 'inherit' }), 'close');
+      await rm(silent);
+    }
     console.log(film);
   }
   await page.close();
