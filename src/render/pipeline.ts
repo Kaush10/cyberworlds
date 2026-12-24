@@ -910,7 +910,7 @@ export class Pipeline {
   /**
    * What a frame costs, drawn `frames` times by `draw`: the usual GPU time of each pass, the page's own time, and the
    * time from one frame to the next, which with the browser's frame limit off is all of it: the page, the card and
-   * showing the picture; one frame in twenty takes `late` or more. As in play, the page may be one frame ahead of the card and no more.
+   * showing the picture. One frame in twenty costs the card `late` or more. As in play, the page may be one frame ahead of the card and no more.
    */
   async profile(draw: () => void, frames = 60) {
     /** The mean without the lowest and highest tenth: two mirrors that take turns each count by half. */
@@ -954,13 +954,14 @@ export class Pipeline {
     this.timers.enabled = false;
     port1.close();
     const ms = Object.fromEntries(PASSES.map((p) => [p, +usual(this.timers.samples[p]).toFixed(3)])) as Record<PassName, number>;
+    const each = this.timers.samples.main.map((_, i) => PASSES.reduce((sum, p) => sum + (this.timers.samples[p][i] ?? 0), 0));
     const total = +Object.values(ms).reduce((a, b) => a + b, 0).toFixed(3);
     const { info } = this.renderer;
     info.autoReset = false;
     info.reset();
     draw();
     info.autoReset = true;
-    return { available: this.timers.available, ms: { ...ms, total }, frame: +usual(between).toFixed(2), late: +([...between].sort((a, b) => a - b)[Math.floor(between.length * 0.95)] ?? 0).toFixed(2), page: +usual(page).toFixed(2), calls: info.render.calls, triangles: info.render.triangles };
+    return { available: this.timers.available, ms: { ...ms, total }, frame: +usual(between).toFixed(2), late: +(each.sort((a, b) => a - b)[Math.floor(each.length * 0.95)] ?? 0).toFixed(2), page: +usual(page).toFixed(2), calls: info.render.calls, triangles: info.render.triangles };
   }
 
   /** Turns the world over in a level mirror at height y, or sets it upright again. */
