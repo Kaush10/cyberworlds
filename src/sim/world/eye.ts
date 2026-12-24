@@ -36,8 +36,6 @@ const FREE = { aside: 21, back: 7, over: 8, down: 0.62, bank: 0.25, fov: 72 };
 const EDGE = { back: 21, aside: 4, over: 8.5, down: 0.24, toward: 0.3, fov: 72 };
 /** Most the gaze may leave the Voyager, as a share of half the lens: it is never out of the frame, nor at its edge. */
 const KEEPS = 0.6;
-/** The same for the chase, which looks up by itself at what towers ahead. */
-const CHASE_KEEPS = 0.75;
 /** Radians either side of that limit over which it takes hold, so the gaze meets it without a kick. */
 const KNEE = 0.14;
 /** Metres ahead on the line that the frame reads what is coming. */
@@ -276,20 +274,18 @@ export class WorldEye {
     }
     stepSpring(this.across, across, HEEDS.rate, dt);
     stepSpring(this.lifted, up, HEEDS.rate, dt);
-    const goes = Math.abs(this.across.value) + Math.abs(this.lifted.value) >= 1e-3;
+    if (Math.abs(this.across.value) + Math.abs(this.lifted.value) < 1e-3) return;
     const round = qAxis(v3(0, 1, 0), this.across.value);
-    const turned = goes ? qRot(round, gaze) : gaze;
-    if (goes) {
-      view.position = add(v.at, qRot(round, sub(view.position, v.at)));
-      world.solid(view.position.x, view.position.y, view.position.z, this.hit);
-      if (this.hit.distance < CLEAR) view.position = add(view.position, scale(v3(this.hit.nx, this.hit.ny, this.hit.nz), CLEAR - this.hit.distance));
-      view.up = qRot(round, view.up);
-    }
-    // However high the thing it looks at, the Voyager stays in the frame. A ride sees to that in its own way.
+    const turned = qRot(round, gaze);
+    const right = norm(cross(turned, v3(0, 1, 0)));
+    view.position = add(v.at, qRot(round, sub(view.position, v.at)));
+    world.solid(view.position.x, view.position.y, view.position.z, this.hit);
+    if (this.hit.distance < CLEAR) view.position = add(view.position, scale(v3(this.hit.nx, this.hit.ny, this.hit.nz), CLEAR - this.hit.distance));
+    // However high the thing it looks at, the Voyager stays in the frame.
     const down = Math.asin(clamp(norm(sub(v.at, view.position)).y, -1, 1)) - Math.asin(clamp(turned.y, -1, 1));
-    const most = (keeps: number) => down + (keeps * view.fov * Math.PI) / 360;
-    const lift = Math.min(this.lifted.value, Math.max(most(KEEPS), Math.min(0, most(CHASE_KEEPS)) * (1 - clamp(this.riding.value, 0, 1))));
-    if (goes || lift < 0) view.look = add(view.position, scale(qRot(qAxis(norm(cross(turned, v3(0, 1, 0))), lift), turned), 60));
+    const lift = Math.min(this.lifted.value, Math.max(0, down + (KEEPS * view.fov * Math.PI) / 360));
+    view.look = add(view.position, scale(qRot(qAxis(right, lift), turned), 60));
+    view.up = qRot(round, view.up);
   }
 
   private place(at: Vec3, gaze?: Vec3, up = this.up, fov = 0): void {

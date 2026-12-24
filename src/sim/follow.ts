@@ -39,6 +39,8 @@ const YAW_OMEGA = { close: 3.4, run: 2.2 };
 const BELIEVES = 2.5;
 /** Seconds the hand's view is kept after the hand goes still, before it eases back behind. */
 const HAND_HOLDS = 2.5;
+/** Most the gaze may tip up from the Voyager, as a share of half the lens. */
+const TIP_KEEPS = 0.75;
 /** The elevations it looks up along for a towering face, and how far. */
 const TOWER_RAYS = [14, 26, 38, 50, 62, 74].map((d) => (d * Math.PI) / 180);
 const TOWER_REACH = 420;
@@ -318,7 +320,10 @@ export class Follow {
     // Tilt, the camera's own and the hand's, turns the gaze about the eye.
     const flat = Math.hypot(lx - p.x, lz - p.z);
     const base = Math.atan2(this.gazeY.value - p.y, flat);
-    const pitch = clamp(base + this.tip.value + this.hand.pitch.value, -1.2, 1.3);
+    // Tipped up by itself, it still keeps the Voyager in the frame.
+    const down = Math.atan2(this.at.y.value - p.y, Math.hypot(bx - p.x, bz - p.z)) - base;
+    const tip = Math.min(this.tip.value, Math.max(0, down + (TIP_KEEPS * this.fov.value * Math.PI) / 360));
+    const pitch = clamp(base + tip + this.hand.pitch.value, -1.2, 1.3);
     this.view.look.x = lx;
     this.view.look.z = lz;
     this.view.look.y = p.y + Math.tan(pitch) * flat;
