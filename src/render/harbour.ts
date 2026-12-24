@@ -48,14 +48,16 @@ interface Part {
   plates?: boolean;
   /** The quay's paving, under standing rain. */
   wet?: boolean;
+  /** How much of the sea's light finds its way here, where the plain stone has 1. */
+  fill?: number;
   glow?: [number, number, number];
 }
 
 const PARTS: Record<string, Part> = {
   wall: { plates: true },
-  hollow: { plates: true },
+  hollow: { plates: true, fill: 2.6 },
   paving: { wet: true },
-  iron: { metal: 1 },
+  iron: { metal: 1, fill: 2.6 },
   rod: { metal: 1 },
   leaf: { metal: 1 },
   slit: { glow: [6, 3, 1] },
@@ -81,6 +83,7 @@ uniform float uRisen;
 uniform vec2 uTraced;   // 1 under the sun the bake was made by; the sky's light as a share of the bake's
 uniform vec3 uBakeSun;
 uniform vec3 uEmit;
+uniform vec3 uFill;
 uniform vec3 uAbsorb;
 /** The grain at two scales, turned against each other so the tile never shows: colour detail, slope. */
 vec3 grainAt(vec2 p) {
@@ -143,8 +146,8 @@ void main() {
   float relief = d0 > 0.03 ? clamp(dot(n, uSunDir) / d0, 0.0, 2.0) : 1.0;
   vec3 sun = l.a * uBakeSun * mix(1.0, relief, 0.8);
   if (uTraced.x < 0.5) sun = uSunCol * max(dot(n, uSunDir), 0.0) * shadowVis(p + n0 * 2.0);
-  // The bright sea lights undersides too, which the bake leaves out.
-  vec3 sky = (l.rgb + vec3(0.05, 0.04, 0.036) * (0.6 - 0.4 * n0.y)) * uTraced.y;
+  // The bright sea lights undersides and hollows too, which the bake leaves out.
+  vec3 sky = (l.rgb + uFill * (0.6 - 0.4 * n0.y)) * uTraced.y;
   float drowned = exp(-(uAbsorb.g * 4.0 + 0.8) * max(-p.y, 0.0));
   sky *= drowned;
   sun *= drowned;
@@ -284,6 +287,7 @@ export async function loadHarbour(base: string, shared: Shared): Promise<Harbour
         uLm1: { value: lm1 },
         uColour: { value: colour satisfies Texture },
         uGrain: { value: grain },
+        uFill: { value: new Color(0.09, 0.075, 0.068).multiplyScalar(part.fill ?? 1) },
         uEmit: { value: new Color(...(part.glow ?? [0, 0, 0])) },
       },
       vertexShader: SURFACE_VERT,

@@ -261,6 +261,7 @@ export class MeridianStage {
   private ears: Points;
   private lean = NaN;
   private sameSun = false;
+  private readonly warm = new Color();
 
   private constructor(
     group: Group,
@@ -365,7 +366,6 @@ export class MeridianStage {
   /** Lights the Voyager, the one thing lit live by three's own lights, from the hour's sun and sky. */
   setHour(air: AirSettings) {
     this.sun.color.setRGB(...air.sun.color);
-    this.sky.color.setRGB(...air.ambient);
     this.sky.groundColor.setRGB(...air.ground);
     this.glow.value = 2.2 * (air.sun.hidden ? 0.6 : 1);
     this.sameSun = !air.sun.hidden && this.bake.sun.dot(new Vector3(...sunVector(air.sun))) > SAME_SUN;
@@ -380,7 +380,8 @@ export class MeridianStage {
     o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');
     this.voyager.apply(v.pose);
     this.sun.target.position.copy(o.position);
-    this.sky.intensity = 1 - 0.7 * this.cover(o.position);
+    const under = this.cover(o.position);
+    this.sky.color.copy(this.shared.uAmb!.value as Color).multiplyScalar(1 - 0.8 * under).add(this.warm.copy(this.shared.uSunCol!.value as Color).multiplyScalar(0.12 * under));
     this.sun.position.copy(this.shared.uSunDir!.value as Vector3).multiplyScalar(100).add(o.position);
     const moved = state.lean !== this.lean;
     if (moved) {

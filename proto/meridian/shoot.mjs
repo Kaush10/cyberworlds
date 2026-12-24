@@ -2,8 +2,9 @@
 //
 //   node proto/meridian/shoot.mjs <out folder> [--views harbour,ledge,...] [--unplanned 3] [--every 4] [--q high|medium]
 //                                 [--size 1440x900] [--dpr 2] [--film 15] [--fps 30] [--profile] [--hour overcast]
-//                                 [--weather rain] [--lean 50]
+//                                 [--weather rain] [--lean 50] [--scatter 3 --seed 1]
 //
+// --scatter takes that many frames from chance places about 60 m from the harbour's foot, and as many 3 km off.
 // Named views are framed exactly; unplanned frames are taken every --every seconds of the Voyager's run, wherever it is.
 import { execFileSync } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
@@ -28,6 +29,8 @@ const { values, positionals } = parseArgs({
     hour: { type: 'string', default: '' },
     weather: { type: 'string', default: '' },
     lean: { type: 'string', default: '50' },
+    scatter: { type: 'string', default: '0' },
+    seed: { type: 'string', default: '1' },
   },
 });
 const out = path.resolve(positionals[0] ?? 'tmp/meridian');
@@ -57,6 +60,19 @@ try {
     await page.screenshot({ path: file });
     const cost = values.profile ? await page.evaluate(() => window.meridian.profile(60)) : null;
     console.log(file, cost ? JSON.stringify(cost) : '');
+  }
+  let seed = Number(values.seed) * 7919;
+  const chance = (lo, hi) => lo + (hi - lo) * ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 2 * Number(values.scatter); i++) {
+    const near = i % 2 === 0;
+    const turn = near ? chance(-0.45, 0.45) : chance(0, 2 * Math.PI);
+    const eye = near ? [930 + 940 * Math.sin(turn), chance(1.5, 30), -1150 + 940 * Math.cos(turn)] : [3000 * Math.cos(turn), chance(3, 120), 3000 * Math.sin(turn)];
+    const at = near ? [eye[0] + chance(-200, 200), chance(10, 160), eye[2] + chance(-60, 200)] : [chance(-600, 900), chance(200, 500), chance(-600, 0)];
+    await page.evaluate(([eye, at, fov]) => window.meridian.place(eye, at, fov), [eye, at, chance(60, 85)]);
+    await step(0.1);
+    const file = path.join(out, `chance-${near ? '60m' : '3km'}-${tag}-${values.seed}${(i >> 1) + 1}.png`);
+    await page.screenshot({ path: file });
+    console.log(file, eye.map(Math.round).join(' '));
   }
   await page.evaluate(() => window.meridian.view(null));
   for (let i = 1; i <= Number(values.unplanned); i++) {

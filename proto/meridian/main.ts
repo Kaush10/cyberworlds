@@ -61,6 +61,7 @@ const VIEWS: Record<string, View> = {
   arrive: { eye: new Vector3(900, 9, -900), look: new Vector3(-0.35, 0.3, 0.94), fov: 84 },
   'far-ne': { eye: new Vector3(3600, 40, -4200), look: new Vector3(-0.65, 0.1, 0.72), fov: 60 },
   'far-s': { eye: new Vector3(-600, 50, 3800), look: new Vector3(0.2, 0.16, -1), fov: 64 },
+  sunset: { eye: new Vector3(2506, 60, 1649), look: new Vector3(-0.765, 0.125, -0.632), fov: 70 },
   up: { eye: bay(1150, 20, 4), look: new Vector3(-0.15, 1, 0.25), fov: 90 },
   water: { eye: bay(1000, 120, 1.6), look: new Vector3(-0.9, -0.08, 0.3), fov: 70, craft: { at: bay(984, 113, 1.45), heading: 0.9, pose: WATER } },
 };
@@ -73,7 +74,7 @@ const craft = { s: 0, speed: 26, heading: 0, bank: 0, pos: new Vector3() };
 const chase = { pos: new Vector3(), look: new Vector3(), started: false };
 
 /** The first rib by the landing, which the film climbs: its place on the arc and the height of its head (bay.py). */
-const RIB = { x: 1306.4, head: 227 };
+const RIB = { x: 1248.3, head: 204 };
 const RIB_FACE: [number, number][] = [[0, 0], [0.05, -0.045], [0.12, -0.1], [0.22, -0.145], [0.35, -0.17], [0.48, -0.16], [0.6, -0.115], [0.72, -0.045], [0.84, 0.065], [0.93, 0.165], [1, 0.26]];
 /** A point `off` metres in front of the rib's face, y metres up. */
 function onRib(y: number, off: number): Vector3 {
@@ -87,14 +88,14 @@ function onRib(y: number, off: number): Vector3 {
 /** The film, second by second: low over the water, past the quay, and up the first rib. The eye, what it looks at, and
  * the Voyager it follows. */
 const FILM: { t: number; eye: Vector3; look: Vector3; craft: Vector3 }[] = [
-  { t: 0, eye: bay(972, 236, 2), look: bay(1030, 150, 9), craft: bay(985, 222, 1.45) },
-  { t: 3, eye: bay(1070, 178, 1.9), look: bay(1150, 90, 14), craft: bay(1084, 166, 1.45) },
-  { t: 6, eye: bay(1176, 116, 2.4), look: bay(1270, 40, 22), craft: bay(1192, 106, 1.45) },
-  { t: 8, eye: bay(1254, 88, 6), look: bay(1300, 5, 30), craft: bay(1272, 66, 5) },
-  { t: 9.5, eye: bay(1288, 66, 14), look: bay(1306, 0, 40), craft: bay(RIB.x, 14, 9) },
-  { t: 11, eye: bay(1306, 38, 34), look: onRib(66, 0), craft: onRib(42, 2) },
-  { t: 13, eye: bay(1322, 22, 92), look: bay(1285, 0, 122), craft: onRib(104, 2) },
-  { t: 15.2, eye: bay(1330, 26, 146), look: bay(1230, 20, 160), craft: onRib(160, 2) },
+  { t: 0, eye: bay(1440, 220, 2), look: bay(1150, 140, 48), craft: bay(1420, 209, 1.45) },
+  { t: 3, eye: bay(1374, 140, 1.9), look: bay(1100, 100, 46), craft: bay(1352, 130, 1.45) },
+  { t: 5.5, eye: bay(1322, 88, 2.8), look: bay(1090, 50, 42), craft: bay(1299, 80, 1.45) },
+  { t: 7.5, eye: bay(1284, 74, 6), look: bay(1180, 10, 36), craft: bay(1260, 56, 4) },
+  { t: 9, eye: bay(1276, 62, 13), look: bay(1226, 4, 28), craft: bay(RIB.x, 18, 13) },
+  { t: 11, eye: bay(1270, 42, 40), look: bay(1222, 0, 58), craft: onRib(48, 2) },
+  { t: 13, eye: bay(1278, 40, 90), look: bay(1210, 0, 108), craft: onRib(102, 2) },
+  { t: 15.2, eye: bay(1292, 34, 146), look: bay(1172, 4, 146), craft: onRib(152, 2) },
 ];
 /** A smooth path through keys that stand at their own times. */
 function along(key: 'eye' | 'look' | 'craft', t: number): Vector3 {
@@ -233,6 +234,13 @@ window.meridian = {
   view(name: string | null) {
     view = name;
     if (name) frameView(name);
+  },
+  /** Puts the eye anywhere: a place, what it looks at, and the horizontal field of view. */
+  place(eye: [number, number, number], at: [number, number, number], fov: number) {
+    const e = new Vector3(...eye);
+    VIEWS.placed = { eye: e, look: new Vector3(...at).sub(e), fov };
+    view = 'placed';
+    frameView(view);
   },
   /** Starts the film t seconds in; null goes back to the chase camera. */
   film(t: number | null) {

@@ -309,12 +309,14 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   if (uFar > 0.0) {
     float fall = max(-dl.y, 0.0);
     vec3 lit = vec3(0.0);
-    vec3 behind = panoAt(vec3(dl.x, 0.02, dl.z), 5.0) * 0.8;
+    vec3 behind = panoAt(vec3(dl.x, 0.02, dl.z), 5.0) * 0.85;
     for (int k = 0; k < 4; k++) {
       vec4 clip = uVPDir * vec4(normalize(vec3(dl.x, 0.0, dl.z)) - vec3(0.0, 0.006 + 0.012 * (float(k) + jit), 0.0), 0.0);
       vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
       vec3 dark = min(textureLod(uTaller, uv + vec2(0.1, 0.0), 0.0).rgb, textureLod(uTaller, uv - vec2(0.1, 0.0), 0.0).rgb);
-      lit += clamp(textureLod(uTall, uv, 0.0).rgb - max(dark, behind), 0.0, 0.4) * 0.25;
+      vec3 seen = textureLod(uTall, uv, 0.0).rgb;
+      float l = dot(seen, vec3(0.3333));
+      lit += seen / max(l, 1e-3) * clamp(l - dot(max(dark, behind), vec3(0.3333)), 0.0, 0.4) * 0.25;
     }
     refl += lit * uFar * 2.3 * exp(-fall / 0.17) * smoothstep(0.0, 0.03, fall) * (0.35 + 1.3 * smoothstep(-1.0, 1.0, dot(normalize(dir.xz), g) / uRipple));
   }
@@ -357,7 +359,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
  * the sun just reaches past the turn. It is found where the open sky begins, above the edge or toward the sun. */
 vec3 burn(vec3 dir, float t) {
   float mu = dot(dir, uSunDir);
-  if (mu < 0.2 || t < 2000.0 || t > 2e4) return vec3(0.0);
+  if (mu < 0.2 || uFar <= 0.0 || t > 2e4) return vec3(0.0);
   vec2 px = 1.0 / vec2(textureSize(uDepth, 0));
   float wide = clamp(5.0 / t / uPx, 1.0, 5.0);
   vec4 s = uVPDir * vec4(uSunDir, 0.0);
@@ -367,7 +369,7 @@ vec3 burn(vec3 dir, float t) {
     vec2 o = px * wide * float(i) / 3.0;
     open += 0.33 * (float(isOpen(texture(uDepth, vUv + vec2(0.0, o.y)).r)) + float(isOpen(texture(uDepth, vUv + vec2(side * o.x, 0.0)).r)));
   }
-  return uSunCol * uSunDraw * min(open, 1.0) * smoothstep(0.2, 0.8, mu) * smoothstep(2000.0, 3500.0, t) * 3.2 * exp(-uB0 * t * 0.5);
+  return uSunCol * uSunDraw * min(open, 1.0) * smoothstep(0.2, 0.8, mu) * uFar * 3.2 * exp(-uB0 * t * 0.5);
 }
 
 void main() {
