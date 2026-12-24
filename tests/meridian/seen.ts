@@ -39,6 +39,15 @@ export function seen(world: MeridianWorld, tilt: number, eye: Eye): Record<Thing
   return got;
 }
 
+/** How far up or down from the frame's middle a place stands, 1 at its edge; as far as can be when it is behind the eye. */
+export function offMiddle(eye: Eye, at: Vec3): number {
+  const gaze = norm(sub(eye.look, eye.position));
+  const up = cross(norm(cross(gaze, eye.up)), gaze);
+  const to = sub(at, eye.position);
+  const ahead = dot(to, gaze);
+  return ahead > 0 ? Math.abs(dot(to, up)) / ahead / Math.tan((eye.fov * DEG) / 2) : Infinity;
+}
+
 function thing(world: MeridianWorld, tilt: number, from: Vec3, dir: Vec3): Thing {
   const sea = dir.y < 0 ? -from.y / dir.y : FAR;
   const hit = world.frame.ray(from, add(from, scale(dir, Math.min(Math.max(sea, 1), FAR))));

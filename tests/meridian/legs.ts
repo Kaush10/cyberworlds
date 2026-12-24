@@ -5,7 +5,7 @@ import { STEP } from '../../src/sim/world/step';
 import { bayPoint, RIBS, ROUTE_RIB } from '../../src/worlds/meridian/bay';
 import { Pilot } from '../../src/worlds/meridian/pilot';
 import { createMeridian, meridianState, restoreMeridian, type MeridianState, type MeridianWorld } from '../../src/worlds/meridian/world';
-import { RAYS, seen, watched } from './seen';
+import { offMiddle, RAYS, seen, watched } from './seen';
 import { Stranger } from './stranger';
 
 /** The way through World I in four stretches, each with where it begins, the pilot's phase there, and where it ends. */
@@ -37,6 +37,8 @@ const LOST = 15;
 const LONG = 260;
 /** The least of a frame's rays that must meet something worth looking at, a third give or take one, and how often it is asked, seconds. */
 const WORTH = RAYS / 3 - 1;
+/** How far from the middle of the frame toward its upper or lower edge the Voyager may stand. */
+const WITHIN = 0.8;
 const EVERY = 2;
 
 export function leg(name: string): void {
@@ -56,19 +58,24 @@ export function leg(name: string): void {
     expect(until(state), `${stranger.why} at ${state.time.toFixed(0)}s`).toBe(true);
   });
 
-  it(`${name}: the ring, the bay, the stars or the sun fill a third of every frame`, () => {
+  it(`${name}: the ring, the bay, the stars or the sun fill a third of every frame, with the Voyager in it`, () => {
     const world = createMeridian();
     const state = from(world);
     const pilot = new Pilot(world);
     if (phase) pilot.jump(phase);
     const dull: string[] = [];
+    const gone: string[] = [];
     watched(world, state, (s) => pilot.hands(s, STEP), EVERY, (eye) => {
       const { built, sun } = seen(world, state.scene.tilt, eye);
       // The eye needs a moment to settle where a stretch is entered in the middle.
       if (Math.round((built + sun) * RAYS) < WORTH && state.time > 3) dull.push(`${state.time.toFixed(0)}s ${pilot.name} ${(built + sun).toFixed(2)}`);
+      // What the story shows for itself may leave the Voyager out.
+      const out = state.shot || state.time <= 3 ? 0 : offMiddle(eye, state.voyager.at);
+      if (out > WITHIN) gone.push(`${state.time.toFixed(0)}s ${pilot.name} ${out.toFixed(2)}`);
       return until(state) || state.time > LONG;
     });
     expect(until(state), pilot.name).toBe(true);
+    expect(gone).toEqual([]);
     expect(dull).toEqual([]);
   });
 }
