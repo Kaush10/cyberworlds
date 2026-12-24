@@ -34,6 +34,7 @@ import { discMaterial, glassMaterial, lampPoints, type Shared, type Stone, stone
 import { CASTS, type Scenery } from '../../render/pipeline';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
+import { Curtain } from './curtain';
 import { Lakes } from './lakes';
 import { rowAt } from './ring';
 import { lensGlass, type Places } from './starglass';
@@ -68,6 +69,8 @@ export interface StageState {
   voyager: { x: number; y: number; z: number; heading: number; pitch: number; bank: number; pose: VoyagerPose };
   /** Each ear's place (in the ring's own frame when `ring`), and how lit it is, 0 to 1. */
   ears: readonly { at: readonly [number, number, number]; ring: boolean; lit: number }[];
+  /** Seconds since the leaning glass let its water go, once it has. */
+  curtain?: number | undefined;
 }
 
 const BASE = `${import.meta.env.BASE_URL}traced/`;
@@ -264,6 +267,7 @@ function rimLamps(info: RingInfo, shared: Shared, metal: Material): Group {
 export class MeridianStage {
   readonly scenery: Scenery;
   private ears: Points;
+  private readonly curtain: Curtain;
   private lean = NaN;
   private readonly warm = new Color();
 
@@ -284,6 +288,7 @@ export class MeridianStage {
   ) {
     this.ears = lampPoints(shared, [], 3, EAR);
     group.add(this.ears);
+    group.add((this.curtain = new Curtain(shared)).object);
     this.scenery = {
       group,
       bounds: new Sphere(new Vector3(0, 600, -400), 2300),
@@ -410,6 +415,7 @@ export class MeridianStage {
       this.ringInv.setFromMatrix4(this.ring.matrixWorld).transpose();
       (this.shared.uRoof!.value as Vector4).setX(Math.sin(state.lean * DEG)).setY(Math.cos(state.lean * DEG));
     }
+    this.curtain.update(state.lean, state.curtain);
     const at: number[] = [];
     const lit: number[] = [];
     const p = new Vector3();
