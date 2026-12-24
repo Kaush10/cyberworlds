@@ -16,6 +16,7 @@ const LAMP_VERT = /* glsl */ `
 ${COLORS}
 uniform float uReflect;
 uniform float uPxPerRad;
+uniform vec4 uDraw;        // where a pump drinks the living's share: x, z, metres about it, how much
 attribute vec3 iAt;
 attribute vec4 iSize;      // across, up, through, turn
 attribute float iName;
@@ -30,7 +31,7 @@ void main() {
   float c = cos(iSize.w), d = sin(iSize.w);
   vec3 l = position * s;
   vec4 w = modelMatrix * vec4(iAt + vec3(l.x * c - l.z * d, l.y, -(l.x * d + l.z * c)), 1.0);
-  vCol = lampOf(int(iName)) * (iSize.x * iSize.y) / (s.x * s.y);
+  vCol = lampOf(int(iName)) * (iSize.x * iSize.y) / (s.x * s.y) * (1.0 - uDraw.w * (1.0 - smoothstep(uDraw.z * 0.7, uDraw.z, distance(iAt.xz, uDraw.xy))));
   vMirror = w.xyz;
   vP = w.xyz;
   if (uReflect > 0.5) vP.y = -vP.y;
@@ -60,7 +61,7 @@ export function instanced(shape: BufferGeometry, count: number): InstancedBuffer
 }
 
 /** Lit boxes that stand still, by the thousand. */
-export function lampBoxes(shared: Shared, part: LampPart): Mesh {
+export function lampBoxes(shared: Shared, own: Shared, part: Pick<LampPart, 'rows'>): Mesh {
   const n = part.rows.length / 8;
   const g = instanced(new BoxGeometry(1, 1, 1), n);
   const pick = (from: number, width: number) => {
@@ -71,7 +72,7 @@ export function lampBoxes(shared: Shared, part: LampPart): Mesh {
   g.setAttribute('iAt', pick(0, 3));
   g.setAttribute('iSize', pick(3, 4));
   g.setAttribute('iName', pick(7, 1));
-  const mesh = new Mesh(g, new ShaderMaterial({ uniforms: shared, vertexShader: LAMP_VERT, fragmentShader: LAMP_FRAG }));
+  const mesh = new Mesh(g, new ShaderMaterial({ uniforms: { ...shared, ...own }, vertexShader: LAMP_VERT, fragmentShader: LAMP_FRAG }));
   mesh.frustumCulled = false;
   return mesh;
 }

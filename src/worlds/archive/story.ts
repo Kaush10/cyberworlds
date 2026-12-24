@@ -1,6 +1,7 @@
 import { add, approach, clamp, cross, lerpV, norm, qAxis, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
 import { say } from '../../sim/world/step';
 import type { Shot, Story, WorldState } from '../../sim/world/types';
+import type { Hands } from '../../sim/world/voyager';
 import { bargeAt } from './barges';
 import { type ArchivePlan, CITY, FLOOD, RED, RISEN } from './plan';
 import { nextStrike, SEA, seaAt } from './swell';
@@ -17,6 +18,10 @@ export interface ArchiveScene {
   /** How far the great lamp has turned from the wall to look at the Voyager, 0..1, and until when it goes on looking. */
   gaze: number;
   looks: number;
+  /** When a body first stood on top of the wall. */
+  top: number;
+  /** The story's shot as it is seen, on its way to the one it wants. */
+  shots?: [Shot, Shot];
   /** Signals that run out through the wall's cells: where each began, and when. */
   rings: { at: Vec3; born: number; gain: number }[];
   /** How far the ending has gone, 0..1, as the picture asks it. */
@@ -31,6 +36,8 @@ const BURST = 2;
 /** Seconds the lamp looks at whoever called it, and that it then leaves them be. */
 const LOOKS = 8;
 const LEAVES = 14;
+/** Seconds the eye stays on the city for whoever has climbed the wall, unless they move. */
+const STANDS = 7;
 /** Seconds from the breaker's latch until the wall begins to go dark, and from there until the lamp stands over the sea. */
 const FALLS = 2.2;
 const ENDING = 42;
@@ -54,6 +61,65 @@ function comingIn(at: Vec3, vel: Vec3): Shot {
 /** Metres past the crest at which the eye is the player's own, and the most seconds it is held after the plates open. */
 const OPENED = 190;
 const HELD = 19;
+
+/** Where the great lamp hangs now, seen from the wall's lip and the crest. */
+const LAMP = v3(1167, 850, 622);
+/** Over the Voyager's shoulder, at something far greater than it. */
+function toward(at: Vec3, what: Vec3, back: number, up: number, fov: number): Shot {
+  const flat = norm(v3(what.x - at.x, 0, what.z - at.z));
+  const position = add(at, add(scale(flat, -back), add(scale(cross(flat, v3(0, 1, 0)), back * 0.3), v3(0, up, 0))));
+  return { position, gaze: norm(sub(what, position)), fov };
+}
+/** Seconds after the latch before a hand on the controls takes the eye back from the ending. */
+const WATCHES = 5;
+/** The eye on the lip of the wall, over the whole drop: whoever stands on the walk behind it sees only the sea. */
+const LIP = v3(1160, 1226, 80);
+/** Over the roofs beside the first pump: its price is out there, not at the wheel. */
+const PRICE = { position: v3(960, 110, 420), gaze: norm(v3(-0.7, -0.26, 0.8)), fov: 68 };
+/** Off over the roofs in the west, where the wall, the breach and what sits in it are one picture. */
+const WHOLE = { position: v3(-1230, 455, 1900), gaze: norm(v3(1350, -70, -1570)), fov: 60 };
+/** From over the breaker, past the Voyager at it, down the length of the wall to the west and the city under it. */
+const HELD_AT = { position: v3(80, 650, -40), gaze: norm(v3(-1, -0.24, 0.84)), fov: 64 };
+/** Over the Voyager on the crest, past the breaker, at the lamp where it ends and the sea under it. */
+const SEAWARD = { position: v3(-14, 664, 46), gaze: norm(v3(464, 210, -500)), fov: 62 };
+const lifted = (shot: Shot, by: number): Shot => ({ ...shot, position: add(shot.position, v3(0, by, 0)) });
+
+/** One shot goes over into the next with a soft start and a soft end: two followers, each after the one before. */
+function eased(s: ArchiveScene, want: Shot, dt: number): Shot {
+  const after = (a: Shot, b: Shot): Shot => {
+    const k = 1 - Math.exp(-dt * 1.7);
+    return { position: lerpV(a.position, b.position, k), gaze: norm(lerpV(a.gaze, b.gaze, k)), fov: a.fov + (b.fov - a.fov) * k };
+  };
+  const first = after(s.shots?.[0] ?? want, want);
+  s.shots = [first, after(s.shots?.[1] ?? want, first)];
+  return s.shots[1];
+}
+
+/** What the story asks to be watched: the city from the lip of the wall, whoever looks back from the lamp, and the end. */
+function watched(state: WorldState<ArchiveScene>, hands: Hands): Shot | undefined {
+  const s = state.scene;
+  const { at, mode } = state.voyager;
+  const { act, since, beats } = state.story;
+  const moves = Math.abs(hands.steer) + Math.abs(hands.throttle) > 0.05 || !!hands.leap;
+  if (act === 'visit') {
+    if (state.ears.get('pump')?.hearing && s.pump > 0.12) return PRICE;
+    const high = at.y > 1190 && at.z < 70;
+    if (high && mode === 'skim' && once(state, 'top')) s.top = state.time;
+    if ((state.ears.get('breaker')?.held ?? 0) > 0.8) return HELD_AT;
+    if (state.time - s.looks < LOOKS + 1.5) return high ? { position: LIP, gaze: norm(sub(LAMP, LIP)), fov: 42 } : toward(at, LAMP, 26, 11, 46);
+    if (moves) s.top = -LEAVES;
+    return state.time - s.top < STANDS ? { position: LIP, gaze: norm(v3(-0.62, -0.42, 0.9)), fov: 68 } : undefined;
+  }
+  if (beats.has('free') || s.after >= 1 || (since > WATCHES && moves)) {
+    beats.add('free');
+    return undefined;
+  }
+  if (s.after > 0.7) return lifted(SEAWARD, s.risen);
+  // Back from the breaker, as it falls, until the wall it held up is all in sight.
+  const away = smooth((since - 2) / 12);
+  const arc = v3(0, 160 * Math.sin(Math.PI * away), 0);
+  return lifted({ position: add(lerpV(HELD_AT.position, WHOLE.position, away), arc), gaze: norm(lerpV(HELD_AT.gaze, WHOLE.gaze, smooth(away * 1.3))), fov: HELD_AT.fov + (WHOLE.fov - HELD_AT.fov) * away }, s.risen);
+}
 
 /** The red sea bears a body: its face goes up and down under it with the swell, eased over the short waves. */
 function bear(state: WorldState<ArchiveScene>, dt: number): void {
@@ -133,8 +199,8 @@ export function archiveStory(plan: ArchivePlan): Story<ArchiveScene> {
     else state.free.set(part, { part, pose, vel: v3(), spin: v3(), rest: true });
   };
   return {
-    scene: () => ({ clock: nextStrike(plan.start.wings!.x, GREAT) - (CROSSES - BURST), red: SEA, pump: 0, wheel: 0, gaze: 0, looks: -LEAVES, rings: [], after: 0, risen: 0 }),
-    step(_p, state, _hands, dt) {
+    scene: () => ({ clock: nextStrike(plan.start.wings!.x, GREAT) - (CROSSES - BURST), red: SEA, pump: 0, wheel: 0, gaze: 0, looks: -LEAVES, top: -LEAVES, rings: [], after: 0, risen: 0 }),
+    step(_p, state, hands, dt) {
       const s = state.scene;
       if (!state.free.has(RED)) loose(state, RED, v3(0, s.red, 0));
       s.clock += dt;
@@ -156,6 +222,14 @@ export function archiveStory(plan: ArchivePlan): Story<ArchiveScene> {
       if (v.mode !== 'seed') tame(state);
       organs(plan, state, dt);
       ending(plan, state);
+      if (state.story.act !== 'start') {
+        const shot = watched(state, hands);
+        if (shot) state.shot = eased(s, shot, dt);
+        else {
+          delete state.shot;
+          delete s.shots;
+        }
+      }
     },
   };
 }

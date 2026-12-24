@@ -112,12 +112,14 @@ interface Craft {
   bank: number;
   pose: VoyagerPose;
 }
+/** Metres over still water at which its lowest blade just clears, as in play. */
+const RIDES = 1.5;
 const HIDDEN: Craft = { x: 0, y: -50, z: 0, heading: 0, pitch: 0, bank: 0, pose: water };
 const CRAFT: Record<string, Craft> = {
-  canal: { ...HIDDEN, x: 32, y: 0.62, z: 3221, heading: 0.13 },
+  canal: { ...HIDDEN, x: 32, y: RIDES, z: 3221, heading: 0.13 },
   far: { ...HIDDEN, x: -969.8, y: 756.5, z: -2522.2, heading: -2.784, pitch: -0.056, bank: -0.42, pose: flight },
   ribs: { ...HIDDEN, x: -94, y: 421.9, z: 428.7, heading: 0, pitch: 0.993, pose: flight },
-  cost: { ...HIDDEN, x: 1048, y: 0.62, z: 437.5, heading: -Math.PI / 2 },
+  cost: { ...HIDDEN, x: 1048, y: RIDES, z: 437.5, heading: -Math.PI / 2 },
 };
 let craft = HIDDEN;
 
@@ -153,7 +155,7 @@ function film(t: number, dt: number) {
   auto = false;
   if (t < CUT_AT) {
     const z = 3204 - 8 * t;
-    craft = { ...HIDDEN, x: 41.5 - 0.35 * t, y: 0.62 + 0.05 * Math.sin(t * 2.1), z, heading: 0.03 + 0.05 * Math.sin(t * 0.9), bank: 0.05 * Math.sin(t * 1.3) };
+    craft = { ...HIDDEN, x: 41.5 - 0.35 * t, y: RIDES + 0.05 * Math.sin(t * 2.1), z, heading: 0.03 + 0.05 * Math.sin(t * 0.9), bank: 0.05 * Math.sin(t * 1.3) };
     frameView({ eye: [48.2 - 0.3 * t, 5.9 + 0.1 * t, 3224 - 1.35 * t], look: [57 - 0.9 * t, 6.7 + 0.35 * t, 3209 - 1.6 * t], fov: 74 });
   } else {
     const s = 56 + 75 * (t - CUT_AT);

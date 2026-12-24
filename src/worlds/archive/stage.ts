@@ -10,7 +10,7 @@ import { ARCHIVE_AIR, PLACES, type Place } from './hours';
 import { lampBoxes, traffic } from './lights';
 import { cloud3D, ROUND, surfaces } from './matter';
 import { type People, people } from './people';
-import { breaker } from './organs';
+import { breaker, ropes } from './organs';
 import { FLOOD, PUMP } from './plan';
 import { type RedSea, redSea } from './sea';
 import { bursts } from './surge';
@@ -96,7 +96,7 @@ export class ArchiveStage {
     readonly bin: ArrayBuffer,
     private readonly air: AirUniforms,
     private readonly own: Own,
-    private readonly parts: { near: { object: Object3D; at: Vector3; r: number }[]; after: Object3D[]; before: Object3D[]; spouts: Object3D; boats: { update(time: number): void }; breaker: ReturnType<typeof breaker> },
+    private readonly parts: { near: { object: Object3D; at: Vector3; r: number }[]; after: Object3D[]; before: Object3D[]; spouts: Object3D; boats: { update(time: number): void }; breaker: ReturnType<typeof breaker>; afloat: Object3D },
     private readonly beam: Beam,
     private readonly sea: RedSea,
     private readonly people: People,
@@ -148,7 +148,7 @@ export class ArchiveStage {
     }
     for (const l of world.lamps) {
       if (l.group.startsWith('kit:')) continue;
-      const mesh = lampBoxes(shared, l);
+      const mesh = lampBoxes(shared, own, l);
       group.add(mesh);
       if (l.group === 'after') after.push(mesh);
     }
@@ -159,10 +159,11 @@ export class ArchiveStage {
     const sea = redSea(shared, own);
     const folk = people(shared, own, world.info);
     const lever = breaker(shared, own);
-    group.add(lever.object, jets, shaft.mesh, sea.mesh, bursts(shared, own, sea.uCalm), folk.object);
+    const lines = ropes(shared, own);
+    group.add(lever.object, lines.moored, lines.afloat, jets, shaft.mesh, sea.mesh, bursts(shared, own, sea.uCalm), folk.object);
 
     group.add(voyager.object, shellSea(shared));
-    return new ArchiveStage(group, voyager, world.info, world.bin, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets, boats: fleet, breaker: lever }, shaft, sea, folk);
+    return new ArchiveStage(group, voyager, world.info, world.bin, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets, boats: fleet, breaker: lever, afloat: lines.afloat }, shaft, sea, folk);
   }
 
   /** Puts the picture at the state. The structure never moves here, so its shadow never needs drawing again. */
@@ -177,6 +178,7 @@ export class ArchiveStage {
     this.lift = FLOOD * pumps;
     this.city = city;
     this.group.position.y = this.lift;
+    parts.afloat.position.y = -this.lift;
     own.uLift.value = this.lift;
     own.uSunk.value = this.lift;
     own.uFront.value = dark * FRONT;

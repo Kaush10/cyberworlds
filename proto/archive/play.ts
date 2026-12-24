@@ -15,6 +15,7 @@ import { ARCHIVE_AIR } from '../../src/worlds/archive/hours';
 import { Pilot } from '../../src/worlds/archive/pilot';
 import { archiveState, createArchive } from '../../src/worlds/archive/play';
 import { ArchiveStage, type Organs } from '../../src/worlds/archive/stage';
+import { Steady } from '../../src/worlds/archive/steady';
 
 /**
  * World IV played: in from the red sea, over the machine's back, and the city opens below. ?q=medium for a slower
@@ -39,12 +40,14 @@ const feel = FEELS[1]!;
 const body = bodyWorld(world.body);
 step(world, state, NO_HANDS, STEP);
 let eye = new WorldEye(state, feel.framing, feel.tuning.cruise, feel.tuning.run);
+let steady = new Steady();
 const shell = newShell();
 const glance = { yaw: 0, pitch: 0 };
 /** Sets the eye down where it would have come to rest: at the first frame, and when the rules lift the city under everyone. */
 function settle() {
   eye = new WorldEye(state, feel.framing, feel.tuning.cruise, feel.tuning.run);
   for (let t = 0; t < 8; t += 1 / 30) eye.step(state, world.lines, body, glance, 1 / 30);
+  steady = new Steady();
 }
 settle();
 
@@ -104,6 +107,7 @@ function advance(seconds: number) {
     step(world, state, { ...hands, aim }, STEP);
     if (state.scene.risen !== risen) settle();
     eye.step(state, world.lines, body, glance, STEP);
+    steady.step(eye.view, state.voyager, !!state.shot, STEP);
     glance.yaw = glance.pitch = 0;
     stepShell(shell, state.voyager.body, hands.steer, sights, 0, STEP);
   }

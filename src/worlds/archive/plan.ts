@@ -16,6 +16,8 @@ const AXIS = 1e7;
 /** Metres the flood falls when the pumps run, and the turn that lifts the city by as much. */
 export const FLOOD = 26;
 export const RISEN = FLOOD / AXIS;
+/** What floats: it stays with the water when the city stands clear of it. */
+const FLOODED = 'flood';
 /** The six ribs, along the wall. */
 export const RIBS = [-490, -292, -94, 104, 302, 500];
 /** The middle of the canal that runs from the machine's feet to the Cut, and how far the Cut goes. */
@@ -96,6 +98,13 @@ function ground(solids: Solid[]): Ground {
   };
 }
 
+/** The rope each shin is moored with, where a canal runs that way: off the shin, clear of the foot, into the water. The second has none, and throws a body out over the roofs. */
+export function hawser(x: number): Vec3[] | undefined {
+  const water: Record<number, number> = { [-490]: -447, [-94]: CANAL.x, [104]: CANAL.x, [302]: 267, [500]: 497 };
+  const to = water[x];
+  return to === undefined ? undefined : [0.18, 0.42, 0.68, 0.86, 1].map((t, k) => v3(x + (to - x) * smooth(t * 1.02), [97, 53, 19, 4.8, 1.5][k]!, 850 + 235 * t));
+}
+
 /** One of the machine's limbs as a run: from the red sea up its back, over the crest, down the rib, over hip and knee. */
 function limb(i: number, land: Ground): RunLine {
   const x = RIBS[i]!;
@@ -114,14 +123,12 @@ function limb(i: number, land: Ground): RunLine {
   // Wide round the hip and the knee: at the pace of a run a sharper bend would be a blow.
   const knee = (deg: number) => v3(x, 152 + 80 * Math.cos((deg * Math.PI) / 180), 735 + 80 * Math.sin((deg * Math.PI) / 180));
   const legs = [v3(x, 358, 461), v3(x, 326, 480), v3(x, 301.5, 511), v3(x, 284.5, 550), v3(x, thigh(600), 600), v3(x, thigh(600) - 20, 680), knee(17.5), knee(33), knee(49), v3(x, 141, 850)];
-  // Off the shin it falls clear of the foot into the water of a canal, if one runs that way; else it is thrown over the roofs.
-  const water: Record<number, number> = { [-490]: -447, [-94]: CANAL.x, [104]: CANAL.x, [302]: 267, [500]: 497 };
-  const to = water[x];
-  const foot =
-    to === undefined
-      ? [v3(x, 108, 886), v3(x, 90, 930), v3(x, 88, 985)]
-      : [0.18, 0.42, 0.68, 0.86, 1].map((t, k) => v3(x + (to - x) * smooth(t * 1.02), [97, 53, 19, 4.8, 1.5][k]!, 850 + 235 * t));
-  const points = through([...back.slice(13).filter((_, k) => k % 8 === 0), ...legs, ...foot]);
+  const foot = hawser(x) ?? [v3(x, 108, 886), v3(x, 90, 930), v3(x, 88, 985)];
+  // Its sea end stands off the plates, where a body leaves it or comes at it out of the swell.
+  const seaward = back.slice(13).filter((_, k) => k % 8 === 0).map((p, k) => add(p, v3(0, Math.max(0, 7 - 2.4 * k))));
+  const points = through([...seaward, ...legs, ...foot]);
+  // Homes stand against the last rib's side.
+  if (i === 5) for (const p of points) p.x -= 9 * smooth((p.z - 60) / 90) * smooth((330 - p.z) / 90);
   const clearAt = points.findIndex((p) => p.z > 870 && p.y < 140);
   return {
     id: `rib-${i}`,
@@ -129,7 +136,7 @@ function limb(i: number, land: Ground): RunLine {
     points,
     width: 20,
     up: ups(points, (p) => (p.z < 440 ? v3(0, (p.y - BACK.y) * 1.3 + 40, p.z - BACK.z) : p.z < 560 ? lerpV(v3(0, 0.45, 1), v3(0, 1, 0.3), smooth((p.z - 440) / 100)) : v3(0, 1, 0.35))),
-    sway: points.map((_, k) => (k > clearAt ? Math.max(3, 11 - (k - clearAt) * 1.2) : 11)),
+    sway: points.map((_, k) => (k < 5 ? 4 + 1.6 * k : k > clearAt ? Math.max(3, 11 - (k - clearAt) * 1.2) : 11)),
     sight: v3(CANAL.x, 200, 2400),
   };
 }
@@ -192,16 +199,16 @@ export function chainAt(z: number): number {
   const by = (at: number, out: number) => out * Math.exp(-(((z - at) / 90) ** 2));
   return CANAL.x + by(2010, -8);
 }
-function chain(): RunLine {
+export function chain(): RunLine {
   const links: Vec3[] = [];
   for (let z: number = CANAL.from; z <= CANAL.to; z += 6) links.push(v3(chainAt(z), 1.6, z));
-  return { id: 'chain', part: CITY, points: thinned(links), width: 12 };
+  return { id: 'chain', part: FLOODED, points: thinned(links), width: 12 };
 }
 
 /** The living's own line to the pumps: one lit cable afloat, from the canal at the machine's feet, in under it, to the first wheel. */
-function feed(): RunLine {
+export function feed(): RunLine {
   const bends = [[26, 1392], [19, 1250], [18, 857], [21, 833], [51, 745], [63, 734], [75, 732], [318, 718], [455, 712], [467, 710], [480, 697], [511, 575], [523, 562], [837, 485], [1030, 440]] as const;
-  return { id: 'feed', part: CITY, points: thinned(through(bends.map(([x, z]) => v3(x, 1.6, z)))), width: 12, stop: true };
+  return { id: 'feed', part: FLOODED, points: thinned(through(bends.map(([x, z]) => v3(x, 1.6, z)))), width: 12, stop: true };
 }
 
 /** The part that is the red sea's face: level, and as high as the swell under whoever is out there. */
@@ -240,6 +247,7 @@ export function buildArchive(info: WorldInfo, bin: ArrayBuffer): ArchivePlan {
   const fleet = barges(info.boats);
   const parts: Part[] = [
     { id: CITY, pivot: { at: v3(0, 0, -AXIS), axis: v3(-1, 0, 0) }, angle: 0, solids: solids.city },
+    { id: FLOODED, solids: [] },
     { id: 'feet', parent: CITY, solids: solids.feet },
     { id: 'arm', parent: CITY, solids: solids.arm },
     { id: 'arm-after', parent: CITY, solids: solids.armAfter },
