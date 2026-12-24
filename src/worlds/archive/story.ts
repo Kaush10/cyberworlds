@@ -1,6 +1,7 @@
 import { add, approach, clamp, cross, dist, dot, len, lerpV, norm, POSE0, qAxis, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
 import { say } from '../../sim/world/step';
 import { type Guide, lead, newGuide, type Next } from '../../sim/world/guide';
+import { eased, toward } from '../../sim/world/shot';
 import type { Shot, Story, WorldState } from '../../sim/world/types';
 import type { Hands } from '../../sim/world/voyager';
 import { bargeAt } from './barges';
@@ -70,12 +71,6 @@ const HELD = 19;
 
 /** Where the great lamp hangs now, seen from the wall's lip and the crest. */
 const LAMP = v3(1167, 850, 622);
-/** Over the Voyager's shoulder, at something far greater than it. */
-function toward(at: Vec3, what: Vec3, back: number, up: number, fov: number): Shot {
-  const flat = norm(v3(what.x - at.x, 0, what.z - at.z));
-  const position = add(at, add(scale(flat, -back), add(scale(cross(flat, v3(0, 1, 0)), back * 0.3), v3(0, up, 0))));
-  return { position, gaze: norm(sub(what, position)), fov };
-}
 /** Seconds after the latch before a hand on the controls takes the eye back from the ending. */
 const WATCHES = 5;
 /** The eye on the lip of the wall, over the whole drop: whoever stands on the walk behind it sees only the sea. */
@@ -89,17 +84,6 @@ const HELD_AT = { position: v3(80, 650, -40), gaze: norm(v3(-1, -0.24, 0.84)), f
 /** Over the Voyager on the crest, past the breaker, at the lamp where it ends and the sea under it. */
 const SEAWARD = { position: v3(-14, 664, 46), gaze: norm(v3(464, 210, -500)), fov: 62 };
 const lifted = (shot: Shot, by: number): Shot => ({ ...shot, position: add(shot.position, v3(0, by, 0)) });
-
-/** One shot goes over into the next with a soft start and a soft end: two followers, each after the one before. */
-function eased(s: ArchiveScene, want: Shot, dt: number): Shot {
-  const after = (a: Shot, b: Shot): Shot => {
-    const k = 1 - Math.exp(-dt * 1.7);
-    return { position: lerpV(a.position, b.position, k), gaze: norm(lerpV(a.gaze, b.gaze, k)), fov: a.fov + (b.fov - a.fov) * k };
-  };
-  const first = after(s.shots?.[0] ?? want, want);
-  s.shots = [first, after(s.shots?.[1] ?? want, first)];
-  return s.shots[1];
-}
 
 /** What the story asks to be watched: the city from the lip of the wall, whoever looks back from the lamp, and the end. */
 function watched(state: WorldState<ArchiveScene>, hands: Hands): Shot | undefined {

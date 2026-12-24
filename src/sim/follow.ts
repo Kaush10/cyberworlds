@@ -30,6 +30,8 @@ export interface Glance {
 }
 
 const EYE = 0.6;
+/** The fastest rise, m/s, that the eye trails at all. */
+const TRAILS = 40;
 /** Metres the last guard may move the eye from one step to the next before that is a turn about, and how fast it goes over, 1/s. */
 const TURNS = 0.3;
 const SLACK = 7;
@@ -91,6 +93,8 @@ export class Follow {
   /** How far the eye has dropped under a climb, 0 .. 1, after the room below is counted. */
   private below = 0;
   private readonly room = spring(0);
+  /** How fast the eye goes up or down of itself with the Voyager, m/s. */
+  private readonly borne = spring(0);
   /** How far stone is pushing the eye away, eased. */
   /** How the last guard moved the eye, and what is left of where it was when that turned about. */
   private readonly stopped = [0, 0, 0];
@@ -191,17 +195,19 @@ export class Follow {
     // A lift that is about to give out lets the eye come back up before the Voyager clears the rim.
     const lifting = w.lift(v.x, v.y, v.z);
     const leaving = lifting > 4 ? clamp(w.lift(v.x, v.y + v.vy * 0.8, v.z) / lifting, 0, 1) : 1;
-    // Only a climb that goes up more than it goes on: borne up a long slope of air, it is still seen from behind.
-    const steep = smoothstep(0.3, 0.65, v.vy / Math.max(Math.hypot(speed, v.vy), 1));
+    // Only a climb that goes up more than it goes on: borne fast up a long slope of air, it is still seen from behind.
+    const steep = smoothstep(0.3, 0.65, v.vy / Math.max(Math.hypot(speed, v.vy), 1)) * (1 - smoothstep(40, 80, speed));
     stepSpring(this.climbing, smoothstep(4, 12, v.vy) * leaving * steep, 2.5, dt);
     // The eye drops below only as far as there is room under the Voyager for it.
     // The floor under it steps at every edge it crosses, so the room is eased, never taken as it is.
     stepSpring(this.room, smoothstep(4, 18, y - w.floor(v.x, v.z, v.y)), 3, dt);
     this.below = clamp(this.climbing.value, 0, 1) * clamp(this.room.value, 0, 1);
     const climb = this.below;
-    stepSpring(this.at.vy, v.vy * air * (1 - climb), 6, dt);
-    this.eye.value += this.at.vy.value * 0.8 * dt;
-    this.gazeY.value += this.at.vy.value * 0.8 * dt;
+    // The eye trails a rise or a fall a little; what a great wind adds to a rise it goes along with, or it would be left under it.
+    const felt = Math.min(v.vy, TRAILS);
+    stepSpring(this.borne, air * (felt * lerp(0.8, 0.55, climb) + v.vy - felt), 6, dt);
+    this.eye.value += this.borne.value * dt;
+    this.gazeY.value += this.borne.value * dt;
     stepSpring(this.eye, y + shot('height') * (1 - tipped * 0.55) + air * 1.5 * (1 - climb) - climb * 14, 2.6, dt);
     stepSpring(this.gazeY, y + shot('lookUp') - air * 0.5 + climb * 3, 3, dt);
 

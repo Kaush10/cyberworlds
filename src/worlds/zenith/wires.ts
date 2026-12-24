@@ -179,6 +179,13 @@ export interface Lamp {
   color: readonly [number, number, number];
 }
 
+/** How bright each of some lamps is now, against what it was made with. */
+export function shine(mesh: Mesh, all: readonly Lamp[], levels: ArrayLike<number>): void {
+  const light = mesh.geometry.getAttribute('iColor');
+  all.forEach(({ color: [r, g, b] }, i) => light.setXYZ(i, r * levels[i]!, g * levels[i]!, b * levels[i]!));
+  light.needsUpdate = true;
+}
+
 /** Small lamps, each a round light that never falls under a pixel and a half. */
 export function lamps(shared: Shared, all: readonly Lamp[]): Mesh {
   const quad = new PlaneGeometry(1, 1);

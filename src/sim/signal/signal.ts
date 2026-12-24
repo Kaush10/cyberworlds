@@ -53,7 +53,6 @@ function launch(plan: WorldPlan, frame: Frame, state: WorldState, mem: SignalMem
   if (reached) wave.reached = reached;
   state.waves.push(wave);
   state.events.push({ kind: 'signal', carrier, medium: touch.medium });
-  if (touch.medium !== 'void') state.travelling.push({ kind: carrier ? 'carrier' : 'pulse', at: origin, made: state.time });
   return wave;
 }
 
@@ -107,7 +106,6 @@ export function stepSignal(plan: WorldPlan, frame: Frame, state: WorldState, mem
     if (last && last.born === mem.pressedAt && last.medium === sig.carrier && !last.carrier && last.medium !== 'void') {
       last.carrier = true;
       carrier = last;
-      state.travelling.push({ kind: 'carrier', at: { ...v.at }, made: now });
     } else if (sig.carrier !== 'void') carrier = launch(plan, frame, state, mem, true);
   } else if (!sig.carrier && carrier) {
     carrier.ended = now;

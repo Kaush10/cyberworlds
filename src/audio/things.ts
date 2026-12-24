@@ -63,6 +63,14 @@ const THINGS: Record<string, (rig: Rig, out: AudioNode, t: number, n: Noise, rng
     noiseSweep(rig, out, t, { type: 'lowpass', from: 130, to: 1000, q: 0.5, attack: 2.4, hold: 3, release: 5, gain: 0.7 * gain, pan });
     rain(rig, out, t + 1.5, rng, { seconds: 7, gain: 0.2 * gain, width: 0.9, drops: 22 });
   },
+  // Something the size of a town that has run for nine hundred years, running down.
+  engine(rig, out, t, { pitch = 58, gain, pan }) {
+    const dull = new BiquadFilterNode(rig.ctx, { type: 'lowpass', frequency: 300, Q: 1.2 });
+    dull.connect(out);
+    const into = transient(rig, dull, t + 15, [dull]);
+    for (const [ratio, vel] of [[1, 0.24], [1.5, 0.12], [2.02, 0.07]] as const) bowed(rig, into, t, pitch * ratio, vel * gain, { attack: 0.4, hold: 5, release: 5, detune: 9, pan, glide: { at: 0.8, hz: pitch * ratio * 0.4, tau: 3.4 } });
+    noiseSweep(rig, out, t, { type: 'lowpass', from: 380, to: 48, q: 0.9, attack: 0.4, hold: 4, release: 6, gain: 0.6 * gain, pan });
+  },
   lot(rig, out, t, { gain, pan }) {
     for (const [i, hz] of [1318, 1760, 1480].entries()) struck(rig, out, t + i * 0.16, 'chime', hz, 0.14 * gain, pan);
   },
