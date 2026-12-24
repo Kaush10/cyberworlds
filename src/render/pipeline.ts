@@ -31,7 +31,7 @@ import {
 } from 'three';
 import { chopTexture } from './chop';
 import { type AirSettings, type Quality, sunVector } from './hours';
-import type { Shared } from './matter';
+import { DUST, type Shared } from './matter';
 import { noise2D } from './noise';
 import { AIR, GRADE } from './optics';
 import { Wake } from './ripples';
@@ -602,12 +602,12 @@ const FLOOR_VIEW = 1.35;
 /** Meshes on this layer throw the sun's shadow. */
 export const CASTS = 1;
 
-/** Whether the eye is still about where it was, so that a mirror drawn then still serves. */
+/** Whether the eye is still so nearly where it was that a mirror drawn then serves. The higher it is, the less a step shows. */
 function near(then: Matrix4 | null, camera: PerspectiveCamera): boolean {
   if (!then) return false;
   const a = then.elements;
   const b = camera.matrixWorld.elements;
-  return Math.hypot(a[12]! - b[12]!, a[13]! - b[13]!, a[14]! - b[14]!) < 20 && a[8]! * b[8]! + a[9]! * b[9]! + a[10]! * b[10]! > 0.99;
+  return Math.hypot(a[12]! - b[12]!, a[13]! - b[13]!, a[14]! - b[14]!) < 0.02 * Math.max(b[13]!, 25) && a[8]! * b[8]! + a[9]! * b[9]! + a[10]! * b[10]! > 0.99;
 }
 
 export class Pipeline {
@@ -650,10 +650,10 @@ export class Pipeline {
   private shadowDepth = new MeshDepthMaterial();
   private invVP = new Matrix4();
   private vpDir = new Matrix4();
-  /** Where the eye was when each mirror was last drawn, and which was drawn last. */
+  /** Where the eye was when each mirror was last drawn, and whose turn it is. */
   private seaEye: Matrix4 | null = null;
   private floorEye: Matrix4 | null = null;
-  private floorLast = false;
+  private odd = false;
 
   constructor(
     readonly renderer: WebGLRenderer,
@@ -700,9 +700,15 @@ export class Pipeline {
       uBaked: { value: 0 },
       uRise: { value: 0 },
       uRoof: { value: new Vector4(1, 0, 0, 0) },
+      uDust: { value: null },
       uHulls: { value: [new Vector4(), new Vector4(), new Vector4()] },
     };
     (this.shared.uPano!.value as DataTexture).needsUpdate = true;
+    const dust = new WebGLRenderTarget(2048, 2048, { depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
+    const lay = new Pass(DUST, {});
+    lay.render(renderer, dust);
+    lay.material.dispose();
+    this.shared.uDust!.value = dust.texture;
     this.sky = new Mesh(
       new PlaneGeometry(2, 2),
       new ShaderMaterial({ uniforms: { ...this.shared, uPx: { value: 0.001 } }, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, depthWrite: false }),
@@ -999,10 +1005,9 @@ export class Pipeline {
     const floor = this.scenery?.floor;
     s.uFloorOn!.value = floor && camera.position.y > floor.y ? 1 - MathUtils.smoothstep(floor.reach.center.distanceTo(camera.position), floor.reach.radius, floor.reach.radius * 1.5) : 0;
     const floorOn = floor && s.uFloorOn!.value > 0;
-    const turns = this.quality.turns && floorOn;
-    const drawSea = !turns || this.floorLast || !near(this.seaEye, camera);
-    const drawFloor = floorOn && (!turns || !this.floorLast || !near(this.floorEye, camera));
-    this.floorLast = !!drawFloor;
+    this.odd = !this.odd;
+    const drawSea = !this.quality.turns || this.odd || !near(this.seaEye, camera);
+    const drawFloor = floorOn && (!this.quality.turns || !this.odd || !near(this.floorEye, camera));
 
     this.timers.begin('reflection');
     if (drawSea) {

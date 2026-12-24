@@ -185,10 +185,12 @@ void main() {
   // Under the sea the light has come down through the water.
   e *= exp(-(uAbsorb * 4.0 + 0.8) * max(-p.y, 0.0));
   vec3 col = albedo * e;
-  col += uSunCol * pow(max(dot(n, normalize(v + uSunDir)), 0.0), 60.0) * uSheen * vis;
-  vec3 r = reflect(-v, n);
-  float F = (0.03 + 0.97 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * uSheen;
-  col += F * panoAt(vec3(r.x, abs(r.y), r.z), 3.0) * (1.0 - 0.92 * roofCover(p, r));
+  if (uSheen > 0.0) {
+    col += uSunCol * pow(max(dot(n, normalize(v + uSunDir)), 0.0), 60.0) * uSheen * vis;
+    vec3 r = reflect(-v, n);
+    float F = (0.03 + 0.97 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * uSheen;
+    col += F * panoAt(vec3(r.x, abs(r.y), r.z), 3.0) * (1.0 - 0.92 * roofCover(p, r));
+  }
   col += uAmb * pow(1.0 - max(dot(n, v), 0.0), 4.0) * 0.04 + uEmit;
   gl_FragColor = vec4(airPath(col, p), 1.0);
 }
@@ -226,6 +228,36 @@ export function stoneMaterial(shared: Shared, o: Stone): ShaderMaterial {
   });
 }
 
+/** How far the stored dust reaches across the lens, in the units the glass lays it out in. */
+const DUST_SPAN = 5;
+/**
+ * The river of dust across the lens, worked out once and kept as square roots: its pale light, its golden light, how
+ * many more stars stand in it, and the river itself.
+ */
+export const DUST = /* glsl */ `
+varying vec2 vUv;
+float hashS(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noiseS(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hashS(i), hashS(i + vec2(1, 0)), f.x), mix(hashS(i + vec2(0, 1)), hashS(i + vec2(1, 1)), f.x), f.y); }
+float fbmS(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * noiseS(p); p *= 2.03; a *= 0.5; } return s; }
+void main() {
+  vec2 sq = (vUv - 0.5) * float(${DUST_SPAN});
+  // The river runs over the quay, with a fainter arm across the middle of the lens.
+  float bend = dot(sq, vec2(0.62, 0.78));
+  float across = bend < 0.17 ? bend + 0.03 : bend - 0.35;
+  float alongR = dot(sq, vec2(0.78, -0.62));
+  float river = exp(-across * across / 0.008) * (bend < 0.17 ? 0.75 : 1.0);
+  float dust = fbmS(sq * 5.0 + 11.0);
+  float lanes = smoothstep(0.48, 0.72, fbmS(vec2(alongR * 5.0, across * 26.0) + 4.0));
+  // Its golden heart stands over the harbour, aslant to the river: stars packed too close to tell apart.
+  float aslant = across + 0.3 * (alongR - 0.06);
+  float core = bend < 0.17 ? exp(-aslant * aslant / 0.0011 - (alongR - 0.06) * (alongR - 0.06) / 0.045) : 0.35 * pow(river, 5.0);
+  float heart = core * smoothstep(0.2, 0.75, dust) * (0.25 + smoothstep(0.35, 0.7, fbmS(sq * 26.0 + 3.0)));
+  float open = 1.0 - 0.8 * lanes;
+  gl_FragColor = sqrt(vec4(river * (0.06 + smoothstep(0.36, 0.72, dust)) * open, heart * open, 0.2 * river + 0.9 * heart + 0.35 * river * river * dust * (1.0 - 0.7 * lanes), river));
+}
+`;
+
 /**
  * Glass of the lens: a blade 28.8 m deep in a 1.6 m black frame, 32 m in all. Through it the far sky stands enlarged:
  * a dying field of stars and one warm river of dust across the whole lens. Each blade sits at its own wrong angle,
@@ -239,15 +271,13 @@ uniform float uCy;
 uniform float uRin;
 uniform float uGlow;
 uniform mat3 uRingInv;
+uniform sampler2D uDust;
 varying vec3 vSlat;
 varying vec3 vFace;
 float hashS(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noiseS(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hashS(i), hashS(i + vec2(1, 0)), f.x), mix(hashS(i + vec2(0, 1)), hashS(i + vec2(1, 1)), f.x), f.y); }
 /** Share of a pixel, weighed as a tent and w wide, that a line from a to b fills when the pixel stands at d. */
 float under(float x) { x = clamp(x, -1.0, 1.0); return x < 0.0 ? 0.5 * (1.0 + x) * (1.0 + x) : 1.0 - 0.5 * (1.0 - x) * (1.0 - x); }
 float covered(float a, float b, float d, float w) { return under((b - d) / w) - under((a - d) / w); }
-float fbmS(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * noiseS(p); p *= 2.03; a *= 0.5; } return s; }
 void main() {
   vec3 p = vP;
   if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
@@ -264,19 +294,10 @@ void main() {
   vec2 jog = vec2((seed - 0.5) * 0.03, ang * 2.6);
   vec2 lp = vec2(pr.x, pr.y - uCy) / uRin;
   vec2 sq = lp * 0.55 + sd0 * 0.2 + jog * 0.25;
-  // The river runs over the quay, with a fainter arm across the middle of the lens.
-  float bend = dot(sq, vec2(0.62, 0.78));
-  float across = bend < 0.17 ? bend + 0.03 : bend - 0.35;
-  float alongR = dot(sq, vec2(0.78, -0.62));
-  float river = exp(-across * across / 0.008) * (bend < 0.17 ? 0.75 : 1.0);
-  float dust = fbmS(sq * 5.0 + 11.0);
-  float lanes = smoothstep(0.48, 0.72, fbmS(vec2(alongR * 5.0, across * 26.0) + 4.0));
   vec3 field = vec3(0.0025, 0.0045, 0.0025);
-  // Its golden heart stands over the harbour, aslant to the river: stars packed too close to tell apart.
-  float aslant = across + 0.3 * (alongR - 0.06);
-  float core = bend < 0.17 ? exp(-aslant * aslant / 0.0011 - (alongR - 0.06) * (alongR - 0.06) / 0.045) : 0.35 * pow(river, 5.0);
-  float heart = core * smoothstep(0.2, 0.75, dust) * (0.25 + smoothstep(0.35, 0.7, fbmS(sq * 26.0 + 3.0)));
-  field += (vec3(0.02, 0.02, 0.015) * river * (0.06 + smoothstep(0.36, 0.72, dust)) + vec3(0.13, 0.076, 0.03) * heart) * (1.0 - 0.8 * lanes);
+  vec4 dust = texture(uDust, sq / float(${DUST_SPAN}) + 0.5);
+  dust *= dust;
+  field += vec3(0.02, 0.02, 0.015) * dust.x + vec3(0.13, 0.076, 0.03) * dust.y;
   float through = smoothstep(0.04, 0.3, abs(vr.z));  // at a slant the glass shows more of the sky than of the stars
   for (int i = 0; i < (uReflect > 0.5 ? 1 : 4); i++) {  // the sea gives back only the brightest
     float fi = float(i);
@@ -285,7 +306,7 @@ void main() {
     float px = max(length(fwidth(g)), 1e-4);
     float own = i == 0 ? 0.24 : 0.18;
     float rad = max(own, px * 1.15);
-    float dens = (0.024 + 0.2 * river + 0.9 * heart + 0.35 * river * river * dust * (1.0 - 0.7 * lanes)) * (i == 0 ? 0.25 : 0.8);
+    float dens = (0.024 + dust.z) * (i == 0 ? 0.25 : 0.8);
     float bright = i == 0 ? 14.0 : i == 1 ? 3.6 : i == 2 ? 2.0 : 1.2;
     // A star is never finer than a pixel, and where that is as wide as their spacing they are one even light.
     float apart = 1.0 - smoothstep(0.6, 0.85, rad);
@@ -297,7 +318,7 @@ void main() {
       if (there < 1.0 - dens) continue;
       vec2 o = vec2(hashS(c + 3.1), hashS(c + 5.7)) - 0.5;
       float star = pow(hashS(c + 7.0 + fi), i == 0 ? 2.0 : 5.0) * (1.0 - smoothstep(0.0, rad, length(g - c - 0.5 - o * 0.5))) * pow(own / rad, 1.4);
-      field += mix(vec3(1.0, 0.80, 0.55), vec3(0.8, 0.92, 1.0), hashS(c + 9.3) * (1.0 - 0.7 * river)) * star * bright * apart * through;
+      field += mix(vec3(1.0, 0.80, 0.55), vec3(0.8, 0.92, 1.0), hashS(c + 9.3) * (1.0 - 0.7 * dust.w)) * star * bright * apart * through;
     }
   }
   vec3 sunC = uSunCol * 0.18;

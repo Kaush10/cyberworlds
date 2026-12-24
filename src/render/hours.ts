@@ -199,7 +199,7 @@ export interface Quality {
   sea: { mirror: number; shade: number };
   /** The most that any texture on stone may have. */
   surface: number;
-  /** A frame draws one mirror: where the sea's and a floor's are both in view, they take turns. */
+  /** The sea's mirror and a floor's are drawn in turn, each in every second frame, while the eye moves little. */
   turns: boolean;
 }
 
