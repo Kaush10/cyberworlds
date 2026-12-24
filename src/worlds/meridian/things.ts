@@ -170,6 +170,7 @@ export class MeridianThings {
       const mesh = new InstancedMesh(geo, mat, list.length);
       mesh.renderOrder = 5;
       this.blades.push({ mesh, list, slat });
+      stage.scenery.shell.push(mesh);
       this.add(mesh, true);
     }
     const unit = new BoxGeometry(1, 1, 1);

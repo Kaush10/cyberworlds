@@ -1,4 +1,4 @@
-import { DataTexture, FloatType, type IUniform, type Matrix3, NearestFilter, RGBAFormat, type ShaderMaterial, type Side, ShaderMaterial as Shader, FrontSide } from 'three';
+import { DataTexture, FloatType, type IUniform, type Matrix3, NearestFilter, RGBAFormat, type ShaderMaterial, type Side, ShaderMaterial as Shader, FrontSide, type Vector3 } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { BAYS, LAKES } from './panes';
@@ -30,6 +30,12 @@ float nearby(vec3 c) {
   return max(over, street) * (1.0 - smoothstep(775.0, 790.0, distance(cameraPosition, c))) * uStill;
 }
 `;
+/** Whether `nearby` is more than nothing for any place on the lens, or may be: what is only drawn near can be left out when not. */
+export function anyNear(eye: Vector3, places: Places): boolean {
+  const e = eye.clone().applyMatrix3(places.uRingInv.value);
+  const street = Math.hypot(Math.max(Math.abs(e.x - 1050) - 150, 0), Math.max(Math.abs(e.y - 546) - 64, 0), Math.max(Math.abs(e.z) - 15, 0));
+  return places.uStill.value > 0 && (e.z > -3 || street < 30);
+}
 const DITHER = /* glsl */ `
 float dither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
 `;

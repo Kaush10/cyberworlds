@@ -11,6 +11,7 @@ import {
   type Material,
   Matrix4,
   Mesh,
+  type Object3D,
   type Points,
   RepeatWrapping,
   ShaderMaterial,
@@ -424,6 +425,8 @@ export interface Harbour {
   group: Group;
   /** The roof beams that run up under the lens, placed for the ring at its first lean: they belong to the ring. */
   rods: Group;
+  /** Its great shapes and its lamps: all of it that a small picture of the bay can show. */
+  great: Object3D[];
   /** How far the ring has risen, 0 at its first lean of 50 degrees, 1 at 10. */
   setRisen(r: number): void;
   setTime(seconds: number): void;
@@ -489,11 +492,13 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
   group.updateMatrixWorld(true);
   const rods = new Group();
   const parts: Mesh[] = [];
+  const great: Object3D[] = [];
   gltf.scene.traverse((o) => o instanceof Mesh && parts.push(o));
   for (const mesh of parts) {
     const name = (mesh.material as Material).name;
     mesh.material = material(PARTS[name] ?? {});
     if (name === 'rod') rods.attach(mesh);
+    if (name === 'wall' || name === 'paving') great.push(mesh);
   }
 
   const lamps = meta.lamps;
@@ -516,10 +521,12 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
   const ofGlow = new BufferAttribute(lit, 1);
   glow.geometry.setAttribute('lit', ofGlow);
   group.add(posts, glow);
+  great.push(glow);
 
   return {
     group,
     rods,
+    great,
     setRisen(r) {
       own.uRisen!.value = Math.min(Math.max(r, 0), 1);
       glow.geometry.setAttribute('position', new Float32BufferAttribute(glassAt(own.uRisen!.value), 3));

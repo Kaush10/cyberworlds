@@ -19,6 +19,13 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
    pass `uReflect` is 1: discard below `uPlane`, and haze only from the surface to the water (`airPath`).
 5. Set `uRoof` (sine and cosine of the lean, centre height in the ring's plane, radius) to give the light under a
    roof. It shades the sky for every surface and for the sea.
+6. Name what the Voyager's shell mirrors in `scenery.shell`. Before each frame call `stage.voyager.light(renderer, pipeline.scene)`:
+   it draws one side of a cube, 64 pixels wide, of the named things and the sky, and nothing else. Name the few great
+   shapes, the ground it stands on, the nearest lamps as `lampPoints`, and `shellSea(shared)`, because the real sea is not in the
+   scene. Leave out people, ropes, boats and all small parts: a curved white shell cannot show them. World I names about ten
+   meshes, 80,000 triangles. A `Place` names its own in `shell`, or shows all of its `root`.
+7. Hide in `scenery.meet(eye)` what only an eye elsewhere can see. A shader that folds its triangles away still pays
+   for them in every pass.
 
 6. Load pictures with `arrive(url, options).texture` (`arrivals.ts`). It gives the texture at once and fills it later, so
    build your materials without waiting. Mark `late: true` what the great view does not show. Name the shapes and the sky

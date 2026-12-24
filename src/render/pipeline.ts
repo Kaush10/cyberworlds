@@ -29,6 +29,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
+import { seenByShell } from '../voyager/light';
 import { arrive, greatView, onArrival, theRest } from './arrivals';
 import { chopTexture } from './chop';
 import { type AirSettings, type Quality, sunVector } from './hours';
@@ -707,6 +708,8 @@ void main() {
 /** What a world hands the pipeline: everything drawn and mirrored, and where its structure stands. */
 export interface Scenery {
   group: Object3D;
+  /** What the Voyager's shell mirrors and is lit by, in its own small picture of the world: the few great shapes, the sea's stand-in and the lamps. The sky is there already. */
+  shell: Object3D[];
   /** Holds every mesh that throws a shadow; it is drawn on layer CASTS. */
   bounds: Sphere;
   /** Height of the eye above which nobody can read the mirror in the water, and it is not drawn; never when left out. */
@@ -717,6 +720,8 @@ export interface Scenery {
   floor?: { y: number; reach: Sphere };
   /** Water that something standing in it keeps from the wind: middle, half its size, and the share of the chop it loses. */
   calm?: { x: number; z: number; half: readonly [number, number]; share: number };
+  /** Told where the eye is before a frame is drawn, to leave out what only an eye elsewhere can see. */
+  meet?: (eye: Vector3) => void;
   /** How far the eye opens where it stands, 1 for the hour's own exposure. */
   opens?: (eye: Vector3) => number;
 }
@@ -728,6 +733,8 @@ export interface Scenery {
  */
 export interface Place {
   root: Object3D;
+  /** What the Voyager's shell mirrors here; all of it when left out. */
+  shell?: readonly Object3D[];
   /** Height of a level mirror in it: its surfaces find their upside-down picture in uFloor, pixel for pixel. */
   mirror?: number | undefined;
   grade: AirSettings['grade'];
@@ -1020,6 +1027,7 @@ export class Pipeline {
     if (this.scenery) this.mirror.remove(this.scenery.group);
     this.scenery = scenery;
     this.mirror.add(scenery.group);
+    seenByShell(this.sky, ...scenery.shell);
     scenery.group.traverse((o) => {
       for (const u of Object.values((o as Mesh<any, any>).material?.uniforms ?? {}) as Shared[string][]) if (u.value?.isTexture) u.value.anisotropy = Math.min(u.value.anisotropy, this.quality.surface);
     });
@@ -1233,6 +1241,7 @@ export class Pipeline {
   render(camera: PerspectiveCamera, time: number, dt: number, craft: { x: number; z: number; heading: number; onWater: boolean; halfLength: number }) {
     const s = this.shared as Record<string, { value: any }>;
     if (!this.begun) return;
+    this.scenery?.meet?.(camera.position);
     if (this.shadowStale) this.drawShadow();
     const r = this.renderer;
     s.uTime!.value = time;
@@ -1344,7 +1353,10 @@ export class Pipeline {
 
   /** The scene that holds a place alone. */
   sceneOf(place: Place): Scene {
-    if (place.root.parent !== this.placeMirror) this.placeMirror.clear().add(place.root);
+    if (place.root.parent !== this.placeMirror) {
+      this.placeMirror.clear().add(place.root);
+      seenByShell(...(place.shell ?? [place.root]));
+    }
     return this.placeScene;
   }
 

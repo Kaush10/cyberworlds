@@ -292,10 +292,10 @@ window.meridian = {
     view = name;
     if (name) frameView(name);
   },
-  /** Puts the eye anywhere: a place, what it looks at, and the horizontal field of view. */
+  /** Puts the eye anywhere: a place, what it looks at, and the horizontal field of view. The Voyager stays where the view before had it. */
   place(eye: [number, number, number], at: [number, number, number], fov: number) {
     const e = new Vector3(...eye);
-    VIEWS.placed = { eye: e, look: new Vector3(...at).sub(e), fov };
+    VIEWS.placed = { eye: e, look: new Vector3(...at).sub(e), fov, ...(view && { craft: VIEWS[view]!.craft! }) };
     view = 'placed';
     frameView(view);
   },

@@ -39,7 +39,7 @@ import { Lakes } from './lakes';
 import { Life } from './life';
 import { rowAt } from './ring';
 import { shards } from './shards';
-import { lensGlass, type Places } from './starglass';
+import { anyNear, lensGlass, type Places } from './starglass';
 
 /** What ring.py writes beside the bake: the plan's numbers, the module copies and their atlas tiles. */
 interface RingInfo {
@@ -267,6 +267,7 @@ export class MeridianStage {
 
   private constructor(
     group: Group,
+    shell: Object3D[],
     readonly voyager: Voyager,
     private readonly ring: Group,
     private readonly ringInv: Matrix3,
@@ -285,11 +286,15 @@ export class MeridianStage {
     group.add(this.ears, this.life.group);
     this.scenery = {
       group,
+      shell,
       bounds: new Sphere(new Vector3(0, 600, -400), 2300),
       basin: [deep.x - (deep.south + deep.north) / 2, (deep.south + deep.north) / 2, (deep.south - deep.north) / 2, SHALLOWS],
       floor: QUAY,
       // Among the fallen panes the sea lies nearly still.
       calm: { x: 700, z: -780, half: [620, 320], share: 0.72 },
+      meet: (eye) => {
+        this.lakes.group.visible = this.bays.group.visible = anyNear(eye, this.places);
+      },
       // Up on the lens, away from the sunset and the lamps, the eye opens to the stars in the glass.
       opens: (eye) => 1 + 0.85 * this.lakes.nearness(eye),
     };
@@ -337,7 +342,9 @@ export class MeridianStage {
     const places: Places = { uRingInv: { value: ringInv }, uStill: { value: 1 } };
     const lakes = new Lakes(shared, places);
     const bays = new Bays(shared, places, voyager);
-    ring.add(lens(info, lensGlass(glassMaterial(shared, info.cz, info.rIn, ringInv, glow), places), blackMetal), rimLamps(info, shared, blackMetal), lakes.group, bays.group);
+    const glass = lens(info, lensGlass(glassMaterial(shared, info.cz, info.rIn, ringInv, glow), places), blackMetal);
+    const shell: Object3D[] = [...ring.children, glass, feetGltf.scene, crownGltf.scene, ...harbour.great, ...lakes.great];
+    ring.add(glass, rimLamps(info, shared, blackMetal), lakes.group, bays.group);
     crownGltf.scene.traverse((o) => {
       if (!(o instanceof Mesh)) return;
       o.material = look(nameOf(o), { map: lmCrown, risen: lmCrown });
@@ -362,8 +369,10 @@ export class MeridianStage {
     ring.add(harbour.rods);
     group.add(harbour.group, shards(shared, places));
 
-    group.add(voyager.object, shellSea(shared));
-    return new MeridianStage(group, voyager, ring, ringInv, glow, shared, harbour, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean, risen: info.leanRestart }, places, lakes, bays, info.deep);
+    const sea = shellSea(shared);
+    shell.push(sea);
+    group.add(voyager.object, sea);
+    return new MeridianStage(group, shell, voyager, ring, ringInv, glow, shared, harbour, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean, risen: info.leanRestart }, places, lakes, bays, info.deep);
   }
 
   setHour(air: AirSettings) {
