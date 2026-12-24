@@ -38,6 +38,8 @@ FAR = dict(half=30000.0, n=512)
 TALL = 2000.0
 STAR = dict(at=[0.0, 1580.0, 0.0], radius=12.0, sway=30.0)
 WALL = dict(foot=2560.0, rim=3180.0, height=1330.0)
+# The great rift runs south from the cup's rim, along z, swaying either side of x = 0 by this much.
+RIFT_FROM, RIFT_TO, RIFT_SWAY = 960.0, 2520.0, 40.0
 # The cup: the inner crowns stand round the star this far out, this high; the woven floor between them.
 RIM = dict(radius=760.0, top=1545.0, reach=440.0)
 FLOOR = dict(top=1235.0, reach=560.0, knot=85.0, edge=470.0)
@@ -104,6 +106,17 @@ while len(lesser) < 200 and tries < 40000:
     lesser.append([*p, rng.uniform(22, 46), int(rng.integers(1 << 16))])
 for k, (x, z, _, _) in enumerate(lesser):
     cluster(x, z, rng.uniform(1005, 1075), rng.uniform(115, 200), 160, LESSER, 100 + k, 3)
+# The understorey: wherever no crown reaches, the boughs of the nearest great tree have grown across the gap. Nothing
+# in the roof is open but its rifts.
+held = np.array(crowns, float)
+for gx in np.arange(-WALL["foot"], WALL["foot"] + 1, 120):
+    for gz in np.arange(-WALL["foot"], WALL["foot"] + 1, 120):
+        p = np.array([gx, gz]) + rng.uniform(-40, 40, 2)
+        if not 300 < np.hypot(*p) < WALL["foot"] + 120: continue
+        if (np.hypot(held[:, 0] - p[0], held[:, 1] - p[1]) < held[:, 3] * 0.95).any(): continue
+        owner = int(np.argmin([np.hypot(*(p - np.array(t["at"]))) for t in great]))
+        cluster(*p, rng.uniform(950, 1020), rng.uniform(110, 160), 140, LESSER, owner, 2)
+        held = np.array(crowns, float)
 crowns = np.array(crowns, float)
 say(len(great), "great trees,", len(lesser), "lesser,", len(crowns), "crowns")
 
@@ -133,6 +146,15 @@ def width(ka, oa, kb, ob, X, Z, gate):
     w = np.where((oa == ob) | (ka == WOVEN) | (kb == WOVEN), 0.0, w)
     return np.where(r > 2600, 0.0, w)
 
+def great_rift(X, Z):
+    """The great rift, carved: one slot from over the crater's southern wall to the rim of the cup, the way the arrival
+    comes in. Metres to its edge, under 0 inside it."""
+    t = np.clip((Z - RIFT_FROM) / (RIFT_TO - RIFT_FROM), 0, 1)
+    x = RIFT_SWAY * np.sin(t * np.pi * 1.5)
+    half = 30 * np.minimum(1, np.minimum(t, 1 - t) * 8) + 4
+    inside = (Z > RIFT_FROM) & (Z < RIFT_TO)
+    return np.where(inside, np.abs(X - x) - half, 1e3)
+
 def roof(g):
     """Top, underside, the rifts and their widths, over grid g."""
     X, Z = cells(g)
@@ -156,7 +178,7 @@ def roof(g):
     ka, kb = crowns[i1, 5], crowns[np.maximum(i2, 0), 5]
     oa, ob = crowns[i1, 6], np.where(i2 >= 0, crowns[np.maximum(i2, 0), 6], -2)
     w = width(ka, oa, kb, ob, X, Z, gate)
-    sdf = edge - w / 2
+    sdf = np.minimum(edge - w / 2, great_rift(X, Z))
     lump = np.abs(fbm(X, Z, 170, 3, seed=2)) * 34 + np.abs(fbm(X, Z, 60, 2, seed=3)) * 12
     top = v1 + lump - 18
     floor_ = 30 * np.clip(1 - w / 8, 0, 1)
@@ -264,7 +286,8 @@ def boughs(i, t):
     a = t["angle"]; lean = np.array(t["lean"])
     fork = np.array([t["at"][0] + lean[0], t["fork"], t["at"][1] + lean[1]])
     out = []
-    for c in crowns[crowns[:, 6] == i]:
+    # The understorey it has grown across is held up by its neighbours, not by limbs of its own.
+    for c in crowns[(crowns[:, 6] == i) & (crowns[:, 5] != LESSER)]:
         if c[5] == INNER:
             # The inner bough reaches the horizon ring and grips it.
             end = np.array([np.cos(a) * 770, S[1] - 30, np.sin(a) * 770])
