@@ -54,9 +54,10 @@ export interface Offset {
 
 export type Mood = 'calm' | 'eager' | 'curious' | 'afraid' | 'swift' | 'awe' | 'grieving' | 'resting';
 
-/** Something worth looking at. A wound is something that went wrong. */
+/** Something worth looking at. A wound is something that went wrong; what is urgent it turns to at once, whatever the hands do. */
 export interface Sight extends Vec3 {
   wound?: boolean;
+  urgent?: boolean;
 }
 
 export interface ShellPose {
@@ -109,6 +110,7 @@ export function newShell(): Shell {
 /** The mood of the moment, from what a player can see happen. `towering` is 0..1, how high a face stands over it. */
 export function moodOf(v: Voyager, woke: number, sight: Sight | null, towering: number, was: Mood): Mood {
   if (v.scare < 1.2) return 'afraid';
+  if (sight?.urgent) return 'curious';
   const speed = speedOf(v);
   if (speed > 40 || (was === 'swift' && speed > 32)) return 'swift';
   if (towering > 0.6 && (speed < 8 || v.mode === 'lift') && v.mode !== 'run') return 'awe';
@@ -168,7 +170,7 @@ export function stepShell(s: Shell, v: Voyager, steer: number, sights: readonly 
   const speed = speedOf(v);
   s.woke = v.idle === 0 && s.stillFor > 1.5 ? 0 : s.woke + dt;
   s.stillFor = v.idle;
-  s.sight = v.idle > 2 ? nearestSight(v, sights) : null;
+  s.sight = sights.find((p) => p.urgent) ?? (v.idle > 2 ? nearestSight(v, sights) : null);
   const mood = moodOf(v, s.woke, s.sight, towering, s.pose.mood);
   s.pose.mood = mood;
   const posture = POSTURES[mood];

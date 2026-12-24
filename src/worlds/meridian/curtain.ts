@@ -70,7 +70,7 @@ void main() {
 }
 `;
 
-const LIT = /* glsl */ `
+export const WATER_LIGHT = /* glsl */ `
 /** Falling water and spray show the light behind them and all round: white against the dark, warm toward the sun. */
 vec3 waterLight(vec3 p, vec3 v) {
   float mu = dot(v, uSunDir);
@@ -81,7 +81,7 @@ vec3 waterLight(vec3 p, vec3 v) {
 const FRAG = /* glsl */ `
 ${AIR}
 ${PATH.replace('varying vec3 vN;\n', '').replace('varying vec2 vUv;\n', '')}
-${LIT}
+${WATER_LIGHT}
 varying vec2 vAt;
 varying vec4 vHow;
 float range(float x, float a, float b) { return clamp((x - a) / (b - a), 0.0, 1.0); }
@@ -130,7 +130,7 @@ void main() {
 const SPRAY_FRAG = /* glsl */ `
 ${AIR}
 ${PATH.replace('varying vec3 vN;\n', '').replace('varying vec2 vUv;\n', '')}
-${LIT}
+${WATER_LIGHT}
 uniform float uFlow;
 uniform float uLanded;
 varying vec3 vOwn;

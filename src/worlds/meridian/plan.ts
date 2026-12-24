@@ -369,7 +369,6 @@ export function buildMeridian(standing: readonly Standing[] = []): WorldPlan & {
     bound: { at: v3(0, 0, -300), radius: 4000 },
     start: { at: v3(2488, 54, 1634), yaw: Math.atan2(0.72, 0.69), mode: 'air', pace: 84 },
     winds: WINDS,
-    deeps: DEEPS,
     // North-west, 46 degrees north of west, 7 up.
     sun: norm3(v3(-Math.cos(46 * DEG) * Math.cos(7 * DEG), Math.sin(7 * DEG), -Math.sin(46 * DEG) * Math.cos(7 * DEG))),
     slats,
@@ -398,11 +397,6 @@ export const WINDS: Wind[] = [
   wind('round', [
     [2620, 58, 1755, 40, 420], [2380, 70, 1180, 60, 420], [2140, 90, 620, 66, 420], [2010, 110, 60, 66, 330], [1890, 120, -420, 62, 300], [1560, 110, -640, 58, 300], [1180, 90, -600, 52, 280], [820, 60, -520, 42, 240], [560, 20, -470, 24, 200], [420, 4, -450, 10, 150],
   ]),
-];
-/** The harbour's wall goes on down a long way under the sea, off the quay and in the pit the ring swings in. */
-export const DEEPS = [
-  { x0: 440, x1: 1400, z0: -440, z1: -140, depth: 110 },
-  { x0: -1400, x1: 1400, z0: 0, z1: 860, depth: 110 },
 ];
 /** The swell the fallen blade raises: from where it falls, past the drive, along the whole bay, and in onto the landing. */
 export const SWELL = {

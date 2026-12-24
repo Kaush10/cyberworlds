@@ -1,7 +1,7 @@
 import { BoxGeometry, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, ShapeUtils, Vector2, Vector3 } from 'three';
 import { type Shared, stoneMaterial } from '../../render/matter';
 import { CASTS } from '../../render/pipeline';
-import { SHARDS } from './panes';
+import { type Shard, SHARDS } from './panes';
 import { PANE_FRAG, paneMaterial, type Places } from './starglass';
 
 /**
@@ -29,11 +29,11 @@ void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
   vL = vec3(uv, 0.0);
   vMirror = vP = w.xyz;
-  vN = normal;
+  vN = mat3(modelMatrix) * normal;
   if (uReflect > 0.5) vP.y = 2.0 * uPlane - vP.y;
   vNear = 1.0;
-  vAlong = aAlong;
-  vUp = aUp;
+  vAlong = mat3(modelMatrix) * aAlong;
+  vUp = mat3(modelMatrix) * aUp;
   vSky = aSky;
   gl_Position = projectionMatrix * viewMatrix * w;
 }
@@ -79,7 +79,7 @@ void main() {
 }
 `;
 
-export function shards(shared: Shared, places: Places): Group {
+export function shards(shared: Shared, places: Places, list: readonly Shard[] = SHARDS): Group {
   const pos: number[] = [];
   const nor: number[] = [];
   const uv: number[] = [];
@@ -89,7 +89,7 @@ export function shards(shared: Shared, places: Places): Group {
   const index: number[] = [];
   const shoes: Matrix4[] = [];
   const V = (p: { x: number; y: number; z: number }) => new Vector3(p.x, p.y, p.z);
-  SHARDS.forEach((s, i) => {
+  list.forEach((s, i) => {
     const [foot, a, u, f] = [V(s.foot), V(s.along), V(s.up), V(s.face)];
     const own = (i * 0.618034) % 1;
     const point = (x: number, y: number, off: number, n: Vector3, edge: number) => {

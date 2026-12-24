@@ -71,8 +71,6 @@ export interface World {
   wind?(x: number, y: number, z: number): { x: number; z: number } | undefined;
   /** A swell under (x, z): how high the sea stands there, the velocity it carries what rides it at, and how hard, 0..1. */
   swell?(x: number, z: number): { height: number; vx: number; vz: number; hold: number } | undefined;
-  /** How deep a fold may dive at (x, z), metres; where it is not given, no deeper than a plunge. */
-  depth?(x: number, z: number): number;
 }
 
 /** A tuning: everything that makes calm, lively and daring different. Speeds in m/s, rates in 1/s, angles in radians. */
@@ -173,10 +171,6 @@ export const GRAVITY = 15;
 const CUSHION = { k: 90, most: 2.6 * GRAVITY };
 /** Under water a fold is pushed up this hard, net of its weight, and slowed at this rate, 1/s. */
 const WATER = { buoyancy: 1.6 * GRAVITY, drag: 2.6 };
-/** A dive goes no deeper than this where the world says nothing. */
-const PLUNGE = 12;
-/** Folded and driven under water, it goes down and on at this pace, m/s, and comes up this slowly from the deep: 1/s of drag. */
-const DIVE = { down: 7.5, on: 6.5, drag: 6 };
 /** Share of a wind's pace that reaches what skims the water under it. */
 const LEE = 0.7;
 /** 1/s: how firmly a swell takes up what it lifts, and how firmly wind or swell turns a body that nobody steers. */
@@ -225,7 +219,6 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   const h = v.y - floor - sea;
   const submerged = overWater && h < 0.3;
   const wind = w.wind?.(v.x, v.y, v.z);
-  const diving = v.mode === 'fold' && submerged && hands.throttle > 0.1;
   v.support = submerged ? 1 : 1 - smoothstep(RIDE + 0.6, RIDE + 3.5, h);
   w.solid(v.x, v.y, v.z, hit);
   const wallLike = Math.abs(hit.ny) < 0.6;
@@ -316,7 +309,7 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   const through = u > 0 ? Math.max(u - tail, 0) : u;
   const airDrag = (1 - drive) * (folded ? 0.002 : 0.004) * through * Math.abs(through);
   u += (push - coast - airDrag) * dt;
-  if (submerged) u = damp(u, diving ? DIVE.on : 0, 1.4, dt);
+  if (submerged) u = damp(u, 0, 1.4, dt);
   const g = clamp(v.glide.value, 0, 1);
   if (v.mode === 'lift' && u < t.glideFloor + tail) u += Math.min((t.glideFloor + tail - u) * 4, 40) * g * dt;
   if (v.mode === 'lift' && u > t.cruise + 10 + tail) u = damp(u, t.cruise + 10 + tail, 0.5, dt);
@@ -360,9 +353,7 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   const cushion = clamp(GRAVITY + CUSHION.k * (RIDE - h) - 2 * Math.sqrt(CUSHION.k) * v.vy, 0, CUSHION.most * (swell ? 2 : 1));
   if (!(folded && overWater) && !submerged) ay += cushion * v.support;
   if (submerged) {
-    // From the deep it rises as slowly as it went down; near the top the sea throws it out.
-    const drag = lerp(WATER.drag, DIVE.drag, smoothstep(5, 16, -v.y));
-    ay += diving ? GRAVITY - (DIVE.down + v.vy) * 1.6 : WATER.buoyancy + GRAVITY - drag * v.vy - (v.y > -0.6 && v.vy > 0 ? GRAVITY * 0.8 : 0);
+    ay += WATER.buoyancy + GRAVITY - WATER.drag * v.vy - (v.y > -0.6 && v.vy > 0 ? GRAVITY * 0.8 : 0);
   }
   if (pressLeap && v.mode === 'skim' && v.support > 0.4 && v.dip <= 0) v.dip = DIP;
   if (v.dip > 0) {
@@ -427,7 +418,7 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
     v.y = top + 0.35;
     v.vy = Math.max(v.vy, 0);
   }
-  v.y = Math.max(v.y, -(w.depth?.(v.x, v.z) ?? PLUNGE));
+  v.y = Math.max(v.y, -12);
   const riding = v.y - top < RIDE + 1.2;
   v.air = riding ? 0 : v.air + dt;
   if (!wasUnder && overWater && v.y < sea + 0.3 && folded) emit({ kind: 'plunge', amount: clamp(-before.y / 30, 0.2, 1) });

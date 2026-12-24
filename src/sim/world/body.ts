@@ -57,10 +57,6 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
       const state = ctx.state;
       return state && state.swells.length > 0 ? swellAt(state.swells, state.time, x, z) : undefined;
     },
-    depth(x, z) {
-      const deep = ctx.plan.deeps?.find((d) => x > d.x0 && x < d.x1 && z > d.z0 && z < d.z1);
-      return deep ? deep.depth : 12;
-    },
     rail(x, y, z, out: RailHit) {
       out.distance = 1e9;
       const state = ctx.state;

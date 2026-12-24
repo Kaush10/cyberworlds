@@ -183,7 +183,9 @@ export class Follow {
     // A lift that is about to give out lets the eye come back up before the Voyager clears the rim.
     const lifting = w.lift(v.x, v.y, v.z);
     const leaving = lifting > 4 ? clamp(w.lift(v.x, v.y + v.vy * 0.8, v.z) / lifting, 0, 1) : 1;
-    stepSpring(this.climbing, smoothstep(4, 12, v.vy) * leaving, 2.5, dt);
+    // Only a climb that goes up more than it goes on: borne up a long slope of air, it is still seen from behind.
+    const steep = smoothstep(0.3, 0.65, v.vy / Math.max(Math.hypot(speed, v.vy), 1));
+    stepSpring(this.climbing, smoothstep(4, 12, v.vy) * leaving * steep, 2.5, dt);
     // The eye drops below only as far as there is room under the Voyager for it.
     // The floor under it steps at every edge it crosses, so the room is eased, never taken as it is.
     stepSpring(this.room, smoothstep(4, 18, y - w.floor(v.x, v.z, v.y)), 3, dt);
@@ -274,8 +276,7 @@ export class Follow {
     if (w) {
       // Water is the one surface that is not stone: roofs and ledges are eased off by the guard below, which is smooth
       // across their edges where the height of the floor under the eye is not.
-      // Diving, the eye goes under after the Voyager.
-      p.y = lerp(cushion(p.y, 0.8, 2.4), p.y, smoothstep(2, 9, -this.at.y.value));
+      p.y = cushion(p.y, 0.8, 2.4);
       // Last guard: the eye never sits inside stone, whatever the springs are doing. It is eased away along the face
       // rather than stopped at it, so a boom swung into a wall slides along it without a jolt.
       // The push is itself eased: where two faces meet at an edge the nearest one changes at once, and so would its

@@ -171,6 +171,8 @@ uniform vec4 uHulls[3];       // place and heading of each hull under way; no he
 uniform float uReflSize;   // height of the mirror, pixels
 uniform float uStreak;     // screen heights per radian
 uniform float uFar;        // 1 where the whole structure is seen from outside, kilometres off
+uniform vec4 uWave;        // one great swell: a place on its crest, and the way it runs
+uniform vec3 uWaveSize;    // how high it stands now, half its width, how much it breaks
 varying vec2 vUv;
 
 vec3 worldAt(vec2 uv, float z) { vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, clipZ(z), 1.0); return w.xyz / w.w; }
@@ -189,6 +191,51 @@ float wakeHeight(vec2 xz, out vec2 grad) {
   float fade = smoothstep(0.0, 0.12, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
   grad = vec2(hr - hl, hu - hd) / (2.0 * uWakeInfo.z * e) * fade;
   return h * fade;
+}
+
+/** Where the ground point x lies of the swell: metres ahead of its crest, and how much of its height it has across. */
+vec2 waveAt(vec2 x) {
+  vec2 d = x - uWave.xy;
+  float side = dot(d, vec2(-uWave.w, uWave.z));
+  // Its ends trail behind its middle.
+  return vec2(dot(d, uWave.zw) + side * side * 0.0016, smoothstep(0.0, 0.5, 1.0 - abs(side) / uWaveSize.y));
+}
+float waveHeight(vec2 x) {
+  vec2 w = waveAt(x);
+  float e = w.x / (w.x > 0.0 ? 16.0 : 44.0);
+  return uWaveSize.x * w.y * exp(-e * e);
+}
+/** Where the eye's ray meets the swell before it meets the flat sea, or the farthest there is. */
+float waveHit(vec3 dir, float flat_) {
+  float top = uWaveSize.x + 0.05;
+  float t0 = 0.0, t1 = min(flat_, 3000.0);
+  if (dir.y < 0.0) t0 = max((uCam.y - top) / -dir.y, 0.0);
+  else if (uCam.y > top) return 1e9;
+  else if (dir.y > 1e-4) t1 = min(t1, (top - uCam.y) / dir.y);
+  // Only the stretch of the ray that crosses the band it stands in.
+  float a0 = dot(uCam.xz - uWave.xy, uWave.zw), k = dot(dir.xz, uWave.zw);
+  if (abs(k) > 1e-3) {
+    float a = (-130.0 - a0) / k, b = (50.0 - a0) / k;
+    t0 = max(t0, min(a, b));
+    t1 = min(t1, max(a, b));
+  } else if (a0 < -130.0 || a0 > 50.0) return 1e9;
+  if (t1 <= t0) return 1e9;
+  float was = t0;
+  for (int i = 1; i <= 36; i++) {
+    float t = mix(t0, t1, float(i) / 36.0);
+    vec3 p = uCam + dir * t;
+    if (p.y < waveHeight(p.xz)) {
+      float lo = was, hi = t;
+      for (int j = 0; j < 7; j++) {
+        float m = 0.5 * (lo + hi);
+        vec3 q = uCam + dir * m;
+        if (q.y < waveHeight(q.xz)) hi = m; else lo = m;
+      }
+      return hi;
+    }
+    was = t;
+  }
+  return 1e9;
 }
 
 /** How hard the wind touches the water here: rough patches that drift, and glassy slicks between them. */
@@ -312,6 +359,17 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   // A steep wake tilts the mirror toward the dark water below; past a gentle slope it only roughens.
   float wl = length(wg);
   g += wg * min(1.0, 0.09 / max(wl, 1e-4));
+  float foam = 0.0, stands = 0.0;
+  if (uWaveSize.x > 0.05) {
+    stands = waveHeight(W.xz);
+    float e = 0.6;
+    g += vec2(waveHeight(W.xz + vec2(e, 0.0)) - stands, waveHeight(W.xz + vec2(0.0, e)) - stands) / e;
+    vec2 at = waveAt(W.xz);
+    // It breaks along its lip, and the broken water runs down its face and lies in streaks behind it.
+    float lace = fbm2(vec2(dot(W.xz, vec2(-uWave.w, uWave.z)) * 0.16, at.x * 0.05 + uTime * 0.7));
+    float lip = exp(-pow((at.x - 3.0) / 5.0, 2.0)), face = (1.0 - smoothstep(4.0, 26.0, at.x)) * step(0.0, at.x), wash = smoothstep(-90.0, -4.0, at.x) * step(at.x, 0.0) * smoothstep(4.0, 60.0, tW);
+    foam = clamp((lip * 1.25 + face * 0.55 + wash * 0.36) * smoothstep(0.62 - 0.35 * lip, 0.86, lace + 0.24 * lip), 0.0, 1.0) * at.y * uWaveSize.z;
+  }
   vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
   vec3 v = -dir;
   float ndv = max(dot(n, v), 1e-3);
@@ -391,12 +449,20 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   float cosE = sqrt(max(1.0 - dir.y * dir.y, 0.0));
   float cosT = sqrt(max(1.0 - (cosE / 1.333) * (cosE / 1.333), 0.05));
   float bed = bedDepth(W.xz + dir.xz / max(cosT, 0.2) * 2.0);
-  float depth = min(max(tR - tW, 0.0) * -dir.y, bed);
+  float depth = min(max(tR - tW, 0.0) * max(-dir.y, 0.1), bed);
   vec3 floorCol = depth < bed - 0.01 ? untoned(texture(uScene, uvR).rgb) : bedLight(W.xz, bed, vis, sky);
   vec3 Tw = exp(-uAbsorb * min(depth / cosT, 1e4));
   // Under the glass the low sky still comes in from the sides.
   vec3 body = uScatter * (sky + 0.35 * uAmb * roofCover(W, vec3(0.0, 1.0, 0.0)) + uSunCol * max(L.y, 0.0) * vis) / max(uAbsorb, vec3(0.01));
   vec3 under = mix(floorCol * Tw + body * (1.0 - Tw), 0.55 * (sky + 0.5 * uAmb + uSunCol * 0.3 * vis), hulls.y * 0.6);
+  // The low sun shines through the swell's thin top, and lies white on what has broken.
+  if (stands > 0.05) {
+    float thin = stands / 6.0;
+    under += uSunCol * vec3(0.03, 0.2, 0.15) * thin * thin * (0.25 + pow(max(dot(dir, L), 0.0), 2.0)) * (0.3 + 0.7 * vis);
+    under = mix(under, 0.75 * (sky + 0.6 * uAmb + uSunCol * (0.12 + 0.5 * vis)), foam);
+    refl *= 1.0 - 0.8 * foam;
+    spec *= 1.0 - foam;
+  }
 
   vec3 T;
   vec3 I;
@@ -411,13 +477,22 @@ void main() {
   vec4 scene = texture(uScene, vUv);
   vec3 col = scene.rgb;
   float tW = (uCam.y > 0.0 && dir.y < 0.0) ? uCam.y / -dir.y : 1e9;
+  bool swell = false;
+  if (uWaveSize.x > 0.05 && uCam.y > 0.0) {
+    float tS = waveHit(dir, tW);
+    swell = tS < tW;
+    tW = min(tW, tS);
+  }
   vec3 W = uCam + dir * min(tW, 5e5);
   vec2 dx = dFdx(W.xz);
   vec2 dy = dFdy(W.xz);
   if (tW < 5e5) {
     // The sea fills what the scene leaves of the pixel, and lies over whatever stands below the waterline.
     float cover = scene.a;
-    if (!isOpen(z)) {
+    if (swell && tW < tScene) {
+      cover = 0.0;
+      col = vec3(0.0);
+    } else if (!isOpen(z)) {
       float above = uCam.y + dir.y * tScene;
       float px = tScene * uPx;
       if (above < px * 0.5) { cover = clamp(above / px + 0.5, 0.0, 1.0); col *= cover; }
@@ -678,6 +753,8 @@ export class Pipeline {
       uBaked: { value: 0 },
       uRise: { value: 0 },
       uRoof: { value: new Vector4(1, 0, 0, 0) },
+      uWave: { value: new Vector4(0, 0, 1, 0) },
+      uWaveSize: { value: new Vector3() },
       uHulls: { value: [new Vector4(), new Vector4(), new Vector4()] },
     };
     (this.shared.uPano!.value as DataTexture).needsUpdate = true;
@@ -898,6 +975,12 @@ export class Pipeline {
     this.tall.u.uSrc!.value = from.texture;
     this.tall.u.uTexel!.value = 1 / from.height;
     this.tall.render(this.renderer, to);
+  }
+
+  /** One great swell on the sea, or none: a place on its crest, the way it runs, how high it stands and half its width. */
+  setSwell(w?: { x: number; z: number; dx: number; dz: number; height: number; reach: number }) {
+    if (w) this.shared.uWave!.value.set(w.x, w.z, w.dx, w.dz);
+    this.shared.uWaveSize!.value.set(w?.height ?? 0, w?.reach ?? 1, Math.min(1, (w?.height ?? 0) / 3));
   }
 
   render(camera: PerspectiveCamera, time: number, dt: number, craft: { x: number; z: number; heading: number; onWater: boolean; halfLength: number }) {

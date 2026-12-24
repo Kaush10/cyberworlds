@@ -13,6 +13,7 @@ import { NO_HANDS, type Hands } from '../../src/sim/world/voyager';
 import { bayPoint, RIBS } from '../../src/worlds/meridian/bay';
 import { fromShell } from '../../src/voyager/pose';
 import { MERIDIAN_AIR } from '../../src/worlds/meridian/hours';
+import type { Standing } from '../../src/worlds/meridian/harbour';
 import { picture } from '../../src/worlds/meridian/picture';
 import { Pilot } from '../../src/worlds/meridian/pilot';
 import { MeridianStage } from '../../src/worlds/meridian/stage';
@@ -22,17 +23,19 @@ import { Sound } from './sound';
 
 /**
  * World I played from the first second to the departure in the joined picture. ?q=medium for a slower machine;
- * ?from=harbour|station|crown wakes part way; ?pilot lets the scripted player show the way.
+ * ?from=harbour|lakes|crown wakes part way; ?pilot lets the scripted player show the way.
  * ?ride=7 sends it up that rib of the bay, swinging, and lets go in the curl.
  * `window.play` lets a script hold the clock and take frames.
  */
 const params = new URLSearchParams(location.search);
-const world = createMeridian();
+const standing = (await (await fetch(`${import.meta.env.BASE_URL}harbour/harbour.json`)).json()) as { standing?: Standing[] };
+const world = createMeridian(standing.standing);
 /** Metres up a rib and round its curl at which the shown ride leaps. */
 const LETS_GO = 300;
 const FROM: Record<string, { act: string; beats: string[]; phase: string }> = {
   harbour: { act: 'foot', beats: ['shards', 'descendants', 'drive-broke'], phase: 'back to the landing' },
-  station: { act: 'bays', beats: ['shards', 'descendants', 'drive-broke', 'wound'], phase: 'to the west end' },
+  shards: { act: 'shards', beats: ['shards'], phase: 'to the shoe' },
+  lakes: { act: 'bays', beats: ['shards', 'descendants', 'drive-broke', 'wound'], phase: 'the still water' },
   crown: { act: 'crown', beats: ['shards', 'descendants', 'drive-broke', 'wound', 'bays', 'crown'], phase: 'into the house' },
 };
 const rib = params.has('ride') ? RIBS[Number(params.get('ride'))] : undefined;
@@ -139,7 +142,7 @@ function advance(seconds: number) {
     step(world, state, hands.aim ? hands : { ...NO_HANDS, ...hands, aim }, STEP);
     eye.step(state, world.lines, body, glance, STEP);
     glance.yaw = glance.pitch = 0;
-    stepShell(shell, state.voyager.body, hands.steer, sights, 0, STEP);
+    stepShell(shell, state.voyager.body, hands.steer, state.heed ? [{ ...state.heed.at, urgent: true }] : sights, 0, STEP);
     sound.hear(state, toneOf);
   }
 }
@@ -158,9 +161,12 @@ function draw(dt: number) {
   const back = new Vector3(-lie.fwd.x, -lie.fwd.y, -lie.fwd.z).normalize();
   const right = new Vector3(lie.up.x, lie.up.y, lie.up.z).cross(back).normalize();
   turn.setFromRotationMatrix(basis.makeBasis(right, new Vector3().crossVectors(back, right), back), 'YXZ');
-  const ears = p.ears.filter((e) => e.lit > 0.02 || e.hearing || e.latched).map((e) => ({ at: [e.at.x, e.at.y, e.at.z] as const, ring: false, lit: Math.max(e.lit, e.hearing ? 0.8 : 0, e.latched ? 1 : 0) }));
+  // An organ that asks for a held call breathes, slowly, and brighter than one that was only touched.
+  const breath = 0.5 - 0.5 * Math.cos(p.time * 1.9);
+  const ears = p.ears.filter((e) => e.lit > 0.02 || e.hearing || e.latched || e.asks > 0).map((e) => ({ at: [e.at.x, e.at.y, e.at.z] as const, ring: false, lit: Math.max(e.lit, e.hearing ? 1.6 : 0, e.latched ? 1 : 0, e.asks * (0.35 + 2 * breath)) }));
   const leaned = stage.update({ time: p.time, lean: (-p.tilt * 180) / Math.PI, voyager: { ...at, heading: turn.y, pitch: turn.x, bank: turn.z, pose: fromShell(shell.pose) }, ears, curtain: p.curtain });
-  if (things.update(p, aim) || leaned) pipeline.reshadow();
+  if (things.update(p, aim, dt) || leaned) pipeline.reshadow();
+  pipeline.setSwell(p.swell);
   const v = eye.view;
   camera.position.set(v.position.x, v.position.y, v.position.z);
   camera.up.set(v.up.x, v.up.y, v.up.z);

@@ -78,6 +78,22 @@ export function next(plan: WorldPlan, state: WorldState): Next | undefined {
   return { id: 'crown', at: apply(ring, v3(0, 2030, 40)) };
 }
 
+/** How much an organ still asks for a held call, 0..1: once touched it goes on glowing and breathing until it has it. */
+export function asks(plan: WorldPlan, state: WorldState, touched: ReadonlySet<string>, id: string): number {
+  const ear = plan.ears.find((e) => e.id === id)!;
+  const st = state.ears.get(id);
+  if (!st || st.latched || st.hearing) return 0;
+  const to = next(plan, state)?.ear;
+  const here = to === id;
+  const open: Record<string, boolean> = {
+    ramp: !state.story.beats.has('drive-broke') && (state.angles.get('ramp') ?? 0) < TILTED,
+    drive: !state.story.beats.has('drive-broke'),
+    restart: here,
+    send: here,
+  };
+  return open[ear.job] && (here ? touched.has(id) || state.heed !== undefined || ear.seat !== undefined : touched.has(id)) ? (here ? 1 : 0.45) : 0;
+}
+
 /** One step of it: counts how long the player has come no nearer, and lets the Voyager say so. */
 export function guide(plan: WorldPlan, state: WorldState, g: Guide, dt: number): void {
   const to = next(plan, state);

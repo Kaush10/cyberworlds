@@ -10,7 +10,7 @@ describe('the governor’s house', () => {
     const world = createMeridian();
     const state = restoreMeridian(world, { act: 'bays', beats: ['shards', 'descendants', 'drive-broke', 'wound'], latches: [], journey: 0 }, 0);
     const pilot = new Pilot(world);
-    pilot.jump('to the west end');
+    pilot.jump('the still water');
     let still = 0;
     const seen: string[] = [];
     while (state.time < 200 && state.voyager.mode !== 'seat') {
