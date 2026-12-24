@@ -1,4 +1,4 @@
-import { DoubleSide, FrontSide, ShaderMaterial } from 'three';
+import { DoubleSide, FrontSide, ShaderMaterial, type Texture } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { HAZE } from './air';
@@ -65,7 +65,7 @@ ${AIR}
 ${HAZE}
 ${TOOLS}
 ${SEEN}
-uniform vec3 uTint;
+uniform sampler2D uGrain;   // the kit's bone, four metres wide: its tilt in red and green, how light it is in blue
 uniform float uPxPerRad;
 varying vec3 vOwn;
 varying vec3 vN;
@@ -90,7 +90,21 @@ void main() {
   world -= n * dot(world, n);
   vec3 way = normalize(vec3(uSunDir.x, 0.75, uSunDir.z));
   float tilt = clamp(1.0 - dot(world, way) * 2.6, 0.5, 1.6);
-  vec3 col = c * uTint * vLight * tilt * 0.7;
+  // Up close it is laid down in fibres, with pits and healed cracks.
+  float close = 1.0 - smoothstep(0.02, 0.16, px);
+  if (close > 0.0) {
+    vec3 w = pow(abs(n), vec3(5.0)); w /= w.x + w.y + w.z;
+    vec3 q = vP * 0.25 + (a - 0.5) * 0.35;
+    vec3 t0 = texture(uGrain, q.zy).rgb, t1 = texture(uGrain, q.zx * 1.07).rgb, t2 = texture(uGrain, q.xy * 0.93).rgb;
+    float l = t0.b * w.x + t1.b * w.y + t2.b * w.z;
+    c *= mix(1.0, pow(l / 0.793, 2.2), close);
+    vec3 g3 = vec3(0.0, t0.g - 0.5, t0.r - 0.5) * w.x + vec3(t1.g - 0.5, 0.0, t1.r - 0.5) * w.y + vec3(t2.r - 0.5, t2.g - 0.5, 0.0) * w.z;
+    g3 -= n * dot(g3, n);
+    tilt = clamp(tilt * (1.0 + dot(g3, way) * 1.9 * close), 0.35, 1.9);
+    // Skin has a dull sheen where the low sun grazes it.
+    tilt += close * 0.25 * pow(max(dot(reflect(-v, normalize(n + g3 * 0.8)), uSunDir), 0.0), 14.0);
+  }
+  vec3 col = c * vLight * tilt * 0.7;
   // Light that has come through.
   col += vec3(0.95, 0.8, 0.62) * vLight * 0.12 * pow(1.0 - max(dot(n, v), 0.0), 2.0);
   gl_FragColor = vec4(throughAir(col), 1.0);
@@ -235,11 +249,12 @@ void main() {
   vec2 ux = dFdx(u), uy = dFdy(u); float hx = dot(dFdx(vP), along), hy = dot(dFdy(vP), along);
   float D = ux.y * hy - uy.y * hx, lean = abs(D) > 1e-9 ? clamp((ux.x * hy - uy.x * hx) / D, -2.0, 2.0) : 0.0;
   vec2 px = max(vec2(length(vec2(dFdx(u.x), dFdy(u.x))), length(vec2(dFdx(u.y), dFdy(u.y)))), 1e-3);
-  vec3 lip = vec3(0.72, 0.68, 0.61), back = vec3(0.16, 0.13, 0.10), leaf = vec3(0.035, 0.065, 0.02);
+  vec3 lip = vec3(0.72, 0.68, 0.61), back = vec3(0.16, 0.13, 0.10), leaf = vec3(0.016, 0.021, 0.009);
   float green = vRoom.z;
   lip = mix(lip, leaf * 1.6, green);
   // From far off the rooms burn brighter than the air between would leave them, as lit rooms do to an eye at dusk.
-  float glow = uGlow * mix(1.0, 4.0, smoothstep(3000.0, 13000.0, distance(vP, cameraPosition)));
+  // Where a garden hangs before them fewer lights get through.
+  float glow = uGlow * mix(1.0, 0.3, smoothstep(0.1, 0.7, green)) * mix(1.0, 4.0, smoothstep(3000.0, 13000.0, distance(vP, cameraPosition)));
   vec3 near = vec3(0.0), far = vec3(0.0);
   float away = smoothstep(1.2, 2.6, px.y);
   if (away < 1.0) {
@@ -304,6 +319,7 @@ ${SEEN}
 uniform vec3 uAlbedo;
 uniform float uShine;
 uniform float uRings;
+uniform sampler2D uGrain;
 varying vec3 vN;
 varying vec3 vOwn;
 varying vec3 vLight;
@@ -321,7 +337,10 @@ void main() {
     float r = soft(vec3(vP.xz * 0.10, 0.5)) * 90.0 + soft(vec3(vP.xz * 0.8, 1.5)) * 1.1;
     float f = abs(fract(r) - 0.5), lw = fwidth(r);
     float line = smoothstep(0.33, 0.5, f) * (1.0 - smoothstep(0.15, 0.5, lw));
-    c *= 1.0 - 0.3 * line;
+    c *= 1.0 - 0.09 * line;
+    // The same pits and cracks as in all the bone here, trodden smooth.
+    float close = 1.0 - smoothstep(0.03, 0.25, px);
+    if (close > 0.0) c *= mix(1.0, pow(texture(uGrain, vP.xz * 0.21).b / 0.793, 2.0), close);
     float wet = smoothstep(0.42, 0.58, soft(vec3(vP.xz * 0.22, 2.5)));
     rough = 1.0 - wet;
     vec2 g = vec2(soft(vec3(vP.xz * 0.9, 3.5)), soft(vec3(vP.zx * 0.9, 4.5))) - 0.5;
@@ -334,24 +353,11 @@ void main() {
 }
 `;
 
-const LAMP_FRAG = /* glsl */ `
-${AIR}
-${HAZE}
-${SEEN}
-uniform vec3 uAlbedo;
-void main() {
-  if (uReflect > 0.5 && vP.y < 0.0) discard;
-  gl_FragColor = vec4(throughAir(uAlbedo), 1.0);
-}
-`;
-
 export const sizeOf = (box: Box) => ({ uLo: { value: box.lo }, uSize: { value: box.size } });
 
-export const boneMaterial = (shared: Shared, box: Box, tint: readonly [number, number, number] = [1, 1, 1]) => new ShaderMaterial({ uniforms: { ...shared, ...sizeOf(box), uTint: { value: tint } }, vertexShader: BONE_VERT, fragmentShader: BONE_FRAG, side: FrontSide });
+export const boneMaterial = (shared: Shared, box: Box, grain: Texture) => new ShaderMaterial({ uniforms: { ...shared, ...sizeOf(box), uGrain: { value: grain } }, vertexShader: BONE_VERT, fragmentShader: BONE_FRAG, side: FrontSide });
 
 export const roomsMaterial = (shared: Shared, box: Box, own: Shared, merged = false) => new ShaderMaterial({ defines: merged ? { MERGED: 1 } : {}, uniforms: { ...shared, ...sizeOf(box), ...own }, vertexShader: ROOMS_VERT, fragmentShader: ROOMS_FRAG, side: DoubleSide });
 
-export const plainMaterial = (shared: Shared, box: Box, look: { albedo: readonly [number, number, number]; shine: number; rings?: boolean; light?: number }) =>
-  new ShaderMaterial({ uniforms: { ...shared, ...sizeOf(box), uAlbedo: { value: look.albedo }, uShine: { value: look.shine }, uRings: { value: look.rings ? 1 : 0 }, uFlat: { value: [look.light ?? 0.8, look.light ?? 0.8, look.light ?? 0.8] } }, vertexShader: PLAIN_VERT, fragmentShader: PLAIN_FRAG, side: DoubleSide });
-
-export const lampMaterial = (shared: Shared, box: Box, color: readonly [number, number, number]) => new ShaderMaterial({ uniforms: { ...shared, ...sizeOf(box), uAlbedo: { value: color }, uFlat: { value: [1, 1, 1] } }, vertexShader: PLAIN_VERT, fragmentShader: LAMP_FRAG });
+export const plainMaterial = (shared: Shared, box: Box, look: { albedo: readonly [number, number, number]; shine: number; floor?: Texture; light?: number }) =>
+  new ShaderMaterial({ uniforms: { ...shared, ...sizeOf(box), uAlbedo: { value: look.albedo }, uShine: { value: look.shine }, uRings: { value: look.floor ? 1 : 0 }, uGrain: { value: look.floor ?? null }, uFlat: { value: [look.light ?? 0.8, look.light ?? 0.8, look.light ?? 0.8] } }, vertexShader: PLAIN_VERT, fragmentShader: PLAIN_FRAG, side: DoubleSide });

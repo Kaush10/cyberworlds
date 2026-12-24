@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, Matrix4, Sphere, Vector3 } from 'three';
+import { between, rounded, type Rounded } from './rounded';
 
 const BASE = `${import.meta.env.BASE_URL}zenith/`;
 
@@ -110,18 +111,36 @@ export class World {
     const at = this.numbers(`${name}/v`);
     const index = new BufferAttribute(this.numbers(`${name}/t`), 1);
     const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(this.metres(`${name}/v`, box), 3));
-    g.setIndex(index);
-    g.computeVertexNormals();
-    g.computeBoundingSphere();
-    const sphere = g.boundingSphere?.clone() ?? new Sphere();
-    const n = g.getAttribute('normal').array;
-    const normal = new Int8Array((n.length / 3) * 4);
-    for (let i = 0, o = 0; i < n.length; i += 3, o += 4) for (let k = 0; k < 3; k++) normal[o + k] = Math.round(n[i + k]! * 127);
     g.setAttribute('position', new BufferAttribute(at, 4, true));
-    g.setAttribute('normal', new BufferAttribute(normal, 4, true));
-    g.boundingSphere = sphere;
+    g.setIndex(index);
+    this.turned(g, box);
     return { geometry: g, box };
+  }
+
+  /** Gives a stored shape its normals and its bounds. */
+  private turned(g: BufferGeometry, box: Box) {
+    const at = g.getAttribute('position').array, metres = new Float32Array((at.length / 4) * 3), m = new BufferGeometry();
+    for (let i = 0, o = 0; i < at.length; i += 4) for (const [k, axis] of (['x', 'y', 'z'] as const).entries()) metres[o++] = box.lo[axis] + (at[i + k]! / 65535) * box.size[axis];
+    m.setAttribute('position', new BufferAttribute(metres, 3));
+    m.setIndex(g.getIndex());
+    m.computeVertexNormals();
+    m.computeBoundingSphere();
+    const n = m.getAttribute('normal').array, normal = new Int8Array((n.length / 3) * 4);
+    for (let i = 0, o = 0; i < n.length; i += 3, o += 4) for (let k = 0; k < 3; k++) normal[o + k] = Math.round(n[i + k]! * 127);
+    g.setAttribute('normal', new BufferAttribute(normal, 4, true));
+    g.boundingSphere = m.boundingSphere?.clone() ?? new Sphere();
+  }
+
+  /** The same shape with its corners rounded, for an eye close by. */
+  round(shape: BufferGeometry, boxName: string): Rounded {
+    const r = rounded(shape);
+    this.turned(r.geometry, this.box(boxName));
+    return r;
+  }
+  litRound(r: Rounded, light: string): BufferGeometry {
+    const g = r.geometry.clone();
+    for (const [hour, attribute] of [['sunset', 'aDay'], ['dusk', 'aDusk']] as const) g.setAttribute(attribute, new BufferAttribute(between(this.numbers(`${light}/${hour}`), r.from), 4, true));
+    return g;
   }
 
   /** The same shape with a light of its own, read through `near` where it is a thinner one than the light was traced for. */

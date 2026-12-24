@@ -4,7 +4,6 @@ import {
   DataTexture,
   Euler,
   Group,
-  InstancedBufferAttribute,
   InstancedMesh,
   LinearFilter,
   Matrix4,
@@ -20,15 +19,19 @@ import type { Shared } from '../../render/matter';
 import { LEVEL } from './floor';
 import { feltMaterial, type Gardens, gardens, harpMaterial, NearGarden, type Plants } from './garden';
 import { STRENGTH } from './hours';
-import { boneMaterial, lampMaterial, plainMaterial, roomsMaterial } from './matter';
-import type { Kit as NearKit } from './kit';
-import { mouthAt, Near } from './near';
+import { boneMaterial, plainMaterial, roomsMaterial } from './matter';
+import { Copies, type Kit as NearKit } from './kit';
+import { type Mouth, NECK, Near, openMouth, ROOT, shutMouth } from './near';
 import { Shoals } from './shoal';
+import { Walks, WALKS } from './walks';
 import { type Lamp, lamps, type Wire, wires } from './wires';
+import type { Rounded } from './rounded';
 import { type Box, fromDesign, type Kind, KINDS, matrix, type Rows, type World } from './world';
 
 const DESIGN = fromDesign(LEVEL);
 const placed = (rows: Rows) => DESIGN.clone().multiply(matrix(rows));
+/** Where a town hangs: one mouth below its arm's end. */
+const hung = (rows: Rows, size: number) => DESIGN.clone().multiply(new Matrix4().makeTranslation(0, 0, -NECK * size)).multiply(matrix(rows));
 const kindOf = (k: Kind | 'D'): Kind => (k === 'D' ? 'G' : k);
 /** What a window gives, against the white of a sunlit wall. */
 const GLOW = 18 * STRENGTH;
@@ -143,6 +146,8 @@ function wallLights(world: World) {
 /** What each kind of town is built from, once. */
 interface Kit {
   bone: { shape: BufferGeometry; near: ReturnType<World['numbers']> | undefined }[];
+  /** The nearest bone with its bends rounded, made when an eye first comes that close. */
+  round: () => Rounded;
   walls: BufferGeometry[];
   garden: Gardens;
   box: Box;
@@ -152,10 +157,15 @@ interface Kit {
   length: number;
 }
 
+/** Within this many metres of a town its bone is drawn round. */
+const ROUND = 130;
+
 /** One hanging town, in its own frame: its mouth at 0, itself below. */
 class Town {
   readonly object = new Group();
   private readonly bones: Mesh[];
+  private readonly close: () => Mesh;
+  private round: Mesh | undefined;
   private readonly rooms: Mesh[];
   private readonly felts: Mesh<Plants>[];
   private readonly harps: Mesh<Plants>;
@@ -163,6 +173,8 @@ class Town {
   private readonly swing: { phase: number; period: number; reach: number };
   private readonly sway = new Matrix4();
   private static readonly turn = new Euler();
+  private static readonly at = new Vector3();
+  private static readonly back = new Matrix4();
   /** Where it hangs. */
   readonly base = new Matrix4();
   readonly middle = new Vector3();
@@ -171,6 +183,7 @@ class Town {
     this.look = { uTown: { value: [dice, power] }, uWiden: { value: 1 } };
     const own: Shared = { ...this.look, uTile: { value: atlas.tiles[light]! }, uWallDay: atlas.uWallDay, uWallDusk: atlas.uWallDusk, uGlow: { value: GLOW }, uShape: { value: kit.form }, uNear: reach };
     this.bones = kit.bone.map(({ shape, near }) => new Mesh(world.lit(shape, `bone${light}`, near), kit.boneLook));
+    this.close = () => new Mesh(world.litRound(kit.round(), `bone${light}`), kit.boneLook);
     const rooms = roomsMaterial(shared, kit.box, own);
     this.rooms = kit.walls.map((g) => new Mesh(g, rooms));
     const plants = (from: Plants, look: ShaderMaterial) => {
@@ -212,7 +225,11 @@ class Town {
     this.object.matrix.multiplyMatrices(this.base, this.sway);
     this.object.matrixWorldNeedsUpdate = true;
     const far = Math.max(this.middle.distanceTo(eye) - this.length * 0.5, 0);
-    const level = far < 900 ? 0 : far < 5200 ? 1 : 2;
+    const [half, , curl, long] = this.kit.form, at = Town.at.copy(eye).applyMatrix4(Town.back.copy(this.object.matrix).invert()), t = Math.min(1, Math.max(0, -at.z / long));
+    const beside = Math.hypot(at.x - curl * t * (1.55 - 1.75 * t), at.y, at.z + t * long) - half;
+    if (beside < ROUND && !this.round) this.object.add((this.round = this.close()));
+    if (this.round) this.round.visible = beside < ROUND;
+    const level = beside < ROUND ? -1 : far < 900 ? 0 : far < 5200 ? 1 : 2;
     this.bones.forEach((m, i) => (m.visible = i === level));
     this.rooms.forEach((m, i) => (m.visible = i === (far < 4200 ? 0 : 1)));
     const share = far < 420 ? 1 : Math.max(0.3, 420 / far);
@@ -227,7 +244,7 @@ type Atlas = ReturnType<typeof wallLights>;
 /** A town being let go: seconds until its mouth opens when under 0, seconds it has fallen when over; or long gone. */
 export type Lot = number | 'gone';
 /** When a town let go touches the cloud, seconds after its mouth opens. */
-export const TOUCH = 24.3;
+export const TOUCH = 23.75;
 
 export class City {
   readonly group = new Group();
@@ -243,6 +260,9 @@ export class City {
   readonly signal = { value: 0 };
   private readonly jolt = { value: 0 };
   private readonly near: Near;
+  private readonly walks: Walks;
+  /** What stays of its mouth on the town that falls. */
+  private readonly root: Copies;
   private readonly garden: NearGarden;
   private readonly shoals: Shoals;
 
@@ -252,12 +272,15 @@ export class City {
     const kits = Object.fromEntries(
       KINDS.map((kind): [Kind, Kit] => {
         const [rows, cols] = info.kinds[kind].grid, box = world.box(kind);
+        const bone = [0, 1, 2].map((i) => ({ shape: world.shape(`${kind}/bone${i}`, kind).geometry, near: i ? world.numbers(`${kind}/bone${i}/near`) : undefined }));
+        let round: Rounded | undefined;
         return [kind, {
           box,
-          bone: [0, 1, 2].map((i) => ({ shape: world.shape(`${kind}/bone${i}`, kind).geometry, near: i ? world.numbers(`${kind}/bone${i}/near`) : undefined })),
+          bone,
+          round: () => (round ??= world.round(bone[0]!.shape, kind)),
           walls: [wallShape(world, kind, { rows: every(rows, 3), cols: every(cols, 4) }), wallShape(world, kind, { rows: every(rows, 6), cols: every(cols, 8) })],
           garden: gardens(world, kind),
-          boneLook: boneMaterial(all, box),
+          boneLook: boneMaterial(all, box, near.bone),
           form: [info.kinds[kind].A, info.kinds[kind].B, info.kinds[kind].K, info.kinds[kind].L],
           length: info.kinds[kind].L,
         }];
@@ -265,8 +288,9 @@ export class City {
     ) as Record<Kind, Kit>;
     this.garden = new NearGarden(near);
     this.group.add(this.garden.group);
+    const necks = info.held.map(([k]) => (0.4 * info.kinds[kindOf(k)].A) / 94);
     info.held.forEach(([k, rows], i) => {
-      const t = new Town(all, atlas, kits[kindOf(k)], world, near, this.garden.reach, i, (i * 0.618) % 1, k === 'D' ? 0 : 1, placed(rows));
+      const t = new Town(all, atlas, kits[kindOf(k)], world, near, this.garden.reach, i, (i * 0.618) % 1, k === 'D' ? 0 : 1, hung(rows, necks[i]!));
       this.towns.push(t);
       this.group.add(t.object);
     });
@@ -278,40 +302,37 @@ export class City {
       this.group.add(mesh);
       return mesh;
     };
-    const armLook = boneMaterial(all, world.box('arms'));
+    const armLook = boneMaterial(all, world.box('arms'), near.bone);
     this.arms = [0, 1, 2].map((i) => still(world.lit(world.shape(`arms/bone${i}`, 'arms').geometry, 'arms', i ? world.numbers(`arms/bone${i}/near`) : undefined), armLook));
-    still(world.lit(world.shape('props/bare/bone', 'props/bare/bone').geometry, 'bare'), boneMaterial(all, world.box('props/bare/bone')));
+    still(world.lit(world.shape('props/bare/bone', 'props/bare/bone').geometry, 'bare'), boneMaterial(all, world.box('props/bare/bone'), near.bone));
     const iron = { albedo: [0.05, 0.048, 0.05], shine: 0.22 } as const;
     for (const name of ['props/city/iron', 'props/bare/iron']) {
       const { geometry, box } = world.shape(name, name);
       still(geometry, plainMaterial(all, box, iron));
     }
-    const jaw = world.shape('jaw', 'jaw');
-    const jaws = new InstancedMesh(jaw.geometry, plainMaterial(all, jaw.box, iron), info.empty.length);
-    info.empty.forEach(([, rows], i) => jaws.setMatrixAt(i, placed(rows)));
-    const lit = world.numbers('jaws'), open = STRENGTH * 0.9;
-    jaw.geometry.setAttribute('iLight', new InstancedBufferAttribute(Float32Array.from(lit, (v) => Math.min((v * STRENGTH) / open, 1.6)), 3));
-    jaws.computeBoundingSphere();
-    this.group.add(jaws);
 
-    for (const v of ['run', 'missing', 'waiting']) {
-      const tile = world.shape(`${v}/tile`, `${v}/tile`), rail = world.shape(`${v}/bone3`, `${v}/bone3`), lamp = world.shape(`${v}/lamp`, `${v}/lamp`);
-      still(tile.geometry, plainMaterial(all, tile.box, { albedo: [0.62, 0.58, 0.51], shine: 1, rings: true }));
-      still(rail.geometry, plainMaterial(all, rail.box, { albedo: [0.7, 0.655, 0.58], shine: 0.2 }));
-      still(lamp.geometry, lampMaterial(all, lamp.box, [LAMP[0] * 1.6, LAMP[1] * 1.6, LAMP[2] * 1.6]));
+    this.walks = new Walks(near, world);
+    this.group.add(this.walks.group);
+    for (const v of WALKS) {
+      const { geometry, box } = world.shape(`${v}/tile`, `${v}/tile`);
+      if (v === 'missing') geometry.setDrawRange(0, Math.floor((geometry.getIndex()!.count / 6) * this.walks.torn) * 6);
+      still(geometry, plainMaterial(all, box, { albedo: [0.62, 0.58, 0.51], shine: 1, floor: near.bone }));
     }
 
-    const far = this.others(all, world);
+    const far = this.others(all, world, near);
     this.group.add(...far);
     const strung = this.strung(world);
-    this.group.add(wires(all, strung.wires), lamps(all, strung.lamps));
+    this.group.add(wires(all, strung.wires), lamps(all, [...strung.lamps, ...this.walks.lamps.map((at): Lamp => ({ at, radius: 0.2, color: LAMP }))]));
 
     // The great town of the lot, and how it lies some seconds into its fall, as the design has it.
     const [, , cost] = info.props.find(([v]) => v === 'cost')!;
     const gone = placed(cost), at = new Vector3().setFromMatrixPosition(gone);
-    const mouths = info.empty.map(([, rows]) => mouthAt(rows)), empty = info.empty.map(([, rows]) => placed(rows));
-    const own = [...empty].sort((a, b) => flat(a, at) - flat(b, at))[0]!;
-    this.near = new Near(near, world, mouths, jaws, empty.indexOf(own));
+    const mouths: Mouth[] = [...info.empty.map(([, rows]) => openMouth(rows)), ...info.held.map(([, rows], i) => shutMouth(rows, necks[i]!))];
+    const empty = info.empty.map(([, rows]) => placed(rows)), own = [...empty].sort((a, b) => flat(a, at) - flat(b, at))[0]!;
+    mouths[empty.indexOf(own)]!.own = true;
+    this.near = new Near(near, world, mouths);
+    this.root = new Copies(near, 'mouth_root', 1);
+    this.group.add(this.root.group);
     this.shoals = new Shoals(all, near, this.towns.map((t) => new Vector3().setFromMatrixPosition(t.base)), traffic);
     this.group.add(this.near.group, this.shoals.group);
     own.decompose(this.from.at, this.from.turn, new Vector3());
@@ -319,7 +340,7 @@ export class City {
     const out = new Vector3(this.from.at.x, 0, this.from.at.z).normalize();
     const upright = new Matrix4().makeBasis(out, new Vector3(0, 1, 0).cross(out), new Vector3(0, 1, 0));
     this.from.turn.setFromRotationMatrix(upright);
-    this.from.at.y = at.y + 340;
+    this.from.at.y -= NECK;
     this.from.tilted.setFromRotationMatrix(gone);
     this.mouth.copy(this.from.at);
     this.falling = new Town(all, atlas, kits.G, world, near, this.garden.reach, info.held.findIndex(([k]) => k === 'G'), 0.37, 1, new Matrix4());
@@ -347,7 +368,7 @@ export class City {
   }
 
   /** The four other cities, thin, each lit in its own place. */
-  private others(shared: Shared, world: World): Mesh[] {
+  private others(shared: Shared, world: World, near: NearKit): Mesh[] {
     const { info } = world;
     const at: number[] = [], index: number[] = [], wallAt: number[] = [], wallIndex: number[] = [], room: number[] = [], round: number[] = [], town: number[] = [];
     const p = new Vector3();
@@ -375,7 +396,7 @@ export class City {
     walls.setAttribute('aRound', new BufferAttribute(new Float32Array(round), 1));
     walls.setAttribute('aTown', new BufferAttribute(new Float32Array(town), 2));
     const box: Box = { lo: new Vector3(), size: new Vector3(1, 1, 1) };
-    const boneLook = boneMaterial(shared, box), roomLook = roomsMaterial(shared, box, { uGlow: { value: GLOW }, uShape: { value: [1, 1, 0, 1] }, uTown: { value: [0, 1] }, uTile: { value: [0, 0, 1, 1] }, uWallDay: { value: null }, uWallDusk: { value: null } }, true);
+    const boneLook = boneMaterial(shared, box, near.bone), roomLook = roomsMaterial(shared, box, { uGlow: { value: GLOW }, uShape: { value: [1, 1, 0, 1] }, uTown: { value: [0, 1] }, uTile: { value: [0, 0, 1, 1] }, uWallDay: { value: null }, uWallDusk: { value: null } }, true);
     return info.cities.flatMap((rows, c) =>
       ([[bone, boneLook, 'bone'], [walls, roomLook, 'wall']] as const).map(([g, look, name]) => {
         const own = world.lit(g, `far${c}/${name}`);
@@ -406,7 +427,7 @@ export class City {
       out.push({ strand, points, swing });
     };
     for (const [mat, mod, kind, , from, n] of info.lines) {
-      if (mat === 'fall') info.held.forEach(([k, rows]) => kindOf(k) === kind && line(from, n, placed(rows), 1, 'water', 0));
+      if (mat === 'fall') info.held.forEach(([k, rows]) => kindOf(k) === kind && line(from, n, hung(rows, (0.4 * info.kinds[kind].A) / 94), 1, 'water', 0));
       else if (mat === 'signal') line(from, n, DESIGN, 1, 'signal', 0, 0.35);
       else if (mat === 'bone2') line(from, n, DESIGN, 2, 'walk', 1.4);
       else {
@@ -452,6 +473,7 @@ export class City {
     this.jolt.value = lot === 'gone' || lot < 0 ? 0 : 5 * Math.min(lot / 2, 1) * Math.exp(-lot / 30);
     for (const t of this.towns) t.update(eye, time, 1 + this.jolt.value);
     this.near.update(eye, time, lot);
+    this.walks.update(eye);
     this.shoals.update(eye, time, voyager);
     const r = Math.max(Math.hypot(eye.x, eye.z) - 1800, Math.abs(eye.y - LEVEL - 4600) - 700, 0);
     this.arms.forEach((m, i) => (m.visible = i === (r < 1600 ? 0 : r < 9000 ? 1 : 2)));
@@ -462,6 +484,7 @@ export class City {
     const f = this.falling;
     f.object.visible = lot !== 'gone' && lot < TOUCH + 12;
     if (lot !== 'gone' && f.object.visible) this.fall(eye, time, lot);
+    this.root.put(f.object.visible && lot !== 'gone' && lot >= 0 ? [f.object.matrix.clone().multiply(ROOT)] : []);
     this.garden.update(eye, [...this.towns, f].flatMap((t) => t.gardenBy(eye)));
   }
 

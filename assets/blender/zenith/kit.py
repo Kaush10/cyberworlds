@@ -45,11 +45,34 @@ def read(name):
     out = {}
     for m, ps in got.items(): s = np.cumsum([0] + [len(p[0]) for p in ps]); out[m] = [np.concatenate([p[k] for p in ps]) for k in range(3)] + [np.concatenate([p[3] + o for p, o in zip(ps, s)]), base[m]]
     return out
+def joined(P, into):
+    """Matters that nobody can tell apart from where this is seen, drawn as one: their own colours go into the shade."""
+    out = {}
+    for m, p in P.items(): out.setdefault(into.get(m, m), []).append(p)
+    for m, ps in out.items():
+        base = np.maximum(np.max([p[4] for p in ps], 0), 1e-3); s = np.cumsum([0] + [len(p[0]) for p in ps])
+        out[m] = [np.concatenate([p[k] for p in ps]) for k in (0, 1)] + [np.concatenate([np.column_stack([p[2][:, :3] * (np.array(p[4]) / base), p[2][:, 3]]) for p in ps]), np.concatenate([p[3] + o for p, o in zip(ps, s)]), base.tolist()]
+    return out
+def thinned(P, cell):
+    """All corners in one cell become their mean: enough of a shape for a thing under forty pixels tall."""
+    out = {}
+    for m, (V, N, C, T, B) in P.items():
+        _, i = np.unique(np.floor(V / cell), axis=0, return_inverse=True); i = i.ravel(); n = np.bincount(i); mean = lambda a: np.column_stack([np.bincount(i, a[:, k]) / n for k in range(a.shape[1])])
+        T = i[T]; T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]; T = T[np.unique(np.sort(T, 1), axis=0, return_index=True)[1]]; W = mean(N); out[m] = [mean(V), W / np.maximum(np.linalg.norm(W, axis=1, keepdims=True), 1e-6), mean(C), T, B]
+    return out
+IRON = dict.fromkeys(("worn", "cut", "cord", "vein", "tar"), "iron"); PLANT = {"stem": "thread", "seed": "thread"}
 info = {}
 # Of a garden shelf only its felt: the harps hang where the world wants them.
-FELT = {"felt": "shelf", "felt_far": "shelf_far"}
-for name in PARTS + list(FELT):
-    P = {"felt": read(FELT[name])["felt"]} if name in FELT else read(name); lo = np.min([p[0].min(0) for p in P.values()], 0) - .01; hi = np.max([p[0].max(0) for p in P.values()], 0) + .01; tris = 0
+FELT = {"felt": "shelf", "felt_far": "shelf_far"}; THIN = {"mouth_open_thin": "mouth_open_far", "mouth_closed_thin": "mouth_closed_far"}
+for name in PARTS + list(FELT) + list(THIN):
+    if name in FELT: P = {"felt": read(FELT[name])["felt"]}
+    elif name in THIN: P = thinned(joined(read(THIN[name]), IRON), 19.0)
+    else: P = read(name)
+    if name.startswith("mouth") and name.endswith("_far"): P = joined(P, IRON)
+    elif name.startswith("harp"): P = joined(P, PLANT)
+    elif name.startswith("person") and name.count("_") > 1: P = joined(P, {"body": "fin"})
+    if name == "mouth_root": P = joined(P, IRON)
+    lo = np.min([p[0].min(0) for p in P.values()], 0) - .01; hi = np.max([p[0].max(0) for p in P.values()], 0) + .01; tris = 0
     info[name] = {"box": [np.round(lo, 4).tolist(), np.round(hi, 4).tolist()], "matter": {}}
     for m, (V, N, C, T, B) in P.items():
         tris += len(T); wide = len(V) >= 65536

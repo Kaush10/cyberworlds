@@ -55,12 +55,12 @@ varying float vShow;
 void main() {
   if (uReflect > 0.5 && vP.y < 0.0) discard;
   vec3 k = texture(uHarps, vUv).rgb;
-  float all = k.r + k.g + k.b, a = min(all * 1.5, 1.0) * vShow;
+  float all = k.r + k.g + k.b, a = min(all * 2.0, 1.0) * vShow;
   if (a < 0.01) discard;
   vec3 e = vLight * 1.25 + uAmb * 0.3;
   float sun = pow(max(dot(eyeWay(), uSunDir), 0.0), 3.0);
   // Threads drink light from behind, and shine with what they have drunk.
-  vec3 c = (k.r * vec3(0.075, 0.095, 0.026) * (e + uSunCol * 0.16 * sun) + k.g * vec3(0.020, 0.031, 0.018) * e + k.b * vec3(0.55, 0.48, 0.32) * e) / all;
+  vec3 c = (k.r * vec3(0.042, 0.055, 0.016) * (e + uSunCol * 0.16 * sun) + k.g * vec3(0.012, 0.020, 0.011) * e + k.b * vec3(0.55, 0.48, 0.32) * e) / all;
   gl_FragColor = vec4(throughAir(c) * a, a);
 }
 `;
@@ -76,7 +76,7 @@ varying vec2 vRoll;        // metres along the shelf, and how far over the lip
 void main() {
   float c = cos(iWhere.w), s = sin(iWhere.w), size = iPlant.w * 0.062;
   // Along the wall, out from it, up: each lies a little differently, and hangs over more in some places than in others.
-  vec3 q = position * vec3(uWiden * (fract(iWhere.z * 16.0) < 0.5 ? 1.0 : -1.0), 1.0, position.z < 0.0 ? 0.6 + 0.8 * fract(iWhere.z * 7.0) : 1.0) * size;
+  vec3 q = position * vec3(uWiden * (fract(iWhere.z * 16.0) < 0.5 ? 1.0 : -1.0), 1.0, position.z < 0.0 ? 0.8 + 1.1 * fract(iWhere.z * 7.0) : 1.0) * size;
   mat3 lie = mat3(-s, c, 0.0, c, s, 0.0, 0.0, 0.0, 1.0);
   vec4 at = modelMatrix * vec4(iPlant.xyz, 1.0);
   if (distance(at.xyz, cameraPosition) < uNear.x) q = vec3(0.0);
@@ -102,7 +102,7 @@ void main() {
   // Matted cords, combed over the lip by what runs down them.
   float g = softAt(vP * vec3(0.5, 0.16, 0.5), max(log2(px * 8.0), 0.0)), f = softAt(vP * vec3(2.6, 0.7, 2.6), max(log2(px * 42.0), 0.0));
   float matted = clamp(1.0 + (g - 0.5) * 2.4 + (f - 0.5) * 2.6, 0.2, 2.0);
-  vec3 c = mix(vec3(0.013, 0.017, 0.007), vec3(0.040, 0.046, 0.014), clamp(0.5 + (g - 0.5) * 2.0, 0.0, 1.0)) * matted;
+  vec3 c = mix(vec3(0.007, 0.010, 0.005), vec3(0.026, 0.031, 0.011), clamp(0.5 + (g - 0.5) * 2.0, 0.0, 1.0)) * matted;
   vec3 col = c * (vLight * 1.25 + uAmb * 0.2) * mix(0.35, 1.3, 0.5 + 0.5 * n.y) * mix(0.6, 1.0, smoothstep(-4.0, 1.0, vRoll.y));
   gl_FragColor = vec4(throughAir(col), 1.0);
 }

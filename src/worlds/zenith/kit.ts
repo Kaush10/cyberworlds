@@ -35,11 +35,13 @@ interface Look {
   glow?: boolean;
   /** Water that falls: streaks sliding down it. */
   falls?: boolean;
+  /** Hair: each strand its own shade, dark where they stand close. */
+  strands?: boolean;
   tint?: Triple;
 }
 const LOOKS: Record<string, Look> = {
   bone: { shine: 0.12, through: 0.1, tile: true },
-  deck: { shine: 0.5, tile: true },
+  deck: { shine: 1.1, tile: true, tint: [0.86, 0.87, 0.92] },
   hull: { shine: 0.4, tile: true },
   iron: { shine: 0.35, metal: true },
   worn: { shine: 0.7, metal: true },
@@ -48,7 +50,7 @@ const LOOKS: Record<string, Look> = {
   vein: { shine: 0.1 },
   tar: { shine: 0.8 },
   tine: { shine: 0.2, through: 0.45, sway: 0.12 },
-  fin: { shine: 0.25, through: 0.45, sway: 1 },
+  fin: { shine: 0.5, through: 0.55, sway: 1, tint: [0.86, 0.77, 0.66], strands: true },
   body: { shine: 0.35 },
   stem: { shine: 0.3, through: 0.2, tint: [0.8, 0.72, 0.62] },
   thread: { shine: 0.5, through: 0.9, sway: 0.4, tint: [0.72, 0.60, 0.50] },
@@ -120,6 +122,9 @@ void main() {
   // The tile lies on it from three sides, four metres wide, and is gone by the time it would repeat to the eye.
   float px = length(fwidth(vOwn)), near = 1.0 - smoothstep(0.03, 0.22, px);
   c *= vec3(0.82, 0.80, 0.78);
+#ifndef TRODDEN
+  c *= mix(vec3(1.0), vec3(0.66, 0.60, 0.53), ramp(softAt(vOwn * vec3(0.055, 0.02, 0.055), max(log2(px * 1.8), 0.0)), 0.40, 0.62));
+#endif
   if (near > 0.0) {
     vec3 w = pow(abs(n), vec3(4.0)); w /= w.x + w.y + w.z;
     vec3 q = vOwn * 0.25;
@@ -130,6 +135,10 @@ void main() {
     n = normalize(n + t * 1.6 * near);
     rough = l;
   }
+#endif
+#ifdef STRANDS
+  float grain = softAt(vOwn * vec3(13.0, 0.3, 13.0), max(log2(length(fwidth(vOwn)) * 416.0), 0.0));
+  c *= pow(vShade.g, 2.6) * mix(vec3(0.80, 0.77, 0.73), vec3(1.10, 1.09, 1.06), ramp(grain, 0.34, 0.66));
 #endif
   vec3 sky = mix(uGround, uAmb, n.y * 0.5 + 0.5) * 0.60;
   float s = dot(n, uSunDir);
@@ -214,7 +223,7 @@ export class Kit {
     private readonly shared: Shared,
     private readonly info: KitInfo,
     private readonly bin: ArrayBuffer,
-    private readonly bone: Texture,
+    readonly bone: Texture,
     readonly harps: Texture,
   ) {}
 
@@ -248,11 +257,13 @@ export class Kit {
       if (!m) {
         const defines: Record<string, number> = {};
         if (look.tile) defines.TILE = 1;
+        if (matter === 'deck') defines.TRODDEN = 1;
         if (look.metal) defines.METAL = 1;
         if (look.glow) defines.GLOW = 1;
         if (look.falls) defines.FALLS = 1;
+        if (look.strands) defines.STRANDS = 1;
         if (name === 'mouth_open') defines.FINGERS = 1;
-        m = new ShaderMaterial({ defines, uniforms: { ...this.shared, ...sizeOf(box), uBone: { value: this.bone }, uBase: { value: base }, uTint: { value: look.tint ?? [1, 1, 1] }, uShine: { value: look.shine }, uThrough: { value: look.through ?? 0 }, uSway: { value: look.sway ?? 0 }, uGust: this.gust }, vertexShader: VERT, fragmentShader: FRAG, side: 2, ...(look.falls ? SHEER : {}) });
+        m = new ShaderMaterial({ defines, uniforms: { ...this.shared, ...sizeOf(box), uBone: { value: this.bone }, uBase: { value: base }, uTint: { value: look.tint ?? (name.startsWith('mouth') && matter === 'bone' ? [0.62, 0.62, 0.67] : [1, 1, 1]) }, uShine: { value: look.shine }, uThrough: { value: look.through ?? 0 }, uSway: { value: look.sway ?? 0 }, uGust: this.gust }, vertexShader: VERT, fragmentShader: FRAG, side: 2, ...(look.falls ? SHEER : {}) });
         this.looks.set(key, m);
       }
       return [g, m];

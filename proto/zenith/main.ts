@@ -200,7 +200,7 @@ const api = {
   views: Object.keys(VIEWS),
   view(name: string) {
     craft = craftIn(name);
-    lot = name === 'cost' ? 8.33 : 'gone';
+    lot = name === 'cost' ? 7.8 : 'gone';
     after = name === 'after' ? 1 : 0;
     frameView(VIEWS[name]!);
   },
