@@ -18,6 +18,10 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
    Call `pipeline.reshadow()` whenever they move.
 4. Your own shader: include `AIR` from `optics.ts` and finish with `hazeTo(col, cameraPosition, p)`. In a mirror
    pass `uReflect` is 1: discard below `uPlane`, and haze only from the surface to the water (`airPath`).
+   A material that moves its own points gives its mesh a `customDepthMaterial` that moves them the same way, for its shadow.
+   A world that draws its own water sets `Scenery.waterline`, the height its mirror lies at; it then reads `uMirror`,
+   `uMirrorTall` and `uMirrorTaller` through `uMirrorVP`. `Scenery.opens` says how far the eye has opened, and
+   `grade.film` how steep the film curve is. World VII (`src/worlds/continuum/`) uses all of these.
 5. Set `uRoof` (sine and cosine of the lean, centre height in the ring's plane, radius) to give the light under a
    roof. It shades the sky for every surface and for the sea.
 6. Name what the Voyager's shell mirrors in `scenery.shell`. Before each frame call `stage.voyager.light(renderer, pipeline.scene)`:

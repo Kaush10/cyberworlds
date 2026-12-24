@@ -28,6 +28,8 @@ export interface Exhibit {
   key?(key: string): void;
   /** Builds the world's sound on a context. What it returns is given every stretch of the world's time once, a little ahead: from when, how long, when that is on the context's clock, and where the ear is. */
   sound?(ctx: BaseAudioContext, out: AudioNode): Hear;
+  /** False while the world still waits for a file of its own. */
+  ready?(): boolean;
   /** Called with each named view as it is framed, for a scene that needs the world in a certain state. */
   entered?(view: string): void;
 }
@@ -190,7 +192,7 @@ export class Viewer {
     const rest = () => new Promise((r) => requestAnimationFrame(r));
     return {
       get ready() {
-        return pipeline.ready;
+        return pipeline.ready && (self.exhibit.ready?.() ?? true);
       },
       views: Object.keys(this.exhibit.views),
       view: (name: string | null) => this.enter(name),
