@@ -1,4 +1,5 @@
 import {
+  BufferAttribute,
   BufferGeometry,
   Color,
   CylinderGeometry,
@@ -99,6 +100,7 @@ void main() {
 #ifdef WET
   if (uPlane > 0.0) discard;  // a floor is not in its own mirror
 #endif
+  if (dot(p.yz, uRoof.xy) > -0.5) discard;  // the lens lies on the bay: nothing of it stands up through the glass
   vec4 l = mix(texture(uLm0, vUv), texture(uLm1, vUv), uRisen);
   l *= l * uRange;
   vec4 a = texture(uColour, vUv);
@@ -195,6 +197,7 @@ function lampShape(): BufferGeometry {
 const LAMP_VERT = /* glsl */ `
 attribute float aKind;
 attribute vec2 aLamp;   // height of the glass over its foot, its radius
+attribute float aLit;
 uniform float uReflect;
 uniform float uPlane;
 uniform float uRisen;
@@ -204,6 +207,7 @@ varying vec3 vMirror;
 varying vec2 vUv;
 varying float vKind;
 varying vec3 vFrom;     // from the glass's middle, in its radii
+varying float vLit;
 void main() {
   float h = mix(aLamp.x, max(aLamp.x, ${RAISED.toFixed(1)}), uRisen), r = aLamp.y;
   vec3 p = position * r;
@@ -211,6 +215,7 @@ void main() {
   mat3 turn = mat3(instanceMatrix);
   vFrom = turn * p / r;
   vKind = aKind;
+  vLit = aLit;
   vUv = vec2(0.0);
   vec4 w = modelMatrix * instanceMatrix * vec4(p + vec3(0.0, h, 0.0), 1.0);
   vMirror = vP = w.xyz;
@@ -226,13 +231,15 @@ ${PATH}
 uniform vec3 uFlame;
 varying float vKind;
 varying vec3 vFrom;
+varying float vLit;
 void main() {
   if (uReflect > 0.5 && vP.y < uPlane - 0.05) discard;
   vec3 n = normalize(vN), v = -eyeTo();
-  vec3 col = uFlame * mix(0.12, 1.0, pow(max(dot(n, v), 0.0), 0.7));  // thinner light at the glass's edge
+  vec3 flame = uFlame * max(vLit, 0.002);
+  vec3 col = flame * mix(0.12, 1.0, pow(max(dot(n, v), 0.0), 0.7));  // thinner light at the glass's edge
   if (vKind > 0.5) {
     float d2 = dot(vFrom, vFrom);
-    vec3 glow = uFlame * (max(dot(n, -vFrom) / sqrt(d2), 0.0) + 0.02) / d2;
+    vec3 glow = flame * (max(dot(n, -vFrom) / sqrt(d2), 0.0) + 0.02) / d2;
     col = vec3(0.05, 0.04, 0.032) * (glow + uAmb + uSunCol * max(dot(n, uSunDir), 0.0));
   }
   gl_FragColor = vec4(airPath(col, vP), 1.0);
@@ -246,8 +253,21 @@ export interface Harbour {
   rods: Group;
   /** How far the ring has risen, 0 at its first lean of 50 degrees, 1 at 10. */
   setRisen(r: number): void;
+  setTime(seconds: number): void;
   /** `sameSun`: whether this hour's sun is the one the bake was lit by. */
   setHour(air: AirSettings, sameSun: boolean): void;
+}
+
+/** Now and then a lamp goes out, seconds apart; someone comes and lights it again. */
+const OUT_EVERY = 6;
+const OUT_FOR = 26;
+function litAt(time: number, lit: Float32Array) {
+  lit.fill(1);
+  for (let s = Math.floor(time / OUT_EVERY); time - s * OUT_EVERY < OUT_FOR + 2; s--) {
+    const since = time - s * OUT_EVERY;
+    const lamp = Math.floor((Math.abs(Math.sin(s * 127.1 + 3.7) * 43758.5453) % 1) * lit.length);
+    lit[lamp] = Math.min(lit[lamp]!, since < OUT_FOR ? Math.max(1 - since / 1.4, 0) : (since - OUT_FOR) / 2);
+  }
 }
 
 /** Ambient light the bake's sky stands for, as the mean of its channels. */
@@ -307,6 +327,9 @@ export async function loadHarbour(base: string, shared: Shared): Promise<Harbour
   const lamps = meta.lamps;
   const shape = lampShape();
   shape.setAttribute('aLamp', new InstancedBufferAttribute(new Float32Array(lamps.flatMap((l) => [l[3], l[4]])), 2));
+  const lit = new Float32Array(lamps.length);
+  const ofPosts = new InstancedBufferAttribute(lit, 1);
+  shape.setAttribute('aLit', ofPosts);
   const posts = new InstancedMesh(shape, new ShaderMaterial({ uniforms: { ...shared, ...own, uFlame: { value: FLAME } }, vertexShader: LAMP_VERT, fragmentShader: LAMP_FRAG }), lamps.length);
   const m = new Matrix4();
   // The frames face the sea, each turned a little its own way.
@@ -314,6 +337,8 @@ export async function loadHarbour(base: string, shared: Shared): Promise<Harbour
   posts.frustumCulled = false;
   const glassAt = (r: number) => lamps.flatMap(([x, y, z, h]) => [x, y + h + (Math.max(h, RAISED) - h) * r, z]);
   const glow: Points = lampPoints(shared, glassAt(0), 0.8, FLAME);
+  const ofGlow = new BufferAttribute(lit, 1);
+  glow.geometry.setAttribute('lit', ofGlow);
   group.add(posts, glow);
 
   return {
@@ -322,6 +347,10 @@ export async function loadHarbour(base: string, shared: Shared): Promise<Harbour
     setRisen(r) {
       own.uRisen!.value = Math.min(Math.max(r, 0), 1);
       glow.geometry.setAttribute('position', new Float32BufferAttribute(glassAt(own.uRisen!.value), 3));
+    },
+    setTime(seconds) {
+      litAt(seconds, lit);
+      ofPosts.needsUpdate = ofGlow.needsUpdate = true;
     },
     setHour(air, sameSun) {
       own.uTraced!.value = [sameSun ? 1 : 0, (air.ambient[0] + air.ambient[1] + air.ambient[2]) / 3 / BAKE_SKY];
