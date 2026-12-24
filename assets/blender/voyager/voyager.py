@@ -1,7 +1,7 @@
 """Builds the Voyager: five floating parts, three forms, a near and a far mesh.
 
   blender --background --factory-startup --python-exit-code 1 \
-      --python assets/blender/voyager/voyager.py -- OUT.glb [MARKS.png]
+      --python assets/blender/voyager/voyager.py -- OUT.glb
 
 Every plate carries morph targets so one set of weights blends any mix of the
 three forms. The blend is a quadratic patch over the form triangle: with
@@ -16,6 +16,7 @@ middle of the triangle, makes two parts touch.
 """
 
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -35,10 +36,10 @@ TARGETS = ("flight", "rest", "water_flight", "flight_rest", "rest_water")
 CORE_RADIUS = 0.6
 # (rows, lip samples, body samples) per plate, and cube-sphere divisions for the core
 DETAIL = {
-    "near": {"portPetal": (86, 5, 18), "starboardPetal": (78, 5, 16), "upperKeel": (52, 3, 10), "lowerKeel": (48, 3, 10), "core": 16},
+    "near": {"portPetal": (96, 5, 20), "starboardPetal": (88, 5, 16), "upperKeel": (52, 3, 10), "lowerKeel": (52, 3, 10), "core": 18},
     "far": {"portPetal": (26, 1, 5), "starboardPetal": (24, 1, 5), "upperKeel": (18, 1, 4), "lowerKeel": (16, 1, 4), "core": 6},
 }
-# Each plate's band of the marks texture, (v0, v1); u runs the full width.
+# Each plate's band of uv, (v0, v1), which tells the marks on the shell where they are; u runs the full width.
 ATLAS = {"portPetal": (0.0, 0.34), "starboardPetal": (0.34, 0.64), "upperKeel": (0.64, 0.80), "lowerKeel": (0.80, 0.94), "core": (0.94, 1.0)}
 
 
@@ -116,7 +117,37 @@ def check_clearance(near):
     return worst, failures
 
 
-def make_object(name, verts, faces, uv, attrs, shapes, material, atlas):
+def occlusion(shapes, core, samples=96):
+    """How open each vertex of each part lies to the light, cosine weighted, 0 to 1, in each form: (n, 3) per part."""
+    k = np.arange(samples) + 0.5
+    r, a = np.sqrt(k / samples), k * math.pi * (3 - math.sqrt(5))
+    lobe = np.stack([r * np.cos(a), r * np.sin(a), np.sqrt(1 - r * r)], -1)
+    out = {p: [] for p in PARTS}
+    for form in F.FORMS:
+        solid = {"core": core, **{p: (shapes[p][0][form], shapes[p][1][0]) for p in PLATES}}
+        verts, faces, base = [], [], 0
+        for v, f in solid.values():
+            verts.append(v)
+            faces += [tuple(int(i) + base for i in t) for t in tris(f)]
+            base += len(v)
+        tree = BVHTree.FromPolygons(np.concatenate(verts).tolist(), faces)
+        for part, (v, f) in solid.items():
+            t = np.array(tris(f))
+            face = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
+            n = np.zeros_like(v)
+            for c in range(3):
+                np.add.at(n, t[:, c], face)
+            n = shell.unit(n)
+            side = shell.unit(np.cross(n, np.where(np.abs(n[:, 2:]) < 0.9, [[0.0, 0.0, 1.0]], [[1.0, 0.0, 0.0]])))
+            up = np.cross(n, side)
+            rays = lobe @ np.stack([side, up, n], 1)
+            start = (v + n * 0.012).tolist()
+            hit = [sum(tree.ray_cast(o, d, 6.0)[0] is not None for d in ds) for o, ds in zip(start, rays.tolist())]
+            out[part].append(1.0 - np.array(hit) / samples)
+    return {p: np.stack(o, -1) for p, o in out.items()}
+
+
+def make_object(name, verts, faces, uv, attrs, light, shapes, material, atlas):
     me = bpy.data.meshes.new(name)
     me.from_pydata(verts.tolist(), [], [tuple(f) for f in faces])
     me.validate()
@@ -142,10 +173,7 @@ def make_object(name, verts, faces, uv, attrs, shapes, material, atlas):
         loop_uv.extend(zip(us, v0 + (v1 - v0) * vs / 1.0))
     layer.data.foreach_set("uv", np.array(loop_uv, np.float32).ravel())
     col = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
-    rgba = np.zeros((len(verts), 4), np.float32)
-    rgba[:, 0] = attrs[:, 0]
-    rgba[:, 1] = attrs[:, 1]
-    rgba[:, 3] = 1
+    rgba = np.concatenate([attrs[:, :1], light], -1).astype(np.float32)  # lip, then openness on water, in flight, at rest
     col.data.foreach_set("color", rgba.ravel())
     me.color_attributes.active_color = col
     me.materials.append(material)
@@ -189,7 +217,6 @@ def build_all():
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     out = Path(argv[0]) if argv else HERE / "voyager.raw.glb"
-    marks_out = Path(argv[1]) if len(argv) > 1 else None
     bpy.ops.wm.read_factory_settings(use_empty=True)
     lods = build_all()
 
@@ -210,20 +237,20 @@ def main():
         group = bpy.data.objects.new(lod, None)
         bpy.context.scene.collection.objects.link(group)
         group.parent = root
-        n = DETAIL[lod]["core"]
-        cv, cf = shell.quad_sphere(CORE_RADIUS, n)
+        cv, cf = shell.quad_sphere(CORE_RADIUS, DETAIL[lod]["core"])
         if signed_volume(cv, cf) < 0:
             cf = [tuple(reversed(f)) for f in cf]
         cuv = np.stack([0.5 + np.arctan2(cv[:, 1], cv[:, 0]) / (2 * np.pi), 0.5 + np.arcsin(np.clip(cv[:, 2] / CORE_RADIUS, -1, 1)) / np.pi], -1)
         cattrs = np.tile([[0.0, 1.0]], (len(cv), 1))
+        light = occlusion(lods[lod], (cv, cf), 96 if lod == "near" else 48)
         name = "core" if lod == "near" else "far_core"
-        ob = make_object(name, cv, cf, cuv, cattrs, None, ceramic, ATLAS["core"])
+        ob = make_object(name, cv, cf, cuv, cattrs, light["core"], None, ceramic, ATLAS["core"])
         ob.parent = group
         counts[f"{lod}/core"] = len(tris(cf))
         for p in PLATES:
             shapes, (faces, uv, attrs, ring) = lods[lod][p]
             name = p if lod == "near" else f"far_{p}"
-            ob = make_object(name, shapes["water"], faces, uv, attrs, shapes, alloy if p == "lowerKeel" else ceramic, ATLAS[p])
+            ob = make_object(name, shapes["water"], faces, uv, attrs, light[p], shapes, alloy if p == "lowerKeel" else ceramic, ATLAS[p])
             ob.parent = group
             counts[f"{lod}/{p}"] = len(tris(faces))
             if lod == "near":
@@ -248,16 +275,12 @@ def main():
         export_all_vertex_colors=False,
         export_extras=True,
         export_morph=True,
-        export_morph_normal=True,
+        export_morph_normal=False,
         export_morph_tangent=False,
         export_animations=False,
         export_materials="EXPORT",
         export_image_format="NONE",
     )
-    if marks_out:
-        import marks
-
-        marks.save(marks_out)
     for k, c in counts.items():
         print(f"TRIS {k} {c}")
     print(f"MODEL voyager near={totals['near']} far={totals['far']} -> {out}")

@@ -1,16 +1,17 @@
 """One shell plate of the Voyager as a pure function of a handful of numbers.
 
-A plate is a curled sheet with a rounded lip all round. Its root is a curve
-S(u), u in [0, 1]. Across the root the sheet leaves along Tc and bends toward
-Nc; each cross-section is a planar spiral whose curvature runs from
-K(1 - c) at the root lip to K(1 + c) at the far lip. The width of a section
-follows a beta envelope, so the plate comes to a point at both ends of the
-root. The same topology serves every form, which is what lets the forms be
+A plate is a leaf laid along a curved spine C(u), u in [0, 1]. At each u its
+section is an arc in the plane normal to the spine, spread to both sides and
+bent toward a focus, the way a cupped hand bends round what it holds. The width
+follows a beta envelope, so each end is a point or a round tip as the envelope
+says. The same topology serves every form, which is what lets the forms be
 morph targets of one mesh, and a half-way form is the same function of
 half-way numbers.
 
 Units are metres. +X starboard, +Y forward, +Z up, origin at the core centre.
 """
+
+import math
 
 import numpy as np
 
@@ -26,12 +27,16 @@ def envelope(u, p1, p2):
 
 
 def bezier(points, u):
-    p0, p1, p2, p3 = (np.asarray(p, float) for p in points)
-    a = (1 - u)[:, None]
-    b = u[:, None]
-    pos = a**3 * p0 + 3 * a * a * b * p1 + 3 * a * b * b * p2 + b**3 * p3
-    tan = 3 * a * a * (p1 - p0) + 6 * a * b * (p2 - p1) + 3 * b * b * (p3 - p2)
-    return pos, tan
+    """Points of a Bezier curve of any degree, and its derivative."""
+    p = np.asarray(points, float)
+    n = len(p) - 1
+
+    def at(q, m):
+        k = np.arange(m + 1)
+        basis = np.array([math.comb(m, i) for i in k]) * u[:, None] ** k * (1 - u[:, None]) ** (m - k)
+        return basis @ q
+
+    return at(p, n), at(n * np.diff(p, axis=0), n - 1)
 
 
 def unit(v):
@@ -46,39 +51,25 @@ def rotate_about(v, axis, angle):
 
 
 def frames(p, u):
-    """Root point, section-plane normal, across direction Tc and curl direction Nc for each u.
-
-    Sections lie in planes normal to `slice` (default +Y), not normal to the
-    root: a root that curls up at its ends then still cuts the plate the way a
-    seed is cut, instead of fanning its sections out.
-    """
-    S, _ = bezier(p["root"], u)
-    Tg = np.broadcast_to(unit(np.asarray(p.get("slice", (0.0, 1.0, 0.0)), float)), S.shape)
-    focus = np.asarray(p["focus"], float)
-    toward = focus[None, :] - S
+    """Spine point, tangent, across direction Tc and curl direction Nc for each u."""
+    S, T = bezier(p["spine"], u)
+    Tg = unit(T)
+    toward = bezier(p["focus"], u)[0] - S
     Nc = unit(toward - Tg * np.sum(toward * Tg, axis=1, keepdims=True))
     Tc = unit(np.cross(Tg, Nc))
-    across = np.asarray(p["across"], float)
-    if np.dot(Tc[len(u) // 2], across) < 0:
-        Tc = -Tc
-    tilt = p.get("tilt", (0.0, 0.0))
-    angle = tilt[0] + tilt[1] * (2 * u - 1)
-    if np.any(angle != 0):
-        Tc = rotate_about(Tc, Tg, angle)
-        Nc = rotate_about(Nc, Tg, angle)
-    return S, Tg, Tc, Nc
+    lean = bezier([[a] for a in p["lean"]], u)[0][:, 0]
+    return S, Tg, rotate_about(Tc, Tg, lean), rotate_about(Nc, Tg, lean)
 
 
 def section_widths(p, u):
     e = envelope(u, *p["env"])
-    return p.get("back", 0.0) * e, p["width"] * e, e
+    return p["width"] * (1.0 - p["share"]) * e, p["width"] * p["share"] * e, e
 
 
 def midsurface(p, u, s):
     """Mid-surface points X[u, s] and unit normals pointing away from the curl.
 
-    s is either a vector shared by every row, or an array (len(u), n) with
-    one row of across-parameters per u. s = 0 is the root lip, s = 1 the far lip.
+    s is an array (len(u), n) with one row of across-parameters per u, 0 at one lip and 1 at the other.
     """
     M = 512
     S, Tg, Tc, Nc = frames(p, u)
@@ -92,7 +83,7 @@ def midsurface(p, u, s):
     k = K[:, None] * (1.0 + c * (2.0 * sfrac - 1.0))
     dt = W / (M - 1)
     theta = np.concatenate([np.zeros((len(u), 1)), np.cumsum(0.5 * (k[:, 1:] + k[:, :-1]), axis=1) * dt[:, None]], axis=1)
-    # rebase so the angle is zero on the root curve (tau = 0)
+    # rebase so the angle is zero on the spine (tau = 0)
     i0 = np.clip(np.round(bm / W * (M - 1)).astype(int), 0, M - 1)
     theta -= theta[np.arange(len(u)), i0][:, None]
     cos_t, sin_t = np.cos(theta), np.sin(theta)
@@ -103,8 +94,6 @@ def midsurface(p, u, s):
     bend = -sin_t[..., None] * Tc[:, None, :] + cos_t[..., None] * Nc[:, None, :]
 
     s = np.asarray(s, float)
-    if s.ndim == 1:
-        s = np.broadcast_to(s, (len(u), len(s)))
     idx = s * (M - 1)
     lo = np.clip(np.floor(idx).astype(int), 0, M - 2)
     f = (idx - lo)[..., None]
@@ -112,10 +101,6 @@ def midsurface(p, u, s):
     X = P[rows, lo] * (1 - f) + P[rows, lo + 1] * f + S[:, None, :]
     B = unit(bend[rows, lo] * (1 - f) + bend[rows, lo + 1] * f)
     t_across = idx / (M - 1) * W[:, None] - bm[:, None]
-    sweep = p.get("sweep")
-    if sweep:
-        vec, amount = np.asarray(sweep[0], float), sweep[1]
-        X = X + vec[None, None, :] * (amount * p["width"] * (t_across / p["width"]) ** 2)[..., None]
     Tacross = unit(d[rows, lo] * (1 - f) + d[rows, lo + 1] * f)
     return X, Tacross, B, W
 
@@ -177,7 +162,7 @@ def build(p, rows, lip_samples, body_samples):
     u = 0.55 * lin + 0.45 * (1 - np.cos(np.pi * lin)) / 2
     _, _, e = section_widths(p, u)
     h = p["thick"] * np.maximum(e, 1e-4) ** p.get("thick_taper", 0.3)
-    W0 = np.maximum((p.get("back", 0.0) + p["width"]) * e, 1e-9)
+    W0 = np.maximum(p["width"] * e, 1e-9)
     s, side, rl = ring_params(p, u, W0, h, lip_samples, body_samples)
     X, N, W = midsurface_normals(p, u, s)
     off = offset_profile(p, s, W, h, rl)
@@ -187,7 +172,7 @@ def build(p, rows, lip_samples, body_samples):
     lip = np.clip(1.0 - d / 0.035, 0.0, 1.0)
     thick = np.broadcast_to(h[:, None] / 0.03, s.shape)
 
-    S0, _ = bezier(p["root"], np.array([0.0, 1.0]))
+    S0, _ = bezier(p["spine"], np.array([0.0, 1.0]))
     verts = np.concatenate([S0[:1], V.reshape(-1, 3), S0[1:]], axis=0)
     attrs = np.concatenate([[[1.0, 0.0]], np.stack([lip, thick], -1).reshape(-1, 2), [[1.0, 0.0]]], axis=0)
     uv_u = np.concatenate([[0.0], np.repeat(u, R), [1.0]])
@@ -212,8 +197,6 @@ def lerp_params(a, b, t):
         va, vb = a[key], b[key]
         if isinstance(va, bool):
             out[key] = va
-        elif key == "sweep":
-            out[key] = (np.asarray(va[0]) * (1 - t) + np.asarray(vb[0]) * t, va[1] * (1 - t) + vb[1] * t)
         else:
             out[key] = (np.asarray(va, float) * (1 - t) + np.asarray(vb, float) * t).tolist()
     return out

@@ -31,7 +31,27 @@ uniform vec4 uPanoTint;    // colour it is multiplied by, and how far it is grey
 uniform float uPanoW;
 uniform vec4 uRoof;        // sine and cosine of the lens's lean, height of its centre in its own plane, its radius
 
+uniform vec3 uLampAt;      // the light the Voyager carries: where it is, the way it faces, its colour times its strength
+uniform vec3 uLampWay;
+uniform vec3 uLampCol;
+uniform vec4 uBody;        // the Voyager's own bulk, which hides some sky from what lies under it: middle, radius
+
 const float PI = 3.14159265;
+
+/** The carried light arriving at p from direction l: most the way it faces, a little to every side. */
+vec3 lampAt(vec3 p, out vec3 l) {
+  l = uLampAt - p;
+  float d2 = dot(l, l);
+  l /= sqrt(max(d2, 1e-4));
+  return uLampCol * pow(max(0.5 + 0.5 * dot(-l, uLampWay), 0.0), 1.6) / (d2 + 0.05);
+}
+vec3 lampOn(vec3 p, vec3 n) { vec3 l; vec3 e = lampAt(p, l); return e * max(dot(n, l), 0.0); }
+/** The share of the open light its bulk leaves to a face at p. */
+float underBody(vec3 p, vec3 n) {
+  vec3 c = uBody.xyz - p;
+  float d2 = max(dot(c, c), 1e-3);
+  return 1.0 - 0.85 * max(dot(n, c) / sqrt(d2) * 0.7 + 0.3, 0.0) * min(uBody.w * uBody.w / d2, 1.0);
+}
 
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 hash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
