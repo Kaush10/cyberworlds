@@ -1,7 +1,8 @@
 import { AdditiveBlending, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Points, ShaderMaterial } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
-import { type Forge, FORGE, SIGHT } from './matter';
+import { SEEN_BY_SHELL } from '../../voyager/light';
+import { type Forge, FORGE, NEAR_LAMPS, SIGHT } from './matter';
 import type { WorldInfo } from './shape';
 
 const add = { transparent: true, blending: AdditiveBlending, depthWrite: false } as const;
@@ -122,12 +123,13 @@ void main() {
   float px = aLook.x / dist * uPxPerRad;
   float shown = max(px, 2.6);
   // Far lamps are drawn as the design drew them: never less than nine tenths of a pixel of full light.
-  float power = pow(max(px, 0.9) / shown, 2.0);
+  // In the small picture the Voyager takes of the world, a pixel is wide: there they keep to their own light.
+  float power = pow(max(px, 0.9 * min(uPxPerRad / 600.0, 1.0)) / shown, 2.0);
   float id = float(gl_VertexID);
   if (aLook.y > 1.5) {
     // A struck billet flares and throws its light on the smoke about it; it cools until the next blow.
     float flare = exp(-fract(uBeat) * (aLook.y > 2.5 ? 5.0 : 7.0)) * uWork;
-    vCol = aLook.y > 2.5 ? vec3(1.0, 0.86, 0.7) * 1.7 * flare * smoothstep(250.0, 1100.0, dist) : vec3(1.0, 0.9, 0.74) * 60.0 * power * flare;
+    vCol = aLook.y > 2.5 ? vec3(1.0, 0.86, 0.7) * 1.7 * flare * smoothstep(900.0, 2600.0, dist) : vec3(1.0, 0.9, 0.74) * 60.0 * power * flare;
   } else {
     float spark = aLook.y > 0.5 ? step(0.45, hash12(vec2(id, floor(uTime * 11.0)))) * 4.0 : 1.0;
     float own = 0.6 + 0.8 * hash12(vec2(id, 3.0));
@@ -149,7 +151,7 @@ void main() {
   if (r2 > 1.0) discard;
   // Only what the air lets through; the air's own light is already behind it.
   vec3 through = sight(vec3(1.0), vP) - sight(vec3(0.0), vP);
-  gl_FragColor = vec4(vCol * exp(-r2 * 2.6) * through, 1.0);
+  gl_FragColor = vec4(vCol * exp(-r2 * 2.6) * (1.0 - r2 * r2) * through, 1.0);
 }
 `;
 
@@ -229,6 +231,45 @@ export function lamps(shared: Shared, forge: Forge, at: Float32Array, look: Floa
 export function flares(shared: Shared, forge: Forge, { at, along, n, step }: WorldInfo['hammers']): Points {
   const spots = Array.from({ length: 2 * n }, (_, i) => at.map((c, k) => c + along[k]! * step * (i >> 1) + (k === 1 ? 5 + 16 * (i % 2) : 0)));
   return lamps(shared, forge, new Float32Array(spots.flat()), new Float32Array(spots.flatMap((_, i) => (i % 2 ? [95, 3] : [13, 2]))));
+}
+
+/**
+ * The fires near by, for the Voyager's own small picture of the world. What burns in them is far smaller than the light
+ * they are given to throw on stone, so there each hangs as a soft ball that throws the shell the same.
+ */
+export function firesForShell(shared: Shared, forge: Forge): Mesh {
+  const quad = new PlaneGeometry(2, 2);
+  const g = new InstancedBufferGeometry();
+  g.index = quad.index;
+  g.setAttribute('position', quad.getAttribute('position'));
+  g.instanceCount = NEAR_LAMPS;
+  const m = new Mesh(g, new ShaderMaterial({
+    uniforms: { ...shared, ...forge },
+    vertexShader: /* glsl */ `
+uniform vec4 uFireAt[${NEAR_LAMPS}];
+uniform vec3 uFireCol[${NEAR_LAMPS}];
+varying vec2 vAt;
+varying vec3 vCol;
+void main() {
+  vec4 fire = uFireAt[gl_InstanceID];
+  vec4 v = viewMatrix * vec4(fire.xyz, 1.0);
+  float r = max(1.2, 0.13 * length(v.xyz));
+  vAt = position.xy;
+  vCol = uFireCol[gl_InstanceID] * 3.0 / (r * r) * step(0.5, fire.w);
+  gl_Position = projectionMatrix * (v + vec4(position.xy * r, 0.0, 0.0));
+}`,
+    fragmentShader: /* glsl */ `
+varying vec2 vAt;
+varying vec3 vCol;
+void main() {
+  float k = max(1.0 - dot(vAt, vAt), 0.0);
+  gl_FragColor = vec4(vCol * k * k, 1.0);
+}`,
+    ...add,
+    depthTest: false,
+  }));
+  m.layers.set(SEEN_BY_SHELL);
+  return always(m, 40);
 }
 
 export function steam(shared: Shared, forge: Forge, cards: WorldInfo['steam']): Mesh {

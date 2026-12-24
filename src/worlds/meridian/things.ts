@@ -7,6 +7,7 @@ import { CASTS } from '../../render/pipeline';
 import { DEG, POSE0, type Pose, type Vec3 } from '../../sim/world/space';
 import type { Solid } from '../../sim/world/types';
 import type { MeridianPicture } from './picture';
+import { BAYS } from './panes';
 import { GIMBAL, LIT_NOW, SLAT } from './plan';
 import { MULLIONS, tearEnd } from './ring';
 import { brokenBlade, type MeridianStage } from './stage';
@@ -14,12 +15,12 @@ import type { MeridianPlan } from './world';
 
 /**
  * What the play moves and the stage does not draw: every blade of the lens where the world has it, the house on its
- * gimbal, the station, the shards, the people, the signal, the crown's lamp. All of it is read from the picture of one
+ * gimbal, the shards, the people, the signal, the crown's lamp. All of it is read from the picture of one
  * instant; it decides nothing.
  */
 
 /** Boxes of the plan the stage has no shape for, and the matter each is of. The rest is the stage's own stone. */
-const MATTER: Record<string, 'iron' | 'stone'> = { station: 'stone', 'gimbal-arm': 'stone', walkway: 'iron', shoe: 'iron', 'fallen-lamp': 'iron', 'pinion-house': 'stone' };
+const MATTER: Record<string, 'iron' | 'stone'> = { 'gimbal-arm': 'stone', walkway: 'iron', shoe: 'iron', 'fallen-lamp': 'iron', 'pinion-house': 'stone' };
 /** The drawn blade is this deep where the solid one is 28: its frame closes the gaps the light would come through. */
 const DRAWN_DEPTH = 32;
 /** How wrong a blade lies until the restart sets it, radians either way. */
@@ -79,7 +80,7 @@ export class MeridianThings {
   /** The story's eye has come clear of the house. */
   private out = false;
 
-  constructor(stage: MeridianStage, shared: Shared, plan: MeridianPlan) {
+  constructor(private readonly stage: MeridianStage, shared: Shared, plan: MeridianPlan) {
     const root = stage.scenery.group;
     root.add(this.group);
 
@@ -182,6 +183,12 @@ export class MeridianThings {
         this.poses.delete(part);
         moved.add(part);
       }
+    // The sheets of the bays stand as the world has turned them.
+    const lens = p.parts.get('ring');
+    BAYS.rows.forEach((row, i) => {
+      const sheet = p.parts.get(`slat-${row}-c900`);
+      if (lens && sheet) this.stage.bays.turn(i, 2 * (Math.atan2(sheet.q.x, sheet.q.w) - Math.atan2(lens.q.x, lens.q.w)));
+    });
     const setting = p.lensSet !== this.set;
     this.set = p.lensSet;
     const wrong = WRONG * 2 * (1 - p.lensSet);

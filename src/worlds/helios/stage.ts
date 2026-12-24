@@ -1,13 +1,14 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, Group, HemisphereLight, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, type Object3D, Quaternion, Sphere, Vector2, Vector3, Vector4, type IUniform, type ShaderMaterial, type WebGLRenderer, type Camera } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, type Object3D, Quaternion, Sphere, Vector2, Vector3, Vector4, type IUniform, type ShaderMaterial, type WebGLRenderer, type Camera } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type AirSettings, sunVector } from '../../render/hours';
 import type { Shared } from '../../render/matter';
 import { CASTS, type Scenery } from '../../render/pipeline';
+import { shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
 import { stroke } from './beat';
 import { City } from './city';
-import { flares, lamps, ringOfLight, steam, sunItself } from './glow';
+import { firesForShell, flares, lamps, ringOfLight, steam, sunItself } from './glow';
 import { FORGE_LIGHT, type ForgeLight } from './hours';
 import { Copies, Gaze, Kit, nearness, PLACED } from './kit';
 import { type Forge, forgeMaterial, forgeShadow, matter, NEAR_LAMPS } from './matter';
@@ -65,8 +66,8 @@ function wagon(hot: boolean): BufferGeometry {
  */
 export class HeliosStage {
   readonly scenery: Scenery;
-  /** How far the eye has opened to where it stands; the page hands it to the pipeline. */
-  adapt = 1;
+  /** How far the eye has opened to where it stands. */
+  private pupil = 1;
   private readonly moving = new Map<SetName, Object3D[]>();
   private readonly gaze = new Gaze();
   private readonly placed = new Map<string, Copies>();
@@ -87,15 +88,13 @@ export class HeliosStage {
     group: Group,
     readonly voyager: Voyager,
     private readonly ties: InstancedBufferGeometry,
-    private readonly sun: DirectionalLight,
-    private readonly sky: HemisphereLight,
   ) {
     this.pall = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ side: DoubleSide }));
     this.pall.customDepthMaterial = new MeshDepthMaterial({ side: DoubleSide });
     this.pall.layers.set(CASTS);
     this.pall.frustumCulled = false;
     group.add(this.pall);
-    this.scenery = { group, bounds: new Sphere(new Vector3(0, 500, 0), 3700), basin: [0, 1500, 0, 30] };
+    this.scenery = { group, bounds: new Sphere(new Vector3(0, 500, 0), 3700), basin: [0, 1500, 0, 30], opens: () => this.pupil, unmetered: true };
   }
 
   get info() {
@@ -105,7 +104,7 @@ export class HeliosStage {
   static async load(shared: Shared): Promise<HeliosStage> {
     const reading = Shape.load();
     const parts = reading.then((s) => Kit.load([...new Set([...s.info.parts.map((p) => p.part), 'jaw_leg', ...City.files(s.info.houses.kinds), ...PEOPLE_FILES])]));
-    const [shape, voyager, kit] = await Promise.all([reading, Voyager.load(), parts]);
+    const [shape, voyager, kit] = await Promise.all([reading, Voyager.load(shared), parts]);
     const forge: Forge = {
       uBeat: { value: 0 },
       uWork: { value: 1 },
@@ -134,10 +133,8 @@ export class HeliosStage {
       m.customDepthMaterial = shade;
       return m;
     };
-    const sun = new DirectionalLight();
-    const sky = new HemisphereLight();
     const ties = tieInstances(shape);
-    const stage = new HeliosStage(shape, shared, forge, group, voyager, ties, sun, sky);
+    const stage = new HeliosStage(shape, shared, forge, group, voyager, ties);
     const sets = new Set<SetName>([...shape.info.sets.map((s) => s.set), ...shape.info.meshes.map((m) => m.set), ...shape.info.rings.map((r) => r.set)]);
     for (const set of sets) {
       for (const { geometry, falls } of shape.boxes(set)) stage.put(set, thinned(drawn(geometry, boxes, shades.boxes), falls, shared));
@@ -163,7 +160,7 @@ export class HeliosStage {
     }
     group.add(flares(shared, forge, shape.info.hammers), ringOfLight(shared, forge), sunItself(shared, forge), steam(shared, forge, shape.info.steam));
     voyager.detail = 'near';
-    group.add(voyager.object, sun, sun.target, sky);
+    group.add(voyager.object, shellSea(shared), firesForShell(shared, forge));
     return stage;
   }
 
@@ -201,7 +198,7 @@ export class HeliosStage {
     }
   }
 
-  /** Takes an hour's air; the Voyager, the one thing lit by three's own lights, gets its sky from it. */
+  /** Takes an hour's air. */
   setHour(air: AirSettings, light: ForgeLight) {
     this.air = air;
     this.light = light;
@@ -248,7 +245,6 @@ export class HeliosStage {
     o.position.set(v.x, v.y, v.z);
     o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');
     this.voyager.apply(v.pose);
-    this.lightVoyager(o.position);
     // Until the pall tears nearly all the air is dark, and only the slab between the halves is lit.
     const slab = this.light.seam === 0 && this.light.torn === 0;
     s.uShafts!.value = smooth(20, 120, state.open) * (slab ? -this.light.glow : 1);
@@ -312,7 +308,7 @@ export class HeliosStage {
     const dark = 1 + 0.75 * clear * eclipse;
     (s.uAmb!.value as Color).setRGB(air.ambient[0] * dark, air.ambient[1] * dark, air.ambient[2] * dark);
     const lamp = this.shape.info.lights.reduce((e, l) => e + (DIM.has(l.set) ? 0 : l.watts / ((l.at[0] - eye.x) ** 2 + (l.at[1] - eye.y) ** 2 + (l.at[2] - eye.z) ** 2 + 20)), 0);
-    this.adapt = (1 + 0.16 * clear * eclipse - 0.45 * lit * eclipse) / (1 + 0.012 * lamp * this.light.windows);
+    this.pupil = (1 + 0.16 * clear * eclipse - 0.45 * lit * eclipse) / (1 + 0.012 * lamp * this.light.windows);
   }
 
   private nearLamps(eye: Vector3, beat: number, work: number) {
@@ -330,37 +326,6 @@ export class HeliosStage {
       v.set(b.l.at[0], b.l.at[1], b.l.at[2], 1);
       col[i]!.setRGB(...b.l.color).lerp(WHITE, 0.45).multiplyScalar(b.power);
     });
-  }
-
-  private lightVoyager(p: Vector3) {
-    const f = this.forge as Record<string, IUniform>;
-    const rake = f.uRake!.value as Vector3;
-    const to = rake.clone().sub(p);
-    const day = this.light.sun > 0;
-    const off = p.clone().sub(BALL);
-    const within = !day && off.length() < 640;
-    const lit = within && Math.abs(off.x) > 75 && off.dot(f.uSunWay!.value as Vector3) > -40;
-    this.sun.position.copy(p).addScaledVector(day || within ? (f.uSunWay!.value as Vector3) : to.clone().normalize(), 100);
-    this.sun.target.position.copy(p);
-    const roofed = Math.hypot(p.x, p.z) > 2131 && Math.hypot(p.x, p.z) < 2152 && p.y > 371 && p.y < 400;
-    const k = roofed ? 0.22 : Math.min(0.5, (0.45 * f.uRakeK!.value) / Math.max(to.lengthSq(), 4e5) + 0.12);
-    if (day) this.sun.color.setRGB(...this.air!.sun.color);
-    else if (within) this.sun.color.setRGB(1, 0.97, 0.92);
-    else this.sun.color.setRGB(0.93 * k, 0.96 * k, k);
-    // A lamp that outshines the ring takes its place.
-    let best = this.sun.color.g;
-    for (const [i, at] of (this.forge.uFireAt!.value as Vector4[]).entries()) {
-      const c = (this.forge.uFireCol!.value as Color[])[i]!;
-      const e = at.w > 0 ? c.g / (Math.hypot(at.x - p.x, at.y - p.y, at.z - p.z) ** 2 + 6) : 0;
-      if (day || within || e <= best) continue;
-      best = e;
-      this.sun.color.copy(c).multiplyScalar(Math.min(1, 0.3 / e) * (e / c.g));
-      this.sun.position.set(at.x, at.y, at.z);
-    }
-    this.sun.intensity = day ? 2.2 : within ? (lit ? 6 : 1.5) : Math.PI;
-    this.sky.color.copy(this.shared.uAmb!.value as Color).lerp(f.uSkyLit!.value as Color, 0.25);
-    this.sky.groundColor.copy(this.shared.uGround!.value as Color);
-    this.sky.intensity = Math.PI * (roofed ? 0.7 : 1.6);
   }
 
   /** The jaws pull: each half goes out by `open`; the housings give way and their arms sink into the rim. */
@@ -424,11 +389,12 @@ function thinned(m: Mesh, falls: readonly number[], shared: Shared): Mesh {
   const g = m.geometry as InstancedBufferGeometry;
   const all = g.instanceCount;
   const c = new Vector3();
+  const eye = new Vector3();
   m.onBeforeRender = (_r: WebGLRenderer, _s, camera: Camera) => {
     const ball = g.boundingSphere!;
     c.copy(ball.center).applyMatrix4(m.matrixWorld);
     const mirror = shared.uReflect!.value > 0;
-    const d = Math.max(0, c.distanceTo(camera.position) - ball.radius);
+    const d = Math.max(0, c.distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)) - ball.radius);
     const least = (d / (shared.uPxPerRad!.value as number)) * (mirror ? 2.4 : 0.55);
     let n = all;
     FALLS.forEach((size, i) => {

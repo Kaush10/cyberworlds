@@ -31,7 +31,6 @@ If the sun is hidden, or lights only some of the air, set these in `pipeline.sha
 | `uHazeDir`, `uHazeSun` | Where the light that the haze scatters comes from, and how much | The sun |
 | `uShafts` | 1: shaded air loses that light. 0: no shafts, and no pass. Below 0: the air is dark, and the sun lights this much of it where it reaches | 1 |
 | `uGlint` | A broad path of glitter on the water from `uHazeDir` | None |
-| `pipeline.adapt` | How far the eye has opened to where it stands, times the exposure. While a world sets it, the frame is not metered | null: metered |
 
 ## Giving a world a new sky, hour or weather
 
@@ -40,7 +39,11 @@ If the sun is hidden, or lights only some of the air, set these in `pipeline.sha
 | Sky | Take an unclipped CC0 equirectangular HDR, run `python scripts/bake-sky.py <in.hdr> public/sky/<name>.jpg --width 8192` and put `sky: { file, sunU, below: 2, gain: 1 }` in the sheet. If the photo hides its sun, take `sunU` from the brightest column. The panorama is turned so `sunU` stands at `sun.azimuth`. Record the source in `public/licenses.txt`. |
 | Hour | Add an entry to `hours`: only what differs (sun, ambient, haze, sky, water, grade, weather). |
 | Haze | `haze.extinction` and `haze.height`. It is a low sea haze: it thickens with distance and toward the water. |
-| Weather | `weather.falls` (rain in a box around the eye) and `weather.plumes` (`{ ...SMOKE, at }`). |
+| Haze that glows | `haze.glow`: light the haze gives of itself, for a city under fog. `veil`: a thin even layer at every height, far rain or dust, into which the stored sky sinks at the horizon. |
+| Weather | `weather.falls` (rain in a box around the eye; `box` sizes it, `behind` lights it only by what stands behind it) and `weather.plumes` (`{ ...SMOKE, at }`). |
+| Water between walls | `uShelter`: the colour that hides the sky where the mirror does not reach, and how much of it. |
+| An hour that turns while one looks | `pipeline.turn(sky, k, rain)`: runs the stored sky into another's and thins the rain, with no cut. Both skies keep their sun in the same column. |
+| Curve | `grade.film`: the film curve of the offline renders in place of the neutral one, its middle this steep. |
 
 ## How it works
 
@@ -58,6 +61,8 @@ If the sun is hidden, or lights only some of the air, set these in `pipeline.sha
 | Haze | One exponential layer, integrated in closed form in every shader. It scatters the light from all round once, and the sun's light forward. The stored sky holds the high air. |
 | Traced light | A lightmap holds under the sun it was baked by. Under another, a world sets `uBaked` to 0 and the live sun and shadow take over. Stone takes two maps, for the ring as it lies and risen; `uRise` blends them. |
 | Harbour | `harbour.ts`: World I's bay with its own colour and two traced lights, for the ring at 50 and at 10 degrees, blended by lean. The roof beams belong to the ring and leave their clamps as it rises. |
+| Places on the lens | `starglass.ts` in World I: panes that hold a sky, drawn only to an eye that has come up through the tear or stands in the street of glass. From afar the lens stays one sheet. `lakes.ts`, `shards.ts` and `bays.ts` draw them from the plain numbers in `panes.ts`. The lake under the Voyager borrows the wet floor's mirror. |
+| Calm | `Scenery.calm` keeps the wind off a stretch of sea. `Scenery.opens` opens the exposure where the world says the eye would; with `Scenery.unmetered` no frame is stopped down for its light besides. |
 | Shafts | The air the structure shades loses its sun light, marched against the shadow map; or the little that is lit gains it. |
 | Exposure | A frame brighter than dusk is stopped down for its light, so a sunset keeps its colour and the structure goes dark. It never brightens a frame. |
 | Glare | Near the sun the bloom is laid on thicker, so its light spills over every edge and fades with distance from it. No edge is ever drawn. |

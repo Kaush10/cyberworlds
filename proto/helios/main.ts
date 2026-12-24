@@ -146,7 +146,7 @@ viewer.show({
     const work = hour === 'eclipse' ? 1 : 0;
     // When the hammers stop, everything stops where it was: half way over.
     if (stage.update({ time, open: HOURS[hour]!, work, beat: work ? time / BEAT : 400.62, camera: viewer.camera, voyager })) pipeline.reshadow();
-    pipeline.adapt = stage.adapt;
+    stage.voyager.light(viewer.renderer, pipeline.scene);
     return { x: voyager.x, z: voyager.z, heading: -voyager.heading - Math.PI / 2, onWater: false, halfLength: 2.5 };
   },
 });

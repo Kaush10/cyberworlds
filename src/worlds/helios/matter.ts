@@ -88,7 +88,7 @@ float sheltered(vec3 p) {
 /** All the light at a place, in radiance a white face would give back, and its gleam for one roughness. */
 Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
   Lit o;
-  open *= sheltered(p);
+  open *= sheltered(p) * underBody(p, n);
   float up = dot(n, uSunWay) * 0.5 + 0.5;
   o.e = mix(uGround, mix(uAmb, uSkyLit, up * up * up), n.y * 0.5 + 0.5) * open;
   // Ten million lamps light the smoke, and the smoke what faces it: a little from everywhere, most from below.
@@ -126,6 +126,7 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
     if (uFireCol[i].r < 0.0015 * l2) continue;
     addLight(o, n, v, a2, l * inversesqrt(l2), uFireCol[i] / max(l2, 0.4));
   }
+  if (distance(p, uLampAt) < 40.0) { vec3 l; vec3 e = lampAt(p, l); addLight(o, n, v, a2, l, e); }
   if (uSunCol.g > 0.0) {
     // On the ball itself the shadow is the ball's own turning away, finer than any map of it.
     float ballward = smoothstep(604.0, 625.0, sqrt(d2));
