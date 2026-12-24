@@ -43,6 +43,8 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
 | Haze | One exponential layer, integrated in closed form in every shader. It scatters the light from all round once, and the sun's light forward. The stored sky holds the high air. |
 | Traced light | A lightmap holds under the sun it was baked by. Under another, a world sets `uBaked` to 0 and the live sun and shadow take over. Stone takes two maps, for the ring as it lies and risen; `uRise` blends them. |
 | Harbour | `harbour.ts`: World I's bay with its own colour and two traced lights, for the ring at 50 and at 10 degrees, blended by lean. The roof beams belong to the ring and leave their clamps as it rises. |
+| Places on the lens | `starglass.ts` in World I: panes that hold a sky, drawn only to an eye that has come up through the tear or stands in the street of glass. From afar the lens stays one sheet. `lakes.ts`, `shards.ts` and `bays.ts` draw them from the plain numbers in `panes.ts`. The lake under the Voyager borrows the wet floor's mirror. |
+| Calm | `Scenery.calm` keeps the wind off a stretch of sea. `Scenery.opens` opens the exposure where the world says the eye would. |
 | Shafts | The air the structure shades loses its sun light, marched against the shadow map. |
 | Exposure | A frame brighter than dusk is stopped down for its light, so a sunset keeps its colour and the structure goes dark with a burning edge. It never brightens a frame. |
 | Grade | Bloom pyramid, hue-keeping shoulder, split tone, S-curve, dither. |

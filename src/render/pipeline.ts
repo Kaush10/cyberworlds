@@ -162,6 +162,8 @@ uniform vec3 uScatter;
 uniform vec4 uBasin;       // half length of its straight sides, radius, z of its middle, depth of the shallows
 uniform float uRain;
 uniform vec4 uSwell;
+uniform vec4 uCalm;        // middle and half size of the water kept from the wind
+uniform float uCalmBy;
 uniform vec4 uWakeInfo;
 uniform float uReflSize;   // height of the mirror, pixels
 uniform float uStreak;     // screen heights per radian
@@ -264,7 +266,8 @@ vec3 bedLight(vec2 xz, float d, float vis, vec3 sky) {
 }
 
 vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
-  float paws = gusts(W.xz);
+  vec2 lee = abs(W.xz - uCalm.xy) - uCalm.zw;
+  float paws = gusts(W.xz) * (1.0 - uCalmBy * (1.0 - smoothstep(-90.0, 60.0, max(lee.x, lee.y))));
   float lost;
   vec2 g = slope(W.xz, dx, dy, foot, paws, lost);
   vec2 wg;
@@ -534,6 +537,8 @@ export interface Scenery {
   basin: readonly [number, number, number, number];
   /** A wet floor, the height it lies at and the ground it covers: from near it, it gets a mirror of its own. */
   floor?: { y: number; reach: Sphere };
+  /** Water that something standing in it keeps from the wind: middle, half its size, and the share of the chop it loses. */
+  calm?: { x: number; z: number; half: readonly [number, number]; share: number };
   /** How far the eye opens where it stands, 1 for the hour's own exposure. */
   opens?: (eye: Vector3) => number;
 }
@@ -664,6 +669,8 @@ export class Pipeline {
       uBasin: { value: new Vector4() },
       uRain: { value: 0 },
       uSwell: { value: new Vector4() },
+      uCalm: { value: new Vector4() },
+      uCalmBy: { value: 0 },
       uWakeInfo: { value: new Vector4() },
       uReflSize: { value: 1 },
       uStreak: { value: 1 },
@@ -781,6 +788,9 @@ export class Pipeline {
     c.uGust!.value = w.gust;
     c.uScatter!.value.set(...w.scatter);
     c.uBasin!.value.set(...scenery.basin);
+    const calm = scenery.calm;
+    c.uCalmBy!.value = calm?.share ?? 0;
+    if (calm) c.uCalm!.value.set(calm.x, calm.z, ...calm.half);
     c.uRain!.value = w.rain;
     c.uSwell!.value.set(w.swell.amplitude, (Math.PI * 2) / w.swell.length, w.swell.heading, 0);
     c.uWind!.value = w.wind;

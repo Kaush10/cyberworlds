@@ -434,7 +434,8 @@ export class Lakes {
   nearness(eye: Vector3): number {
     const n = eye.y * Math.sin(LEAN_NOW) + eye.z * Math.cos(LEAN_NOW);
     const s = eye.y * Math.cos(LEAN_NOW) - eye.z * Math.sin(LEAN_NOW);
-    return MathUtils.smoothstep(n, -3, 12) * (1 - MathUtils.smoothstep(Math.hypot(eye.x - 500, s - 700, n), 600, 1000)) * this.still.value;
+    const street = 1 - MathUtils.smoothstep(Math.max(Math.abs(eye.x - 1050) - 150, Math.abs(s - 546) - 64, Math.abs(n) - 15), 0, 30);
+    return Math.max(street, MathUtils.smoothstep(n, -3, 12)) * (1 - MathUtils.smoothstep(Math.hypot(eye.x - 500, s - 700, n), 600, 1000)) * this.still.value;
   }
 
   /** The lake whose still water lies under p, as the floor that gets a mirror of its own; null away from them all. */
