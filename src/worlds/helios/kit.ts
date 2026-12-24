@@ -1,6 +1,7 @@
-import { BufferAttribute, type BufferGeometry, type Camera, Frustum, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Matrix4, Mesh, type MeshStandardMaterial, type ShaderMaterial, Sphere, Vector3 } from 'three';
+import { BufferAttribute, type BufferGeometry, type Camera, Frustum, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Matrix4, Mesh, type MeshStandardMaterial, type Points, type ShaderMaterial, Sphere, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Shared } from '../../render/matter';
 import { matter } from './matter';
 import { HELIOS } from './shape';
 
@@ -92,6 +93,28 @@ function merged(scene: { updateMatrixWorld(force: boolean): void; traverse(f: (o
   return g;
 }
 
+/** Who is looking: the eye itself, the water's mirror, a wet floor's, or the small picture the Voyager takes to light itself by. */
+type Looker = 'eye' | 'water' | 'floor' | 'shell';
+export function looker(shared: Shared): Looker {
+  if (shared.uPxPerRad!.value < 64) return 'shell';
+  return shared.uReflect!.value > 0 ? (shared.uPlane!.value ? 'floor' : 'water') : 'eye';
+}
+
+/** Leaves a thing out of every picture where it would not be missed, whatever else is done before it is drawn. */
+export function unseenBy<T extends Mesh | Points>(o: T, shared: Shared, ...by: readonly Exclude<Looker, 'eye'>[]): T {
+  const [before, after] = [o.onBeforeRender, o.onAfterRender];
+  const range = o.geometry.drawRange;
+  o.onBeforeRender = (...a) => {
+    before.apply(o, a);
+    if ((by as readonly Looker[]).includes(looker(shared))) range.count = -1;   // three passes over a count below nothing
+  };
+  o.onAfterRender = (...a) => {
+    after.apply(o, a);
+    range.count = Infinity;
+  };
+  return o;
+}
+
 /** What each copy carries, by attribute, in floats. */
 export type Fields = Readonly<Record<string, number>>;
 /** A copy of a part: its place, scale along its own axes, turn, and a number of its own. */
@@ -123,17 +146,6 @@ export class Copies {
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     if (shade) this.mesh.customDepthMaterial = shade;
-  }
-
-  /** Leaves these out of the water's mirror; a wet floor's, close by, shows them. */
-  straightOnly() {
-    const g = this.mesh.geometry;
-    this.mesh.onBeforeRender = () => {
-      g.instanceCount = this.mesh.material.uniforms.uReflect!.value > 0 && !this.mesh.material.uniforms.uPlane!.value ? 0 : this.count;
-    };
-    this.mesh.onAfterRender = () => {
-      g.instanceCount = this.count;
-    };
   }
 
   clear() {

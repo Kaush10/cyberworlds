@@ -10,7 +10,7 @@ import { stroke } from './beat';
 import { City } from './city';
 import { firesForShell, flares, lamps, ringOfLight, sparks, steam, wash, sunItself } from './glow';
 import { FORGE_LIGHT, type ForgeLight } from './hours';
-import { Copies, Gaze, Kit, nearness, PLACED } from './kit';
+import { Copies, Gaze, Kit, looker, nearness, PLACED, unseenBy } from './kit';
 import { type Forge, forgeMaterial, forgeShadow, matter, NEAR_LAMPS } from './matter';
 import { Crowd, PEOPLE_FILES } from './people';
 import { boxInstances, type SetName, Shape } from './shape';
@@ -93,6 +93,7 @@ export class HeliosStage {
   private city!: City;
   private crowd!: Crowd;
   private sleds!: Copies;
+  private readonly marks = new Map<'hammers' | 'ram', Copies>();
   private readonly near: { object: Object3D; at: Vector3; reach: number }[] = [];
   private readonly pall: Mesh;
   private open = NaN;
@@ -162,22 +163,29 @@ export class HeliosStage {
     const tied = casts(drawn(ties, boxes, shades.boxes));
     tied.frustumCulled = false;
     group.add(tied);
-    for (const l of shape.info.lamps) stage.put(l.set, lamps(shared, forge, shape.floats(l.at), shape.floats(l.look)), false);
+    for (const l of shape.info.lamps) stage.put(l.set, unseenBy(lamps(shared, forge, shape.floats(l.at), shape.floats(l.look)), shared, 'floor', 'shell'), false);
     const part = forgeMaterial(shared, forge, 'PART', DoubleSide);
     const partShade = forgeShadow(shared, forge, 'PART');
-    stage.city = new City(group, shape, kit, part, partShade);
+    stage.city = new City(group, shape, kit, shared, part, partShade);
     stage.crowd = new Crowd(group, kit, shared, forge, shape.info);
     stage.buildTrains();
     stage.sleds = new Copies(sled(), part, shape.info.sleds.length, PLACED);
-    stage.sleds.straightOnly();
-    group.add(stage.sleds.mesh);
-    const names = [...shape.info.parts.map((p) => p.part), ...shape.info.struts.map(() => 'jaw_leg')];
+    group.add(unseenBy(stage.sleds.mesh, shared, 'water', 'shell'));
+    // Each hammer wears its own mark, so all that stand still are one mesh and all that ride the rams another.
+    const marks = shape.info.parts.filter((p) => p.part.startsWith(MARK));
+    for (const [set, c] of (['hammers', 'ram'] as const).map((s) => [s, new Copies(mergeGeometries(marks.filter((p) => p.set === s).map((p) => kit.part(p.part).clone().applyMatrix4(new Matrix4().makeRotationY(p.yaw).setPosition(...p.at)))), part, 1)] as const)) {
+      stage.marks.set(set, c);
+      group.add(unseenBy(c.mesh, shared, 'water', 'floor', 'shell'));
+    }
+    const names = [...shape.info.parts.map((p) => p.part).filter((p) => !p.startsWith(MARK)), ...shape.info.struts.map(() => 'jaw_leg')];
     for (const name of new Set(names)) {
       const c = new Copies(kit.part(name), part, names.filter((n) => n === name).length, PLACED, partShade);
+      c.mesh.name = name;
       stage.placed.set(name, c);
       const { center, radius } = kit.part(name).boundingSphere!;
       stage.sizes.set(name, { ball: center.length() + radius, reach: radius * 160 });
-      if (radius < 12) c.straightOnly();
+      if (radius < 12) unseenBy(c.mesh, shared, 'water', 'shell');
+      else unseenBy(c.mesh, shared, 'shell');
       group.add(casts(c.mesh));
     }
     group.add(flares(shared, forge, shape.info.hammers), sparks(shared, forge, shape.info.hammers), wash(shared, forge, shape.info.hammers), ringOfLight(shared, forge), sunItself(shared, forge), steam(shared, forge, shape.info.steam));
@@ -188,6 +196,7 @@ export class HeliosStage {
 
   private put(set: SetName, o: Object3D, throws = true) {
     if (throws) casts(o);
+    o.name = set;
     this.scenery.group.add(o);
     const list = this.moving.get(set) ?? [];
     list.push(o);
@@ -212,10 +221,8 @@ export class HeliosStage {
       g.instanceCount = at.length / 3;
       const m = new Mesh(g, material);
       m.frustumCulled = false;
-      const cars = g.instanceCount;
       // The lamps along the rails stand for them in the water.
-      m.onBeforeRender = () => void (g.instanceCount = this.shared.uReflect!.value > 0 ? 0 : cars);
-      m.onAfterRender = () => void (g.instanceCount = cars);
+      unseenBy(m, this.shared, 'water', 'floor', 'shell');
       this.scenery.group.add(m);
     }
   }
@@ -265,7 +272,7 @@ export class HeliosStage {
     this.gaze.look(state.camera, floor?.y ?? null);
     f.uBeat!.value = beat;
     f.uWork!.value = state.work;
-    this.see(this.gaze.eye);
+    this.see(this.gaze.eye, state.camera.getWorldDirection(new Vector3()));
     this.nearLamps(this.gaze.eye, beat, state.work);
     const v = state.voyager;
     const o = this.voyager.object;
@@ -297,7 +304,7 @@ export class HeliosStage {
   }
 
   /** The world as this eye finds it: which way the ring's light comes, how dark the air, how wide the pupil. */
-  private see(eye: Vector3) {
+  private see(eye: Vector3, gaze: Vector3) {
     const f = this.forge as Record<string, IUniform>;
     const s = this.shared as Record<string, IUniform>;
     const air = this.air!;
@@ -335,7 +342,9 @@ export class HeliosStage {
     const dark = 1 + 0.75 * clear * eclipse;
     (s.uAmb!.value as Color).setRGB(air.ambient[0] * dark, air.ambient[1] * dark, air.ambient[2] * dark);
     const lamp = this.shape.info.lights.reduce((e, l) => e + (DIM.has(l.set) ? 0 : l.watts / ((l.at[0] - eye.x) ** 2 + (l.at[1] - eye.y) ** 2 + (l.at[2] - eye.z) ** 2 + 20)), 0);
-    this.pupil = (1 + 0.16 * clear * eclipse - 0.45 * lit * eclipse) / (1 + 0.012 * lamp * this.light.windows);
+    // Turned from the white, it opens to the lamps and what they light.
+    const turned = smooth(-0.35, 0.45, -gaze.dot(way)) * (1 - lit) * eclipse;
+    this.pupil = (1 + 0.16 * clear * eclipse + 1.5 * turned - 0.45 * lit * eclipse) / (1 + 0.012 * lamp * this.light.windows);
   }
 
   /** The wet deck the eye is over, if there is one near: the hammers' pier, the landing under the great view, or the lip. */
@@ -397,13 +406,19 @@ export class HeliosStage {
     const [tip, rock] = [new Quaternion(), new Quaternion()];
     for (const c of this.placed.values()) c.clear();
     for (const p of this.shape.info.parts) {
-      if (p.set === 'beat' && this.open >= 60) continue;
+      if (p.part.startsWith(MARK) || (p.set === 'beat' && this.open >= 60)) continue;
       const x = p.at[0] + this.outward(p.set);
       const y = p.at[1] + (p.set === 'ram' ? lift : 0);
       const { ball, reach } = this.sizes.get(p.part)!;
       const k = Math.max(...p.scale);
       if (!all && (this.gaze.far(x, y, p.at[2]) > reach * k || !this.gaze.sees(x, y, p.at[2], ball * k))) continue;
       this.placed.get(p.part)!.add(x, y, p.at[2], ...p.scale, 0, Math.sin(p.yaw / 2), 0, Math.cos(p.yaw / 2), (p.at[2] * 0.37) % 1);
+    }
+    const row = this.shape.info.hammers.at;
+    for (const [set, c] of this.marks) {
+      c.clear();
+      if (this.gaze.far(row[0], row[1], row[2]) < 1600) c.add(0, set === 'ram' ? lift : 0, 0, 1, 1, 1, 0, 0, 0, 1, 0.4);
+      c.send();
     }
     this.sleds.clear();
     for (const s of this.shape.info.sleds) {
@@ -437,6 +452,9 @@ export class HeliosStage {
   }
 }
 
+/** The least a box may show, in pixels, to each who looks. A deck's mirror is small, and what matters in it is large or near. */
+const COARSE = { eye: 0.55, water: 3.5, floor: 9, shell: 2 };
+
 /** Draws only as many of a sector's boxes as are big enough to see from here; they lie the biggest first. */
 function thinned(m: Mesh, falls: readonly number[], shared: Shared): Mesh {
   const g = m.geometry as InstancedBufferGeometry;
@@ -446,17 +464,17 @@ function thinned(m: Mesh, falls: readonly number[], shared: Shared): Mesh {
   m.onBeforeRender = (_r: WebGLRenderer, _s, camera: Camera) => {
     const ball = g.boundingSphere!;
     c.copy(ball.center).applyMatrix4(m.matrixWorld);
-    const mirror = shared.uReflect!.value > 0;
     const d = Math.max(0, c.distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)) - ball.radius);
-    // A deck's mirror is small, and what matters in it is large or near.
-    const least = (d / (shared.uPxPerRad!.value as number)) * (mirror ? (shared.uPlane!.value ? 8 : 2.4) : 0.55);
+    const least = (d / (shared.uPxPerRad!.value as number)) * COARSE[looker(shared)];
     let n = all;
     FALLS.forEach((size, i) => {
       if (least > size) n = falls[i]!;
     });
     g.instanceCount = n;
+    if (!n) g.drawRange.count = -1;
   };
   m.onAfterRender = () => {
+    g.drawRange.count = Infinity;
     g.instanceCount = all;
   };
   return m;
@@ -466,6 +484,7 @@ const UP = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
 
 const CABLE = 18;
+const MARK = 'hammer_mark_';
 
 /** What stretches when the jaws pull: the slings from the lesser arms to the ball. */
 function tieInstances(shape: Shape): InstancedBufferGeometry {

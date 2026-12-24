@@ -1,6 +1,7 @@
 import type { Group, ShaderMaterial } from 'three';
 import { CASTS } from '../../render/pipeline';
-import { Copies, type Gaze, type Kit, nearness, PLACED } from './kit';
+import type { Shared } from '../../render/matter';
+import { Copies, type Gaze, type Kit, nearness, PLACED, unseenBy } from './kit';
 import type { Shape } from './shape';
 
 /** How near a block is drawn in full, how near with its own slits of light, and how near by its outline and drawn windows; past that, by its great shapes. */
@@ -18,7 +19,7 @@ export class City {
   private readonly kind: Uint8Array;
   private readonly reach: number[];
 
-  constructor(group: Group, shape: Shape, kit: Kit, material: ShaderMaterial, shade: ShaderMaterial) {
+  constructor(group: Group, shape: Shape, kit: Kit, shared: Shared, material: ShaderMaterial, shade: ShaderMaterial) {
     const { houses } = shape.info;
     this.at = shape.floats(houses.at);
     this.scale = shape.floats(houses.scale);
@@ -30,12 +31,14 @@ export class City {
       const far = kit.outline(`${k}_far`, 10);
       const set = { full: new Copies(kit.part(k), material, 160), plain: new Copies(kit.part(`${k}_far`), material, 1200), outline: new Copies(kit.outline(`${k}_far`, 2.4), material, 1600), bulk: new Copies(far, material, n) };
       group.add(set.full.mesh, set.plain.mesh, set.outline.mesh, set.bulk.mesh);
+      for (const [name, c] of Object.entries(set)) c.mesh.name = `${k} ${name}`;
       set.full.mesh.renderOrder = nearness(30);
       set.plain.mesh.renderOrder = nearness(FULL);
       set.outline.mesh.renderOrder = nearness(PLAIN);
       set.bulk.mesh.renderOrder = nearness(OUTLINE);
       // Nothing so near the eye stands where the water could show it.
-      set.full.straightOnly();
+      unseenBy(set.full.mesh, shared, 'water', 'floor', 'shell');
+      for (const far of [set.plain, set.outline, set.bulk]) unseenBy(far.mesh, shared, 'floor', 'shell');
       // Every block throws a shadow, seen or not, so their caster is a mesh of its own that no camera draws.
       const caster = new Copies(far, material, n, PLACED, shade);
       for (let h = 0; h < houses.n; h++) if (this.kind[h] === i) caster.add(...this.row(h));

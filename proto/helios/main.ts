@@ -82,7 +82,7 @@ const PERCHES: Record<string, Perch> = {
   seam: GREAT,
   sun: GREAT,
   arrive: perch(lip(191, -10.5, 3027, 14), 'flight', -191 * deg + Math.PI + 0.1, -0.08, 0.2),
-  rim: perch(rimAt(3, 3012, 14.5), 'curious', -147 * deg + 0.4, -0.1, 0.15),
+  rim: perch(rimAt(7, 3012, 12.5), 'curious', -147 * deg + 0.4, -0.1, 0.15),
   beat: perch(at(8.2, 268, 1007.6), 'curious', 0.15, 0.05, -0.05),
   hammers: perch(pier(-29, 33, 6.8), 'speed', hammers.yaw - Math.PI / 2 + 0.1, 0.03, -0.16),
   pier: perch(pier(-22, 41, 7.5), 'speed', hammers.yaw - Math.PI / 2 + 0.1, 0.03, -0.16),
@@ -96,6 +96,7 @@ const PERCHES: Record<string, Perch> = {
 const STRIDE = hammers.step / BEAT;
 const LEGS: readonly Leg[] = [
   [pier(-0.6 * hammers.step, 38, 9.5), STRIDE],
+  [pier(60, 38, 9.5), STRIDE],
   [pier(300, 38, 9.5), STRIDE],
   [pier(600, 38, 9.5), STRIDE],
   [pier(745, 38, 10), STRIDE],
@@ -115,9 +116,10 @@ const LEGS: readonly Leg[] = [
   [polar(2915, 155, 946), 120],
   [polar(2912, 180, 940), 90],
   [polar(2890, 200, 935), 110],
-  [polar(2250, 221, 580), 170],
-  [pier(-420, 60, 60), 120],
-  [pier(-170, 34, 12), 60],
+  [polar(2380, 213, 860), 170],
+  [polar(1850, 221, 480), 160],
+  [pier(-160, 78, 150), 110],
+  [pier(-100, 42, 36), 70],
 ];
 const run = new Run(LEGS);
 

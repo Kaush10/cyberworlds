@@ -109,7 +109,7 @@ export class Shape {
 
   /** The rings of a set, cut into sectors a camera can leave out. */
   private lathe(rings: WorldInfo['rings']): BufferGeometry[] {
-    const sectors = rings[0]!.a1 - rings[0]!.a0 > 6 ? 16 : 1;
+    const sectors = rings[0]!.a1 - rings[0]!.a0 > 6 ? 4 : 1;
     return Array.from({ length: sectors }, (_, s) => {
       const at: number[] = [];
       const normal: number[] = [];
@@ -117,7 +117,7 @@ export class Shape {
       const info: number[] = [];
       const index: number[] = [];
       for (const ring of rings) {
-        const n = Math.ceil(ring.n / sectors);
+        const n = Math.ceil(ring.n / 2 / sectors);   // under a hand's breadth off the true round even at the lip
         const mat = matter(ring.mat);
         const from = ring.a0 + ((ring.a1 - ring.a0) * s) / sectors;
         const span = (ring.a1 - ring.a0) / sectors;

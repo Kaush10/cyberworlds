@@ -135,6 +135,10 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
     if (uFireCol[i].r * (uFireAt[i].w > 1.5 ? 4.0 : 1.0) < 0.0015 * l2) continue;
     addLight(o, n, v, a2, l * inversesqrt(l2), uFireCol[i] * (uFireAt[i].w > 1.5 ? blow(sqrt(l2)) : 1.0) / max(l2, 0.4));
   }
+  // What the melt throws up at the ball, the bridges and the jaws over it.
+  vec3 m = vec3(0.0, 60.0, 0.0) - p;
+  float m2 = dot(m, m);
+  if (m2 < 1e6) addLight(o, n, v, max(a2, 0.05), m * inversesqrt(m2), vec3(1.0, 0.56, 0.32) * uWork * 14000.0 * (1.0 - smoothstep(2.5e5, 1e6, m2)) * smoothstep(0.0, 60.0, p.y - 40.0) / max(m2, 2.5e4));
   if (distance(p, uLampAt) < 40.0) { vec3 l; vec3 e = lampAt(p, l); addLight(o, n, v, a2, l, e); }
   if (uSunCol.g > 0.0) {
     // On the ball itself the shadow is the ball's own turning away, finer than any map of it.
@@ -474,7 +478,7 @@ void main() {
     albedo = mix(LO[vMat], HI[vMat], clamp((t - 0.45) / 0.7, 0.0, 1.0));
     // Near by, the decks and kerbs are pale stone, worn by pads and wet with what the hammers throw off.
     if (${is('tread')}) {
-      wet = (1.0 - smoothstep(90.0, 420.0, distance(p, cameraPosition))) * mix(0.3, 1.0, uWindows) * (1.15 * sheltered(p) - 0.15);   // under the tally it is dry, and dark
+      wet = (1.0 - 0.75 * smoothstep(90.0, 420.0, distance(p, cameraPosition))) * mix(0.3, 1.0, uWindows) * (1.15 * sheltered(p) - 0.15);   // under the tally it is dry, and dark
       albedo = mix(albedo, mix(vec3(0.13, 0.133, 0.138), vec3(0.36, 0.364, 0.37), clamp((t - 0.35) / 0.6, 0.0, 1.0)), wet);
     }
     albedo = mix(albedo, vec3(0.004), seam * 0.75);
@@ -484,9 +488,9 @@ void main() {
     rough = mix(rough, 0.3, wet * 0.8);
     // Hammered faces, only near enough to be seen.
     float near = 1.0 - smoothstep(0.008, 0.09, far);
-    if (near > 0.0) {
+    if (near > 0.0 && uReflect < 0.5) {
       vec2 e = vec2(0.04, 0.0);
-#define DENT(q) (noise2((q) * 2.7) + 0.5 * noise2((q).yx * 7.3 + 3.0) + 0.25 * noise2((q) * 19.0))
+#define DENT(q) (0.6 * noise2((q).yx * 7.3 + 3.0) + 0.25 * noise2((q) * 19.0))
       float h0 = DENT(uv);
       vec2 slope = vec2(DENT(uv + e.xy), DENT(uv + e.yx)) - h0;
       if (!(${is('tread')})) {

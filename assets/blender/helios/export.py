@@ -22,7 +22,7 @@ from plan import BC, HAMMERS, HO, HP, HT, HY, STEP  # noqa: E402
 
 OUT = HERE.parents[2] / "public" / "helios"
 MATS = ["iron", "wall", "tread", "plate", "rib", "under", "steel", "chestwall", "slab", "block", "city", "slot", "tile", "chest", "split", "lit", "rod", "grease", "spill", "body", "lamp", "bar", "arc", "hot", "ember", "pour", "melt", "water"]   # as in src/worlds/helios/matter.ts
-SECTORS = 16
+SECTORS = 4
 
 
 def clear(C, tall=0):
