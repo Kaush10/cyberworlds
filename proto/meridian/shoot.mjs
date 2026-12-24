@@ -8,6 +8,7 @@
 // --film films the climb up the first rib, or with --over the way over the torn edge into the lakes; --from starts it so
 // many seconds in.
 // --run films a scene of the people from its own view; --day lets their day run first, --at takes stills at those seconds,
+// from --see x,y,z,x,y,z,fov (an eye, what it looks at) if given;
 // --people times the frame with and without them.
 // --slide films each named view for 1.5 s while the eye drifts sideways at so many metres a second, without loss, so that
 // scripts/shimmer.py can count what crawls or sparkles.
@@ -45,6 +46,7 @@ const { values, positionals } = parseArgs({
     scatter: { type: 'string', default: '0' },
     seed: { type: 'string', default: '1' },
     slide: { type: 'string', default: '0' },
+    see: { type: 'string', default: '' },
   },
 });
 const out = path.resolve(positionals[0] ?? 'tmp/meridian');
@@ -105,6 +107,7 @@ try {
     console.log(file);
   }
   await page.evaluate((v) => window.meridian.view(v), values.run || null);
+  if (values.see) await page.evaluate((n) => window.meridian.place(n.slice(0, 3), n.slice(3, 6), n[6]), values.see.split(',').map(Number));
   let clock = 0;
   for (const t of values.at ? values.at.split(',').map(Number) : []) {
     await step(Math.max(t - clock, 0.001), 1 / 30);
