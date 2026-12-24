@@ -1,0 +1,87 @@
+import { Euler, Matrix4, type PerspectiveCamera, Vector3, type WebGLRenderer } from 'three';
+import type { Pipeline } from '../render/pipeline';
+import type { Glance } from '../sim/follow';
+import type { Eye } from '../sim/world/eye';
+import type { WorldSave } from '../sim/world/save';
+import type { Vec3 } from '../sim/world/space';
+import type { World } from '../sim/world/step';
+import type { WorldState } from '../sim/world/types';
+import type { Hands } from '../sim/world/voyager';
+import type { VoyagerPose } from '../voyager/pose';
+
+/**
+ * One world as the journey plays it: its rules, its picture and its voice, behind one face, so the journey can hold any
+ * of the seven the same way and load the next behind the one being played. The journey owns the clock, the hands, the
+ * eye that follows, the Voyager's shell, the words on screen and the file of saves; a world owns everything else.
+ */
+export interface Realm {
+  readonly world: World<unknown>;
+  readonly state: WorldState;
+  readonly pipeline: Pipeline;
+  /** What the Voyager may look up at when nothing nearer calls: the great things of the place. */
+  readonly sights: readonly Vec3[];
+  /** All that its first sight is drawn with has come and is built. */
+  readonly ready: boolean;
+  /**
+   * After each step of the rules and of the eye. What this world keeps beside its rules goes on by as much; the eye it
+   * gives back is the one to see through, for a world that has rooms the eye must stay in.
+   */
+  stepped?(eye: Eye, hands: Hands, glance: Glance, dt: number): Eye;
+  /** Counts up each time the rules have moved the world under everyone at once: the eye is then set down anew. */
+  readonly moved?: number;
+  /** Draws the world as its rules now stand. */
+  draw(sight: Sight): void;
+  save(journey: number): WorldSave;
+  /** Its own sounds, from the player's first press on. */
+  voice?(context: AudioContext, out: AudioNode): Voice;
+  /** Gives back all it holds on the card. */
+  dispose(): void;
+}
+
+/** What one drawing of a world is made with. */
+export interface Sight {
+  camera: PerspectiveCamera;
+  /** The eye in the rules' space. The world sets the camera to it, moved as its picture is moved. */
+  eye: Eye;
+  /** Which way a held signal goes. */
+  aim: Vec3;
+  /** The Voyager's shell as it is held now. */
+  pose: VoyagerPose;
+  dt: number;
+}
+
+export interface Voice {
+  /** After each step of the rules, with what reached the Voyager in it (`state.heard`, `state.events`). */
+  step(): void;
+  /** Once a frame. */
+  frame(camera: PerspectiveCamera, dt: number): void;
+  stop(): void;
+}
+
+export type Fineness = 'high' | 'medium';
+
+/**
+ * How a world is made: from where a save left it, or from its beginning. Every world begins with the Voyager in open air
+ * or on open water, going the way of its first sight, with nothing near the eye: the crossing's cloud thins into it.
+ * Its story is over when its act is `departed`: from then on it carries the Voyager up and out, for as long as the next
+ * world takes to come.
+ */
+export type OpenRealm = (renderer: WebGLRenderer, fineness: Fineness, saved?: WorldSave) => Promise<Realm>;
+
+/** Puts the camera at the eye. `lift` is how far the picture stands above the rules. */
+export function see(camera: PerspectiveCamera, { position, look, up, fov }: Eye, lift = 0): void {
+  camera.position.set(position.x, position.y + lift, position.z);
+  camera.up.set(up.x, up.y, up.z);
+  camera.lookAt(look.x, look.y + lift, look.z);
+  camera.fov = fov;
+  camera.updateProjectionMatrix();
+}
+
+const basis = new Matrix4();
+/** How a body lies, as the turn the pictures take it by: heading about y, then pitch, then bank. */
+export function turnOf({ fwd, up }: { fwd: Vec3; up: Vec3 }): { heading: number; pitch: number; bank: number } {
+  const back = new Vector3(-fwd.x, -fwd.y, -fwd.z).normalize();
+  const right = new Vector3(up.x, up.y, up.z).cross(back).normalize();
+  const { x, y, z } = new Euler().setFromRotationMatrix(basis.makeBasis(right, new Vector3().crossVectors(back, right), back), 'YXZ');
+  return { heading: y, pitch: x, bank: z };
+}
