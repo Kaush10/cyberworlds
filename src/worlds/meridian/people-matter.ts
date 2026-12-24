@@ -108,14 +108,15 @@ void main() {
   col = mix(col, vec3(0.52, 0.51, 0.48), salt * 0.8);
   h -= scar * 0.004;
   // One has been mended: a dark resin patch on its flank, a raised rim, bound across with cord.
-  vec2 rp = vec2((o.x - 0.5) / 0.34, (th + 1.0) / 0.4);
-  float pd = max(abs(rp.x), abs(rp.y));
-  float inPatch = repair * (1.0 - smoothstep(0.92, 1.0, pd));
-  float rim = repair * smoothstep(0.82, 0.95, pd) * (1.0 - smoothstep(1.0, 1.1, pd));
-  float stitch = rim * step(0.55, fract((abs(rp.x) > abs(rp.y) ? rp.y : rp.x) * 5.0));
-  col = mix(col, vec3(0.045, 0.034, 0.026), inPatch);
-  col = mix(col, vec3(0.32, 0.27, 0.2), stitch);
-  h += rim * 0.006 + stitch * 0.004;
+  vec2 rp = vec2((o.x - 0.5) / 0.34, (th + 1.0) / 0.4), rq = rp * rp;
+  float pd = sqrt(sqrt(dot(rq * rq, vec2(1.0)))); // square with rounded corners
+  float inPatch = repair * (1.0 - smoothstep(0.9, 1.0, pd));
+  float rim = repair * smoothstep(0.76, 0.86, pd) * (1.0 - smoothstep(1.06, 1.16, pd));
+  float along = (rq.x > rq.y ? rp.y : rp.x) * 2.5, soft = clamp(fwidth(along), 0.06, 0.4);
+  float stitch = rim * (1.0 - smoothstep(0.2 - soft, 0.2 + soft, abs(fract(along) - 0.5)));
+  col = mix(col, vec3(0.085, 0.056, 0.036), inPatch);
+  col = mix(col, vec3(0.3, 0.24, 0.17), stitch);
+  h += rim * 0.004;
   n = bumpN(n, p, h, 1.0);
   wet = clamp(0.2 + 0.8 * smoothstep(0.38, 0.62, fbm2(vec2(o.x * 1.1, th * 1.4) + seed * 3.0)) + belly * 0.25, 0.0, 1.0);
   wet *= (1.0 - salt) * (1.0 - scar * 0.6);
