@@ -24,8 +24,24 @@ async function render({ base, world, RATE, SECONDS, after }) {
   await sound.currents.ready;
   const at = { x: 0, y: 0, z: 0 };
   const v = { body: { glide: { value: 0 } }, at, yaw: 0, vel: { x: 0, y: 0, z: 0 }, mode: 'skim', touch: { medium: 'water' }, signal: { carrier: null } };
-  const state = { voyager: v, heard: [], events: [], poses: new Map(), story: { act: 'start', beats: new Set() }, scene: {} };
-  const realm = { state, world: { plan: { ears: [{ id: 'e', part: 'p', at: { x: 40, y: 0, z: -80 }, tone: 392 }] } } };
+  const state = { voyager: v, angles: new Map(), heard: [], events: [], poses: new Map(), story: { act: 'start', beats: new Set() }, scene: {} };
+  const id = ['meridian', 'canopy', 'zenith', 'archive', 'mountain', 'helios', 'continuum'][world - 1];
+  const realm = { state, world: { plan: { id, ears: [{ id: 'e', part: 'p', at: { x: 40, y: 0, z: -80 }, tone: 392 }] } } };
+  let camera, town;
+  if (world === 3) {
+    const { buildZenith, FIRST } = await import(`${base}src/worlds/zenith/plan.ts`);
+    realm.world.plan.held = buildZenith().held;
+    town = realm.world.plan.held[FIRST];
+  }
+  if (world === 6) {
+    const { PerspectiveCamera } = await import(`${base}node_modules/three/build/three.module.js`);
+    const { forgeVoice } = await import(`${base}src/worlds/helios/sound.ts`);
+    const info = await (await fetch(`${base}helios/world.json`)).json();
+    camera = new PerspectiveCamera();
+    camera.position.set(-710, 48, 735);
+    state.scene = { beat: 0, work: 1 };
+    realm.voice = (ctx, out) => forgeVoice(ctx, out, info, state.scene);
+  }
   if (world === 1) {
     const { Score } = await import(`${base}src/worlds/meridian/score.ts`);
     realm.voice = (c, to) => (realm.score = new Score(state, c, to));
@@ -64,11 +80,30 @@ async function render({ base, world, RATE, SECONDS, after }) {
       when(after, t, () => (state.story.act = 'after'));
       when(after + 28, t, () => (state.story.act = 'departed'));
       at.y = t < 30 || t > 41 ? 0 : 180 * Math.sin(Math.PI * (t - 30) / 11);
+      if (town && t >= 30 && t < 41) {
+        at.x = town.mouth.x + (36 - t) * 240;
+        at.y = town.mouth.y - town.L * 0.86;
+        at.z = town.mouth.z;
+      } else at.x = at.z = 0;
+      if (world === 4) {
+        state.scene.wheel = Math.min(t, 68) * 1.5;
+        state.scene.gaze = Math.max(0, Math.min(1, t - 55, 64 - t));
+        state.angles.set('blade', Math.max(0, Math.min(1.75, t - 68)));
+      }
+      if (world === 6) {
+        state.scene.beat = (t - 11) / 1.5;
+        state.scene.work = t < after ? 1 : 0;
+      }
+      if (world === 7) {
+        when(68, t, () => (state.story.act = 'answer'));
+        state.scene.clock = Math.max(0, t - 68);
+      }
       v.run = v.mode === 'run';
       v.body.glide.value = v.mode === 'lift' ? 1 : 0;
+      if (voice) await voice.ready;
       voice?.step();
       if (realm.score) await realm.score.ready;
-      if (t < after + 31) voice?.frame({}, 0.1);
+      if (t < after + 31) voice?.frame(camera, 0.1);
       when(after + 31, t, () => voice.stop());
       if (t >= after + 31) sound.flies(false);
       sound.frame();
@@ -100,7 +135,7 @@ const heard = (file, from, to) => {
 };
 const one = async (world) => {
   // The restart runs for 118 seconds before the Voyager can answer.
-  const after = world === 1 ? 186 : 68;
+  const after = world === 1 ? 186 : world === 7 ? 120 : 68;
   const SECONDS = after + 54;
   const page = await browser.newPage();
   const problems = [];
@@ -126,6 +161,7 @@ const one = async (world) => {
   const parts = {
     cloud: [1, 11], water: [12, 30], air: [31, 41], run: [46, 52], things: [54, 67],
     ...(world === 1 && { restart: [69, 137], rise: [142, after] }),
+    ...(world === 7 && { answers: [68, 120] }),
     after: [after + 2, after + 27], leaving: [after + 29, SECONDS - 2], full: [0, SECONDS],
   };
   const levels = Object.fromEntries(Object.entries(parts).map(([name, [a, b]]) => [name, heard(file, a, b)]));
@@ -136,9 +172,14 @@ const one = async (world) => {
     if (Math.max(...opening) - Math.min(...opening) > 2) throw new Error('Opening, skim and flight differ by more than 2 LU');
     if (Math.abs(levels.restart.loud - levels.rise.loud) > 3) throw new Error('Restart recording and rising ring differ by more than 3 LU');
   }
+  return levels.run.loud;
 };
 try {
-  for (const world of worlds) await one(world);
+  const runs = [];
+  for (const world of worlds) runs.push(await one(world));
+  const spread = Math.max(...runs) - Math.min(...runs);
+  console.log('Six-second runs (LUFS)', runs.join(' / '), 'spread', spread.toFixed(1), 'LU');
+  if (spread > 2) throw new Error('Running levels differ by more than 2 LU');
 } finally {
   await browser.close();
   await server.close();

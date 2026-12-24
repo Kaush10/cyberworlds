@@ -1,8 +1,9 @@
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BufferAttribute, BufferGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, type PerspectiveCamera, ShaderMaterial, Vector3 } from 'three';
+import { DoubleSide, Float32BufferAttribute, BufferAttribute, BufferGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, type PerspectiveCamera, ShaderMaterial, Vector3 } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
-import type { GreatTree, Land, XYZ } from './land';
+import { type GreatTree, type Land, lowWood, type XYZ } from './land';
+import { trunkAxis, trunkRadius, wobble } from './solids';
 import { GARDEN, type GardenUniforms } from './light';
 
 /**
@@ -12,34 +13,6 @@ import { GARDEN, type GardenUniforms } from './light';
  */
 
 const TAU = Math.PI * 2;
-
-/** A small, repeatable noise for the shapes made here. */
-function wobble(seed: number, a: number, b: number): number {
-  return Math.sin(a * 1.7 + seed * 0.37) * 0.5 + Math.sin(a * 3.1 - b * 0.9 + seed * 1.3) * 0.3 + Math.sin(b * 2.3 + a * 0.6 + seed * 2.1) * 0.2;
-}
-
-/** Where a great trunk's axis stands at height y. */
-export function trunkAxis(t: GreatTree, y: number): [number, number] {
-  const k = Math.max(y, 0) / t.fork;
-  return [t.at[0] + t.lean[0] * k * k, t.at[1] + t.lean[1] * k * k];
-}
-
-/** Metres from a great trunk's axis to its bark at height y, round toward `angle`: fins at its foot, ridges all the way up. */
-export function trunkRadius(t: GreatTree, y: number, angle: number): number {
-  const h = Math.max(y, 0);
-  let r = t.radius * (1 + 0.55 * Math.exp(-h / 45)) * (1 - 0.18 * Math.min(h / t.fork, 1.2));
-  t.buttresses.forEach((b, k) => {
-    const reach = t.radius * (1.1 + 0.6 * ((t.seed >> k) & 1)) * Math.exp(-h / (70 + 25 * (k % 3)));
-    const at = b + 0.07 * Math.sin(h / 37 + k);
-    const d = Math.atan2(Math.sin(angle - at), Math.cos(angle - at));
-    // A fin keeps its thickness however far it runs: its angle narrows with its reach.
-    const w = 13 / (t.radius + reach * 0.6);
-    r += reach * Math.exp(-(d * d) / (w * w));
-  });
-  const turn = angle + t.twist * TAU * (h / t.fork);
-  r += 4.5 * (Math.pow(Math.abs(Math.sin(turn * 11 + wobble(t.seed, turn * 3, h / 50))), 0.6) - 0.6);
-  return r;
-}
 
 /** One great trunk, from under the water to a little past its fork: `around` faces round, a ring every `step` metres. */
 function trunkGeometry(t: GreatTree, around: number, step: number): BufferGeometry {
@@ -80,7 +53,7 @@ function boughGeometry(points: readonly XYZ[], radius: readonly [number, number]
     const p = at(s);
     const way = at(Math.min(s + 0.01, 1)).sub(at(Math.max(s - 0.01, 0))).normalize();
     side = side.sub(way.clone().multiplyScalar(side.dot(way))).normalize();
-    const up = new Vector3().crossVectors(way, side);
+    const up = new Vector3().crossVectors(side, way);
     const r = radius[0] + (radius[1] - radius[0]) * Math.pow(s, 0.8);
     if (j > 0) length += p.distanceTo(at((j - 1) / along));
     for (let i = 0; i <= around; i++) {
@@ -151,7 +124,11 @@ void main() {
   vec4 w = m * vec4(position, 1.0);
   vMirror = w.xyz;
   vP = w.xyz;
+#ifdef USE_INSTANCING
+  vN = normalize(mat3(m) * (normal / vec3(dot(m[0].xyz,m[0].xyz), dot(m[1].xyz,m[1].xyz), dot(m[2].xyz,m[2].xyz))));
+#else
   vN = normalize(mat3(m) * normal);
+#endif
   if (uReflect > 0.5) { vP.y = -vP.y; vN.y = -vN.y; }
   vBark = bark;
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -210,7 +187,10 @@ void main() {
   // A broken line of pale lichen follows the old high water mark up the ribs.
   float tide = p.y - 4.0 - big.y * 1.7 - fibre * 0.8;
   float bloom = (1.0 - smoothstep(0.15, 1.7, abs(tide))) * smoothstep(0.48, 0.8, fibre);
+  float speckle = noiseAt(p.xz * 0.094 + p.y * vec2(0.035, 0.026), px * 0.094);
+  col += vec3(0.008, 0.016, 0.004) * moss * (0.3 + 0.7 * fibre) * smoothstep(0.25, 0.73, speckle);
   col += vec3(0.17, 0.22, 0.065) * bloom * crest;
+  col += vec3(0.65, 0.33, 0.054) * returning(p) * (0.18 + crest) * (0.5 + moss);
   gl_FragColor = vec4(throughAir(col), 1.0);
 }
 `;
@@ -218,6 +198,7 @@ void main() {
 export interface Trees {
   great: { near: Mesh; far: Mesh; at: Vector3 }[];
   boughs: Mesh;
+  leaves: Mesh;
   lesserNear: InstancedMesh;
   lesserFar: InstancedMesh;
   /** Chooses what is drawn finely for an eye. */
@@ -235,7 +216,9 @@ export function trees(shared: Shared, garden: GardenUniforms, land: Land): Trees
     far: new Mesh(trunkGeometry(t, 32, 26), material),
     at: new Vector3(t.at[0], 400, t.at[1]),
   }));
-  const boughs = new Mesh(mergeGeometries(land.info.great.flatMap((t) => t.boughs.map((b, k) => boughGeometry(b.points, b.radius, 16, 22, t.seed + k)))), material);
+  const limbs = land.info.great.flatMap((t) => t.boughs.map((b, k) => boughGeometry(b.points, b.radius, 12, 16, t.seed + k)));
+  const leaves = understory(land, limbs, material.uniforms);
+  const boughs = new Mesh(mergeGeometries(limbs), material);
   const count = land.info.lesser.length;
   const lesserNear = new InstancedMesh(lesserGeometry(32, 22), material, count);
   const lesserFar = new InstancedMesh(lesserGeometry(10, 7), material, count);
@@ -247,7 +230,7 @@ export function trees(shared: Shared, garden: GardenUniforms, land: Land): Trees
   const places = land.info.lesser.map((t) => new Vector3(t.at[0], 300, t.at[1]));
   return {
     great,
-    boughs,
+    boughs, leaves,
     lesserNear,
     lesserFar,
     update(camera) {
@@ -267,4 +250,69 @@ export function trees(shared: Shared, garden: GardenUniforms, land: Land): Trees
       lesserFar.instanceMatrix.needsUpdate = true;
     },
   };
+}
+
+/** Interlocked crowns, prop roots and the nurse logs on the banks of the first descent. */
+function understory(land: Land, limbs: BufferGeometry[], uniforms: Shared) {
+  const blades: number[] = [], veins: number[] = [], faces: number[] = [];
+  const fan = ([x, y, z]: XYZ, radius: number, seed: number) => {
+    for (let leaf = 0; leaf < 11; leaf++) {
+      const a = seed + leaf * 2.4, l = radius * (0.55 + 0.43 * Math.sin(leaf * 7.4 + seed));
+      const base = blades.length / 3;
+      for (let i = 0; i <= 4; i++) {
+        const t = i / 4, reach = t * l;
+        for (const side of [-1, 1]) {
+          const w = side * Math.sin(Math.PI * t) * l * 0.14;
+          blades.push(x + reach * Math.cos(a) - w * Math.sin(a), y + reach * (1.9 - t * (1.1 + 0.5 * Math.sin(a))), z + reach * Math.sin(a) + w * Math.cos(a));
+          veins.push(t, side, a);
+        }
+        const j = base + i * 2;
+        if (i) faces.push(j - 2, j - 1, j, j, j - 1, j + 1);
+      }
+    }
+  };
+  for (const { points: arch, radius, seed, root } of lowWood(land)) {
+    limbs.push(boughGeometry(arch, radius, root ? 7 : 14, root ? 8 : (arch.length - 1) * 3, seed));
+    const r = radius[0];
+    if (root) {
+      fan(arch[2]!, r * 1.8, seed);
+      fan(arch[3]!, r * 1.3, -seed);
+      continue;
+    }
+    for (let k = 1; k < arch.length; k++) {
+      const [x, y, z] = arch[k - 1]!, [u, v, w] = arch[k]!;
+      for (let i = 0; i < 3; i++) {
+        const f = i / 3, a = x + i * 73;
+        const reach = r * (1 - 0.46 * ((k - 1 + f) / (arch.length - 1)) ** 0.8);
+        fan([x + (u - x) * f, y + (v - y) * f + reach * 0.76, z + (w - z) * f + Math.sin(a) * reach * 0.6], r * (0.79 + 0.37 * Math.cos(a)), a);
+      }
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(blades, 3));
+  g.setAttribute('aVein', new Float32BufferAttribute(veins, 3));
+  g.setIndex(faces);
+  return new Mesh(g, new ShaderMaterial({
+    uniforms, side: DoubleSide,
+    vertexShader: `
+      attribute vec3 aVein;
+      uniform float uTime;
+      varying vec3 vP, vLeaf;
+      void main() {
+        vLeaf = aVein;
+        vP = position;
+        float gust = sin(position.x * 0.028 + uTime * 1.43 + aVein.z);
+        vP.xz += aVein.x * aVein.x * vec2(1.4, 0.65) * gust;
+        gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(vP, 1.0);
+      }`,
+    fragmentShader: `${AIR}
+      ${GARDEN}
+      varying vec3 vP, vLeaf;
+      void main() {
+        float edge = smoothstep(0.72, 1.0, abs(vLeaf.y));
+        vec3 tips = mix(vec3(0.10,0.27,0.09), vec3(0.79,0.67,0.14), returning(vP));
+        vec3 c = mix(vec3(0.004,0.022,0.018), tips, vLeaf.x * vLeaf.x * (0.48 + 0.28 * sin(vLeaf.z) + 0.35 * edge));
+        gl_FragColor = vec4(hazeTo(c, cameraPosition, vP), 1.);
+      }`,
+  }));
 }

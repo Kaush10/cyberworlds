@@ -5,10 +5,12 @@ import type { Glance } from '../../sim/follow';
 import type { Eye } from '../../sim/world/eye';
 import { step, STEP } from '../../sim/world/step';
 import { type Hands, NO_HANDS } from '../../sim/world/voyager';
+import { beacon } from '../relays';
 import { ARCHIVE_AIR } from './hours';
 import { type ArchiveState, archiveState, type ArchiveWorld, createArchive, restoreArchive, saveArchive } from './play';
 import { ArchiveStage, type Organs } from './stage';
 import { Steady } from './steady';
+import { next } from './story';
 
 const CALM = airFor(ARCHIVE_AIR, 'after', null);
 /** The signal's true speed through iron and brick, slowed so an eye can follow it over the wall. */
@@ -17,7 +19,7 @@ const RINGS = 1400;
 /** World IV to be played, from its beginning or where a save left it. */
 export const open: OpenRealm<Archive> = async (renderer, fineness, saved) => {
   // Nothing here throws a sun's shadow, so the passes that march it are kept at next to nothing.
-  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, volume: 0.02, shadowMap: 16 });
+  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, volume: 0.02, shadowMap: 16, turns: true, reflection: 0.35 });
   const stage = await ArchiveStage.load(pipeline.shared, fineness === 'medium');
   const world = createArchive(stage.files);
   const state = saved ? restoreArchive(world, saved) : archiveState(world);
@@ -29,6 +31,7 @@ export const open: OpenRealm<Archive> = async (renderer, fineness, saved) => {
 export class Archive implements Realm {
   /** The lamp, and the machine's crest. */
   readonly sights = [{ x: 1167, y: 850, z: 622 }, { x: 0, y: 605, z: 0 }];
+  private readonly pilot = beacon({ x: 0, y: 0, z: 0 }, 9, '#70fff2');
   private steady = new Steady();
   private lifted: number;
 
@@ -39,6 +42,7 @@ export class Archive implements Realm {
     private readonly stage: ArchiveStage,
   ) {
     this.lifted = state.scene.risen;
+    stage.scenery.group.add(this.pilot.group);
   }
 
   get ready() {
@@ -75,6 +79,16 @@ export class Archive implements Realm {
     see(camera, eye, stage.lift - scene.risen);
     stage.update({ time: scene.clock, after: scene.after, organs: this.organs(), voyager: { x: at.x, y: at.y - scene.risen, z: at.z, ...turnOf(lie), pose } }, camera);
     see(camera, eye, stage.lift - scene.risen);
+    const target = next(this.world.plan, this.state);
+    const { group } = this.pilot;
+    group.visible = !!target;
+    if (target) {
+      const { x, y, z } = target.at;
+      group.position.set(x, y - scene.risen + 13, z);
+      group.quaternion.copy(camera.quaternion);
+      group.scale.setScalar(1 + Math.min(2, camera.position.distanceTo(group.position) / 870));
+      this.pilot.update(scene.clock, 0, true);
+    }
     pipeline.turn(CALM.sky, stage.city, 1 - 0.7 * stage.city);
     stage.voyager.light(pipeline.renderer, pipeline.scene);
     pipeline.render(camera, scene.clock, dt, { x: at.x, z: at.z, heading: Math.atan2(lie.fwd.z, lie.fwd.x), onWater: v.body.touching === 'water', halfLength: 2.5 });

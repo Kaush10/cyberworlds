@@ -47,10 +47,15 @@ export function body(f: Fineness): InstancedBufferGeometry {
   const [leaves, steps] = f.comb;
   for (let k = 0; k < leaves; k++) grid(steps + 1, 3, false, (i, j) => [0.17 + (0.63 * k) / (leaves - 1), i / steps, j - 1, COMB]);
   const lathe = (profile: [number, number][], cols: number, kind: number) => grid(profile.length, cols, true, (i, j) => [profile[i]![0] * Math.cos((tau * j) / cols), profile[i]![0] * Math.sin((tau * j) / cols), profile[i]![1], kind]);
-  const cols = f.arch[1] > 8 ? 12 : 6;
-  lathe([[0.01, -0.16], [0.19, -0.16], [0.24, -0.088], [0.245, -0.035], [0.235, -0.016], [0.19, -0.028], [0.12, -0.1]], cols, CUP);
-  lathe([[0.01, -0.12], [0.12, -0.1], [0.17, -0.02], [0.12, 0.065], [0.01, 0.09]], cols, COAL);
-  grid(2, 3, true, (i, j) => [i, (tau * j) / 3, 0, CORD]);
+  // At the far tier (also used in the mirror), the cup fits inside the coal's glow.
+  if (sides === 4) {
+    lathe([[0.01, -0.14], [0.21, -0.03], [0.01, 0.09]], 4, COAL);
+  } else {
+    const cols = sides > 8 ? 12 : 6;
+    lathe([[0.01, -0.16], [0.19, -0.16], [0.24, -0.088], [0.245, -0.035], [0.235, -0.016], [0.19, -0.028], [0.12, -0.1]], cols, CUP);
+    lathe([[0.01, -0.12], [0.12, -0.1], [0.17, -0.02], [0.12, 0.065], [0.01, 0.09]], cols, COAL);
+    grid(2, 3, true, (i, j) => [i, (tau * j) / 3, 0, CORD]);
+  }
   const g = new InstancedBufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(v.filter((_, i) => i % 4 !== 3)), 3));
   g.setAttribute('aKind', new BufferAttribute(new Uint8Array(v.filter((_, i) => i % 4 === 3)), 1));

@@ -113,6 +113,12 @@ uniform vec4 uStar;
 uniform vec3 uStarCol;
 uniform vec3 uSky;
 uniform float uOpen;
+uniform float uCanopyFront;
+// The first pool of sunlight spreads out along the mere and climbs each trunk.
+float returning(vec3 p) {
+  float delay = length(p.xz) + 1.8 * max(p.y, 0.0) - uCanopyFront;
+  return 1.0 - smoothstep(0.0, 78.0, abs(delay));
+}
 uniform sampler2D uWoven;
 uniform sampler2D uRift;
 uniform sampler2D uCrowns;
@@ -162,6 +168,7 @@ float starSeen(vec3 p) {
     float seen = textureLod(uWoven, q / (2.0 * uHalves.z) + 0.5, lod).g;
     seen = max(seen, 1.0 - smoothstep(uOpen - pen, uOpen + pen, length(q - uStar.xz)));
     if (seen < 0.002) return 0.0;
+    if (dot(p.xz, p.xz) < 1000000.0) return seen;
     for (int i = 0; i < 9; i++) seen *= pastTrunk(p, uTrunks[i], uLeans[i]);
     return seen;
   }

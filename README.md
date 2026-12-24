@@ -12,11 +12,11 @@ A 3D journey for the browser through seven ancient, far-away worlds of technolog
 | Leap; in the air, fold and spread | `Space` | A | Upper key |
 | Speak; hold to call | `Shift` or mouse button | X | Lower key |
 | Look | Mouse | Right stick | Drag |
-| Realm Atlas and Codex | `M` | Start | Menu |
+| Realm Atlas and memories | `M` | Start | Menu |
 | Photo mode | `P` | | Atlas |
 | Show the keys | `H` | Y | |
 
-The journey saves progress at each story beat. The Realm Atlas lets you return to a world or replay it from the beginning. Awaken a world to keep its Codex memory and open the next gate.
+The journey saves progress at each story beat. The Realm Atlas lets you return to a world or replay it from the beginning. Awaken a world to keep its memory in the Atlas and open the next gate.
 
 Choose Auto, High, Medium or Low in the Atlas to change rendering resolution. In Photo mode, drag to look around, zoom with the wheel or the + and − buttons, and save a PNG.
 

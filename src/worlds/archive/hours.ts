@@ -4,6 +4,7 @@ const deg = Math.PI / 180;
 
 /** Rain in streaks round the eye, only as bright as what stands behind it: near drops, and a finer curtain further off. */
 const RAIN: readonly Fall[] = [
+  { kind: 'rain', density: 0.34, speed: 12, wind: [3.4, -0.8], streak: 0.022, size: 0.006, box: [16, 11, 16], behind: 0.7 },
   { kind: 'rain', density: 0.2, speed: 15, wind: [2, -0.4], streak: 0.035, size: 0.0042, box: [44, 34, 44], behind: 1 },
   { kind: 'rain', density: 0.045, speed: 17, wind: [2.2, -0.5], streak: 0.06, size: 0.008, box: [110, 60, 110], behind: 1 },
 ];

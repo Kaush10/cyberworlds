@@ -6,7 +6,7 @@ const save = (act: string, journey: number) => ({ act, beats: [], latches: [], j
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-test('awakening opens the next gate, departure changes the destination and replay preserves the Codex', () => {
+test('awakening opens the next gate, departure changes the destination and replay preserves the world memory', () => {
   const storage = new Map<string, string>();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => storage.get(key) ?? null,

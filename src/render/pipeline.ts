@@ -159,7 +159,12 @@ void main() {
     float e0 = exp(-y / uH0);
     od += uB0 * e0 * ds;
     float shade = 1.0 - shadowVis(p);
-    if (shade > 0.0) loss += shade * uHazeSun * uB0 * uA0 * e0 * ph0 * exp(-od) * ds;
+    if (uSunPath > 0.0) {
+      float mist = noise2(p.xz * 0.0023 + vec2(0.008 * uTime, p.y * 0.006));
+      float drift = smoothstep(0.22, 0.79, mist) * exp(-y / 110.0);
+      shade -= uSunPath * (1.0 - shade) * drift * 0.58 * inShadowMap(p);
+    }
+    loss += shade * uHazeSun * uB0 * uA0 * e0 * ph0 * exp(-od) * ds;
   }
   gl_FragColor = vec4(loss * abs(uShafts), 1.0);
 }
@@ -360,6 +365,7 @@ vec3 bedLight(vec2 xz, float foot, float d, float vis, vec3 sky) {
   return stone * (sunIn + sky * exp(-uAbsorb * d * 1.4));
 }
 
+uniform float uCanopyFront;
 uniform vec4 uShelter;   // what stands round the water where the mirror does not reach: its light, and how much of the sky it hides
 /**
  * The wake of a hull under way, some 4.5 m/s: astern a smooth lane, and at its two edges, 19 degrees out, short steep
@@ -502,6 +508,14 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
     spec = min(uSunCol * D * Fh / (4.0 * ndv + 2.0 * a), uSunCol * uSunDisc * 0.4) * vis * smoothstep(-0.02, 0.03, L.y) * (1.0 - uShelter.a);
   }
 
+  // Preserve the dark gaps between wavelets when looking straight into the sunset.
+  // The sightline through the wings is narrow even high above the water.
+  if (uSunPath > 0.0) {
+    vec3 sight = uLampAt - uCam;
+    float miss = length(cross(dir, sight));
+    float wing = (1.0 - smoothstep(3.0, 11.0, miss)) * step(0.0, dot(dir, sight));
+    spec /= 1.0 + uSunPath * spec.r * (0.055 + 1.35 * wing);
+  }
   // The light the Voyager carries, broken on the near ripples.
   if (distance(W, uLampAt) < 40.0) {
     vec3 l;
@@ -535,10 +549,11 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
   vec3 under = mix(floorCol * Tw + body * (1.0 - Tw), 0.55 * (sky + 0.5 * uAmb + uSunCol * 0.3 * vis), hulls.y * 0.6);
   // Steep lips of the travelling wake entrain air. The old ripples keep their reflection.
   // Shallows use the unbent depth: refracted edges would put foam on the dry stone.
-  float shore = (1.0 - smoothstep(0.0, 1.3, (tScene - tW) * max(-dir.y, 0.09))) * (1.0 - smoothstep(180.0, 520.0, tW));
+  float shore = (1.0 - smoothstep(0.0, 1.3 + 1.9 * uSunPath, (tScene - tW) * max(-dir.y, 0.09))) * (1.0 - smoothstep(180.0, 520.0 + 660.0 * uSunPath, tW));
   if (wl > 0.026 || shore > 0.0) {
     float lace = noiseAt(W.xz * 1.65 + vec2(0.0, 0.17) * uTime, foot * 1.65);
     float froth = smoothstep(0.026, 0.175, wl) * smoothstep(0.13, 0.70, lace);
+    lace += uSunPath * 0.33 * noiseAt(W.xz * 0.18 - vec2(0.05, 0.09) * uTime, foot * 0.18);
     froth = max(froth, shore * smoothstep(0.28, 0.81, lace + 0.16 * sin(1.8 * uTime + W.x)));
     refl = mix(refl, (sky + uAmb + uSunCol * 0.19 * vis) * 0.72, froth);
     spec *= 1.0 - froth;
@@ -556,6 +571,11 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
   vec3 T;
   vec3 I;
   hazeSeg(uCam, dir, tW, T, I);
+  if (uCanopyFront > 0.0) {
+    float distanceToLight = abs(length(W.xz) - uCanopyFront);
+    float band = (1.0 - smoothstep(10.0, 90.0, distanceToLight)) * smoothstep(0.0, 80.0, uCanopyFront);
+    refl += vec3(0.67, 0.37, 0.075) * band * (0.22 + 0.78 * noiseAt(W.xz * 0.21, foot * 0.21));
+  }
   vec3 surface = (refl + (1.0 - F) * under + spec) * T + I;
   return tW > 24000.0 ? mix(surface, rim, smoothstep(24000.0, 60000.0, tW)) : surface;
 }
@@ -688,17 +708,15 @@ uniform vec2 uTexel;
 uniform float uWeight;
 varying vec2 vUv;
 void main() {
-  vec3 s = vec3(0.0);
-  s += texture(uSmall, vUv + vec2(-1.0, -1.0) * uTexel).rgb * 1.0;
-  s += texture(uSmall, vUv + vec2(0.0, -1.0) * uTexel).rgb * 2.0;
-  s += texture(uSmall, vUv + vec2(1.0, -1.0) * uTexel).rgb * 1.0;
-  s += texture(uSmall, vUv + vec2(-1.0, 0.0) * uTexel).rgb * 2.0;
-  s += texture(uSmall, vUv).rgb * 4.0;
-  s += texture(uSmall, vUv + vec2(1.0, 0.0) * uTexel).rgb * 2.0;
-  s += texture(uSmall, vUv + vec2(-1.0, 1.0) * uTexel).rgb * 1.0;
-  s += texture(uSmall, vUv + vec2(0.0, 1.0) * uTexel).rgb * 2.0;
-  s += texture(uSmall, vUv + vec2(1.0, 1.0) * uTexel).rgb * 1.0;
-  gl_FragColor = vec4(texture(uSame, vUv).rgb + s / 16.0 * uWeight, 1.0);
+  // Pair the taps of the 1:2:1 tent in each axis. At phase f the four
+  // neighbouring texels contribute (1-f, 2-f, 1+f, f) / 4.
+  vec2 f = fract(vUv / uTexel - 0.5);
+  vec2 w = (1.0 + 2.0 * f) * 0.25;
+  vec2 a = vUv - ((1.0 - f) / (3.0 - 2.0 * f) + f) * uTexel;
+  vec2 b = vUv + (1.0 + f / (1.0 + 2.0 * f) - f) * uTexel;
+  vec3 top = mix(texture(uSmall, a).rgb, texture(uSmall, vec2(b.x, a.y)).rgb, w.x);
+  vec3 bottom = mix(texture(uSmall, vec2(a.x, b.y)).rgb, texture(uSmall, b).rgb, w.x);
+  gl_FragColor = vec4(texture(uSame, vUv).rgb + mix(top, bottom, w.y) * uWeight, 1.0);
 }
 `;
 
@@ -970,8 +988,10 @@ export class Pipeline {
       uSunDraw: { value: 1 },
       uHazeDir: { value: new Vector3(0, 1, 0) },
       uHazeSun: { value: new Color() },
+      uSunPath: { value: 0 },
+      uCanopyFront: { value: -85 },
       uGlint: { value: new Color(0, 0, 0) },
-      uShafts: { value: 1 },
+      uShafts: { value: quality.shaftSteps ? 1 : 0 },
       uAmb: { value: new Color() },
       uGround: { value: new Color() },
       uB0: { value: new Vector3() },

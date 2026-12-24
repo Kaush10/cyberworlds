@@ -4,6 +4,15 @@ import { BufferAttribute, BufferGeometry, Vector2 } from 'three';
 const LINE = [[-1392, 8232], [700, 8120], [4900, 6300], [2650, 1700]] as const;
 export const BASIN = -16;
 
+/** Centre, radius, ridge height and bearing of each inhabited spit. */
+export const SPITS = [
+  [948, -6492, 42, 16, 0.38], [1068, -6628, 58, 23, 1.22],
+  [736, -6642, 51, 17, 0.84], [886, -6870, 80, 41, 1.72],
+  [491, -6834, 64, 19, 0.15], [384, -7142, 90, 48, -0.33],
+  [685, -7255, 53, 25, 2.9], [1200, -6250, 138, 69, -1.85],
+  [-811, -7564, 134, 36, 1.1], [-617, -7388, 90, 26, 1.5],
+] as const;
+
 export interface Mark {
   /** Metres run from the north end; the place; the way along; the way in to the basin, which is right of it. */
   u: number;

@@ -625,6 +625,16 @@ void main() {
   rough = mix(rough, pool, top) + seam * 0.4;
   alb = mix(alb, vec3(0.006, 0.005, 0.005), seam * (1.0 - 0.45 * top));
 #if !defined(PLAIN) && !defined(KIT)
+  // New fishplates spanning old seams, still in red primer. Bolt rows follow the straps.
+  if (mode == 0 && C.x > 11.0 && h.z > 0.64) {
+    vec2 patchUV = abs(plate - vec2(0.29 + 0.43 * h.x, 0.5));
+    float strap = 1.0 - smoothstep(0.063, 0.074 + pc.x, patchUV.x);
+    float bolts = length(vec2(patchUV.x - 0.042, fract(cu.y * 8.0) * 0.21 - 0.105));
+    vec3 primer = mix(vec3(0.065, 0.052, 0.035), vec3(0.26, 0.081, 0.021), big);
+    alb = mix(alb, primer * (1.0 - 0.81 * smoothstep(0.054, 0.063, patchUV.x)), strap);
+    rough = mix(rough, 0.67, strap);
+    alb += vec3(0.24) * (1.0 - smoothstep(0.006, 0.016 + pc.x, bolts)) * strap;
+  }
   // Close by, a plate has been mended and mended again: patches welded over patches, a lip on each seam, rust run down from it.
   float close = mode == 0 && size < 2.9 ? 1.0 - smoothstep(0.012, 0.045, max(px.x, px.y)) : 0.0;
   if (close > 0.0) {

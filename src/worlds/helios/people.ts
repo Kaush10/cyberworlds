@@ -1,6 +1,6 @@
 import { CircleGeometry, CustomBlending, DstColorFactor, type Group, type InstancedBufferGeometry, Mesh, Quaternion, ShaderMaterial, Vector3, ZeroFactor, BoxGeometry, BufferAttribute } from 'three';
 import type { Shared } from '../../render/matter';
-import { stroke } from './beat';
+import { brace, stroke } from './beat';
 import { Copies, type Fields, type Gaze, type Kit, nearness, PLACED, unseenBy } from './kit';
 import { type Forge, forgeMaterial, matter, thrownShadow } from './matter';
 import type { FileOfPeople, SetName, WorldInfo } from './shape';
@@ -125,7 +125,8 @@ export class Crowd {
         if (!heave || work < 0.5) this.put(p.pose, gaze, x, y, z, 0, p.q, p.k, 0, p.tile, p.own);
         else {
           // Nobody is quite as strong, or quite as prompt, as the next.
-          const u = stroke(beat - p.late - 0.03 * p.own) * (0.8 + 0.4 * p.own);
+          const phase = beat - p.late - 0.03 * p.own;
+          const u = (stroke(phase) - 0.32 * brace(phase)) * (0.8 + 0.4 * p.own);
           away.set(heave.on * u * p.k, -heave.sink * u * p.k, 0).applyQuaternion(p.q);
           this.put(p.pose, gaze, x + away.x, y + away.y, z + away.z, 0, q.copy(p.q).multiply(tip.setFromAxisAngle(ACROSS, heave.tip * deg * u)), p.k, 0, p.tile, p.own);
         }

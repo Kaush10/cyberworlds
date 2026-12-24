@@ -237,16 +237,19 @@ const MAP_VERT = /* glsl */ `
 attribute vec4 iFire;
 attribute vec2 iBurn;
 attribute float iRow;
+attribute float iCount;
 uniform vec4 uHearthsAt;
 varying vec2 vOff;
 varying vec2 vBurn;
 varying float vSize;
 varying float vRow;
+varying float vCount;
 void main() {
   vOff = position.xy * 17.0 * (0.4 + 0.6 * iFire.w);
   vBurn = iBurn;
   vSize = iFire.w;
   vRow = iRow;
+  vCount = iCount;
   vec2 uv = (iFire.xz + vOff - uHearthsAt.xy) * uHearthsAt.z;
   gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
 }
@@ -257,6 +260,7 @@ varying vec2 vOff;
 varying vec2 vBurn;
 varying float vSize;
 varying float vRow;
+varying float vCount;
 void main() {
   float r2 = dot(vOff, vOff);
   float h = 1.05 * vSize;
@@ -265,7 +269,7 @@ void main() {
   float e = vBurn.x * h / pow(r2 + h * h, 1.5) * (1.0 - smoothstep(0.55, 1.0, sqrt(r2) / far));
   // Its own bowl hides the ground next to it.
   e *= smoothstep(0.75, 1.5, sqrt(r2) / vSize);
-  for (int i = 0; i < ${LEGS}; i++) {
+  for (int i = 0; i < int(vCount + 0.5); i++) {
     vec4 f = texelFetch(uFeet, ivec2(i, int(vRow + 0.5)), 0);
     for (int k = 0; k < 2; k++) {
       vec2 foot = k == 0 ? f.xy : f.zw;
@@ -284,7 +288,7 @@ void main() {
 
 const ROOM = 240;
 /** Metres the map of firelight covers. */
-const WIDE = 300;
+const WIDE = 260;
 
 /** Bowls of coals: their flames and smoke, and the light they throw on the ground between everyone's feet. */
 export class Fires {
@@ -294,6 +298,8 @@ export class Fires {
   private readonly fire = new InstancedBufferAttribute(new Float32Array(ROOM * 4), 4);
   private readonly burn = new InstancedBufferAttribute(new Float32Array(ROOM * 2), 2);
   private readonly geometries: InstancedBufferGeometry[] = [];
+  private readonly bowls: InstancedBufferGeometry[];
+  private readonly count = new InstancedBufferAttribute(new Float32Array(ROOM), 1);
   private readonly feet = new DataTexture(new Float32Array(LEGS * ROOM * 4), LEGS, ROOM, RGBAFormat, FloatType);
   private readonly scene = new Scene();
   private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -312,8 +318,17 @@ export class Fires {
       const s = 0.13 + 0.1 * ((i * 0.37) % 1);
       lathe([[0.01, -0.6 * s], [0.7 * s, -0.45 * s], [s, 0], [0.7 * s, 0.5 * s], [0.01, 0.62 * s]], 6, 1, v, index, [q * Math.cos(a), 0.36 - 0.1 * q, q * Math.sin(a)], 0.16);
     }
-    const bowl = this.instanced('aPart', new Float32Array(v), 4, index);
-    this.group.add(this.mesh(bowl, new ShaderMaterial({ uniforms: realm, vertexShader: BOWL_VERT, fragmentShader: BOWL_FRAG, side: DoubleSide }), 0));
+    // Beyond forty bowl radii, a single bed of embers replaces the seventeen individual coals.
+    const rim: number[] = [], faces: number[] = [];
+    lathe([[0.8, 0], [1, 0.55], [0.8, 0.54], [0.66, 0.22]], 10, 0, rim, faces);
+    lathe([[0.71, 0.3], [0.02, 0.45]], 10, 1, rim, faces);
+    const pottery = new ShaderMaterial({ uniforms: realm, vertexShader: BOWL_VERT, fragmentShader: BOWL_FRAG, side: DoubleSide });
+    this.bowls = [this.instanced('aPart', new Float32Array(v), 4, index), this.instanced('aPart', new Float32Array(rim), 4, faces)];
+    for (const g of this.bowls) {
+      g.setAttribute('iFire', new InstancedBufferAttribute(new Float32Array(ROOM * 4), 4));
+      g.setAttribute('iBurn', new InstancedBufferAttribute(new Float32Array(ROOM * 2), 2));
+      this.group.add(this.mesh(g, pottery, 0));
+    }
     const quad = () => this.instanced('position', new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3, [0, 1, 2, 0, 2, 3]);
     const over = { transparent: true, premultipliedAlpha: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, depthWrite: false, side: DoubleSide } as const;
     this.group.add(this.mesh(quad(), new ShaderMaterial({ uniforms: realm, vertexShader: FLAME_VERT, fragmentShader: FLAME_FRAG, ...over }), 20));
@@ -324,6 +339,7 @@ export class Fires {
     for (let i = 0; i < 14; i++) for (let k = 0; k < 2; k++) strips.push(i * 3 + k, i * 3 + k + 1, i * 3 + k + 4, i * 3 + k, i * 3 + k + 4, i * 3 + k + 3);
     this.group.add(this.mesh(this.instanced('position', new Float32Array(ribbon), 3, strips), new ShaderMaterial({ uniforms: realm, vertexShader: SMOKE_VERT, fragmentShader: SMOKE_FRAG, transparent: true, depthWrite: false, side: DoubleSide }), 21));
     const light = quad();
+    light.setAttribute('iCount', this.count);
     light.setAttribute('iRow', new InstancedBufferAttribute(new Float32Array(ROOM).map((_, i) => i), 1));
     this.scene.add(this.mesh(light, new ShaderMaterial({ uniforms: { uFeet: { value: this.feet }, uHearthsAt: { value: this.mapAt } }, vertexShader: MAP_VERT, fragmentShader: MAP_FRAG, depthTest: false, depthWrite: false, side: DoubleSide, transparent: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor }), 0));
   }
@@ -350,19 +366,31 @@ export class Fires {
   enter(list: readonly Hearth[], folk: readonly Person[]) {
     this.list = list.slice(0, ROOM);
     this.about = this.list.map((h) => folk.filter((p) => p.fires.some((f) => f.hearth === h) && (p.x - h.x) ** 2 + (p.z - h.z) ** 2 < 60).slice(0, LEGS));
+    this.about.forEach((group, i) => this.count.setX(i, group.length));
+    this.count.needsUpdate = true;
     this.list.forEach((h, i) => this.fire.setXYZW(i, h.x, h.y, h.z, h.size));
     this.fire.needsUpdate = true;
     for (const g of this.geometries) g.instanceCount = this.list.length;
   }
 
   /** How bright each burns now. Call before the people are stood, who are lit by them. `low` lets them burn down. */
-  flicker(time: number, low: number) {
+  flicker(time: number, low: number, eye: { x: number; y: number; z: number }) {
+    for (const g of this.bowls) g.instanceCount = 0;
     this.list.forEach((h, i) => {
       const own = (i * 0.61803) % 1;
       const f = 1 + 0.10 * Math.sin(time * 7.3 + own * 50) + 0.08 * Math.sin(time * 11.9 + own * 90) + 0.10 * Math.sin(time * 2.1 + own * 30);
       h.now = GLOW * h.size * h.size * f * (1 - 0.35 * low) * (0.75 + 0.5 * own);
       this.burn.setXY(i, h.now, own);
+      const d = Math.hypot(h.x - eye.x, h.y - eye.y, h.z - eye.z);
+      const g = this.bowls[d < 40 * h.size ? 0 : 1]!;
+      const j = g.instanceCount++;
+      (g.getAttribute('iFire') as InstancedBufferAttribute).setXYZW(j, h.x, h.y, h.z, h.size);
+      (g.getAttribute('iBurn') as InstancedBufferAttribute).setXY(j, h.now, own);
     });
+    for (const g of this.bowls) {
+      g.getAttribute('iFire').needsUpdate = true;
+      g.getAttribute('iBurn').needsUpdate = true;
+    }
     this.burn.needsUpdate = true;
   }
 

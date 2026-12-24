@@ -6,7 +6,7 @@ import { CASTS, type Scenery } from '../../render/pipeline';
 import { onlyForShell, shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
-import { stroke } from './beat';
+import { brace, stroke } from './beat';
 import { City } from './city';
 import { firesForShell, flares, lamps, ringOfLight, sparks, steam, wash, sunItself } from './glow';
 import { FORGE_LIGHT, type ForgeLight } from './hours';
@@ -96,6 +96,7 @@ export class HeliosStage {
   private readonly marks = new Map<'hammers' | 'ram', Copies>();
   private readonly near: { object: Object3D; at: Vector3; reach: number }[] = [];
   private readonly pall: Mesh;
+  private readonly cranes: InstancedBufferGeometry;
   private open = NaN;
   private air: AirSettings | null = null;
   private light: ForgeLight = FORGE_LIGHT.eclipse!;
@@ -108,6 +109,9 @@ export class HeliosStage {
     readonly voyager: Voyager,
     private readonly ties: InstancedBufferGeometry,
   ) {
+    const n = shape.info.cables.length * 4;
+    const parts = ['steel', 'iron', 'plate', 'hot'].map(matter);
+    this.cranes = boxInstances(new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n * 4), new Uint8Array(n * 2).map((_, i) => i % 2 ? 117 : parts[(i / 2) % 4]!));
     this.pall = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ side: DoubleSide }));
     this.pall.customDepthMaterial = new MeshDepthMaterial({ side: DoubleSide });
     this.pall.layers.set(CASTS);
@@ -173,6 +177,9 @@ export class HeliosStage {
       for (const { geometry, falls } of shape.boxes(set)) stage.put(set, thinned(drawn(geometry, boxes, shades.boxes), falls, shared));
       for (const geometry of shape.meshes(set)) stage.put(set, drawn(geometry, meshed, shades.meshed));
     }
+    const loads = drawn(stage.cranes, boxes, shades.boxes);
+    loads.frustumCulled = false;
+    group.add(unseenBy(loads, shared, 'floor'));
     const tied = casts(drawn(ties, boxes, shades.boxes));
     tied.frustumCulled = false;
     group.add(unseenBy(tied, shared, 'floor'));
@@ -299,6 +306,7 @@ export class HeliosStage {
     const moved = state.open !== this.open;
     if (moved) this.pull(state.open);
     this.lay(RAM * (state.work > 0.5 ? 1 - stroke(beat) : 1), (late) => (state.work > 0.5 ? stroke(beat - late) : 0), moved);
+    this.hoist(beat, state.open, state.work);
     this.city.cull(this.gaze);
     const after = this.light.sun > 0;
     this.crowd.update(beat, state.work, after, this.gaze, (set) => (set === 'lip' ? after : set === 'beat' ? state.open < 60 : true));
@@ -381,7 +389,7 @@ export class HeliosStage {
     const col = this.forge.uFireCol!.value as Color[];
     const f = beat - Math.floor(beat);
     const blow = this.shape.info.lights.map((l) => {
-      const flash = l.set === 'hammers' ? work : 1 - 0.25 * work * Math.exp(-f * 7);
+      const flash = l.set === 'hammers' ? work * (1 + 1.4 * brace(beat)) : 1 - 0.25 * work * Math.exp(-f * 7);
       return { l, power: (l.watts / (4 * Math.PI * Math.PI)) * GLOW * flash, d: (l.at[0] - eye.x) ** 2 + (l.at[1] - eye.y) ** 2 + (l.at[2] - eye.z) ** 2 };
     });
     blow.sort((a, b) => b.l.watts / (b.d + 100) - a.l.watts / (a.d + 100));
@@ -448,6 +456,33 @@ export class HeliosStage {
     for (const c of this.placed.values()) c.send();
   }
 
+  /** Trolleys run along the sagging slings. Each lit charge rises with the
+   * counterweights, hangs for the lock, then drops on the downstroke. */
+  private hoist(beat: number, open: number, work: number) {
+    const at = this.cranes.getAttribute('iAt') as InstancedBufferAttribute;
+    const size = this.cranes.getAttribute('iSize') as InstancedBufferAttribute;
+    const q = this.cranes.getAttribute('iQuat') as InstancedBufferAttribute;
+    const lift = work * (17 * brace(beat) - 48 * stroke(beat));
+    this.shape.info.cables.forEach(({ a, b, side, sag }, i) => {
+      const t = 0.42 + 0.27 * Math.sin(beat * 0.22 + i * 2.41);
+      const x = a[0] + t * (b[0] + side * open - a[0]);
+      const y = a[1] + t * (b[1] - a[1]) - 4 * sag * t * (1 - t);
+      const z = a[2] + t * (b[2] - a[2]);
+      const drop = 97 + 12 * (i % 3) - lift;
+      const part = (k: number, dy: number, w: number, h: number, d: number) => {
+        const j = i * 4 + k;
+        at.setXYZ(j, x, y - dy, z);
+        size.setXYZ(j, w, h, d);
+        q.setXYZW(j, 0, 0, 0, 1);
+      };
+      part(0, 0, 21, 13, 15);
+      part(1, drop / 2, 1.6, drop, 1.6);
+      part(2, drop, 29, 16, 13);
+      part(3, drop + 7, 24, 5, 14);
+    });
+    at.needsUpdate = size.needsUpdate = q.needsUpdate = true;
+  }
+
   /** Each leg of a housing hangs from its pin and leans to its foot; as the housings give way the pins turn. */
   private legs(back: number) {
     const m = new Matrix4();
@@ -467,7 +502,7 @@ export class HeliosStage {
 }
 
 /** The least a box may show, in pixels, to each who looks. A deck's mirror is small, and what matters in it is large or near. */
-const COARSE = { eye: 0.7, water: 5, floor: 10 };
+const COARSE = { eye: 1, water: 7, floor: 12 };
 
 /** Draws only as many of a sector's boxes as are big enough to see from here; they lie the biggest first. */
 function thinned(m: Mesh, falls: readonly number[], shared: Shared): Mesh {
@@ -481,7 +516,7 @@ function thinned(m: Mesh, falls: readonly number[], shared: Shared): Mesh {
     const d = Math.max(0, c.distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)) - ball.radius);
     // A sector can span the eye. Even there, keep only the large masses in the blurred mirrors.
     const pass = looker(shared);
-    const minimum = camera.type === 'OrthographicCamera' ? 17 : pass === 'eye' ? 0 : pass === 'water' ? 10 : 18;
+    const minimum = camera.type === 'OrthographicCamera' ? 17 : pass === 'eye' ? 0 : pass === 'water' ? 16 : 24;
     const least = Math.max(minimum, (d / shared.uPxPerRad!.value) * COARSE[pass]);
     let n = all;
     FALLS.forEach((size, i) => {

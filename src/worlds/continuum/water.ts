@@ -118,7 +118,7 @@ void main() {
   vec3 seen = vec3(0.0);
   float sum = 0.0;
   float jit = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) * 0.5;
-  float span = sig * uPxPerRad * 0.5;
+  float spread = sig * uPxPerRad * 0.5 * 0.55;
   for (int k = 0; k < 7; k++) {
     float t = (float(k) + 0.5 + jit * 0.8) / 7.0 * 5.0 - 2.5;
     float weight = exp(-abs(t) * 1.1);
@@ -126,10 +126,10 @@ void main() {
     vec2 uv = q.xy / max(q.w, 1e-3) * 0.5 + 0.5;
     float in_ = step(0.0, q.w) * smoothstep(0.0, 0.04, min(uv.y, 1.0 - uv.y)) * smoothstep(-0.02, 0.01, min(uv.x, 1.0 - uv.x));
     uv = clamp(uv, 0.001, 0.999);
-    float step_ = span * 0.55;
-    vec3 c = textureLod(uMirror, uv, 0.0).rgb;
-    vec3 tall = textureLod(uMirrorTall, uv, 0.0).rgb, taller = textureLod(uMirrorTaller, uv, 0.0).rgb;
-    c = mix(mix(c, tall, smoothstep(0.5, 2.5, step_)), taller, smoothstep(3.0, 14.0, step_));
+    vec3 tall = textureLod(uMirrorTall, uv, 0.0).rgb;
+    vec3 c = spread < 2.5
+      ? mix(textureLod(uMirror, uv, 0.0).rgb, tall, smoothstep(0.5, 2.5, spread))
+      : mix(tall, textureLod(uMirrorTaller, uv, 0.0).rgb, smoothstep(3.0, 14.0, spread));
     seen += mix(soft, c, in_) * weight;
     sum += weight;
   }

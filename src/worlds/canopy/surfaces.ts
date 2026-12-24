@@ -15,7 +15,7 @@ const PATCH = 16;
 /** Most patches a surface draws. */
 const MOST = 2048;
 /** Out to this many leaves' widths round the eye the finest patches are drawn; each coarser size reaches twice as far. */
-const REACH = 5;
+const REACH = 3.5;
 
 /** The patches: a square of the ground cut in four again and again, and how high or low each part of it lies. */
 class Quadtree {

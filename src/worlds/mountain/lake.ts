@@ -13,6 +13,8 @@ ${GRAIN}
 uniform float uReflect;
 uniform float uPxPerRad;
 uniform sampler2D uMirror;
+uniform sampler2D uShore;
+uniform vec4 uGrid;
 uniform mat4 uMirrorVP;
 varying vec3 vP;
 vec2 cell(vec2 p) {
@@ -53,15 +55,20 @@ void main() {
   float wet = (1.0 - 0.7 * ridge) * (0.75 + 0.25 * t);
   // The mirror has its own air in it already, all the way from the eye; the salt is hazed only from here.
   float k = F * mix(wet, 1.0, smoothstep(0.5, 0.9, F));
+  vec2 cellAt = (vec2(p.x, -p.z) - uGrid.xy) / uGrid.z;
+  float rock = texture(uShore, (cellAt + 0.5) / vec2(textureSize(uShore, 0))).r;
+  float brine = smoothstep(-215.5, -200.0, rock + 3.0 * (t - 0.5));
+  k *= 1.0 - brine * 0.78;
+  lit *= 1.0 + brine * (0.6 + t);
   gl_FragColor = vec4(seen * k + hazeTo(lit, cameraPosition, p) * (1.0 - k), 1.0);
 }
 `;
 
-export function lake(shared: Shared, grain: Texture): Mesh {
+export function lake(shared: Shared, grain: Texture, rock: Shared): Mesh {
   const m = new Mesh(
     new PlaneGeometry(400000, 400000).rotateX(-Math.PI / 2),
     new ShaderMaterial({
-      uniforms: { ...shared, uGrain: { value: grain } },
+      uniforms: { ...shared, uGrid: rock.uGrid!, uShore: rock.uShore!, uGrain: { value: grain } },
       vertexShader: 'varying vec3 vP; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: FRAG,
     }),

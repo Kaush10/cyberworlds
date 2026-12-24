@@ -14,7 +14,7 @@ export interface GridSize {
 
 export interface Bough {
   /** From the fork up to where it goes into its crown. */
-  points: XYZ[];
+  points: readonly XYZ[];
   /** Thick at the fork, thin at the crown. */
   radius: readonly [number, number];
 }
@@ -168,4 +168,38 @@ export function readLand(info: LandInfo, bytes: Uint8Array): Land {
   const far = tall(g.far, g.low);
   if (at !== bytes.length) throw new Error(`World II's land file holds ${bytes.length} bytes; its grids take ${at}.`);
   return { info, top, under, light, rift, woven, ground, middle, far };
+}
+
+/** Low branches, shared by bark, leaves and collision. */
+export function lowWood(land: Land) {
+  const result: (Bough & { seed: number; root: boolean })[] = [];
+  for (const { at: [x, z], radius: r, seed } of land.info.lesser) {
+    if (Math.abs(x) > 720 || z < -490 || z > 1900) continue;
+    for (let i = 0; i < 9; i++) {
+      const a = seed + i * 2.4;
+      const at = (d: number, h: number, skew: number): XYZ => [x + r * d * Math.cos(a + skew), r * h, z + r * d * Math.sin(a + skew)];
+      const knee = at(1.85, 0.58 + 0.25 * Math.cos(a), 0.21);
+      const foot = at(2.7 + 0.6 * Math.sin(a), 0.15, -0.03);
+      result.push({ points: [at(0.72, 2.8 + Math.sin(a), 0), at(1.35, 1.1, 0.18), knee, foot, at(3.4, -0.35, 0.04)], radius: [r * 0.32, r * 0.047], seed: seed + i, root: true });
+    }
+  }
+  for (const arch of [
+    [[-513, 152, 1410], [-287, 245, 1445], [-87, 268, 1380], [132, 221, 1210], [221, 146, 1150]],
+    [[-310, 107, 1012], [-191, 207, 944], [-38, 235, 913], [64, 215, 870], [165, 120, 892]],
+    [[-264, 51, 726], [-211, 131, 705], [-123, 145, 708], [-36, 86, 767]],
+    [[-476, 6, 552], [-443, 13, 491], [-407, 9, 460], [-357, -7, 407]],
+    [[165, 12, 892], [186, 7, 783], [231, 11, 670], [313, -6, 602]],
+    [[-310, 17, 1012], [-353, 8, 963], [-391, 4, 930], [-418, -9, 860]],
+  ] as const) {
+    const r = arch[0][1] > 30 ? 18 : 11;
+    // Round the elbows before making the collision chain as well as the bark.
+    const points: XYZ[] = [arch[0]];
+    for (let i = 1; i < arch.length; i++) {
+      const [x, y, z] = arch[i - 1]!, [u, v, w] = arch[i]!;
+      for (const f of [0.24, 0.76]) points.push([x + (u - x) * f, y + (v - y) * f, z + (w - z) * f]);
+    }
+    points.push(arch[arch.length - 1]!);
+    result.push({ points, radius: [r, r * 0.54], seed: arch[0][0], root: false });
+  }
+  return result;
 }

@@ -134,8 +134,10 @@ float topAt(vec2 xz, float lod) {
 /** Metres outside the edge of the hole, under 0 within it. */
 float outside(vec2 xz) {
   if (uHole.w <= 0.0) return 1e6;
+  float edge = distance(xz, uHole.xy) - uHole.z * uHole.w;
+  if (edge > 9500.0) return edge;
   float big = textureLod(uBillow, vec3(xz / 7800.0, 0.3), 0.0).g - 0.5, small = textureLod(uBillow, vec3(xz.yx / 2700.0, 0.6), 0.0).g - 0.5;
-  return distance(xz, uHole.xy) + (big * 6800.0 + small * 2600.0) * min(uHole.w * 2.0, 1.0) - uHole.z * uHole.w;
+  return edge + (big * 6800.0 + small * 2600.0) * min(uHole.w * 2.0, 1.0);
 }
 /** The banks sink toward the hole, and what is left of them thins out over the edge. */
 float sinkAt(float o) { float k = 1.0 - smoothstep(-1500.0, 2600.0, o); return 620.0 * k * k; }
@@ -151,6 +153,7 @@ uniform vec3 cameraPosition;
 uniform mat4 uInvVP;
 uniform float uPx;
 uniform float uDrift;
+uniform vec3 uSight;
 layout(location = 0) out vec4 color;   // light, and how much of what lies behind is hidden
 layout(location = 1) out vec4 reach;   // from what distance, to what distance the floor hides it; how far off the thin air before it is, and its share
 // The heart of the city lets its vapour go here, and it widens as it falls to the floor.
@@ -288,7 +291,9 @@ void main() {
   vec3 o = cameraPosition;
   color = vec4(0.0);
   reach = vec4(1e6, 1.1e6, 0.0, 0.0);
-  float tp, tv;
+  // Soften distant cloud detail along the route. Up close, preserve the banks' edges.
+  float quiet = smoothstep(0.73, 0.988, dot(dir, uSight)) * smoothstep(2200.0, 3400.0, o.y);
+  float tp = 0.0, tv;
   vec4 fall = uDusk < 1.0 ? pour(o, dir, 130000.0, tp) * (1.0 - uDusk) : vec4(0.0), mist = veil(o, dir, 130000.0, tv);
   float t = 0.0, end = 130000.0;
   if (o.y > CEILING) { if (dir.y > -1e-4) end = -1.0; else t = (CEILING - o.y) / dir.y; }
@@ -302,7 +307,7 @@ void main() {
   for (int i = 0; i < STEPS; i++) {
     if (t >= end || open < 0.02) break;
     vec3 p = o + dir * t;
-    float lod = max(log2(t * uPx * inversesqrt(max(abs(dir.y), 0.05)) / 24.0), 0.0);
+    float lod = quiet * smoothstep(950.0, 4800.0, t) * 1.95 + max(log2(t * uPx * inversesqrt(max(abs(dir.y), 0.05)) / 24.0), 0.0);
     float cave, out_ = outside(p.xz), depth = under(p, t, lod, out_, cave);
     if (depth > 0.0 && !within) {
       within = true; before = 0.0; stride = 0.3 * max(EDGE, t * 0.0065);
@@ -310,7 +315,7 @@ void main() {
         // Where the ray comes in is solved for, and the strides are counted from there. Taken where they happen to fall,
         // they would meet the cloud a little deeper from row to row, and every steep face would carry level ripples.
         float a = last, b = t, da = was, db = depth;
-        for (int k = 0; k < 4; k++) {
+        for (int k = 0; k < 3; k++) {
           float m = mix(a, b, clamp(da / (da - db), 0.12, 0.88)); vec3 q = o + dir * m;
           float dm = under(q, m, lod, outside(q.xz), cave);
           if (dm > 0.0) { b = m; db = dm; } else { a = m; da = dm; }
@@ -357,6 +362,8 @@ void main() {
   if (tv > at) { thin = tp > at ? vec4(0.0) : fall; }
   vec4 all = over(thin, vec4(sum, a));
   if (all.a < 0.003) return;
+  // A little reflected light from the marsh reaches the underside of the cloud.
+  all.rgb += vec3(0.009, 0.013, 0.024) * all.a * (1.0 - smoothstep(100.0, 2100.0, o.y));
   color = all;
   float ta = (fall.a * tp + mist.a * tv) / max(fall.a + mist.a, 1e-4);
   reach = vec4(t0, max(at * 2.0 - t0, t0 + 25.0), ta, thin.a / all.a);
@@ -434,6 +441,7 @@ export class CloudFloor {
   private readonly march: FullPass;
   private readonly invVP = new Matrix4();
   readonly uniforms = {
+    uSight: { value: new Vector3() },
     uTops: { value: null as Texture | null },
     uCloudDay: { value: null as Texture | null },
     uCloudDusk: { value: null as Texture | null },

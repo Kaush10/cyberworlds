@@ -2,6 +2,7 @@ import { type Color, Color as Paint, Group, Mesh, type PerspectiveCamera, type O
 import { type AirSettings, airFor, type RGB } from '../../render/hours';
 import type { Shared } from '../../render/matter';
 import type { Scenery } from '../../render/pipeline';
+import { galleries } from './galleries';
 import { shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
@@ -158,7 +159,8 @@ export class ArchiveStage {
     const kit = new Kit(world.kit, world.info, flown, names, (part, box) => matter.kit(part, box, lamps, { double: !part.name.startsWith('block'), lives: /^(person|craft|boat)/.test(part.name) }), shared.uPxPerRad as { value: number });
     lamps.uNearAt.value = kit.lampAt;
     lamps.uNearHue.value = kit.lampHue;
-    group.add(kit.object, traffic(shared, flown), steam(shared, own, world.info));
+    const works = galleries(shared);
+    group.add(kit.object, traffic(shared, flown), works.group, steam(shared, own, { ...world.info, cards: [...world.info.cards, ...works.vents] }));
     const jets = spouts(shared, own, world.info);
     const shaft = beam(shared, own, new Vector3(0.8, 0.544, 0.256));
     const sea = redSea(shared, own);

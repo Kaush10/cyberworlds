@@ -34,6 +34,7 @@ interface AirUniforms {
   uSunDir: { value: Vector3 };
   uSunCol: { value: { setRGB(r: number, g: number, b: number): void } };
   uShelter: { value: Vector4 };
+  uCanopyFront: { value: number };
   uB1: { value: Vector3 };
   uGlow1: { value: { setRGB(r: number, g: number, b: number): void } };
 }
@@ -87,7 +88,7 @@ export class CanopyStage {
     const blades = beams(shared, garden, land);
     group.add(ground.earth.mesh, ground.under.mesh, ground.top.mesh);
     for (const g of wood.great) group.add(g.near, g.far);
-    group.add(wood.boughs, wood.lesserNear, wood.lesserFar, iron.group, blades.mesh);
+    group.add(wood.boughs, wood.leaves, wood.lesserNear, wood.lesserFar, iron.group, blades.mesh);
     group.add(voyager.object, shellSea(shared));
     return new CanopyStage(land, voyager, group, garden, shared as unknown as AirUniforms, ground, wood, iron);
   }
@@ -118,10 +119,14 @@ export class CanopyStage {
     u.uB0.value.setScalar(room.k);
     u.uH0.value = room.height;
     // The newly exposed star reaches the low mist before it reaches the mere.
-    const light = inside * state.open;
+    const noon = Math.max(0, (state.open - 155) / 265);
+    const light = inside * noon * noon * 5;
     u.uGlow0.value.setRGB(room.glow[0] + light * 0.064, room.glow[1] + light * 0.033, room.glow[2]);
     u.uAmb.value.setRGB(...room.ambient);
     u.uShelter.value.fromArray(room.shelter);
+    u.uCanopyFront.value = state.open * 5 - 85;
+    u.uShelter.value.x += light * 0.016;
+    u.uShelter.value.y += light * 0.009;
     u.uB1.value.setScalar(room.veil);
     u.uGlow1.value.setRGB(...room.veilGlow);
 

@@ -131,8 +131,10 @@ void main() {
   float id = float(gl_VertexID);
   if (aLook.y > 1.5) {
     // A struck billet flares and throws its light on the smoke about it; it cools until the next blow.
+    float warning = smoothstep(0.47, 0.89, fract(uBeat));
     float flare = exp(-fract(uBeat) * (aLook.y > 2.5 ? 5.0 : 7.0)) * uWork;
     vCol = aLook.y > 2.5 ? vec3(1.0, 0.86, 0.7) * 1.7 * flare * smoothstep(900.0, 2600.0, dist) : vec3(1.0, 0.9, 0.74) * mix(1.5, 60.0, smoothstep(120.0, 900.0, dist)) * power * flare;
+    vCol += vec3(1.0, 0.238, 0.032) * warning * uWork * (aLook.y > 2.5 ? 0.84 : 8.0 * power);
   } else {
     float spark = aLook.y > 0.5 ? step(0.45, hash12(vec2(id, floor(uTime * 11.0)))) * 4.0 : 1.0;
     float own = 0.6 + 0.8 * hash12(vec2(id, 3.0));
@@ -317,16 +319,20 @@ void main() {
   float wave = exp(-f * 6.0) * smoothstep(0.0, 0.05, f) * (1.0 - smoothstep(${(RUN * 0.45).toFixed(1)}, ${RUN.toFixed(1)}, d));
   if (wave < 0.004) discard;
   float px = length(fwidth(vP.xz));
-  vec2 e = vec2(0.35, 0.0);
-  float h = swell(vP.xz);
-  vec2 slope = (vec2(swell(vP.xz + e.xy), swell(vP.xz + e.yx)) - h) / e.x * (1.0 - smoothstep(1.0, 9.0, px));
-  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
   vec3 v = toEye();
-  // The faces of the swell that lean toward the blow take its light; the rest stay dark.
-  float lean = dot(n.xz, -out_ / d) / 0.55;
-  float lit = pow(clamp(lean, 0.0, 1.0), 2.0) * (1.0 + 5.0 * smoothstep(0.55, 0.95, lean));
+  float lit = 0.3;
+  if (px < 9.0) {
+    vec2 e = vec2(0.35, 0.0);
+    float h = swell(vP.xz);
+    vec2 slope = (vec2(swell(vP.xz + e.xy), swell(vP.xz + e.yx)) - h) / e.x * (1.0 - smoothstep(1.0, 9.0, px));
+    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+    // The faces of the swell that lean toward the blow take its light; the rest stay dark.
+    float lean = dot(n.xz, -out_ / d) / 0.55;
+    lit = pow(clamp(lean, 0.0, 1.0), 2.0) * (1.0 + 5.0 * smoothstep(0.55, 0.95, lean));
+    lit = mix(lit, 0.3, smoothstep(2.0, 9.0, px));
+  }
   float fres = 0.12 + 0.88 * pow(1.0 - max(v.y, 0.0), 3.0);
-  vec3 col = vec3(1.0, 0.86, 0.68) * wave * mix(lit, 0.3, smoothstep(2.0, 9.0, px)) * fres;
+  vec3 col = vec3(1.0, 0.86, 0.68) * wave * lit * fres;
   gl_FragColor = vec4(sight(col, vP) - sight(vec3(0.0), vP), 1.0);
 }`,
     side: DoubleSide,

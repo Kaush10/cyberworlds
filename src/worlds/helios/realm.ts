@@ -1,15 +1,13 @@
-import type { PerspectiveCamera } from 'three';
 import { type OpenRealm, type Realm, see, type Sight, turnOf, type Voice } from '../../journey/realm';
 import { atHour, between, QUALITY } from '../../render/hours';
 import { Pipeline } from '../../render/pipeline';
 import { step, STEP } from '../../sim/world/step';
 import { NO_HANDS } from '../../sim/world/voyager';
-import { BEAT } from './beat';
 import { FORGE_LIGHT, type ForgeLight, HELIOS_AIR } from './hours';
 import { createHelios, type HeliosState, heliosState, type HeliosWorld, restoreHelios, saveHelios } from './play';
 import { HELIOS } from './shape';
 import { BALL } from './solids';
-import { beatHeard } from './sound';
+import { forgeVoice } from './sound';
 import { HeliosStage } from './stage';
 
 /** The hours the ending goes through, in order: the story counts its light along them. */
@@ -18,7 +16,7 @@ const AIRS = HOURS.map((h) => atHour(HELIOS_AIR, h));
 
 /** World VI to be played, from its beginning or where a save left it. */
 export const open: OpenRealm<Helios> = async (renderer, fineness, saved) => {
-  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], turns: true });
+  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], turns: true, reflection: 0.35, wakeCells: 256, sea: { mirror: 9, shade: 3 } });
   const [stage, kit] = await Promise.all([HeliosStage.load(pipeline.shared), fetch(`${HELIOS}solids.json`).then((r) => r.json())]);
   const world = createHelios({ ...stage.files, kit });
   const state = saved ? restoreHelios(world, saved) : heliosState(world);
@@ -95,19 +93,6 @@ export class Helios implements Realm {
 
   /** The hammers, all eleven at once, kept to the story's own count of the beat, and the fire under them, cooling with the forge. */
   voice(ctx: BaseAudioContext, out: AudioNode): Voice {
-    const forge = new GainNode(ctx, { gain: 1 });
-    forge.connect(out);
-    const heard = beatHeard(ctx, forge, this.world.plan.info);
-    let last = this.state.scene.beat * BEAT;
-    return {
-      frame: (camera: PerspectiveCamera) => {
-        const { beat, work } = this.state.scene;
-        const now = beat * BEAT;
-        if (now > last) heard(last, now - last, ctx.currentTime + 0.05, camera);
-        last = now;
-        forge.gain.setTargetAtTime(Math.max(0, work), ctx.currentTime, 0.4);
-      },
-      stop: () => forge.disconnect(),
-    };
+    return forgeVoice(ctx, out, this.world.plan.info, this.state.scene);
   }
 }

@@ -28,18 +28,24 @@ vec3 groundAt(vec3 p) {
 
 /** Weathering laid on from the three sides: heights at one scale, and their lean as a push on the normal. */
 export const WEATHER = /* glsl */ `
+// On the flats the two upright projections together carry less than one
+// 8-bit colour step. Take gradients before branching at the edge of a bank.
 vec4 grainAt(vec3 p, vec3 w, float s) {
-  return texture(uHeights, p.xz * s) * w.y + texture(uHeights, p.zy * s) * w.x + texture(uHeights, p.xy * s) * w.z;
+  vec3 q = p * s, dx = dFdx(q), dy = dFdy(q);
+  vec4 top = texture(uHeights, q.xz);
+  if (w.y > 0.997) return top;
+  return top * w.y + textureGrad(uHeights, q.zy, dx.zy, dy.zy) * w.x + textureGrad(uHeights, q.xy, dx.xy, dy.xy) * w.z;
 }
-/** The same for a hide of plates: level slabs with sunk joints. */
-vec3 plateAt(vec3 p, vec3 w, float s) {
-  vec2 a = texture(uLeans, p.xz * s).zw - 0.5, b = texture(uLeans, p.zy * s).zw - 0.5, c = texture(uLeans, p.xy * s).zw - 0.5;
+vec2 slope(vec4 sample_, bool plate) { return (plate ? sample_.zw : sample_.xy) - 0.5; }
+vec3 leanAt(vec3 p, vec3 w, float s, bool plate) {
+  vec3 q = p * s, dx = dFdx(q), dy = dFdy(q);
+  vec2 a = slope(texture(uLeans, q.xz), plate);
+  if (w.y > 0.997) return vec3(a.x, 0.0, a.y);
+  vec2 b = slope(textureGrad(uLeans, q.zy, dx.zy, dy.zy), plate);
+  vec2 c = slope(textureGrad(uLeans, q.xy, dx.xy, dy.xy), plate);
   return vec3(a.x * w.y + c.x * w.z, b.y * w.x + c.y * w.z, a.y * w.y + b.x * w.x);
 }
-vec3 leanAt(vec3 p, vec3 w, float s) {
-  vec2 a = texture(uLeans, p.xz * s).xy - 0.5, b = texture(uLeans, p.zy * s).xy - 0.5, c = texture(uLeans, p.xy * s).xy - 0.5;
-  return vec3(a.x * w.y + c.x * w.z, b.y * w.x + c.y * w.z, a.y * w.y + b.x * w.x);
-}
+vec3 leanAt(vec3 p, vec3 w, float s) { return leanAt(p, w, s, false); }
 vec3 sides(vec3 n) { vec3 w = pow(abs(n), vec3(4.0)); return w / (w.x + w.y + w.z); }
 /** Tilts a normal by a slope that lies in the world, keeping to the surface. */
 vec3 tilted(vec3 n, vec3 g) { return normalize(n - (g - n * dot(g, n))); }
@@ -82,7 +88,7 @@ void main() {
   vec4 s1 = grainAt(p, w, 1.0 / 9.0), s2 = grainAt(p, w, 1.0 / 2.1);
   float joint = (1.0 - part(s1.g, 0.06, 0.24)) * close;
   float grit = part(up, 0.80, 0.96) * part(b.r * 0.5 + s1.r * 0.7 + joint * 0.25, 0.36, 0.60) * (1.0 - ease(p.y, 60.0, 130.0));
-  g += plateAt(p, w, 1.0 / 9.0) * 0.8 * close * (1.0 - grit);
+  g += leanAt(p, w, 1.0 / 9.0, true) * 0.8 * close * (1.0 - grit);
   float stone = part(s2.b, 0.60, 0.70) * part(s1.a * 0.5 + b.b * 0.6, 0.48, 0.62) * (1.0 - ease(far, 18.0, 90.0)) * step(0.7, up);
   float high = ease(p.y, 20.0, 120.0);
   vec3 n = tilted(n0, g);

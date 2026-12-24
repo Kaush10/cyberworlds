@@ -234,7 +234,7 @@ export class Atlas {
       if (standing !== 'open') row.append(button('From its beginning', 'act act-minor', () => this.enter(true)));
     }
     legend.replaceChildren(el('span', 'legend-numeral', world.numeral), el('h2', 'legend-name', world.name), el('p', 'legend-line', world.line), row);
-    if (standing === 'told') legend.append(el('p', 'memory', 'Codex · ' + world.memory));
+    if (standing === 'told') legend.append(el('p', 'memory', 'Memory · ' + world.memory));
     legend.style.setProperty('--hue', world.hues[0]);
     this.layout();
   }

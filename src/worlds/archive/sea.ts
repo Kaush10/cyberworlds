@@ -92,7 +92,11 @@ varying float vZ;
 varying float vOff;
 varying float vNear;
 float heightAt(vec2 q, vec2 dx, vec2 dy) { return (textureGrad(uSwell0, uv0(q), dx * uRun0.z, dy * uRun0.z).x + textureGrad(uSwell1, uv1(q), dx * uRun1.z, dy * uRun1.z).x) * 0.55 + surge(q, uTime); }
-float lump(vec3 q, float seen) { return heave(q) + (m3(q * 0.19) - 0.5) * 9.0 + ((n3(q * 0.5) - 0.5) * 3.2 + (m3(q * 1.4) - 0.5) * 0.9) * seen; }
+float lump(vec3 q, float seen) {
+  float h = heave(q) + (m3(q * 0.19) - 0.5) * 9.0;
+  if (seen > 0.0) h += ((n3(q * 0.5) - 0.5) * 3.2 + (m3(q * 1.4) - 0.5) * 0.9) * seen;
+  return h;
+}
 void main() {
   if (vOff < 0.0) discard;
   vec2 dx = dFdx(vAt), dy = dFdy(vAt);
@@ -113,8 +117,11 @@ void main() {
   vec2 bump = vec2(lump(q3 + vec3(0.7, 0.0, 0.0), seen), lump(q3 + vec3(0.0, 0.7, 0.0), seen)) - l0;
   // Foam heaps on the lumps where the waves fold, is pitted and torn there, and trails off downwind in threads.
   float heap = n3(vec3(al * 0.05, ac * 0.13, 2.0 + uTime * 0.05)) * 0.6 + n3(vec3(al * 0.16, ac * 0.42, 4.0)) * 0.4;
-  float pits = n3(q3 * 0.8 + 3.0) * 0.45 + m3(q3 * 2.1) * 0.35 + n3(q3 * 5.3) * 0.2;
-  pits = mix(0.5, 0.5 + (pits - 0.5) * 3.2, 1.0 - smoothstep(0.5, 3.0, px));
+  float pits = 0.5;
+  if (px < 3.0) {
+    pits = n3(q3 * 0.8 + 3.0) * 0.45 + m3(q3 * 2.1) * 0.35 + n3(q3 * 5.3) * 0.2;
+    pits = mix(0.5, 0.5 + (pits - 0.5) * 3.2, 1.0 - smoothstep(0.5, 3.0, px));
+  }
   float whole = clamp(foam * 0.75 + 0.85 * smoothstep(0.3, 0.85, crest) + l0 * 0.08 - 0.1, 0.0, 1.0);
   float f = smoothstep(0.0, 0.24, heap - (0.60 - 0.24 * whole) + (pits - 0.5) * 0.22);
   f *= mix(smoothstep(0.30, 0.56, pits), 1.0, 0.2 + 0.4 * f);
@@ -173,6 +180,8 @@ export function redSea(shared: Shared, own: Shared): RedSea {
   g.setAttribute('position', new Float32BufferAttribute(new Float32Array((at.length / 2) * 3), 3));
   g.setIndex(index);
   const mesh = new Mesh(g, new ShaderMaterial({ uniforms: { ...shared, ...own, ...u }, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide }));
+  // The high sea is behind the crest. Only the spills over the wall can reflect in the streets.
+  mesh.material.userData.small = true;
   mesh.frustumCulled = false;
   return {
     mesh,

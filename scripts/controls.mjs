@@ -93,10 +93,13 @@ export async function checkDevices(page, folder) {
 
   const browser = page.context().browser();
   const storageState = await page.context().storageState();
+  // Release the desktop world before compiling and drawing the same save on touch.
+  const url = page.url();
+  await page.close();
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, storageState });
   const issues = [];
   await watch(phone, issues);
-  await phone.goto(page.url());
+  await phone.goto(url);
   await phone.waitForFunction(() => window.journey?.held && !window.journey.crossing.up, null, { timeout: 90000 });
   await phone.screenshot({ path: folder + '/touch.jpg', quality: 94 });
   await phone.evaluate(() => {

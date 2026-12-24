@@ -16,6 +16,7 @@ import { World } from './world';
 /** All the picture needs to know of the world at one moment. */
 export interface StageState {
   time: number;
+  focus?: { x: number; y: number; z: number };
   /** How far the ending has gone: 0 the long sunset, 1 the cloud open over the marsh. */
   after: number;
   /** The lot: seconds since the mouth opened over the great town, before it when under 0, or 'gone'. */
@@ -84,6 +85,8 @@ export class ZenithStage {
     if (leans) this.leans.makeRotationFromQuaternion(new Quaternion(leans.q.x, leans.q.y, leans.q.z, leans.q.w)).setPosition(leans.p.x, leans.p.y, leans.p.z);
     this.heart.set(0, LEVEL + POUR, 0).applyMatrix4(this.leans);
     // What was still falling when the engine stopped goes on down.
+    const focus = state.focus ?? this.heart;
+    this.cloud.uniforms.uSight.value.set(focus.x, focus.y, focus.z).sub(eye).normalize();
     this.cloud.set({ time, pour: [this.heart.x, this.heart.z, 9000 * after * after], dusk: this.dusk, hole: smooth(0.2, 1, after), splash: lot === 'gone' ? [0, 0, 0, 0] : [this.city.mouth.x, this.city.mouth.z, lot - TOUCH, 1] });
     this.city.update(eye, time, lot, after, v, this.leans, lit);
     // Far out, where the five cities are first seen, the sun stands further round: it walks to its place as one comes in.
@@ -94,7 +97,7 @@ export class ZenithStage {
     const az = (-62 + 32 * smooth(11500, 16500, Math.hypot(eye.x, eye.z))) * (Math.PI / 180), el = 4.5 * (Math.PI / 180);
     this.shared.uSunDir!.value.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
     this.shared.uPanoInfo!.value.y = az;
-    this.scenery.mirrorBelow = after > 0 ? Infinity : 0;
+    this.scenery.mirrorBelow = after > 0 && eye.y < LEVEL + 1800 ? Infinity : 0;
     const o = this.voyager.object;
     o.position.set(v.x, v.y, v.z);
     o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');
