@@ -31,6 +31,8 @@ const BALL = new Vector3(0, 820, 0);
 /** Sets that stand near one scene, and from how far they are worth drawing, metres. */
 const LOCAL: Partial<Record<SetName, number>> = { landing: 2600, skin: 500, tally: 1500, rim: 1600, rest: 700, beat: 2600, hammers: 9000 };
 const FALLS = [0.25, 0.5, 1, 2, 4, 8, 16];
+/** Lamps the eye does not narrow for: too far up, or too few. */
+const DIM: ReadonlySet<SetName> = new Set<SetName>(['hammers', 'rest']);
 const JAW = 1150;
 const WHITE = new Color(1, 1, 1);
 
@@ -213,8 +215,8 @@ export class HeliosStage {
     const p = new Vector3();
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2;
-      const hole = 640 + torn * (1500 + 260 * Math.sin(a * 5 + 1) + 170 * Math.sin(a * 11) + 110 * Math.sin(a * 23 + 2) + 60 * Math.sin(a * 47));
-      for (const [k, r] of [hole, 9000].entries()) p.set(Math.cos(a) * r + torn * 900 * (1 - k), Math.sin(a) * r, 0).applyQuaternion(turn).addScaledVector(way, 2700).add(BALL).toArray(at, i * 6 + k * 3);
+      const hole = Math.min(8900, 640 + torn * (1500 + 260 * Math.sin(a * 5 + 1) + 170 * Math.sin(a * 11) + 110 * Math.sin(a * 23 + 2) + 60 * Math.sin(a * 47)));
+      for (const [k, r] of [hole, 9000].entries()) p.set(Math.cos(a) * r + torn * 300 * (1 - k), Math.sin(a) * r, 0).applyQuaternion(turn).addScaledVector(way, 2700).add(BALL).toArray(at, i * 6 + k * 3);
     }
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(at, 3));
@@ -240,7 +242,9 @@ export class HeliosStage {
     o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');
     this.voyager.apply(v.pose);
     this.lightVoyager(o.position);
-    s.uShafts!.value = smooth(20, 120, state.open);
+    // Until the pall tears nearly all the air is dark, and only the slab between the halves is lit.
+    const slab = this.light.seam === 0 && this.light.torn === 0;
+    s.uShafts!.value = smooth(20, 120, state.open) * (slab ? -this.light.glow : 1);
     const moved = state.open !== this.open;
     if (moved) this.pull(state.open);
     this.city.cull(this.gaze);
@@ -277,10 +281,10 @@ export class HeliosStage {
     (s.uGlint!.value as Color).setRGB(1, 0.98, 0.95).multiplyScalar(this.light.seam > 0 ? 0.35 * (1 - clear) : 0);
     if (this.light.seam > 0) (s.uSunCol!.value as Color).setRGB(...air.sun.color).multiplyScalar(1.7 * lit);
     if (eclipse > 0) (s.uGlow!.value as Color).setRGB(glow[0]!, glow[1]!, glow[2]!);
-    else (s.uGlow!.value as Color).setRGB(...air.sun.color).multiplyScalar(this.light.glow);
+    else (s.uGlow!.value as Color).setRGB(...air.sun.color).multiplyScalar(this.light.torn > 0 ? this.light.glow : 0);
     const dark = 1 + 0.75 * clear * eclipse;
     (s.uAmb!.value as Color).setRGB(air.ambient[0] * dark, air.ambient[1] * dark, air.ambient[2] * dark);
-    const lamp = this.shape.info.lights.reduce((e, l) => e + (l.set === 'hammers' ? 0 : l.watts / ((l.at[0] - eye.x) ** 2 + (l.at[1] - eye.y) ** 2 + (l.at[2] - eye.z) ** 2 + 20)), 0);
+    const lamp = this.shape.info.lights.reduce((e, l) => e + (DIM.has(l.set) ? 0 : l.watts / ((l.at[0] - eye.x) ** 2 + (l.at[1] - eye.y) ** 2 + (l.at[2] - eye.z) ** 2 + 20)), 0);
     this.adapt = (1 + 0.16 * clear * eclipse - 0.45 * lit * eclipse) / (1 + 0.012 * lamp * this.light.windows);
   }
 

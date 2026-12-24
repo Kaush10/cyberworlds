@@ -16,7 +16,7 @@ export interface ForgeLight {
   windows: number;
   /** Whether everyone sees the sun. */
   sun: number;
-  /** How far the pall over the bowl has torn, 0 whole, 1 torn wide, 2 all but gone. */
+  /** How far the pall over the bowl has torn, 0 whole, 1 torn wide, 5 gone from over the bowl. */
   torn: number;
 }
 
@@ -47,27 +47,28 @@ export const HELIOS_AIR: AirSettings = {
     // The jaws have pulled the halves 550 m apart; the first slab of day comes down through the smoke.
     'first-light': {
       sun: { color: [46, 44, 41] },
-      ambient: [0.15, 0.16, 0.175],
-      sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.8 },
-      haze: { extinction: [1.3e-4, 1.32e-4, 1.36e-4] },
+      ambient: [0.24, 0.25, 0.265],
+      sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.5 },
+      haze: { extinction: [1.5e-4, 1.52e-4, 1.56e-4], g: 0.12 },
       grade: { exposure: 1 },
     },
     // The sun stands where the ball was. The furnaces are out and the pall tears.
     sun: {
       sun: { color: [5.1, 4.85, 4.5] },
-      ambient: [0.16, 0.18, 0.21],
+      ambient: [0.34, 0.36, 0.385],
       ground: [0.07, 0.072, 0.076],
-      sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.7 },
-      haze: { extinction: [0.9e-4, 0.92e-4, 0.95e-4] },
+      sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.5 },
+      haze: { extinction: [1.4e-4, 1.42e-4, 1.45e-4] },
       grade: { exposure: 0.62, bloom: 0.03 },
     },
     // All of it: light on six kilometres.
     daylight: {
       sun: { color: [6, 5.4, 4.6] },
-      ambient: [0.62, 0.72, 0.86],
-      ground: [0.42, 0.41, 0.39],
-      haze: { extinction: [0.4e-4, 0.43e-4, 0.48e-4], g: 0.4 },
-      sky: { file: 'sky/w6-day.jpg', sunU: 0.5, below: 2, gain: 2 },
+      ambient: [0.8, 0.88, 1],
+      ground: [0.5, 0.49, 0.47],
+      haze: { extinction: [0.6e-4, 0.63e-4, 0.68e-4], g: 0.4 },
+      sky: { file: 'sky/w6-day.jpg', sunU: 0.5, below: 2, gain: 2.6 },
+      water: { scatter: [0.012, 0.018, 0.026] },
       grade: { exposure: 1, contrast: 0.36, saturation: 1, bloom: 0.02 },
     },
   },
@@ -75,7 +76,7 @@ export const HELIOS_AIR: AirSettings = {
 
 export const FORGE_LIGHT: Readonly<Record<string, ForgeLight>> = {
   eclipse: { seam: 1.05e6, ring: 0.2e6, glow: 0, rake: 1.2e7, skyLit: [0.42, 0.45, 0.49], windows: 1, sun: 0, torn: 0 },
-  'first-light': { seam: 0, ring: 0, glow: 0.8, rake: 2.5e6, skyLit: [0.42, 0.45, 0.49], windows: 1, sun: 0, torn: 0 },
-  sun: { seam: 0, ring: 0, glow: 0.42, rake: 0, skyLit: [1.45, 1.46, 1.46], windows: 0.35, sun: 1, torn: 1 },
-  daylight: { seam: 0, ring: 0, glow: 0.8, rake: 0, skyLit: [0.75, 0.86, 0.98], windows: 0.12, sun: 1, torn: 2.4 },
+  'first-light': { seam: 0, ring: 0, glow: 2, rake: 0, skyLit: [0.42, 0.45, 0.49], windows: 1, sun: 0, torn: 0 },
+  sun: { seam: 0, ring: 0, glow: 0.42, rake: 0, skyLit: [1.45, 1.46, 1.46], windows: 0.24, sun: 1, torn: 1 },
+  daylight: { seam: 0, ring: 0, glow: 0.8, rake: 0, skyLit: [0.75, 0.86, 0.98], windows: 0.04, sun: 1, torn: 5 },
 };

@@ -141,7 +141,8 @@ vec3 smoke(vec3 col, vec3 from, vec3 to) {
   if (t < 1.0) return col;
   float bank = noise2(to.xy * 0.0021 + vec2(uTime * 0.004, to.z * 0.0011)) * 0.62 + noise2(to.zy * 0.0047 + vec2(3.7 - uTime * 0.006, to.x * 0.0017)) * 0.38;
   vec3 T, I;
-  hazeSeg(from, d / t, t * mix(0.5, 1.75, smoothstep(0.3, 0.7, bank)), T, I);
+  // Where the shafts take shaded air away again, the banks lie still: the shafts do not know of them.
+  hazeSeg(from, d / t, t * mix(mix(uShafts < 0.0 ? 0.8 : 0.5, uShafts < 0.0 ? 1.3 : 1.75, smoothstep(0.3, 0.7, bank)), 1.0, clamp(uShafts, 0.0, 1.0)), T, I);
   return col * T + I;
 }
 #endif
@@ -334,6 +335,22 @@ float cover(float x, float w, float a, float b) { return clamp(min(b, x + w * 0.
 /** A repeating noise that fades to its mean before it is finer than a pixel. */
 float grain(vec2 q, float foot) { return mix(noise2(q), 0.5, smoothstep(0.35, 1.1, foot)); }
 
+/** How near a place in old clay is to a crack, 0 to 1: the web between scattered cells, w wide. */
+float crackAt(vec3 q, float w) {
+  vec3 id = floor(q);
+  vec3 f = q - id;
+  float a = 9.0;
+  float b = 9.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+    vec3 g = vec3(x, y, z);
+    vec3 c = id + g;
+    vec3 d = g + vec3(hash22(c.xy + c.z * 17.0), hash12(c.yz + c.x * 31.0)) - f;
+    float e = dot(d, d);
+    if (e < a) { b = a; a = e; } else b = min(b, e);
+  }
+  return 1.0 - smoothstep(w * 0.3, w, sqrt(b) - sqrt(a));
+}
+
 /** Where the city is up and where it sleeps: whole quarters, 0 to 1. */
 float awake(vec3 p) {
   float a = noise2(vec2(p.x + p.z * 0.35, p.y * 1.4 - p.z * 0.6) * 0.0075) * 0.6 + noise2(vec2(p.z - p.x * 0.4, p.y * 1.4 + p.x * 0.5) * 0.016 + 4.0) * 0.4;
@@ -381,7 +398,7 @@ void main() {
       float d = length(p.xz);
       float n = fbm2(p.xz * 0.045 + uTime * vec2(0.05, 0.03));
       float t = clamp(0.75 * (1.0 - d / 125.0) + (n - 0.5) * 1.8, 0.0, 1.0);
-      c = mix(vec3(1.0, 0.22, 0.05), vec3(1.0, 0.74, 0.45), t) * pow(t, 1.8) * 26.0 * mix(0.03, 1.0, uWork) + 0.01;
+      c = mix(vec3(1.0, 0.22, 0.05), vec3(1.0, 0.74, 0.45), t) * pow(t, 1.8) * 26.0 * mix(0.03 * smoothstep(0.3, 1.0, uWindows), 1.0, uWork) + 0.01;
     }
     if (${is('hot')} || ${is('pour')}) c *= mix(0.02, 1.0, uWork);
     gl_FragColor = vec4(sight(c * vThin, p), 1.0);
@@ -403,6 +420,9 @@ void main() {
 #endif
   vec2 uv = vUv;
   float far = max(length(dFdx(uv)), length(dFdy(uv)));
+#ifdef BODY
+  if (${is('body')}) far = max(length(dFdx(vOwnP)), length(dFdy(vOwnP)));
+#endif
   float open = mix(0.4, 1.0, smoothstep(0.0, 26.0, vFoot));
   vec3 albedo;
   vec3 glow = vec3(0.0);
@@ -476,7 +496,7 @@ void main() {
 #ifdef BODY
   } else if (${is('body')}) {
     vec3 q = vOwnP * 1.7;
-    float mottle = noise2(q.xy * 2.9 + q.z + vRnd * 9.0) * 0.55 + noise2(q.zy * 6.1 + q.x + vRnd * 5.0) * 0.45;
+    float mottle = noise2(q.xy * 5.0 + q.z * 3.0 + vRnd * 9.0) * 0.55 + noise2(q.zy * 14.0 + q.x * 9.0 + vRnd * 5.0) * 0.45;
     albedo = vTint * (0.55 + 0.9 * mottle) * mix(0.7, 1.25, fract(vRnd * 7.0));
     rough = mix(0.78, 0.55, smoothstep(0.02, 0.09, vTint.g));
     // Pitted like old castings, near enough to see it.
@@ -488,6 +508,13 @@ void main() {
       float h0 = PIT(vec3(0.0));
       vec3 slope = vec3(PIT(e.xyy), PIT(e.yxy), PIT(e.yyx)) - h0;
       n = normalize(n - (slope - n * dot(slope, n)) * 1.1 * near);
+      // Heat has cracked them, in patches.
+      vec3 c = vOwnP + vRnd * 13.0;
+      float patch_ = smoothstep(0.47, 0.6, noise2(c.xy * 0.9 + c.z * 0.7));
+      if (patch_ > 0.0) {
+        float crack = patch_ * crackAt(c * 1.7 + 0.45 * vec3(noise2(c.xy * 2.5), noise2(c.yz * 2.5), noise2(c.zx * 2.5)), 0.045 + 1.5 * far);
+        albedo *= 1.0 - 0.8 * crack * near;
+      }
     }
 #endif
   } else {
