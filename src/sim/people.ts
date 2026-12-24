@@ -86,6 +86,8 @@ export interface BeingState {
   look: V3
   /** the side it is turning to while act is turn: +1 or -1 */
   turnSign: number
+  /** how often, in this turn, it has waited for something in its way and tried the other way round */
+  spun: number
   /** the way its feet are set; and the gait distance at which it has finished setting them */
   gait: Gait
   prepEnd: number
@@ -366,7 +368,7 @@ export function initPeople(plans: BeingPlan[]): PeopleState {
       const b: BeingState = {
         id: p.id, x: p.start.x, z: p.start.z, heading: p.heading, size: p.size ?? 1, lamp: p.lamp ?? 1, speed: 0, rate: 0, odo: 0,
         act: 'stand', since: 0, mood: 'free', moodSince: 0, task: 0, taskSince: 0, via: join(p.start, p.day[0]), trail: [], lie: 0,
-        feet: [], lift: [0, 0, 0], from: [], look: { x: 0, y: 0, z: 0 }, turnSign: 1,
+        feet: [], lift: [0, 0, 0], from: [], look: { x: 0, y: 0, z: 0 }, turnSign: 1, spun: 0,
         gait: 'stand', prepEnd: 0, glow: 1,
         tilt: LEAN.rest.tilt, tiltV: 0, want: LEAN.rest.tilt, base: LEAN.rest.base, wantBase: LEAN.rest.base,
         prop: propFor(LEAN.rest.tilt), propTo: propFor(LEAN.rest.tilt), propT: 1,
@@ -487,20 +489,21 @@ function turnTo(b: BeingState, h: number, dt: number, t: number): boolean {
     b.heading = wrap(h)
     return rest(b, dt, t)
   }
-  if (b.gait !== 'turn') b.turnSign = Math.sign(err) || 1
+  if (b.gait !== 'turn') (b.turnSign = Math.sign(err) || 1, b.spun = 0)
   if (!shift(b, 'turn', dt)) {
     setAct(b, 'stand', t)
     return false
   }
   // a target that moved across: turn back the short way (unless it chose the long way round another body)
-  if (Math.sign(err) !== b.turnSign && b.blockedSince < 0 && Math.abs(err) < 2.5) b.turnSign = Math.sign(err)
+  if (Math.sign(err) !== b.turnSign && !b.spun && b.blockedSince < 0 && Math.abs(err) < 2.5) b.turnSign = Math.sign(err)
   // The turn eases in over its first second and a half and out over its last twenty degrees.
   const rate = BODY.turnRate * (upright(b) ? BODY.nimble : 1) * (0.25 + 0.75 * smooth(0, 0.35, Math.abs(err))) * (0.3 + 0.7 * smooth(0, 1.5, t - b.since))
   const da = Math.min(Math.abs(err), rate * dt)
   if (!clear(b, b.x, b.z, b.heading + b.turnSign * da, 0.01)) {
     // Hemmed in on that side: if the other way round is open and it has waited, it turns the long way.
-    if (b.blockedSince >= 0 && t - b.blockedSince > patience(b) && clear(b, b.x, b.z, b.heading - b.turnSign * da, 0.01)) {
-      b.turnSign = -b.turnSign
+    if (b.blockedSince >= 0 && t - b.blockedSince >= patience(b)) {
+      b.spun++
+      if (clear(b, b.x, b.z, b.heading - b.turnSign * da, 0.01)) b.turnSign = -b.turnSign
       b.blockedSince = -1
     }
     if (b.blockedSince < 0) b.blockedSince = t
@@ -544,6 +547,7 @@ function walkTo(b: BeingState, to: V2, dt: number, t: number, pace = 1, on = fal
   }
   if ((b.gait !== 'walk' || (b.detour && b.speed < 0.02)) && Math.abs(err) > 0.05 && d > 0.3) {
     turnTo(b, want, dt, t)
+    if (b.spun) leave(b, Math.abs(err))
     held(b, b.act === 'stand' && b.gait === 'turn' && b.odo >= b.prepEnd - 1e-9, t)
     return false
   }
@@ -582,6 +586,16 @@ function walkTo(b: BeingState, to: V2, dt: number, t: number, pace = 1, on = fal
   }
   b.look = ahead(b)
   return false
+}
+
+/** Shut in on both sides, so that it cannot come round to its way: it goes straight on to freer stone as soon as it faces
+ * some, not backward unless nothing else is left. */
+function leave(b: BeingState, off: number) {
+  if (off > 2.2 && b.spun < 4) return
+  const on = (x: number) => toWorld(b.x, b.z, b.heading, { x, z: 0 })
+  if (![0.5, 1, 1.5, 2, 2.5].every((x) => clear(b, on(x).x, on(x).z, b.heading))) return
+  b.detour = on(2.5)
+  b.spun = 0
 }
 
 /** Keeps count of how long b has been held up; past its patience it picks a way round, right if it can, else left. */
@@ -666,7 +680,7 @@ function runDay(b: BeingState, plan: BeingPlan, dt: number, t: number, aim: Aim)
     }
     case 'face':
       hold(b, LEAN.rest)
-      done = turnTo(b, task.heading, dt, t)
+      done = turnTo(b, task.heading, dt, t) || b.spun > 1 // no room to: it looks where it can
       b.look = ahead(b, 8, 0.2)
       break
     case 'wait':

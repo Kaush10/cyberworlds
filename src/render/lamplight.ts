@@ -4,6 +4,7 @@ import { type Camera, type Color, Frustum, Matrix4, Vector3, Vector4 } from 'thr
  * Small lamps near the eye, as light that falls on things, and the bodies that stand between a surface and the sun.
  * The sun and sky are the air's; this is what the people of a place bring to it. Every material given the same
  * `LampField` sums the same short list, so a lamp carried past a wall lights the wall, the wet floor and the carrier.
+ * Stone whose light is baked has the lamps that never move in it already, and sums only those that are carried.
  */
 export const MAX_LAMPS = 16;
 export const MAX_BODIES = 8;
@@ -22,7 +23,9 @@ export class LampField {
   readonly uniforms = {
     uLampP: { value: Array.from({ length: MAX_LAMPS }, () => new Vector4()) },
     uLampC: { value: Array.from({ length: MAX_LAMPS }, () => new Vector3()) },
+    /** how many there are, and how many of those, first in the list, are carried */
     uLampN: { value: 0 },
+    uLampOwn: { value: 0 },
     uBody: { value: Array.from({ length: MAX_BODIES }, () => new Matrix4()) },
     /** where each is, and how far it reaches from there */
     uBodyAt: { value: Array.from({ length: MAX_BODIES }, () => new Vector4()) },
@@ -40,17 +43,18 @@ export class LampField {
     const eye = camera.position;
     camera.updateMatrixWorld();
     const [left, right] = this.view.setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).planes;
-    const { uLampP, uLampC, uLampN, uBody, uBodyAt, uBodyN } = this.uniforms;
-    const near = [...this.fixed, ...carried].filter((l) => l.lit > 0.002).map((l) => ({ l, d: l.at.distanceTo(eye) })).sort((a, b) => a.d - b.d);
+    const { uLampP, uLampC, uLampN, uLampOwn, uBody, uBodyAt, uBodyN } = this.uniforms;
+    const near = [this.fixed, carried].flatMap((list, own) => list.filter((l) => l.lit > 0.002).map((l) => ({ l, own, d: l.at.distanceTo(eye) }))).sort((a, b) => a.d - b.d);
     const end = near[MAX_LAMPS]?.d ?? Infinity;
-    let n = 0;
-    for (const { l, d } of near.slice(0, MAX_LAMPS)) {
-      if (left!.distanceToPoint(l.at) < -l.reach || right!.distanceToPoint(l.at) < -l.reach) continue;
+    const shown = near.slice(0, MAX_LAMPS).filter(({ l }) => left!.distanceToPoint(l.at) > -l.reach && right!.distanceToPoint(l.at) > -l.reach);
+    shown.sort((a, b) => b.own - a.own);
+    shown.forEach(({ l, d }, i) => {
       const fade = end === Infinity ? 1 : Math.min(1, (end - d) / (end * 0.25));
-      uLampP.value[n]!.set(l.at.x, l.at.y, l.at.z, l.reach);
-      uLampC.value[n++]!.set(l.color.r, l.color.g, l.color.b).multiplyScalar(l.lit * fade);
-    }
-    uLampN.value = n;
+      uLampP.value[i]!.set(l.at.x, l.at.y, l.at.z, l.reach);
+      uLampC.value[i]!.set(l.color.r, l.color.g, l.color.b).multiplyScalar(l.lit * fade);
+    });
+    uLampN.value = shown.length;
+    uLampOwn.value = shown.filter((s) => s.own).length;
     uBodyN.value = Math.min(bodies.length, MAX_BODIES);
     for (let i = 0; i < uBodyN.value; i++) {
       const e = bodies[i]!.elements;
@@ -61,7 +65,7 @@ export class LampField {
 
   /** No lamp and no body at all, until the next `set`. */
   dark() {
-    this.uniforms.uLampN.value = this.uniforms.uBodyN.value = 0;
+    this.uniforms.uLampN.value = this.uniforms.uLampOwn.value = this.uniforms.uBodyN.value = 0;
   }
 }
 
@@ -69,6 +73,7 @@ export const LAMPLIGHT = /* glsl */ `
 uniform vec4 uLampP[${MAX_LAMPS}];
 uniform vec3 uLampC[${MAX_LAMPS}];
 uniform int uLampN;
+uniform int uLampOwn;
 uniform mat4 uBody[${MAX_BODIES}];
 uniform vec4 uBodyAt[${MAX_BODIES}];
 uniform int uBodyN;
@@ -96,27 +101,12 @@ vec2 bodyShade(vec3 p, vec3 l) {
   }
   return vis;
 }
-/** The nearest body a ray from p along r meets, as a mirror shows it: how squarely it is met, 0 to 1, and in at where. */
-float bodyAlong(vec3 p, vec3 r, out vec3 at) {
-  float far = 1e6;
-  float met = 0.0;
-  at = p;
-  for (int i = 0; i < ${MAX_BODIES}; i++) {
-    if (i >= uBodyN) break;
-    vec3 o = (uBody[i] * vec4(p, 1.0)).xyz;
-    vec3 d = mat3(uBody[i]) * r;
-    float t = -dot(o, d) / dot(d, d);
-    float q = length(o + d * t);
-    if (t > 0.0 && t < far && q < 1.15) { far = t; at = p + r * t; met = 1.0 - smoothstep(0.75, 1.15, q); }
-  }
-  return met;
-}
-/** Light from the lamps at p, and their highlight for a surface of the given gloss (Blinn exponent). */
-vec3 lampLight(vec3 p, vec3 n, vec3 v, float gloss, out vec3 spec) {
+/** Light at p from the first \`many\` lamps, and their highlight for a surface of the given gloss (Blinn exponent; 0: none). */
+vec3 lampLight(vec3 p, vec3 n, vec3 v, float gloss, int many, out vec3 spec) {
   vec3 d = vec3(0.0);
   spec = vec3(0.0);
   for (int i = 0; i < ${MAX_LAMPS}; i++) {
-    if (i >= uLampN) break;
+    if (i >= many) break;
     vec3 l = uLampP[i].xyz - p;
     float r2 = dot(l, l);
     float reach = uLampP[i].w;
@@ -125,7 +115,7 @@ vec3 lampLight(vec3 p, vec3 n, vec3 v, float gloss, out vec3 spec) {
     l /= max(r, 1e-4);
     vec3 c = uLampC[i] * (1.0 - smoothstep(reach * 0.4, reach, r)) / (r2 + 0.3);
     d += c * max(dot(n, l), 0.0);
-    spec += c * pow(max(dot(n, normalize(l + v)), 0.0), gloss) * (gloss + 8.0) * 0.04 * step(0.0, dot(n, l));
+    if (gloss > 0.0) spec += c * pow(max(dot(n, normalize(l + v)), 0.0), gloss) * (gloss + 8.0) * 0.04 * step(0.0, dot(n, l));
   }
   return d;
 }

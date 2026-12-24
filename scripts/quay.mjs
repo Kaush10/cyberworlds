@@ -146,7 +146,8 @@ export async function readQuay(folder) {
   }
 
   // The lamps that stand on the quay itself; the ledges' are out of anyone's way.
-  for (const [x, y, z] of lamps) if (y < ground + 1) things.push([...toPlace(x, z), LAMP]);
+  const low = lamps.flatMap(([, y], i) => (y < ground + 1 ? [i] : []));
+  for (const i of low) things.push([...toPlace(lamps[i][0], lamps[i][2]), LAMP]);
 
   const slabs = [];
   floor.forEach((y, n) => y > ground + 0.05 && slabs.push([u(n % cols), v(Math.floor(n / cols)), y]));
@@ -158,6 +159,8 @@ export async function readQuay(folder) {
     edge: corners(edge, 0.6).map((p) => p.map(round)),
     doors: doors.map((d) => d.map(round)),
     things: things.map((t) => t.map(round)),
+    // The last of the things are lamps: which ones, in the harbour's own list.
+    lamps: low,
     ways: tracks.map((way) => way.map((p) => p.map(round))),
   };
 }

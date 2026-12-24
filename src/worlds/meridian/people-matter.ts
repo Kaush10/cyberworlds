@@ -11,6 +11,7 @@ import { CLEFT } from './legs';
  */
 const VERT = /* glsl */ `
 uniform float uReflect;
+uniform float uPlane;
 attribute vec4 aLook;
 varying vec3 vP;
 varying vec3 vN;
@@ -50,7 +51,7 @@ void main() {
   vFrom = (w.xyz - m[3].xyz) / length(m[0].xyz);
   vP = w.xyz;
   vN = n;
-  if (uReflect > 0.5) { vP.y = -vP.y; vN.y = -vN.y; vFrom.y = -vFrom.y; }
+  if (uReflect > 0.5) { vP.y = 2.0 * uPlane - vP.y; vN.y = -vN.y; vFrom.y = -vFrom.y; }
   vObjN = normal;
   vLook = aLook;
   vUv = uv;
@@ -105,7 +106,7 @@ float mend(vec2 at, inout vec3 col, inout float h) {
 
 void main() {
   vec3 p = vP;
-  if (uReflect > 0.5 && p.y < -0.05) discard;
+  if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
   vec3 n = normalize(vN);
   if (!gl_FrontFacing) n = -n;
   vec3 v = -eyeTo();
@@ -234,7 +235,7 @@ void main() {
   float vis = shadowVis(p + n * 2.0) * bodyShade(p, uSunDir).x;
   vec3 sky = mix(uGround, skyAt(p, normalize(vec3(n.x, max(n.y, 0.0) + 0.5, n.z))), n.y * 0.5 + 0.5);
   vec3 spec;
-  vec3 lamp = lampLight(p, n, v, gloss, spec);
+  vec3 lamp = lampLight(p, n, v, gloss, uLampN, spec);
   vec3 c = col * (uSunCol * max(dot(n, uSunDir), 0.0) * vis + sky + lamp);
   float F = 0.04 + 0.96 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
   vec3 r = reflect(-v, n);
@@ -275,7 +276,7 @@ ${PATH}
 varying vec3 vInst;
 varying vec3 vFrom;
 void main() {
-  if (uReflect > 0.5 && vP.y < -0.05) discard;
+  if (uReflect > 0.5 && vP.y < uPlane - 0.05) discard;
   // Old amber glass, thick at its edges, with one small flame hanging in it; cold and dim when the lamp is low or dead.
   vec3 v = -eyeTo();
   float edge = 1.0 - abs(dot(normalize(vN), v)), miss = length(cross(vFrom, v));

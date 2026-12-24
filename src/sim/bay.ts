@@ -35,6 +35,8 @@ const WALL = 6.5
 const wall = (u: number) => quay.doors.reduce((out, [a, b, v]) => (u > a! - 1 && u < b! + 1 && v! > out ? v! : out), WALL)
 /** What stands on the quay for good: lamps, seats, bollards, casks, nets; each as one or more round posts. */
 export const THINGS = quay.things.map(([u, v, r]) => ({ ...onBay(u!, v!), r: r! }))
+/** The lamps among them, each with its number in the harbour's own list. */
+export const LAMPS = quay.lamps.map((id, i) => ({ id, ...THINGS[THINGS.length - quay.lamps.length + i]! }))
 /** The height of the ground: the quay, the slabs laid on the landing, or the sea beyond. */
 export function bayGround(x: number, z: number): number {
   const { u, v } = place(x, z)
@@ -171,6 +173,18 @@ const wayAt = (u: number) => {
 }
 const beside = (u: number) => bent([u - GRAIN, u, u + GRAIN].map((u) => onBay(u, wayAt(u))))[1]!
 
+/** The room the largest of them needs round its middle to turn in with its whole length. */
+const TURN = 2.45
+const free = (p: V2, room: number) => onQuay(p.x, p.z) && THINGS.every((o) => dist(o, p) > o.r + room)
+/** The place nearest to u along the quay where one can stand and turn, `out(u)` metres out; or, where there is none, only stand. */
+function stand(u: number, out: (u: number) => V2): V2 {
+  for (const room of [TURN, ROOM]) for (let aside = 0; aside < 6; aside += 0.5) for (const side of [1, -1]) {
+    const q = out(u + side * aside)
+    if (free(q, room)) return q
+  }
+  return out(u)
+}
+
 type Day = (at: (du: number, v?: number) => V2, u: number) => Omit<BeingPlan, 'id'>[]
 const wait = (seconds: number): Task => ({ kind: 'wait', seconds })
 /** Walks there straight, or in the worn ways. */
@@ -190,10 +204,15 @@ const pacer: Day = (at, u) => {
   return [{ start: at(-8), heading: along(u), day: [tread(at(-8), east), wait(20), tread(east, west), wait(26), tread(west, at(-8))] }]
 }
 /** Two that go apart, each to its own work, and come back and greet. */
-const friends = (from = 0, shift = 0): Day => (at, u) => [1, -1].map((s) => {
-  const v = wayAt(u + shift), work = at(shift - s * (ARCH + 9)), meet = at(shift - s * ARCH, v), before = at(shift - s * (ARCH + 1.6), v), heading = s > 0 ? along(u + shift) : along(u + shift) + Math.PI
-  return { start: work, heading, day: [wait(4 + from), { kind: 'meet', at: meet, heading, seconds: 32, with: s, by: route(work, before) }, tread(meet, work), { kind: 'face', heading: along(u, s * 1.2) }, wait(20)] }
-})
+const friends = (from = 0, near = 0): Day => (at, u) => {
+  // Where the two of them, each with its low end behind it, have room on all sides to turn in.
+  const room = (shift: number) => [1, -1].every((s) => [ARCH, ARCH + 1.6].every((du) => free(at(shift + s * du, wayAt(u + shift)), TURN)))
+  const shift = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6].map((by) => near + by).find(room) ?? near
+  return [1, -1].map((s) => {
+    const v = wayAt(u + shift), work = at(shift - s * (ARCH + 9)), meet = at(shift - s * ARCH, v), before = at(shift - s * (ARCH + 1.6), v), heading = s > 0 ? along(u + shift) : along(u + shift) + Math.PI
+    return { start: work, heading, day: [wait(4 + from), { kind: 'meet', at: meet, heading, seconds: 32, with: s, by: route(work, before) }, tread(meet, work), { kind: 'face', heading: along(u, s * 1.2) }, wait(20)] }
+  })
+}
 /** A large one and a small one that keeps behind it. */
 const elder: Day = (at, u) => {
   const west = at(-12), east = at(13)
@@ -203,9 +222,10 @@ const elder: Day = (at, u) => {
   ]
 }
 /** One at work near the edge, bent over what it does. */
-const worker = (du: number): Day => (at, u) => [{
-  start: at(du, 13.4), heading: along(u, -1.1), day: [wait(40), walk(at(du + 4, 13.4)), { kind: 'face', heading: along(u, -0.6) }, wait(30), walk(at(du, 13.4))],
-}]
+const worker = (du: number): Day => (at, u) => {
+  const [here, there] = [du, du + 4].map((du) => stand(du, (du) => at(du, 13.4))) as [V2, V2]
+  return [{ start: here, heading: along(u, -1.1), day: [wait(40), walk(there), { kind: 'face', heading: along(u, -0.6) }, wait(30), walk(here)] }]
+}
 
 /** The keeper: the oldest of them, apart at the last rib, turned along the quay toward all the others. It has seen
  * strangers before: its lamp goes low with the rest, but it does not turn away. */
@@ -238,7 +258,7 @@ const GROUPS: Day[][] = [
 const PLANS = (() => {
   const plans: BeingPlan[] = []
   GROUPS.forEach((days, k) => {
-    const u = gapAt(k), at = (du: number, v?: number) => (v === undefined ? beside(u + du) : onBay(u + du / (1 - v / BAY.radius), v))
+    const u = gapAt(k), at = (du: number, v?: number) => (v === undefined ? stand(u + du, beside) : onBay(u + du / (1 - v / BAY.radius), v))
     for (const p of days.flatMap((d) => d(at, u))) {
       const id = plans.length
       const day = p.day.map((t): Task => (t.kind === 'meet' ? { ...t, with: id + t.with } : t.kind === 'follow' ? { ...t, id: id + t.id } : t))

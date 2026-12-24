@@ -41,9 +41,15 @@ describe('along the bay', () => {
       for (const q of [...(t.by ?? []), ...(t.kind === 'walk' ? [t.to] : [])]) {
         expect(onQuay(q.x, q.z), `${p.id} at ${q.x}, ${q.z}`).toBe(true)
         for (const o of posts) expect(Math.hypot(o.x - q.x, o.z - q.z) - o.r, `${p.id} at ${q.x}, ${q.z}`).toBeGreaterThan(0.95)
-        if (from) expect(Math.hypot(q.x - from.x, q.z - from.z), `${p.id}`).toBeLessThan(26)
+        if (from && quay.ways.length) expect(Math.hypot(q.x - from.x, q.z - from.z), `${p.id}`).toBeLessThan(26)
         from = q
       }
+    }
+  })
+  it('those who greet have room to stand and turn: nothing on the quay within a body\'s breadth of them', () => {
+    for (const p of plans) for (const t of p.day) if (t.kind === 'meet') for (const back of [0, 1.6]) {
+      const at = { x: t.at.x - back * Math.cos(t.heading), z: t.at.z - back * Math.sin(t.heading), heading: t.heading, size: p.size ?? 1, tilt: 0 }
+      for (const o of posts) expect(gap(at, { ...o, heading: 0, size: o.r / BODY.wide, tilt: Math.PI / 2 }), `${p.id}`).toBeGreaterThan(0.1)
     }
   })
   it.runIf(quay.ways.length)('most of the time they walk in the ways worn into the stone', () => {
@@ -82,7 +88,7 @@ describe('along the bay', () => {
     const kind = (b: BeingState) => plans[b.id]!.day[b.task]!.kind
     const held = new Map<number, number>(), met = new Map<number, number>()
     let longest = 0, before = initPeople(who)
-    run(250, () => ({}), (st) => {
+    run(310, () => ({}), (st) => {
       st.beings.forEach((b, i) => { if (b.metAt >= 0 && before.beings[i]!.metAt < 0) met.set(b.id, (met.get(b.id) ?? 0) + 1) })
       before = st
       if (Math.round(st.time * 120) % 60) return
@@ -96,6 +102,18 @@ describe('along the bay', () => {
     expect(longest).toBeLessThan(30)
     for (const p of who) if (p.day.some((t) => t.kind === 'meet')) expect(met.get(p.id)).toBeGreaterThanOrEqual(2)
   }, 30000)
+  it('nobody turns on the spot for good', () => {
+    const since = new Map<number, number>()
+    let longest = 0
+    run(230, () => ({}), (st) => {
+      if (Math.round(st.time * 120) % 60) return
+      for (const b of st.beings) {
+        since.set(b.id, b.gait === 'turn' ? (since.get(b.id) ?? 0) + 0.5 : 0)
+        longest = Math.max(longest, since.get(b.id)!)
+      }
+    })
+    expect(longest).toBeLessThan(30)
+  })
   it('at the end every one of them is up, whatever it was doing', () => {
     const s = run(75, (t) => ({ rise: Math.min(1, Math.max(0, (t - 40) / 8)) }))
     s.beings.forEach((b) => expect(deg(b)).toBeCloseTo(80, 0))

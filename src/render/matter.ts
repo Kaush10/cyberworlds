@@ -1,17 +1,17 @@
-import { AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, type IUniform, type Matrix3, Points, ShaderMaterial, type Texture } from 'three';
+import { AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, type IUniform, type Matrix3, Points, ShaderMaterial, type Texture, Vector2, Vector3 } from 'three';
 import type { RGB } from './hours';
-import { type LampField, LAMPLIGHT } from './lamplight';
 import { AIR } from './optics';
 
 export type Shared = Record<string, IUniform>;
 
 /**
  * Every surface of a world: drawn once into the frame, and once more upside down into the mirror. Lighting and haze
- * always use the true position; in the mirror the haze follows the bent path eye to water to surface, and whatever
- * lies under the water is cut away.
+ * always use the true position; in the mirror the haze runs from the surface to the water that shows it, and whatever
+ * lies under the water is cut away. The mirror's plane stands at uPlane: the sea's at 0, a wet floor's at its own height.
  */
-const VERT = /* glsl */ `
+export const SURFACE_VERT = /* glsl */ `
 uniform float uReflect;
+uniform float uPlane;
 uniform float uGrid;
 uniform float uInset;
 varying vec3 vP;
@@ -25,6 +25,7 @@ attribute vec2 aTile;
 #ifdef SLAT
 attribute vec3 aSlat;
 varying vec3 vSlat;
+varying vec3 vFace;
 #endif
 void main() {
   mat4 m = modelMatrix;
@@ -37,7 +38,7 @@ void main() {
   vMirror = w.xyz;
   vP = w.xyz;
   vN = normalize(mat3(m) * normal);
-  if (uReflect > 0.5) { vP.y = -vP.y; vN.y = -vN.y; }
+  if (uReflect > 0.5) { vP.y = 2.0 * uPlane - vP.y; vN.y = -vN.y; }
   vUv = uv;
 #ifdef TILED
   vec2 b = vec2(uv.x, 1.0 - uv.y) * (1.0 - 2.0 * uInset) + uInset + aTile;
@@ -45,60 +46,88 @@ void main() {
 #endif
 #ifdef SLAT
   vSlat = aSlat;
+  vFace = normal;
 #endif
   gl_Position = projectionMatrix * viewMatrix * w;
 }
 `;
 
-/** Haze along the path the eye actually sees: straight, or bent at the water for the mirror. */
+/** Haze between the eye and a surface; in the mirror, only from the surface to the water, which adds the rest. */
 export const PATH = /* glsl */ `
 uniform float uReflect;
+uniform float uPlane;
 varying vec3 vP;
 varying vec3 vN;
 varying vec3 vMirror;
 varying vec2 vUv;
 vec3 airPath(vec3 col, vec3 p) {
   if (uReflect < 0.5) return hazeTo(col, cameraPosition, p);
-  float s = cameraPosition.y / max(cameraPosition.y - vMirror.y, 1e-3);
+  float s = (cameraPosition.y - uPlane) / max(cameraPosition.y - vMirror.y, 1e-3);
   vec3 w = cameraPosition + (vMirror - cameraPosition) * s;
-  return hazeTo(hazeTo(col, w, p), cameraPosition, w);
+  return hazeTo(col, w, p);
 }
 vec3 eyeTo() { return normalize((uReflect > 0.5 ? vMirror : vP) - cameraPosition); }
 `;
 
+/** Rain standing on the floor that has a mirror of its own (Scenery.floor), laid over its dry colour. Needs AIR and PATH. */
+export const WET_FLOOR = /* glsl */ `
+uniform sampler2D uFloor;
+uniform sampler2D uFloorTall;
+uniform mat4 uFloorVP;
+uniform float uFloorOn;
+/** What a wet floor gives back along r: its own mirror, read for things far off, sharp in standing water (soft 0) and
+ * smeared up and down in a thin film (soft 1). */
+vec3 floorMirror(vec3 p, vec3 r, float soft) {
+  vec3 x = r * 120.0;
+  vec4 c = uFloorVP * vec4(p.x + x.x, p.y - x.y, p.z + x.z, 1.0);
+  vec2 uv = clamp(c.xy / max(c.w, 1e-3) * 0.5 + 0.5, 0.002, 0.998);
+  return mix(textureLod(uFloor, uv, 0.0).rgb, textureLod(uFloorTall, uv, 0.0).rgb, soft);
+}
+vec3 wetFloor(vec3 col, vec3 p, vec3 v) {
+  // Each slab has settled its own way, and the film on it lies in slow swells; the low places hold clear water.
+  float own = fract(sin(floor(p.y * 64.0) * 12.9898) * 43758.5453);
+  float px = length(fwidth(p.xz));
+  float pool = noise2(p.xz * 0.11 + own * 0.6) * 0.7 + noise2(p.zx * 0.43) * 0.3;
+  float edge = 0.012 + fwidth(pool);
+  pool = smoothstep(0.55 - edge, 0.55 + edge, pool);
+  vec2 lap = (vec2(noise2(p.xz * 0.9), noise2(p.zx * 0.9 + 5.3)) - 0.5) * 0.05 + (vec2(noise2(p.xz * 3.7), noise2(p.zx * 3.7 + 2.7)) - 0.5) * 0.04 * (1.0 - smoothstep(0.1, 0.4, px));
+  vec2 tilt = (vec2(own, fract(own * 7.3)) - 0.5) * 0.022;
+  vec3 w = normalize(vec3(0.0, 1.0, 0.0) + vec3(tilt.x, 0.0, tilt.y) + vec3(lap.x, 0.0, lap.y) * (1.0 - 0.9 * pool));
+  vec3 seen = vec3(0.0);
+  float wsum = 0.0;
+  vec3 away = normalize(vec3(v.x, 0.0, v.z));
+  for (int i = 0; i < 5; i++) {
+    float t = float(i) - 2.0;
+    float g = exp(-0.35 * t * t);
+    vec3 r = reflect(-v, normalize(w + away * t * 0.028 * (1.0 - pool)));
+    seen += floorMirror(p, vec3(r.x, abs(r.y), r.z), 1.0 - pool) * g;
+    wsum += g;
+  }
+  float wF = mix(0.2, 0.06, pool) + mix(0.6, 0.94, pool) * pow(1.0 - max(dot(w, v), 0.0), mix(3.0, 4.0, pool));
+  vec3 open = mix(skyAt(p, vec3(0.0, 1.0, 0.0)), seen / wsum, uFloorOn);
+  return mix(col * mix(0.75, 0.45, pool), open, wF);
+}
+`;
+
 /**
  * Stone, ceramic and metal. Lit live: the sun with the structure's shadow, sky from above, the dark sea from below.
- * Where a surface has a lightmap, the traced light it stores as sqrt(E / 3) takes over by uBaked, scaled from the
- * bake's sun to this hour's. A tiled mesh is one module drawn many times, each copy reading its own tile.
+ * Where a surface has lightmaps, the traced light they store as sqrt(E / 3) takes over by uBaked, scaled from the
+ * bake's sun to this hour's: one traced with the ring as it lies now, one with it risen, blended by uRise. A tiled mesh
+ * is the rim's module drawn many times, each copy reading its own tile.
  */
 const STONE_FRAG = /* glsl */ `
 ${AIR}
 ${PATH}
-#ifdef LAMPLIT
-${LAMPLIGHT}
-#endif
 #ifdef BAKED
 uniform sampler2D uLight;
+uniform sampler2D uRisen;
+uniform float uRise;
 uniform float uBake;
 uniform float uBaked;
 #endif
-#ifdef WET
-uniform sampler2D uTall;
-uniform mat4 projectionMatrix;
-/** What a wet floor gives back: the sea's own mirror, looked up for things about 150 m off, and above its frame the
- * dim warm light of the walls. A body near by is given back as a brown shell in the light of the lamps about it. */
-vec3 floorMirror(vec3 p, vec3 r) {
-  vec3 x = p + r * 150.0;
-  vec4 c = projectionMatrix * viewMatrix * vec4(x.x, -x.y, x.z, 1.0);
-  vec2 uv = c.xy / c.w * 0.5 + 0.5;
-  vec3 back = mix(vec3(0.16, 0.13, 0.1), textureLod(uTall, clamp(uv, 0.002, 0.998), 0.0).rgb, c.w > 0.0 ? smoothstep(-0.25, 0.05, uv.y) : 0.0);
-#ifdef LAMPLIT
-  vec3 at, glint;
-  float met = distance(p, cameraPosition) < 60.0 ? bodyAlong(p, r, at) : 0.0;
-  if (met > 0.0) back = mix(back, vec3(0.2, 0.14, 0.09) * (uAmb * 0.25 + lampLight(at, normalize(vec3(-r.x, -0.6, -r.z)), -r, 20.0, glint)), met);
-#endif
-  return back;
-}
+#ifdef TILED
+uniform vec3 uRim;    // height of the rim's centre in its own frame, its middle radius, metres from joint to joint
+uniform vec2 uFall;   // which way rain runs in the ring's own frame, as it has lain all these years: down it, to its north face
 #endif
 uniform vec3 uAlbedo;
 uniform float uSheen;
@@ -108,7 +137,7 @@ uniform vec3 uAbsorb;
 varying vec3 vOwn;
 void main() {
   vec3 p = vP;
-  if (uReflect > 0.5 && p.y < -0.05) discard;
+  if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
   vec3 n = normalize(vN);
   if (!gl_FrontFacing) n = -n;
   vec3 v = -eyeTo();
@@ -119,46 +148,38 @@ void main() {
   vec3 sky = mix(uGround, skyAt(p, normalize(vec3(n.x, max(n.y, 0.0) + 0.5, n.z))), n.y * 0.5 + 0.5) * (0.55 + 0.45 * smoothstep(-2.0, 40.0, p.y));
   // Weathered stone: blotches, and stains run down by the rain.
   vec3 an = abs(cross(dFdx(vOwn), dFdy(vOwn)));
+#ifdef TILED
+  // Round the rim the marks follow its curve. Rain runs out of every joint and down the face below it, the way the
+  // ring lies: along the rim on its flanks, aslant toward the north edge near the crown.
+  vec2 rc = vec2(vOwn.x, vOwn.y - uRim.x);
+  float th = atan(rc.x, rc.y);
+  bool side = an.z > 0.6 * length(an);
+  vec2 q = vec2(th * uRim.y, side ? length(rc) : vOwn.z);
+  float along = uFall.x * sin(th);
+  float run = along > 0.0 ? mod(q.x, uRim.z) : uRim.z - mod(q.x, uRim.z);
+  float from = q.y - run * (side ? -uFall.x * cos(th) : -uFall.y) / max(abs(along), 0.22);
+  float joint = floor(q.x / uRim.z) + (along > 0.0 ? 0.0 : 1.0);
+  float reach = 12.0 + 90.0 * pow(noise2(vec2(from * 0.09, joint * 7.3)), 2.0);
+  float thread = 0.45 + 0.55 * smoothstep(0.3, 0.75, noise2(vec2(from * 0.38, joint * 3.1)));
+  float rain = exp(-run / reach) * thread * (side ? 0.7 : smoothstep(uRim.y + 15.0, uRim.y + 35.0, length(rc))) * (0.35 + 0.65 * hash12(vec2(joint, 4.7)));
+  float streak = 0.5;
+#else
   vec2 q = an.x > an.y && an.x > an.z ? vOwn.zy : an.z > an.y ? vOwn.xy : vOwn.xz;
-  float st = fbm2(q * 0.11) * 0.3 + smoothstep(0.36, 0.64, fbm2(q * 0.017)) * 0.3 + fbm2(vec2(q.x * 0.6, q.y * 0.05)) * 0.4;
-  vec3 albedo = uAlbedo * mix(1.0, mix(0.38, 1.35, st), uGrain);
-#ifdef LAMPLIT
-  vec3 glint = vec3(0.0);
-  vec3 lamps = vec3(0.0);
-  // The people's lamps and shadows reach no higher than the ledges, are lost in the sea's mirror, and too small far off.
-  float away = distance(p, cameraPosition);
-  if (p.y < 28.0 && uReflect < 0.5 && away < 260.0) {
-    if (away < 90.0) {
-      vec2 through = bodyShade(p, uSunDir);
-      vis *= through.x;
-      sky *= through.y;
-    }
-    lamps = lampLight(p, n, v, 90.0, glint);
-  }
+  float rain = 0.0;
+  float streak = fbm2(vec2(q.x * 0.6, q.y * 0.05));
 #endif
+  float st = fbm2(q * 0.11) * 0.3 + smoothstep(0.36, 0.64, fbm2(q * 0.017)) * 0.3 + streak * 0.4;
+  vec3 albedo = uAlbedo * mix(vec3(1.0), mix(0.38, 1.35, st) * mix(vec3(1.0), vec3(0.36, 0.33, 0.28), rain), uGrain);
   vec3 e = uSunCol * max(dot(n, uSunDir), 0.0) * vis + sky;
 #ifdef BAKED
   vec3 t = texture(uLight, vUv).rgb;
-  e = mix(e, t * t * 3.0 * uBake, uBaked);
-#endif
-#ifdef LAMPLIT
-  e += lamps;
+  vec3 up = texture(uRisen, vUv).rgb;
+  e = mix(e, mix(t * t, up * up, uRise) * 3.0 * uBake, uBaked);
 #endif
   // Under the sea the light has come down through the water.
   e *= exp(-(uAbsorb * 4.0 + 0.8) * max(-p.y, 0.0));
   vec3 col = albedo * e;
   col += uSunCol * pow(max(dot(n, normalize(v + uSunDir)), 0.0), 60.0) * uSheen * vis;
-  // Wet faces give back the sky, or the dark glass where the lens hangs over them.
-#ifdef WET
-  float film = (0.55 + 0.45 * smoothstep(0.3, 0.6, fbm2(vOwn.xz * 0.09))) * step(0.9, n.y) * (1.0 - uReflect);
-  vec2 lap = vec2(noise2(vOwn.xz * 1.7), noise2(vOwn.xz * 1.7 + 5.3)) + 0.5 * vec2(noise2(vOwn.xz * 6.1), noise2(vOwn.xz * 6.1 + 2.7)) - 0.75;
-  vec3 w = normalize(n + vec3(lap.x, 0.0, lap.y) * 0.05);
-  float wF = (0.24 + 0.76 * pow(1.0 - max(dot(w, v), 0.0), 4.0)) * film;
-  col = mix(col * (1.0 - 0.3 * film), floorMirror(p, reflect(-v, w)), wF);
-#ifdef LAMPLIT
-  col += glint * 0.12 * film;
-#endif
-#endif
   vec3 r = reflect(-v, n);
   float F = (0.03 + 0.97 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * uSheen;
   col += F * panoAt(vec3(r.x, abs(r.y), r.z), 3.0) * (1.0 - 0.92 * roofCover(p, r));
@@ -173,21 +194,20 @@ export interface Stone {
   emit?: RGB | undefined;
   /** How weathered, 0 to 1. */
   grain?: number;
-  /** Rain stands on it: a floor that mirrors what the sea's mirror shows. */
-  wet?: boolean;
-  /** Lit by the lamps people carry and set out, and shaded by those who carry them. */
-  lamps?: LampField;
-  bake?: { map: Texture; tiled?: { grid: number; inset: number } | undefined };
+  /** Light traced with the ring as it lies, and risen; `tiled` for the rim's module, which also says how it lies. */
+  bake?: { map: Texture; risen: Texture; tiled?: { grid: number; inset: number; centre: number; radius: number; joint: number; lean: number } | undefined };
 }
 
 export function stoneMaterial(shared: Shared, o: Stone): ShaderMaterial {
   const tiled = o.bake?.tiled;
   return new ShaderMaterial({
-    defines: { ...(o.bake ? { BAKED: 1 } : {}), ...(tiled ? { TILED: 1 } : {}), ...(o.wet ? { WET: 1 } : {}), ...(o.lamps ? { LAMPLIT: 1 } : {}) },
+    defines: { ...(o.bake ? { BAKED: 1 } : {}), ...(tiled ? { TILED: 1 } : {}) },
     uniforms: {
       ...shared,
-      ...o.lamps?.uniforms,
       uLight: { value: o.bake?.map ?? null },
+      uRisen: { value: o.bake?.risen ?? null },
+      uRim: { value: new Vector3(tiled?.centre, tiled?.radius, tiled?.joint) },
+      uFall: { value: new Vector2(Math.cos(tiled?.lean ?? 0), Math.sin(tiled?.lean ?? 0)) },
       uAlbedo: { value: new Color(...o.albedo) },
       uSheen: { value: o.sheen ?? 0 },
       uEmit: { value: new Color(...(o.emit ?? [0, 0, 0])) },
@@ -195,7 +215,7 @@ export function stoneMaterial(shared: Shared, o: Stone): ShaderMaterial {
       uGrid: { value: tiled?.grid ?? 1 },
       uInset: { value: tiled?.inset ?? 0 },
     },
-    vertexShader: VERT,
+    vertexShader: SURFACE_VERT,
     fragmentShader: STONE_FRAG,
   });
 }
@@ -214,13 +234,14 @@ uniform float uRin;
 uniform float uGlow;
 uniform mat3 uRingInv;
 varying vec3 vSlat;
+varying vec3 vFace;
 float hashS(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noiseS(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hashS(i), hashS(i + vec2(1, 0)), f.x), mix(hashS(i + vec2(0, 1)), hashS(i + vec2(1, 1)), f.x), f.y); }
 float fbmS(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * noiseS(p); p *= 2.03; a *= 0.5; } return s; }
 void main() {
   vec3 p = vP;
-  if (uReflect > 0.5 && p.y < -0.05) discard;
+  if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
   vec3 v = eyeTo();
   vec3 n = normalize(vN);
   // Into the ring's own frame, where the lens is the plane z = 0.
@@ -234,19 +255,25 @@ void main() {
   vec2 jog = vec2((seed - 0.5) * 0.03, ang * 2.6);
   vec2 lp = vec2(pr.x, pr.y - uCy) / uRin;
   vec2 sq = lp * 0.55 + sd0 * 0.2 + jog * 0.25;
-  float across = dot(sq, vec2(0.62, 0.78)) - 0.03;
+  // The river runs over the quay, with a fainter arm across the middle of the lens.
+  float bend = dot(sq, vec2(0.62, 0.78));
+  float across = bend < 0.17 ? bend + 0.03 : bend - 0.35;
   float alongR = dot(sq, vec2(0.78, -0.62));
-  float river = exp(-across * across / 0.007);
+  float river = exp(-across * across / 0.008) * (bend < 0.17 ? 0.75 : 1.0);
   float dust = fbmS(sq * 5.0 + 11.0);
   float lanes = smoothstep(0.48, 0.72, fbmS(vec2(alongR * 5.0, across * 26.0) + 4.0));
   vec3 field = vec3(0.0025, 0.0045, 0.0025);
-  field += vec3(0.062, 0.055, 0.042) * river * (0.06 + smoothstep(0.36, 0.72, dust)) * (1.0 - 0.75 * lanes);
+  // Its golden heart stands over the harbour, aslant to the river: stars packed too close to tell apart.
+  float aslant = across + 0.3 * (alongR - 0.06);
+  float core = bend < 0.17 ? exp(-aslant * aslant / 0.0011 - (alongR - 0.06) * (alongR - 0.06) / 0.045) : 0.35 * pow(river, 5.0);
+  float heart = core * smoothstep(0.2, 0.75, dust) * (0.25 + smoothstep(0.35, 0.7, fbmS(sq * 26.0 + 3.0)));
+  field += (vec3(0.02, 0.02, 0.015) * river * (0.06 + smoothstep(0.36, 0.72, dust)) + vec3(0.13, 0.076, 0.03) * heart) * (1.0 - 0.8 * lanes);
   for (int i = 0; i < 4; i++) {
     float fi = float(i);
     float sc = 80.0 * pow(2.15, fi);
     vec2 g = (sd0 + jog * (1.0 + 0.35 * (3.0 - fi))) * sc;
     vec2 c = floor(g);
-    float dens = (0.018 + 0.10 * river * (1.0 - 0.7 * lanes)) * (i == 0 ? 0.25 : 0.8);
+    float dens = (0.024 + 0.2 * river + 0.9 * heart + 0.35 * river * river * dust * (1.0 - 0.7 * lanes)) * (i == 0 ? 0.25 : 0.8);
     float star = step(1.0 - dens, hashS(c + fi * 17.0)) * pow(hashS(c + 7.0 + fi), i == 0 ? 2.0 : 5.0);
     vec2 o = vec2(hashS(c + 3.1), hashS(c + 5.7)) - 0.5;
     float px = max(length(fwidth(g)), 1e-4);
@@ -260,7 +287,7 @@ void main() {
   float c = max(dot(v, uSunDir), 0.0);
   float broad = pow(c, 8.0), tight = pow(c, 24.0);
   float pass = (0.7 + 0.6 * seed) * (1.0 - 4.0 * abs(ang));
-  vec3 glow = (vec3(0.004, 0.014, 0.009) * (0.1 + 1.3 * broad) + vec3(0.30, 0.50, 0.38) * tight) * pass;
+  vec3 glow = (vec3(0.004, 0.014, 0.009) * (0.1 + 1.3 * broad) + vec3(0.035, 0.15, 0.085) * tight) * pass;
   // The sun on the near side of the glass lights its underside: a green sheen from the blade's body.
   float under = max(dot(n * sign(dot(n, -v)), uSunDir), 0.0);
   glow += vec3(0.003, 0.008, 0.006) * under * (0.6 + 0.4 * seed);
@@ -268,9 +295,9 @@ void main() {
   // pixel when it is thinner, and the whole of the edge itself, which at a slant is what draws the plane.
   float d0 = vUv.y * 32.0;
   float pw = max(fwidth(d0), 1e-3);
-  vec3 nr = uRingInv * n;
-  float side = step(abs(nr.z), 0.5);
-  float lip = side > 0.5 ? step(nr.y, -0.5) : clamp((min(d0 + pw * 0.5, 0.5) - max(d0 - pw * 0.5, 0.0)) / pw, 0.0, 1.0);
+  // Face or edge is the blade's own, however far it is turned.
+  float side = step(abs(vFace.z), 0.5);
+  float lip = side > 0.5 ? step(vFace.y, -0.5) : clamp((min(d0 + pw * 0.5, 0.5) - max(d0 - pw * 0.5, 0.0)) / pw, 0.0, 1.0);
   // A blade at a wrong angle throws the sun back as one glint: a spot as tall as the blade, dying away along it.
   float ca = cos(ang * 9.0), sa = sin(ang * 9.0);
   vec3 s1 = vec3(sr.x, sr.y * ca - sr.z * sa, sr.y * sa + sr.z * ca);
@@ -279,18 +306,22 @@ void main() {
   float spec = pow(max(dot(vr, s2), 0.0), 220.0);
   float along = abs(vUv.x - (0.12 + 0.76 * fract(seed * 7.13))) * len;
   float across2 = (vUv.y - 0.5) * 32.0;
-  float spot = exp(-(along * along) / (60.0 + 240.0 * seed) - across2 * across2 / 500.0);
-  float flash = spec * (2.6 * spot + 0.12 * exp(-along / 45.0));
+  float spot = exp(-(along * along) / (700.0 + 900.0 * seed) - across2 * across2 / 9.0);
+  float flash = spec * (1.6 * spot + 0.12 * exp(-along / 45.0));
   vec3 col = (field + glow) * uGlow + mix(sunC, vec3(dot(sunC, vec3(0.33))), 0.45) * flash * 1.6;
   // The faces give back a little of the sky: the lens stays the darkest thing against it.
   vec3 rr = reflect(v, n);
-  float F = pow(1.0 - abs(dot(n, v)), 5.0) * 0.25 + 0.006 + 0.015 * smoothstep(0.02, 0.075, abs(ang));
-  col = mix(col, panoAt(vec3(rr.x, abs(rr.y), rr.z), 4.0) * vec3(0.5, 0.52, 0.34), min(F, 1.0));
+  float F = pow(1.0 - abs(dot(n, v)), 5.0) * 0.75 * (0.3 + seed) + 0.006 + 0.015 * smoothstep(0.02, 0.075, abs(ang));
+  // From below they face the sea, which gives the sky back only at a slant. Seen face on, the
+  // clouds by the sun are held down, or their blur would lie on the stars as fog.
+  vec3 back = min(panoAt(vec3(rr.x, abs(rr.y), rr.z), 4.0), vec3(mix(1.4, 12.0, smoothstep(0.03, 0.1, F)))) * (rr.y < 0.0 ? 0.05 + 0.95 * pow(1.0 + rr.y, 2.5) : 1.0);
+  col = mix(col, mix(back, vec3(dot(back, vec3(0.2126, 0.7152, 0.0722))), 0.65) * vec3(0.78, 0.76, 0.5), min(F, 1.0));
   col = mix(col, vec3(0.004) * uAmb, side > 0.5 ? 1.0 : frame);
   // In the sea the chop scatters lines this thin.
   lip *= mix(1.0, 0.15, uReflect) * (side > 0.5 ? 1.0 : sqrt(max(pw / 0.5, 1.0)));
   col += vec3(0.06, 0.27, 0.15) * uGlow * lip * (1.0 + pow(c, 8.0));
-  gl_FragColor = vec4(airPath(col, p), mix(0.96, 1.0, frame));
+  // From above and behind, nothing of the shore shows through.
+  gl_FragColor = vec4(airPath(col, p), vr.z < 0.0 ? 1.0 : mix(0.96, 1.0, frame));
 }
 `;
 
@@ -302,7 +333,7 @@ export function glassMaterial(shared: Shared, cy: number, rIn: number, ringInv: 
     transparent: true,
     depthWrite: true,
     uniforms: { ...shared, uCy: { value: cy }, uRin: { value: rIn }, uRingInv: { value: ringInv }, uGlow: glow, uGrid: { value: 1 }, uInset: { value: 0 } },
-    vertexShader: VERT,
+    vertexShader: SURFACE_VERT,
     fragmentShader: GLASS_FRAG,
   });
 }
@@ -315,7 +346,7 @@ uniform vec3 uLamp;
 varying vec3 vSlat;
 void main() {
   vec3 p = vP;
-  if (uReflect > 0.5 && p.y < -0.05) discard;
+  if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
   float r = length(vUv - 0.5) * 2.0;
   vec3 dark = vec3(0.02, 0.022, 0.02) * uAmb + uAmb * 0.05 * pow(r, 3.0);
   vec3 col = mix(dark, uLamp * (1.0 - 0.5 * r * r), vSlat.x);
@@ -327,7 +358,7 @@ export function discMaterial(shared: Shared, lamp: Color): ShaderMaterial {
   return new ShaderMaterial({
     defines: { SLAT: 1 },
     uniforms: { ...shared, uLamp: { value: lamp }, uGrid: { value: 1 }, uInset: { value: 0 } },
-    vertexShader: VERT,
+    vertexShader: SURFACE_VERT,
     fragmentShader: DISC_FRAG,
   });
 }
@@ -338,6 +369,7 @@ export function discMaterial(shared: Shared, lamp: Color): ShaderMaterial {
  */
 const LAMP_VERT = /* glsl */ `
 uniform float uReflect;
+uniform float uPlane;
 uniform float uPxPerRad;
 uniform float uSize;
 attribute float lit;
@@ -348,7 +380,7 @@ void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
   vMirror = w.xyz;
   vP = w.xyz;
-  if (uReflect > 0.5) vP.y = -vP.y;
+  if (uReflect > 0.5) vP.y = 2.0 * uPlane - vP.y;
   vec4 v = viewMatrix * w;
   float dist = max(-v.z, 1.0);
   float px = uSize / dist * uPxPerRad;
@@ -356,13 +388,14 @@ void main() {
   vPower = lit * (px * px) / (shown * shown);
   gl_PointSize = shown;
   gl_Position = projectionMatrix * v;
-  if (uReflect > 0.5 && vP.y < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (uReflect > 0.5 && vP.y < uPlane) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }
 `;
 
 const LAMP_FRAG = /* glsl */ `
 ${AIR}
 uniform float uReflect;
+uniform float uPlane;
 uniform vec3 uLamp;
 varying vec3 vP;
 varying vec3 vMirror;
@@ -375,12 +408,8 @@ void main() {
   vec3 T, I;
   vec3 from = cameraPosition;
   if (uReflect > 0.5) {
-    float s = cameraPosition.y / max(cameraPosition.y - vMirror.y, 1e-3);
+    float s = (cameraPosition.y - uPlane) / max(cameraPosition.y - vMirror.y, 1e-3);
     from = cameraPosition + (vMirror - cameraPosition) * s;
-    vec3 d0 = from - cameraPosition;
-    float t0 = length(d0);
-    hazeSeg(cameraPosition, d0 / max(t0, 1e-3), t0, T, I);
-    col *= T;
   }
   vec3 d = vP - from;
   float t = length(d);

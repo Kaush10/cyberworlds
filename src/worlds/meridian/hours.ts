@@ -1,6 +1,10 @@
-import { type AirSettings, SMOKE } from '../../render/hours';
+import { type AirSettings, type Plume, SMOKE } from '../../render/hours';
 
 const deg = Math.PI / 180;
+
+const STEAM: Omit<Plume, 'at'> = { radius: 1.3, spread: 0.07, height: 130, rise: 2.2, wind: [1.1, -0.5], albedo: [0.75, 0.74, 0.72], opacity: 0.32 };
+/** Hardly rises: it crawls out along the water, some hundred metres before it is gone. */
+const MIST: Omit<Plume, 'at'> = { radius: 7, spread: 1.4, height: 7, rise: 0.12, wind: [1.6, -0.7], albedo: [0.8, 0.8, 0.8], opacity: 0.1 };
 
 /**
  * World I's air, light and water. Dusk: the sun in the north-west, 46 degrees north of west and 7 up, coming in under
@@ -18,7 +22,7 @@ export const MERIDIAN_AIR: AirSettings = {
   sky: { file: 'sky/w1-dusk.jpg', sunU: 0.6049, below: 2, gain: 1, tint: [1.08, 0.97, 0.9] },
   water: {
     absorb: [0.34, 0.07, 0.09],
-    scatter: [0.0006, 0.0025, 0.002],
+    scatter: [0.0022, 0.0045, 0.0051],
     ripple: 0.042,
     wind: 0.5,
     gust: 320,
@@ -26,12 +30,18 @@ export const MERIDIAN_AIR: AirSettings = {
     rain: 0,
   },
   bake: 0.84,
-  // The few who still live here keep fires: two thin wisps over the harbour.
+  // The few who still live here keep fires: threads of smoke and steam off the ledges, up to the glass. Mist lies on the
+  // water at the ribs' feet.
   weather: {
     falls: [],
     plumes: [
-      { ...SMOKE, at: [979, 8, -171], radius: 1.5, height: 130, opacity: 0.2 },
-      { ...SMOKE, at: [1360, 8, -262], radius: 1.5, height: 110, opacity: 0.2 },
+      { ...STEAM, at: [979, 8, -171] },
+      { ...STEAM, at: [1360, 8, -262], height: 170 },
+      { ...SMOKE, at: [700, 8, -196], radius: 1.5, spread: 0.07, height: 140, opacity: 0.4 },
+      { ...MIST, at: [622, 1, -212] },
+      { ...MIST, at: [900, 1, -168] },
+      { ...MIST, at: [1148, 1, -190] },
+      { ...MIST, at: [1310, 1, -246] },
     ],
   },
   hours: {

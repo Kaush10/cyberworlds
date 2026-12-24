@@ -28,31 +28,34 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { type AirSettings, sunVector } from '../../render/hours';
-import { type Lamp, LampField } from '../../render/lamplight';
-import { discMaterial, glassMaterial, lampPoints, type Shared, stoneMaterial } from '../../render/matter';
+import { type Harbour, loadHarbour } from '../../render/harbour';
+import { discMaterial, glassMaterial, lampPoints, type Shared, type Stone, stoneMaterial } from '../../render/matter';
 import { CASTS, type Scenery } from '../../render/pipeline';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
+import { Life } from './life';
 import { PeoplePicture } from './people';
 
-/** What ring.py writes beside the bake: the plan's numbers, the module copies and their atlas tiles, marks on the feet. */
+/** What ring.py writes beside the bake: the plan's numbers, the module copies and their atlas tiles. */
 interface RingInfo {
   R: number;
   rIn: number;
   half: number;
   cz: number;
+  /** Radians from joint to joint. */
+  step: number;
   grid: number;
   inset: number;
   instances: { a: number; tile: [number, number] }[];
-  /** Lean the bake was lit at, degrees. */
+  /** The leans the two bakes were lit at, degrees: as the ring lies now, and risen. */
   lean: number;
+  leanRestart: number;
   /** Toward the sun the bake was lit by, Blender axes (x east, y north, z up). */
   sun: [number, number, number];
   /** The pit the lower ring swings in: half its length east and west, how far it runs south and north of the axle. */
   deep: { x: number; south: number; north: number };
   /** The lens's rows up its own plane; on each, where the whole glass ends going east, or null; where M+1200 snapped. */
   lens: { row0: number; row: number; snap: number; tear: (number | null)[] };
-  markers: { lamp?: number[][] };
 }
 
 /** All the picture needs to know of the world at one moment. */
@@ -63,48 +66,37 @@ export interface StageState {
   voyager: { x: number; y: number; z: number; heading: number; pitch: number; bank: number; pose: VoyagerPose };
   /** Each ear's place (in the ring's own frame when `ring`), and how lit it is, 0 to 1. */
   ears: readonly { at: readonly [number, number, number]; ring: boolean; lit: number }[];
+  /** How brightly the quay's lamps burn that the people tend, by their number in the harbour's list. */
+  lamps?: readonly { id: number; lit: number }[];
 }
 
 const BASE = `${import.meta.env.BASE_URL}traced/`;
-const MASS = `${import.meta.env.BASE_URL}meridian/`;
+const HARBOUR = `${import.meta.env.BASE_URL}harbour/`;
 const DEG = Math.PI / 180;
 const nameOf = (o: Mesh) => ((o.material as Material).name || o.name).replace(/\.\d+$/, '');
-/** The harbour's matter by name: albedo and sheen. Pale ribs, dark hollows, black iron, wet paving. */
-const HARBOUR: Record<string, readonly [[number, number, number], number, [number, number, number]?]> = {
-  wall: [[0.42, 0.4, 0.36], 0],
-  paving: [[0.26, 0.23, 0.19], 0.1],
-  seat: [[0.3, 0.28, 0.24], 0.1],
-  craft: [[0.12, 0.11, 0.1], 0.2],
-  hollow: [[0.07, 0.07, 0.066], 0],
-  iron: [[0.045, 0.04, 0.035], 0.2],
-  leaf: [[0.05, 0.04, 0.032], 0.1],
-  dark: [[0.004, 0.004, 0.004], 0],
-  slit: [[0, 0, 0], 0, [6, 3, 1]],
-};
-const STONE = new Set(['wall', 'paving', 'seat', 'craft', 'hollow']);
 const ALBEDO: Record<string, [number, number, number]> = {
   concrete: [0.42, 0.4, 0.36],
   stone: [0.38, 0.365, 0.33],
+  old: [0.17, 0.16, 0.14],
   metal: [0.05, 0.05, 0.055],
   hollow: [0.07, 0.07, 0.065],
   glow: [1.0, 0.62, 0.25],
 };
 const LAMP = new Color(9, 4.6, 1.5);
-const LEDGE = new Color(75, 40, 13);
 const EAR = new Color(2.2, 4.5, 3.4);
-/** What one of the harbour's lamps throws on the stone a metre off. */
-const LAMP_LIGHT = new Color(5.2, 2.9, 1.05);
 /** Height up the ring at which the rim rises clear of its saddles. */
 const RIM_CLEAR = 112;
+/** How far the roof beams hang below where they were traced, clear of the tilted blades. */
+const ROD_DROP = 1.5;
 /** The years still left when the count was made. */
 const LIT = 23;
+/** The wet quay round the landing, whose top lies 2.3 m over the sea. */
+const QUAY = { y: 2.3, reach: new Sphere(new Vector3(1300, 2, -200), 260) };
 const MULLIONS = [-1200, -900, -600, -300, 0, 300, 600, 900, 1200];
 /** Depth of the sea round the pit, metres. */
 const SHALLOWS = 26;
-/** The bake's light holds only under the sun it was made by, to within about five degrees, and near its own lean:
- * it gives way to the live light over this many degrees. */
+/** The bake's light holds only under the sun it was made by, to within about five degrees. */
 const SAME_SUN = Math.cos(5 * DEG);
-const SAME_LEAN = 4;
 
 const rand = (seed: number) => {
   let s = seed;
@@ -151,7 +143,7 @@ const casts = (o: Object3D) => {
 };
 
 /** A blade snapped short: unit length along x, its far end a jagged line. Its UVs run like a whole blade's. */
-function brokenBlade(): BufferGeometry {
+export function brokenBlade(): BufferGeometry {
   const r = rand(31);
   const geo = new BoxGeometry(1, 32, 0.4, 1, 12, 1);
   const pos = geo.getAttribute('position');
@@ -221,6 +213,7 @@ function lens(info: RingInfo, glass: Material, metal: Material): Group {
   shoe.forEach(([x, y], i) => shoes.setMatrixAt(i, m.makeTranslation(x, y, 0)));
   const group = new Group().add(blades(new BoxGeometry(1, 32, 0.4), whole), blades(brokenBlade(), broken), casts(mullions), shoes);
   for (const o of group.children) o.frustumCulled = false;
+  group.name = 'lens';
   return group;
 }
 
@@ -258,24 +251,25 @@ function rimLamps(info: RingInfo, shared: Shared, metal: Material): Group {
   glass.geometry.setAttribute('aSlat', new InstancedBufferAttribute(lit, 3));
   const halo = lampPoints(shared, glow, 7, LAMP);
   for (const o of [frames, glass]) o.frustumCulled = false;
-  return new Group().add(frames, glass, halo);
+  const lamps = new Group().add(frames, glass, halo);
+  lamps.name = 'rim-lamps';
+  return lamps;
 }
 
 /**
  * World I as a picture: the traced ring and its cradles, the glass, the lamps and the Voyager. It reads
- * the bake's own files (ring.json, three GLBs, three lightmaps), so a new bake drops in unchanged. It decides nothing:
+ * the bake's own files (ring.json, three GLBs, five lightmaps), so a new bake drops in unchanged. It decides nothing:
  * `update` puts the ring at the lean and the Voyager where the state says.
  */
 export class MeridianStage {
   readonly scenery: Scenery;
   private ears: Points;
+  private readonly life: Life;
   private lean = NaN;
-  private sameSun = false;
+  private readonly warm = new Color();
 
   private constructor(
     group: Group,
-    /** The lamp posts on the quay, for those who walk there to go round. */
-    readonly posts: readonly { x: number; z: number }[],
     readonly voyager: Voyager,
     /** Those who live along the harbour; give it their state and the eye each frame. */
     readonly people: PeoplePicture,
@@ -285,40 +279,46 @@ export class MeridianStage {
     private readonly sun: DirectionalLight,
     private readonly sky: HemisphereLight,
     private readonly shared: Shared,
-    private readonly bake: { sun: Vector3; lean: number },
+    private readonly harbour: Harbour,
+    private readonly bake: { sun: Vector3; lean: number; risen: number },
     deep: RingInfo['deep'],
   ) {
     this.ears = lampPoints(shared, [], 3, EAR);
-    group.add(this.ears);
+    this.life = new Life(shared);
+    group.add(this.ears, this.life.group);
     this.scenery = {
       group,
       bounds: new Sphere(new Vector3(0, 600, -400), 2300),
       basin: [deep.x - (deep.south + deep.north) / 2, (deep.south + deep.north) / 2, (deep.south - deep.north) / 2, SHALLOWS],
+      floor: QUAY,
     };
   }
 
   /** Loads the bake, the harbour and the Voyager, and builds the set. */
   static async load(shared: Shared): Promise<MeridianStage> {
     const loader = new GLTFLoader();
-    const [moduleGltf, feetGltf, crownGltf, massGltf, mass, info, lmRing, lmFeet, lmCrown, voyager] = await Promise.all([
+    const [moduleGltf, feetGltf, crownGltf, harbour, info, lmRing, lmRing10, lmFeet, lmFeet10, lmCrown, voyager] = await Promise.all([
       loader.loadAsync(BASE + 'module.glb'),
       loader.loadAsync(BASE + 'feet.glb'),
       loader.loadAsync(BASE + 'crown.glb'),
-      loader.loadAsync(MASS + 'mass.glb'),
-      fetch(MASS + 'mass.json').then((r) => r.json() as Promise<{ lamps: number[][] }>),
+      loadHarbour(HARBOUR, shared),
       fetch(BASE + 'ring.json').then((r) => r.json() as Promise<RingInfo>),
       loadLightmap('lm-ring.webp'),
+      loadLightmap('lm-ring-10.webp'),
       loadLightmap('lm-feet.webp'),
+      loadLightmap('lm-feet-10.webp'),
       loadLightmap('lm-crown.webp'),
       Voyager.load(),
     ]);
-    const look = (name: string, map: Texture, tiled?: { grid: number; inset: number }): Material =>
-      stoneMaterial(shared, { albedo: ALBEDO[name] ?? ALBEDO.stone!, sheen: name === 'metal' ? 0.25 : 0, emit: name === 'glow' ? [2.2, 1.4, 0.55] : undefined, grain: name === 'metal' ? 0 : 0.8, bake: { map, tiled } });
+    const look = (name: string, bake: NonNullable<Stone['bake']>): Material =>
+      stoneMaterial(shared, { albedo: ALBEDO[name] ?? ALBEDO.stone!, sheen: name === 'metal' ? 0.25 : 0, emit: name === 'glow' ? [2.2, 1.4, 0.55] : undefined, grain: name === 'metal' ? 0 : 0.8, bake });
     const group = new Group();
     const ring = new Group();
     const ringInv = new Matrix3();
     (shared.uRoof!.value as Vector4).setZ(info.cz).setW(info.rIn);
     const glow = { value: 2.2 };
+
+    const tiled = { grid: info.grid, inset: info.inset, centre: info.cz, radius: info.R - 45, joint: info.step * (info.R - 45), lean: info.lean * DEG };
 
     // The ring rides one parent, turned about the axle at sea level: its modules, lens and lamps lean together.
     const matrices = info.instances.map((inst) => new Matrix4().makeTranslation(0, info.cz, 0).multiply(new Matrix4().makeRotationZ(inst.a)));
@@ -327,7 +327,7 @@ export class MeridianStage {
       if (!(o instanceof Mesh)) return;
       const geo = o.geometry as BufferGeometry;
       geo.setAttribute('aTile', new InstancedBufferAttribute(tiles, 2));
-      const mesh = new InstancedMesh(geo, look(nameOf(o), lmRing, { grid: info.grid, inset: info.inset }), matrices.length);
+      const mesh = new InstancedMesh(geo, look(nameOf(o), { map: lmRing, risen: lmRing10, tiled }), matrices.length);
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.frustumCulled = false;
       ring.add(casts(mesh));
@@ -336,7 +336,7 @@ export class MeridianStage {
     ring.add(lens(info, glassMaterial(shared, info.cz, info.rIn, ringInv, glow), blackMetal), rimLamps(info, shared, blackMetal));
     crownGltf.scene.traverse((o) => {
       if (!(o instanceof Mesh)) return;
-      o.material = look(nameOf(o), lmCrown);
+      o.material = look(nameOf(o), { map: lmCrown, risen: lmCrown });
       casts(o);
     });
     ring.add(crownGltf.scene);
@@ -344,43 +344,44 @@ export class MeridianStage {
 
     feetGltf.scene.traverse((o) => {
       if (!(o instanceof Mesh)) return;
-      o.material = look(nameOf(o), lmFeet);
+      o.material = look(nameOf(o), { map: lmFeet, risen: lmFeet10 });
       o.material.side = DoubleSide;
       o.updateWorldMatrix(true, false);
       o.geometry = without((o.geometry as BufferGeometry).clone().applyMatrix4(o.matrixWorld), HARBOUR_SPAN).applyMatrix4(o.matrixWorld.clone().invert());
       casts(o);
     });
     group.add(feetGltf.scene);
-    const lamps = new LampField(mass.lamps.filter((l) => l[4]).map(([x, y, z]): Lamp => ({ at: new Vector3(x, y, z), color: LAMP_LIGHT, lit: 1, reach: 13 })));
-    massGltf.scene.traverse((o) => {
-      if (!(o instanceof Mesh)) return;
-      const name = nameOf(o);
-      const [albedo, sheen, emit] = HARBOUR[name] ?? HARBOUR.wall!;
-      o.material = stoneMaterial(shared, { albedo, sheen, emit, grain: STONE.has(name) ? 1 : 0, wet: name === 'paving', lamps });
-      o.material.side = DoubleSide;
-      casts(o);
-    });
-    group.add(massGltf.scene);
-    const footLamps = (info.markers.lamp ?? []).map(([x, y, z]) => [x!, z!, -y!] as const).filter(([x, , z]) => !HARBOUR_SPAN(x, z));
-    group.add(lampPoints(shared, footLamps.flat(), 1.6, LEDGE));
-    group.add(lampPoints(shared, mass.lamps.flatMap(([x, y, z]) => [x!, y!, z!]), 0.8, LEDGE, mass.lamps.map((l) => l[4]!)));
+    for (const part of [harbour.group, harbour.rods]) part.traverse((o) => o instanceof Mesh && !(o instanceof InstancedMesh) && casts(o));
+    // The roof beams lie along the lens and rise with it out of the clamps that held them.
+    harbour.rods.rotation.x = info.lean * DEG;
+    harbour.rods.position.z = -ROD_DROP;
+    ring.add(harbour.rods);
+    group.add(harbour.group);
 
-    const people = new PeoplePicture(shared, lamps, 32);
+    const people = new PeoplePicture(shared, harbour.lamps, 32);
     voyager.detail = 'near';
     const sun = new DirectionalLight();
     const sky = new HemisphereLight();
     group.add(voyager.object, people.group, sun, sun.target, sky);
-    const posts = mass.lamps.filter((l) => l[1]! < 6).map((l) => ({ x: l[0]!, z: l[2]! }));
-    return new MeridianStage(group, posts, voyager, people, ring, ringInv, glow, sun, sky, shared, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean }, info.deep);
+    return new MeridianStage(group, voyager, people, ring, ringInv, glow, sun, sky, shared, harbour, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean, risen: info.leanRestart }, info.deep);
+  }
+
+  /** How much of the sky over p the lens hides (roofCover in optics.ts, straight up). */
+  private cover(p: Vector3): number {
+    const [sin, cos, cy, r] = (this.shared.uRoof!.value as Vector4).toArray();
+    const t = -p.z * (cos! / Math.max(sin!, 1e-3)) - p.y;
+    if (t <= 0) return 0;
+    return 0.5 + Math.atan2(r! - Math.hypot(p.x, p.y + t - cy! * cos!, p.z + cy! * sin!), t) / Math.PI;
   }
 
   /** Lights the Voyager, the one thing lit live by three's own lights, from the hour's sun and sky. */
   setHour(air: AirSettings) {
     this.sun.color.setRGB(...air.sun.color);
-    this.sky.color.setRGB(...air.ambient);
     this.sky.groundColor.setRGB(...air.ground);
     this.glow.value = 2.2 * (air.sun.hidden ? 0.6 : 1);
-    this.sameSun = !air.sun.hidden && this.bake.sun.dot(new Vector3(...sunVector(air.sun))) > SAME_SUN;
+    const sameSun = !air.sun.hidden && this.bake.sun.dot(new Vector3(...sunVector(air.sun))) > SAME_SUN;
+    this.shared.uBaked!.value = sameSun ? 1 : 0;
+    this.harbour.setHour(air, sameSun);
   }
 
   /** Puts the picture at the state. Returns true when the structure moved, so its shadow must be drawn again. */
@@ -390,17 +391,23 @@ export class MeridianStage {
     o.position.set(v.x, v.y, v.z);
     o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');
     this.voyager.apply(v.pose);
+    this.life.update(state.time);
+    this.harbour.setTime(state.time, state.lamps);
     this.sun.target.position.copy(o.position);
+    const under = this.cover(o.position);
+    this.sky.color.copy(this.shared.uAmb!.value as Color).multiplyScalar(1 - 0.8 * under).add(this.warm.copy(this.shared.uSunCol!.value as Color).multiplyScalar(0.12 * under));
     this.sun.position.copy(this.shared.uSunDir!.value as Vector3).multiplyScalar(100).add(o.position);
     const moved = state.lean !== this.lean;
     if (moved) {
       this.lean = state.lean;
       this.ring.rotation.x = -state.lean * DEG;
       this.ring.updateMatrixWorld(true);
+      const rise = Math.min(Math.max((this.bake.lean - state.lean) / (this.bake.lean - this.bake.risen), 0), 1);
+      this.shared.uRise!.value = rise;
+      this.harbour.setRisen(rise);
       this.ringInv.setFromMatrix4(this.ring.matrixWorld).transpose();
       (this.shared.uRoof!.value as Vector4).setX(Math.sin(state.lean * DEG)).setY(Math.cos(state.lean * DEG));
     }
-    this.shared.uBaked!.value = this.sameSun ? Math.max(0, 1 - Math.abs(state.lean - this.bake.lean) / SAME_LEAN) : 0;
     const at: number[] = [];
     const lit: number[] = [];
     const p = new Vector3();

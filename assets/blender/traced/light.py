@@ -16,7 +16,7 @@ from mathutils import Vector
 SUN_AZ, SUN_EL = math.radians(46.0), math.radians(7.0)
 SUN = Vector((-math.cos(SUN_AZ) * math.cos(SUN_EL), math.sin(SUN_AZ) * math.cos(SUN_EL), math.sin(SUN_EL))).normalized()
 SUN_COLOR = (1.0, 0.72, 0.47)
-SUN_STRENGTH = 6.0
+SUN_STRENGTH = 20.0
 SKY = Path(__file__).resolve().parents[3] / "tmp" / "traced" / "sky.hdr"
 
 
