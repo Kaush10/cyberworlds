@@ -1,5 +1,5 @@
 // Build first. Each pilot supplies hands to the production page at the normal 120 Hz.
-// Advance several seconds per drawing between the real-time arrival samples.
+// Advance several seconds per drawing between the real-time pacing samples.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { build, preview } from 'vite';
 import { webkit } from 'playwright';
@@ -29,6 +29,8 @@ try {
   const url = 'http://localhost:' + server.httpServer.address().port + '/cyberworlds/?probe';
   await page.goto(url);
   await page.waitForFunction(() => window.journey);
+  await page.locator('.wordmark').evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(a => a.finished)));
+  await page.screenshot({ path: folder + '/title.jpg', quality: 94 });
   await page.evaluate(() => {
     const j = window.journey;
     const live = j.live.bind(j);
@@ -52,25 +54,45 @@ try {
       live(held, dt, passed);
       const n = renderer.info.render.triangles;
       if (n > r.peak) { r.peak = n; r.peakAt = state.time; }
+      if (state.story.act === 'after' && window.journey.sound.ensemble.sky) r.fullMix = true;
       if (r.mode === 'pace') r.frames.push(passed * 1000);
       if (r.mode !== 'run') return;
+      const error = renderer.getContext().getError();
+      if (error) r.errors.push(error);
       const { act, since } = state.story;
       if (act === 'departed') { r.mode = 'done'; return; }
       if (state.time > [1300, 210, 470, 440, 450, 610, 230][world]) r.mode = 'stuck';
+      if (!r.flags.includes('motion') && state.time >= [32, 9, 18, 16, 14, 12, 20][world]) r.mode = 'motion';
       const vista = [65, 17, 33, 38, 25, 25, 39][world];
       if (!r.flags.includes('vista') && state.time >= vista) r.mode = 'vista';
+      if (world === 6 && state.words?.line.id === 'end' && !r.flags.includes('epilogue')) r.mode = 'epilogue';
       if (world === 6 && act === 'answer' && state.scene.clock >= 43 && !r.flags.includes('awakened')) r.mode = 'awakened';
       const label = world === 6 ? 'flyover' : 'awakened';
       if (act === 'after' && since >= [3, 9, 13, 40, 35, 65, 17][world] && !r.flags.includes(label)) r.mode = label;
     };
   });
+  await page.keyboard.press('w');
+  await page.waitForFunction(() => window.journey.audio?.state === 'running');
   for (let world = 0; world < 7; world++) {
     await page.waitForFunction(i => window.rec?.world === i && !window.journey.crossing.up && window.current.play.realm.whole !== false, world, { timeout: 120000 });
     const snap = async (label) => {
       await page.evaluate(async () => {
         for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
       });
+      await page.waitForFunction(() => {
+        const said = document.querySelector('.said');
+        const line = window.current.play.realm.state.words?.line.text;
+        return line ? said.textContent === line && +said.style.opacity === 1 : +said.style.opacity === 0;
+      });
       await page.screenshot({ path: folder + '/' + (world + 1) + '-' + label + '.jpg', type: 'jpeg', quality: 94 });
+      const wide = ['arrival', 'arrival', 'vista', 'arrival', 'arrival', 'vista', 'flyover'][world];
+      if (label === wide) {
+        await page.setViewportSize({ width: 960, height: 405 });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await page.screenshot({ path: folder + '/' + (world + 1) + '-wide.jpg', quality: 94, style: '.keys,.said { visibility: hidden }' });
+        await page.setViewportSize({ width: 960, height: 600 });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      }
       await page.evaluate(label => {
         const gl = window.current.renderer.getContext();
         const error = gl.getError();
@@ -78,27 +100,38 @@ try {
         window.rec.flags.push(label);
       }, label);
     };
+    const pace = async () => {
+      await page.evaluate(() => {
+        window.rec.frames = [];
+        window.rec.mode = 'pace';
+      });
+      await page.waitForFunction(() => window.rec.frames.length >= 74, null, { timeout: 60000 });
+      return page.evaluate(() => {
+        const ms = window.rec.frames.slice(10, 74).sort((a, b) => a - b);
+        return { frames: ms.length, median: ms[32], p95: ms[60] };
+      });
+    };
     await snap('arrival');
     console.log(world + 1, 'arrival', problems.length);
-    await page.evaluate(() => window.rec.mode = 'pace');
-    await page.waitForFunction(() => window.rec.frames.length >= 74, null, { timeout: 60000 });
+    const timing = { arrival: await pace() };
     await page.evaluate(() => window.rec.mode = 'run');
     for (;;) {
       await page.waitForFunction(() => window.rec.mode !== 'run', null, { timeout: 300000 });
       const report = await page.evaluate(() => {
-        const { world, mode, peak, peakAt, flags, errors, pilot, frames } = window.rec;
-        const { time, story, voyager } = window.current.play.realm.state;
-        const samples = frames.slice(10).sort((a,b) => a-b);
-        return { world: world + 1, mode, act: story.act, time, phase: pilot.name, at: voyager.at, peak, peakAt, flags, errors, frames: samples.length, median: samples[Math.floor(samples.length / 2)], p95: samples[Math.floor(samples.length * 0.95)] };
+        const { world, mode, peak, peakAt, flags, errors, pilot, fullMix } = window.rec;
+        const { time, story, voyager, ears } = window.current.play.realm.state;
+        const latched = [...ears].filter(([, ear]) => ear.latched).map(([id]) => id);
+        return { world: world + 1, mode, act: story.act, time, phase: pilot.name, at: voyager.at, peak, peakAt, flags, errors, latched, fullMix };
       });
       console.log(JSON.stringify(report));
       if (report.mode === 'stuck') throw new Error('Pilot stopped at ' + report.phase);
       if (report.mode === 'done') {
-        records.push(report);
-        if (report.errors.length || report.flags.length !== (world === 6 ? 4 : 3) || (world === 5 && report.peak > 2500000)) problems.push(report);
+        records.push({ ...report, timing });
+        if (!report.fullMix || !report.latched.length || report.errors.length || report.flags.length !== (world === 6 ? 6 : 4) || report.peak > 2500000) problems.push(report);
         break;
       }
       await snap(report.mode);
+      if (report.mode === 'motion' || report.mode === 'awakened') timing[report.mode] = await pace();
       await page.evaluate(() => window.rec.mode = 'run');
     }
   }
@@ -108,6 +141,17 @@ try {
   await page.evaluate(() => window.restoreLive());
   const { checkControls } = await import('./controls.mjs');
   controls = await checkControls(page, folder);
+  const fallback = await browser.newPage();
+  await watch(fallback, problems);
+  await fallback.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
+      return kind === 'webgl2' ? null : get.call(this, kind, ...options);
+    };
+  });
+  await fallback.goto(url);
+  await fallback.getByText('This journey needs WebGL 2.', { exact: true }).waitFor();
+  controls.fallback = true;
 } catch (error) {
   problems.push(String(error));
   throw error;

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { stat } from 'node:fs/promises';
+import { watch } from './browser.mjs';
 
 export async function checkControls(page, folder) {
   const button = (name) => page.getByRole('button', { name, exact: true });
@@ -17,6 +18,8 @@ export async function checkControls(page, folder) {
     await stations.nth(i).focus();
     memories.push(await page.locator('.memory').innerText());
   }
+  await stations.nth(4).focus();
+  await page.screenshot({ path: folder + '/codex.jpg', quality: 94 });
   assert.equal(new Set(memories).size, 7);
   await stations.nth(1).click();
   await garden();
@@ -36,6 +39,7 @@ export async function checkControls(page, folder) {
   await page.mouse.move(410, 220, { steps: 4 });
   await page.mouse.up();
   await button('+').click();
+  await page.screenshot({ path: folder + '/photo-mode.jpg', quality: 94 });
   const [download] = await Promise.all([page.waitForEvent('download'), button('Save photo').click()]);
   const photo = folder + '/photo.png';
   await download.saveAs(photo);
@@ -44,9 +48,68 @@ export async function checkControls(page, folder) {
   assert.equal(await clock(), frozen);
   await page.keyboard.press('p');
   await page.waitForFunction((time) => window.journey.held.play.realm.state.time > time, frozen);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.keyboard.press('m');
+  await atlas.evaluate((node) => Promise.all(node.getAnimations().map((a) => a.finished)));
+  await page.screenshot({ path: folder + '/narrow.jpg', quality: 94 });
+  await page.setViewportSize({ width: 960, height: 600 });
   await page.reload();
   await garden();
   const restored = await page.evaluate(() => window.journey.held.renderer.getPixelRatio());
   assert.equal(restored, 2);
-  return { memories, ratios, photoBytes: bytes, resumed: 'II, awakened' };
+  const devices = await checkDevices(page, folder);
+  return { memories, ratios, photoBytes: bytes, resumed: 'II, awakened', devices };
+}
+
+export async function checkDevices(page, folder) {
+  const read = () => page.evaluate(() => window.journey.hands.read());
+  const start = await page.evaluate(() => window.journey.held.play.realm.state.voyager.at.z);
+  await page.keyboard.down('w');
+  assert.equal((await read()).throttle, 1);
+  await page.waitForFunction(z => window.journey.held.play.realm.state.voyager.at.z < z - 0.2, start);
+  await page.keyboard.up('w');
+  assert.equal((await read()).throttle, 0);
+  await page.waitForFunction(() => window.journey.audio?.state === 'running');
+
+  // Exercise the standard mapping through the page's own frame poll.
+  await page.evaluate(() => {
+    const pad = window.pad = {
+      connected: true, index: 0, mapping: 'standard', timestamp: 1,
+      axes: [0.5, -0.8, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+    };
+    Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
+  });
+  await page.waitForFunction(() => window.journey.hands.device === 'gamepad');
+  const stick = await read();
+  assert.ok(stick.throttle > 0.5 && stick.steer > 0.25);
+  await page.evaluate(() => { window.pad.buttons[2].pressed = true; });
+  await page.waitForFunction(() => window.journey.hands.read().signal);
+  await page.evaluate(() => { window.pad.buttons[9].pressed = true; });
+  await page.waitForFunction(() => window.journey.atlas.open);
+  await page.evaluate(() => { window.pad.buttons[1].pressed = true; });
+  await page.waitForFunction(() => !window.journey.atlas.open);
+  await page.evaluate(() => { window.pad.connected = false; });
+  await page.waitForFunction(() => !window.journey.hands.read().signal);
+
+  const browser = page.context().browser();
+  const storageState = await page.context().storageState();
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, storageState });
+  const issues = [];
+  await watch(phone, issues);
+  await phone.goto(page.url());
+  await phone.waitForFunction(() => window.journey?.held && !window.journey.crossing.up, null, { timeout: 90000 });
+  await phone.screenshot({ path: folder + '/touch.jpg', quality: 94 });
+  await phone.evaluate(() => {
+    window.touches = [];
+    document.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch') window.touches.push(window.journey.hands.read());
+    });
+  });
+  for (const key of ['.deck-pad', '.leap', '.speak', '.deck-menu']) await phone.locator(key).tap();
+  const taps = await phone.evaluate(() => window.touches);
+  assert.ok(taps[0].throttle > 0 && taps[1].leap && taps[2].signal);
+  await phone.locator('.atlas').waitFor();
+  await phone.close();
+  assert.deepEqual(issues, []);
+  return { keyboard: true, audioUnlocked: true, standardPad: true, touch: true };
 }
