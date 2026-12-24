@@ -3,6 +3,7 @@ import { Box3, type BufferAttribute, type Mesh, Vector3 } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeAll, expect, it } from 'vitest';
+import { FORMS, PLACES } from '../src/sim/shell';
 import { morphWeights, PARTS, TARGETS } from '../src/voyager/pose';
 
 const file = readFileSync('public/models/voyager.glb');
@@ -23,23 +24,24 @@ beforeAll(async () => {
   });
 });
 
-/** Metres across, up and along that it takes up in a form. */
-function size(form: { water: number; flight: number; rest: number }): Vector3 {
+/** The box that some of its parts fill in a form, in metres: across, up and along. */
+function box(form: { water: number; flight: number; rest: number }, of = parts): Box3 {
   const weights = morphWeights(form);
-  const box = new Box3();
+  const filled = new Box3();
   const p = new Vector3();
   const d = new Vector3();
-  for (const mesh of parts) {
+  for (const mesh of of) {
     const { attributes, morphAttributes } = mesh.geometry;
     const dict = mesh.morphTargetDictionary;
     for (let i = 0; i < attributes.position!.count; i++) {
       p.fromBufferAttribute(attributes.position as BufferAttribute, i);
       if (dict) TARGETS.forEach((t, k) => p.addScaledVector(d.fromBufferAttribute(morphAttributes.position![dict[t]!] as BufferAttribute, i), weights[k]!));
-      box.expandByPoint(p.applyMatrix4(mesh.matrixWorld));
+      filled.expandByPoint(p.applyMatrix4(mesh.matrixWorld));
     }
   }
-  return box.getSize(new Vector3());
+  return filled;
 }
+const size = (form: Parameters<typeof box>[0]): Vector3 => box(form).getSize(new Vector3());
 
 it('keeps the sizes that are settled: 5 m long on water, 9 m across in the air, 2.4 m tall at rest', () => {
   expect(parts).toHaveLength(PARTS.length);
@@ -51,4 +53,18 @@ it('keeps the sizes that are settled: 5 m long on water, 9 m across in the air, 
 it('stays inside its budget of triangles and bytes', () => {
   expect(triangles).toBeLessThanOrEqual(40000);
   expect(file.byteLength).toBeLessThan(1.5 * 1024 * 1024);
+});
+
+it('is where the movement thinks it is: every part, in every form', () => {
+  const none = { water: 0, flight: 0, rest: 0 };
+  const off: string[] = [];
+  for (const form of FORMS)
+    for (const part of PARTS) {
+      const mesh = parts.find((m) => m.name === part || m.parent!.name === part)!;
+      const real = box({ ...none, [form]: 1 }, [mesh]);
+      const [at, filled] = [real.getCenter(new Vector3()).toArray(), real.getSize(new Vector3()).toArray()];
+      const told = PLACES[form][part];
+      if ([...at, ...filled].some((v, i) => Math.abs(v - [...told.at, ...told.size][i]!) > 0.02)) off.push(`${form} ${part}: { at: [${at.map((v) => +v.toFixed(3)).join(', ')}], size: [${filled.map((v) => +v.toFixed(3)).join(', ')}] }`);
+    }
+  expect(off).toEqual([]);
 });

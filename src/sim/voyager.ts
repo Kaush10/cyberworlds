@@ -158,10 +158,10 @@ export type VoyagerEvent =
   | { kind: 'pulse'; through: Medium }
   | { kind: 'carrier'; on: boolean; through: Medium };
 
-/** Height of the core above the surface it rides: the keels just touch it. */
-export const RIDE = 1.5;
+/** Height of the core above the surface it rides: its lowest keel hangs 1.55 m down and clears it by a hand. */
+export const RIDE = 1.65;
 /** Seconds of dip before a leap leaves the surface: seen at once, felt as a spring. */
-export const DIP = 0.06;
+export const DIP = 0.14;
 /** A press held longer than this is a carrier, not a pulse. */
 export const TAP = 0.25;
 /** It feels stone through three spheres along its length. */

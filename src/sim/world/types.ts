@@ -54,7 +54,7 @@ export interface RunLine {
   part: PartId;
   points: Vec3[];
   width: number;
-  /** It takes a body at a walk and carries it up at an easy pace. */
+  /** It takes a body at a walk that goes its way, and carries it up at an easy pace. */
   gentle?: boolean;
   /** At its end the Voyager steps off onto the surface there and stops, instead of flying on. */
   stop?: boolean;

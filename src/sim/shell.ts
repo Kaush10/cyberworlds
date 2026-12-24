@@ -15,30 +15,30 @@ export type Form = (typeof FORMS)[number];
 
 type Triple = readonly [number, number, number];
 /**
- * Where each form puts each part and the box it fills, from voyager-dimensions.csv, in the body's frame: x right,
+ * Where each form puts each part and the box it fills, as the model has them (a test holds the two together), in the body's frame: x right,
  * y up, z back (it faces -z). Centre, then size across, up and along.
  */
 export const PLACES: Record<Form, Record<Part, { at: Triple; size: Triple }>> = {
   water: {
     core: { at: [0, 0, 0], size: [1.2, 1.2, 1.2] },
-    portPetal: { at: [-0.755, 0.23, 0], size: [1.399, 2.17, 5] },
-    starboardPetal: { at: [1.116, -0.294, 0], size: [2.122, 1.136, 4.76] },
-    upperKeel: { at: [0, -1.077, 0], size: [1.99, 0.295, 3.9] },
-    lowerKeel: { at: [0, -1.386, 0], size: [1.74, 0.259, 3.55] },
+    portPetal: { at: [-0.728, 0.461, 0.524], size: [1.895, 3.154, 2.856] },
+    starboardPetal: { at: [1.177, -0.283, -0.069], size: [2.793, 1.399, 4.977] },
+    upperKeel: { at: [0.187, -1.121, 0.025], size: [1.825, 0.322, 4.05] },
+    lowerKeel: { at: [0.358, -1.357, -0.25], size: [1.884, 0.394, 4.1] },
   },
   flight: {
     core: { at: [0, 0, 0], size: [1.2, 1.2, 1.2] },
-    portPetal: { at: [-2.32, -0.202, -0.168], size: [4.5, 1.206, 2.466] },
-    starboardPetal: { at: [2.25, -0.318, -0.18], size: [4.36, 0.977, 2.5] },
-    upperKeel: { at: [0, -1.011, 0.68], size: [2.1, 0.219, 1.52] },
-    lowerKeel: { at: [0, -1.25, 0.68], size: [1.83, 0.191, 1.35] },
+    portPetal: { at: [-2.149, 0.13, 0.054], size: [4.779, 2.039, 1.993] },
+    starboardPetal: { at: [2.184, -0.29, 0.063], size: [4.608, 1.48, 1.574] },
+    upperKeel: { at: [0.033, -1.087, 0.9], size: [0.864, 0.333, 2.7] },
+    lowerKeel: { at: [-0.021, -1.348, 1.175], size: [0.655, 0.375, 2.85] },
   },
   rest: {
     core: { at: [0, 0, 0], size: [1.2, 1.2, 1.2] },
-    portPetal: { at: [-0.518, 0.155, 0.016], size: [1.138, 1.95, 2.024] },
-    starboardPetal: { at: [0.445, 0.155, 0.016], size: [0.983, 1.95, 1.919] },
-    upperKeel: { at: [0, -0.966, 0], size: [1.43, 0.228, 1.65] },
-    lowerKeel: { at: [0, -1.235, 0], size: [1.25, 0.2, 1.45] },
+    portPetal: { at: [-0.327, 0.167, -0.111], size: [1.334, 2.084, 2.069] },
+    starboardPetal: { at: [0.577, 0.003, -0.097], size: [0.917, 1.736, 1.896] },
+    upperKeel: { at: [-0.02, -0.919, -0.032], size: [1.094, 0.318, 1.776] },
+    lowerKeel: { at: [0.078, -1.168, -0.127], size: [1.084, 0.336, 1.707] },
   },
 };
 

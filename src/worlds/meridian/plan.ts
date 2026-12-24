@@ -246,7 +246,7 @@ export function buildMeridian(standing: readonly Standing[] = []): WorldPlan & {
     const top = waterOf(lip);
     const deep = waterOf(low);
     const at = (y: number, south: number) => ringOf(v3(x, y, curbAt + south));
-    const points = curved([at(deep + 1.7, 10), at(deep + 1.9, 6.5), at(deep + 5, 3.8), at(top - 8, 3), at(top - 1.5, 3), at(top + 5, 1.2), at(top + 5.4, -3), at(top + 2.6, -8), at(top + 1.6, -14)], 4);
+    const points = curved([at(deep + 1.7, 10), at(deep + 1.9, 6.5), at(deep + 5, 4.8), at(top - 8, 4.6), at(top - 1.5, 4.6), at(top + 5, 2.4), at(top + 6, -3), at(top + 2.6, -8), at(top + 1.6, -14)], 4);
     lines.push({ id: `rain-${row}`, part: 'ring', points, width: 7, gentle: true });
   }
 

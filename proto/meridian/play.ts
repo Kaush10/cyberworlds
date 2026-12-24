@@ -11,9 +11,10 @@ import type { Vec3 } from '../../src/sim/world/space';
 import { step, STEP } from '../../src/sim/world/step';
 import { NO_HANDS, type Hands } from '../../src/sim/world/voyager';
 import { bayPoint, RIBS, uOfX } from '../../src/worlds/meridian/bay';
-import { Life, momentOf } from '../../src/voyager/life';
+import { Life } from '../../src/voyager/life';
 import { fromShell } from '../../src/voyager/pose';
 import { MERIDIAN_AIR } from '../../src/worlds/meridian/hours';
+import { Feels, towardIt } from '../../src/worlds/meridian/feels';
 import type { Standing } from '../../src/worlds/meridian/harbour';
 import { picture } from '../../src/worlds/meridian/picture';
 import { Pilot } from '../../src/worlds/meridian/pilot';
@@ -103,6 +104,7 @@ const eye = new WorldEye(state, feel.framing, feel.tuning.cruise, feel.tuning.ru
 view = eye.view;
 const shell = newShell();
 const life = new Life();
+const feels = new Feels(world);
 /** What the shell may look up at: the crown, and the lit lamps' end of the rim. */
 const sights = [{ x: 0, y: 1285, z: -1532 }, { x: 1404, y: 48, z: 37 }];
 const sound = new Sound();
@@ -167,6 +169,7 @@ function advance(seconds: number) {
     view = within?.look(state, eye.view, glance, STEP) ?? eye.view;
     glance.yaw = glance.pitch = 0;
     stepShell(shell, state.voyager.body, hands.steer, state.heed ? [{ ...state.heed.at, urgent: true }] : sights, 0, STEP);
+    feels.step(state, hands, shell.pose.mood, STEP);
     sound.hear(state, toneOf);
   }
 }
@@ -190,7 +193,7 @@ function draw(dt: number) {
   const breath = 0.5 - 0.5 * Math.cos(p.time * 1.9);
   const ears = p.ears.filter((e) => e.lit > 0.02 || e.hearing || e.latched || e.asks > 0).map((e) => ({ at: [e.at.x, e.at.y, e.at.z] as const, ring: false, lit: Math.max(e.lit, e.hearing ? 1.6 : 0, e.latched ? 1 : 0, e.asks * (0.35 + 2 * breath)) }));
   const held = fromShell(shell.pose);
-  const pose = life.step(held, momentOf({ mood: shell.pose.mood, dip: state.voyager.body.dip }), dt, held.slit);
+  const pose = life.step(held, feels.moment, dt, feels.about && towardIt(state, feels.about));
   const leaned = stage.update({ time: p.time, lean: (-p.tilt * 180) / Math.PI, voyager: { ...at, heading: turn.y, pitch: turn.x, bank: turn.z, pose }, ears, curtain: p.curtain });
   if (things.update(p, aim, dt) || leaned) pipeline.reshadow();
   pipeline.setSwell(p.swell);
