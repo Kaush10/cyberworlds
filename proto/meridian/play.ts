@@ -64,7 +64,6 @@ if (rib !== undefined) {
 const canvas = document.querySelector('canvas')!;
 const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.autoClear = false;
 const pipeline = new Pipeline(renderer, QUALITY[params.get('q') === 'medium' ? 'medium' : 'high']);
 const stage = await MeridianStage.load(pipeline.shared);
 const things = new MeridianThings(stage, pipeline.shared, world.plan);

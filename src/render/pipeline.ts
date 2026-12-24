@@ -602,6 +602,14 @@ const FLOOR_VIEW = 1.35;
 /** Meshes on this layer throw the sun's shadow. */
 export const CASTS = 1;
 
+/** Whether the eye is still about where it was, so that a mirror drawn then still serves. */
+function near(then: Matrix4 | null, camera: PerspectiveCamera): boolean {
+  if (!then) return false;
+  const a = then.elements;
+  const b = camera.matrixWorld.elements;
+  return Math.hypot(a[12]! - b[12]!, a[13]! - b[13]!, a[14]! - b[14]!) < 20 && a[8]! * b[8]! + a[9]! * b[9]! + a[10]! * b[10]! > 0.99;
+}
+
 export class Pipeline {
   readonly shared: Shared;
   readonly scene = new Scene();
@@ -639,11 +647,16 @@ export class Pipeline {
   private shadowDepth = new MeshDepthMaterial();
   private invVP = new Matrix4();
   private vpDir = new Matrix4();
+  /** Where the eye was when each mirror was last drawn, and which was drawn last. */
+  private seaEye: Matrix4 | null = null;
+  private floorEye: Matrix4 | null = null;
+  private floorLast = false;
 
   constructor(
     readonly renderer: WebGLRenderer,
     readonly quality: Quality,
   ) {
+    renderer.autoClear = false;
     this.timers = new Timers(renderer.getContext() as WebGL2RenderingContext);
     this.shadow = new WebGLRenderTarget(quality.shadowMap, quality.shadowMap, { depthBuffer: true });
     this.shadow.depthTexture = new DepthTexture(quality.shadowMap, quality.shadowMap, FloatType);
@@ -773,6 +786,7 @@ export class Pipeline {
   setSize(width: number, height: number) {
     this.width = Math.max(1, Math.round(width * this.quality.scale));
     this.height = Math.max(1, Math.round(height * this.quality.scale));
+    this.seaEye = this.floorEye = null;
     for (const t of [this.main, this.refl, this.floor, this.floorTall, this.vol, this.hdr, ...this.talls, ...this.downs, ...this.ups]) t?.dispose();
     const hf = { type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false } as const;
     this.main = new WebGLRenderTarget(this.width, this.height, { ...hf, samples: this.quality.msaa, depthBuffer: true });
@@ -805,6 +819,9 @@ export class Pipeline {
     if (this.scenery) this.mirror.remove(this.scenery.group);
     this.scenery = scenery;
     this.mirror.add(scenery.group);
+    scenery.group.traverse((o) => {
+      for (const u of Object.values((o as Mesh<any, any>).material?.uniforms ?? {}) as Shared[string][]) if (u.value?.isTexture) u.value.anisotropy = Math.min(u.value.anisotropy, this.quality.surface);
+    });
     const s = this.shared as Record<string, { value: any }>;
     const sun = air.sun;
     s.uSunDir!.value.set(...sunVector(sun));
@@ -886,13 +903,23 @@ export class Pipeline {
   }
 
   /**
-   * What a frame costs, drawn `frames` times by `draw`: the median GPU time of each pass, and the time from one frame to
-   * the next, which with the browser's frame limit off is all of it: the page (`page` is its share), the card and showing the picture. As in
-   * play, the page may be one frame ahead of the card and no more.
+   * What a frame costs, drawn `frames` times by `draw`: the usual GPU time of each pass, the page's own time, and the
+   * time from one frame to the next, which with the browser's frame limit off is all of it: the page, the card and
+   * showing the picture. As in play, the page may be one frame ahead of the card and no more.
    */
   async profile(draw: () => void, frames = 60) {
-    const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]! : 0);
+    /** The mean without the lowest and highest tenth: two mirrors that take turns each count by half. */
+    const usual = (a: number[]) => {
+      const cut = Math.floor(a.length / 10);
+      const kept = [...a].sort((x, y) => x - y).slice(cut, a.length - cut);
+      return kept.reduce((x, y) => x + y, 0) / Math.max(kept.length, 1);
+    };
     const next = () => new Promise<number>((r) => requestAnimationFrame(r));
+    const { port1, port2 } = new MessageChannel();
+    const soon = () => new Promise<void>((r) => {
+      port1.onmessage = () => r();
+      port2.postMessage(0);
+    });
     this.timers.enabled = true;
     this.timers.reset();
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
@@ -908,7 +935,7 @@ export class Pipeline {
       const drawn = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
       gl.flush();
       await next();
-      while (fence && gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) await next();
+      while (fence && gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) await soon();
       if (fence) gl.deleteSync(fence);
       fence = drawn;
       const now = performance.now();
@@ -920,14 +947,15 @@ export class Pipeline {
       this.timers.poll();
     }
     this.timers.enabled = false;
-    const ms = Object.fromEntries(PASSES.map((p) => [p, +median(this.timers.samples[p]).toFixed(3)])) as Record<PassName, number>;
+    port1.close();
+    const ms = Object.fromEntries(PASSES.map((p) => [p, +usual(this.timers.samples[p]).toFixed(3)])) as Record<PassName, number>;
     const total = +Object.values(ms).reduce((a, b) => a + b, 0).toFixed(3);
     const { info } = this.renderer;
     info.autoReset = false;
     info.reset();
     draw();
     info.autoReset = true;
-    return { available: this.timers.available, ms: { ...ms, total }, frame: +median(between).toFixed(2), page: +median(page).toFixed(2), calls: info.render.calls, triangles: info.render.triangles };
+    return { available: this.timers.available, ms: { ...ms, total }, frame: +usual(between).toFixed(2), page: +usual(page).toFixed(2), calls: info.render.calls, triangles: info.render.triangles };
   }
 
   /** Turns the world over in a level mirror at height y, or sets it upright again. */
@@ -962,20 +990,30 @@ export class Pipeline {
     this.wake.update(r, dt, craft.x, craft.z, craft.heading, craft.halfLength, craft.onWater);
     this.timers.end();
 
+    const floor = this.scenery?.floor;
+    s.uFloorOn!.value = floor && camera.position.y > floor.y ? 1 - MathUtils.smoothstep(floor.reach.center.distanceTo(camera.position), floor.reach.radius, floor.reach.radius * 1.5) : 0;
+    const floorOn = floor && s.uFloorOn!.value > 0;
+    const turns = this.quality.turns && floorOn;
+    const drawSea = !turns || this.floorLast || !near(this.seaEye, camera);
+    const drawFloor = floorOn && (!turns || !this.floorLast || !near(this.floorEye, camera));
+    this.floorLast = !!drawFloor;
+
     this.timers.begin('reflection');
-    this.flip(0);
-    r.setRenderTarget(this.refl);
-    r.clear(true, true, false);
-    r.render(this.scene, camera);
-    this.weather?.drawMirror(r, camera, time, this.refl);
-    this.smear(this.refl, this.talls[0]!);
-    this.smear(this.talls[0]!, this.talls[1]!);
+    if (drawSea) {
+      this.flip(0);
+      r.setRenderTarget(this.refl);
+      r.clear(true, true, false);
+      r.render(this.scene, camera);
+      this.weather?.drawMirror(r, camera, time, this.refl);
+      this.smear(this.refl, this.talls[0]!);
+      this.smear(this.talls[0]!, this.talls[1]!);
+      this.seaEye = camera.matrixWorld.clone();
+      this.vpDir.copy(camera.matrixWorldInverse).setPosition(0, 0, 0).premultiply(camera.projectionMatrix);
+    }
     this.timers.end();
 
     this.timers.begin('floor');
-    const floor = this.scenery?.floor;
-    s.uFloorOn!.value = floor && camera.position.y > floor.y ? 1 - MathUtils.smoothstep(floor.reach.center.distanceTo(camera.position), floor.reach.radius, floor.reach.radius * 1.5) : 0;
-    if (floor && s.uFloorOn!.value > 0) {
+    if (floor && drawFloor) {
       const f = this.floorCam;
       f.copy(camera, false);
       f.fov = (Math.atan(Math.tan((camera.fov * Math.PI) / 360) * FLOOR_VIEW) * 360) / Math.PI;
@@ -989,6 +1027,7 @@ export class Pipeline {
       r.clear(true, true, false);
       r.render(this.scene, f);
       this.smear(this.floor, this.floorTall);
+      this.floorEye = camera.matrixWorld.clone();
       s.uFloor!.value = this.floor.texture;
       s.uFloorTall!.value = this.floorTall.texture;
     }
@@ -999,14 +1038,16 @@ export class Pipeline {
     r.setRenderTarget(this.main);
     r.clear(true, true, false);
     this.samples.begin();
-    this.samples.depthFirst(() => r.render(this.scene, camera));
+    this.samples.depthFirst((first) => {
+      r.setRenderTarget(this.main);
+      if (first) this.main.samples = 0;  // no picture is made from the samples of the depth alone
+      r.render(this.scene, camera);
+      this.main.samples = this.quality.msaa;
+    });
     this.samples.end();
     this.timers.end();
 
     this.invVP.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse).invert();
-    const view = camera.matrixWorldInverse.clone();
-    view.setPosition(0, 0, 0);
-    this.vpDir.copy(camera.projectionMatrix).multiply(view);
 
     this.timers.begin('volume');
     const v = this.volume.u;

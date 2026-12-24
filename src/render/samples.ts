@@ -88,7 +88,7 @@ void main() {
   }
 
   /** Draws the depth of all that is solid, and then with `draw` again only what lies on it. */
-  depthFirst(draw: () => void) {
+  depthFirst(draw: (first: boolean) => void) {
     const set = (m: Material, first: boolean, on: boolean) => {
       if (this.solid.has(m)) Object.assign(m, first ? { colorWrite: !on } : { depthWrite: !on });
       else if (first) m.visible = !on;
@@ -97,7 +97,7 @@ void main() {
     for (const first of [true, false]) {
       this.first.value = first ? 1 : 0;
       for (const m of shown) set(m, first, true);
-      draw();
+      draw(first);
       for (const m of shown) set(m, first, false);
     }
   }
