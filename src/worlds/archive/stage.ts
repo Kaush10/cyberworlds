@@ -1,7 +1,8 @@
-import { type Color, Color as Paint, DirectionalLight, Group, HemisphereLight, Mesh, type Object3D, Sphere, Vector3, type Vector4 } from 'three';
+import { type Color, Color as Paint, Group, Mesh, type Object3D, Sphere, Vector3, type Vector4 } from 'three';
 import { type AirSettings, airFor, type RGB } from '../../render/hours';
 import type { Shared } from '../../render/matter';
 import type { Scenery } from '../../render/pipeline';
+import { shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
 import { boats, spouts } from './boats';
@@ -25,8 +26,6 @@ export interface StageState {
 
 /** From how far away what stands near an eye is still worth drawing, metres. */
 const NEAR_SEEN = 900;
-/** What the Voyager's underside sees out at sea. */
-const SEA_GREY = new Paint(0.7, 0.72, 0.85);
 /** Metres the flood falls once the pumps run. */
 const FLOOD = 26;
 /** Metres each way of the breach that the wall gives up. */
@@ -85,14 +84,13 @@ export class ArchiveStage {
     private readonly beam: Beam,
     private readonly sea: RedSea,
     private readonly people: People,
-    private readonly light: { sun: DirectionalLight; sky: HemisphereLight },
   ) {
     // One canal and one flood: no basin, and nobody up on the wall can read the mirror in the water.
     this.scenery = { group, bounds: new Sphere(new Vector3(0, 400, 0), 7000), basin: [0, 1e9, 0, 26], mirrorBelow: 130 };
   }
 
   static async load(shared: Shared): Promise<ArchiveStage> {
-    const [world, voyager] = await Promise.all([loadWorld(), Voyager.load()]);
+    const [world, voyager] = await Promise.all([loadWorld(), Voyager.load(shared)]);
     const own: Own = {
       uLive: { value: 1 },
       uFront: { value: 0 },
@@ -141,11 +139,8 @@ export class ArchiveStage {
     const folk = people(shared, own, world.info);
     group.add(jets, shaft.mesh, sea.mesh, bursts(shared, own, sea.uCalm), folk.object);
 
-    voyager.detail = 'near';
-    const sun = new DirectionalLight(new Paint(0.86, 0.9, 1).multiplyScalar(2.6));
-    const sky = new HemisphereLight();
-    group.add(voyager.object, sun, sun.target, sky);
-    return new ArchiveStage(group, voyager, world.info, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets }, shaft, sea, folk, { sun, sky });
+    group.add(voyager.object, shellSea(shared));
+    return new ArchiveStage(group, voyager, world.info, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets }, shaft, sea, folk);
   }
 
   /** Puts the picture at the state. The structure never moves here, so its shadow never needs drawing again. */
@@ -199,13 +194,6 @@ export class ArchiveStage {
     o.position.set(v.x, v.y, v.z);
     o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');
     this.voyager.apply(v.pose);
-    this.light.sun.target.position.copy(o.position);
-    this.light.sun.position.copy(o.position).add(new Vector3(-60, 62, -50));
-    // The Voyager is the one thing lit live by three's own lights: from the hour's sky and the city below it.
-    this.light.sky.color.setRGB(...air.ambient).multiplyScalar(5);
-    const sea = smooth(-300, -900, o.position.z);
-    this.light.sky.groundColor.copy(own.uCity.value).multiplyScalar(3).lerp(SEA_GREY, sea);
-    this.light.sun.intensity = 1 + 1.6 * sea;
     for (const n of parts.near) n.object.visible = n.at.distanceTo(own3) - n.r < NEAR_SEEN;
     this.sea.update(time, own3, city);
     this.people.update(dt, time, own3, o.position, after);

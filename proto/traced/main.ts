@@ -1,6 +1,4 @@
 import {
-  DirectionalLight,
-  PMREMGenerator,
   CustomToneMapping,
   AdditiveBlending,
   BackSide,
@@ -380,21 +378,12 @@ async function main(): Promise<void> {
   const water = createWater(Math.floor(size.x * 0.5), Math.floor(size.y * 0.5), { cy: info.cz, r0: info.rIn, r1: info.R, half: info.half, tilt }, info.deep, casters);
   scene.add(water.mesh);
 
-  // the Voyager, the finished model: lit by a sun and sky of its own (everything else carries its light baked)
+  // the Voyager, the finished model: which looks at the scene for its light (everything else carries its own, baked)
   const vy = await Voyager.load();
   vy.detail = 'near';
   vy.apply(pose({ water: 1 }));
   scene.add(vy.object);
-  const sunLight = new DirectionalLight(SUN_COLOR.clone(), 20);
-  sunLight.position.copy(SUN_DIR).multiplyScalar(100);
-  scene.add(sunLight);
-  {
-    const pmrem = new PMREMGenerator(renderer);
-    const envScene = new Scene();
-    envScene.add(new Mesh(new SphereGeometry(100, 48, 24), (sky().material as ShaderMaterial).clone()));
-    scene.environment = pmrem.fromScene(envScene, 0, 0.1, 400).texture;
-    pmrem.dispose();
-  }
+  vy.setSun(SUN_DIR, SUN_COLOR.clone().multiplyScalar(20));
   const v = { group: new Group() };
   scene.add(v.group);
   const shade = new Mesh(
@@ -507,7 +496,10 @@ async function main(): Promise<void> {
 
   let manual = false;
   let loopMs = 0;
-  const frame = () => composer.render();
+  const frame = () => {
+    vy.light(renderer, scene);
+    composer.render();
+  };
   let last = performance.now();
   const pxScale = (size.y * 0.5) / Math.tan((camera.fov * Math.PI) / 360);
   lampSet.group.traverse((o) => {

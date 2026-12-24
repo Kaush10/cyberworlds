@@ -127,6 +127,7 @@ function frame(dt: number) {
   stage.update({ time, after, voyager: craft }, camera.position);
   pipeline.turn(CALM.sky, stage.city, 1 - 0.7 * stage.city);
   look();
+  stage.voyager.light(renderer, pipeline.scene);
   pipeline.render(camera, time, dt, { x: craft.x, z: craft.z, heading: craft.heading, onWater: craft.y > 0 && craft.y < 2, halfLength: 2.5 });
 }
 
