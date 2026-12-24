@@ -143,7 +143,7 @@ export class Near {
       if (p.mourner && lot !== 'gone') {
         // The crowd leans as one after what falls, and is a long time coming back.
         const t = lot - 0.7 * p.dice;
-        lean += -0.10 * (1 - ease(-1, 1.5, t)) + 0.16 * ease(3, 13, t) * (1 - 0.8 * ease(30, 48, t));
+        lean += -0.10 * (1 - ease(-1, 1.5, t)) + 0.27 * ease(0.8, 7.5, t) * (1 - 0.8 * ease(30, 48, t));
       }
       e.set(0, yaw, -lean, 'YZX');
       turn.setFromEuler(e);

@@ -174,7 +174,7 @@ function fall(t: number, dt: number) {
   auto = false;
   [craft, after, lot] = [HIDDEN, 0, t - 9];
   // The eye leaves the terrace after the town, over the heads of the crowd, and goes down with it to where the cloud takes it.
-  const v = VIEWS.cost!, k = ease(13, 36, t), j = 1 - k, turn = ease(15, 31, t);
+  const v = VIEWS.cost!, k = ease(17, 37, t), j = 1 - k, turn = ease(18, 32, t);
   const over: Point = [-960, -4080, 4230], out: Point = [-640, -3900, 3700], low: Point = [-900, -4150, 2350], pit: Point = [100, -2069, 750];
   const eye = [0, 1, 2].map((i) => j ** 3 * v.eye[i]! + 3 * j * j * k * over[i]! + 3 * j * k * k * out[i]! + k ** 3 * low[i]!) as [number, number, number];
   const to = [0, 1, 2].map((i) => mixed(eye[i]! + (v.look[i]! - v.eye[i]!) * 22, pit[i]!, turn)) as [number, number, number];
