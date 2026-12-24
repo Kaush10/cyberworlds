@@ -229,6 +229,8 @@ export const PUMP = { at: v3(1104, 15, 445), radius: 21, draws: 520 } as const;
 export interface ArchivePlan extends WorldPlan {
   info: WorldInfo;
   fleet: Barge[];
+  /** Where the Voyager's plates open: it comes in to here closed, along a straight slant. */
+  wings: Vec3;
 }
 
 const WORDS: Line[] = [
@@ -295,7 +297,8 @@ export function buildArchive(files: ArchiveFiles): ArchivePlan {
     places,
     seats,
     words: WORDS,
-    start: { at: v3(-420, 706, -1950), yaw: Math.PI, mode: 'seed', wings: v3(-108, 641, -330) },
+    start: { at: v3(-420, 706, -1950), yaw: Math.PI, mode: 'air' },
+    wings: v3(-108, 641, -330),
     bound: { at: v3(0, 0, 1250), radius: 3300 },
     sun: norm(v3(-0.6, 0.62, -0.5)),
   };

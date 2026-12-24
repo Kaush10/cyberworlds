@@ -182,6 +182,7 @@ const api = {
   read,
   /** Moves the world on by `seconds` without drawing. */
   skip: advance,
+  profile: (frames?: number): unknown => pipeline.profile(() => api.frame(1 / 60), frames),
   /** Moves the world on by `seconds` and draws one frame. */
   frame(seconds: number) {
     advance(seconds);
@@ -191,7 +192,7 @@ const api = {
 };
 declare global {
   interface Window {
-    play: unknown;
+    play: any;
   }
 }
 window.play = api;

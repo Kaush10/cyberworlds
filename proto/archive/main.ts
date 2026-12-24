@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Quaternion, Vector3, WebGLRenderer } from 'three';
 import { airFor, QUALITY } from '../../src/render/hours';
-import { type PassName, Pipeline } from '../../src/render/pipeline';
+import { Pipeline } from '../../src/render/pipeline';
 import { pose, type VoyagerPose } from '../../src/voyager/pose';
 import { ARCHIVE_AIR } from '../../src/worlds/archive/hours';
 import { ArchiveStage } from '../../src/worlds/archive/stage';
@@ -179,9 +179,11 @@ function loop(now: number) {
 }
 requestAnimationFrame(loop);
 
-const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]! : 0);
 
 const api = {
+  pipeline,
+  stage,
+  renderer,
   get ready() {
     return pipeline.ready;
   },
@@ -209,33 +211,7 @@ const api = {
   step(seconds: number, dt = 1 / 60) {
     for (let t = 0; t < seconds - 1e-6; t += dt) frame(dt);
   },
-  /** Renders `frames` frames back to back and returns the median GPU time of each pass in ms. */
-  async profile(frames = 60) {
-    pipeline.timers.enabled = true;
-    pipeline.timers.reset();
-    for (let i = 0; i < frames; i++) {
-      frame(1 / 60);
-      await new Promise((r) => requestAnimationFrame(r));
-    }
-    for (let i = 0; i < 10; i++) {
-      await new Promise((r) => requestAnimationFrame(r));
-      pipeline.timers.poll();
-    }
-    pipeline.timers.enabled = false;
-    const ms: Partial<Record<PassName | 'total', number>> = {};
-    let total = 0;
-    for (const [k, v] of Object.entries(pipeline.timers.samples)) {
-      const m = median(v);
-      ms[k as PassName] = +m.toFixed(2);
-      total += m;
-    }
-    ms.total = +total.toFixed(2);
-    renderer.info.autoReset = false;
-    renderer.info.reset();
-    frame(1 / 60);
-    renderer.info.autoReset = true;
-    return { available: pipeline.timers.available, ms, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
-  },
+  profile: (frames?: number) => pipeline.profile(() => frame(1 / 60), frames),
 };
 
 declare global {

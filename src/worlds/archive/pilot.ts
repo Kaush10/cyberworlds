@@ -89,7 +89,7 @@ export class Pilot {
 }
 
 const PHASES: Phase[] = [
-  { name: 'in from the red sea', run: (p) => (p.v.mode === 'seed' ? idle() : 'next') },
+  { name: 'in from the red sea', run: (p) => (p.v.mode === 'adrift' ? idle() : 'next') },
   { name: 'over the crest', run: (p) => (p.v.run ? 'next' : p.steer(v3(-94, 0, 60))) },
   { name: 'down the limb', run: (p) => (p.v.run?.line === 'chain' ? 'next' : { ...go(), steer: p.v.ride && p.v.at.y > 300 ? Math.sin(p.since * 2.1) * 0.8 : 0 }) },
   { name: 'along the chain', run: (p) => (p.v.at.z > 1240 ? 'next' : go()) },
@@ -112,7 +112,7 @@ const PHASES: Phase[] = [
   { name: 'up the wall', run: (p) => (p.v.at.y > 1200 && !p.v.run ? 'next' : p.v.run ? { ...go(), steer: Math.sin(p.since * 1.7) * 0.6 } : p.steer(RIB_FOOT[1]!)) },
   { name: 'on top of the wall', run: (p) => (p.since < 4 ? idle() : 'next') },
   { name: 'call the lamp', run: (p) => (p.since < 2.5 ? { ...idle(), signal: true, aim: p.aim(v3(1140, 868, 632)) } : p.since < 11 ? idle() : 'next') },
-  { name: 'off the wall', run: (p) => (p.v.mode === 'lift' && p.v.at.x < 1000 && p.v.at.y < 1206 ? 'next' : { ...p.steer(DECK_EDGE), leap: p.v.mode === 'skim' && p.v.at.x < 925 && p.press() }) },
+  { name: 'off the wall', run: (p) => (p.v.mode === 'lift' && p.v.at.x < 850 ? 'next' : { ...p.steer(DECK_EDGE), leap: p.v.mode === 'skim' && p.v.at.x < 925 && p.press() }) },
   {
     name: 'down to the breaker',
     run: (p) => {

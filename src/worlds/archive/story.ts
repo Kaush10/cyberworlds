@@ -1,4 +1,4 @@
-import { add, approach, clamp, cross, lerpV, norm, qAxis, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
+import { add, approach, clamp, cross, len, lerpV, norm, POSE0, qAxis, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
 import { say } from '../../sim/world/step';
 import type { Shot, Story, WorldState } from '../../sim/world/types';
 import type { Hands } from '../../sim/world/voyager';
@@ -121,6 +121,42 @@ function watched(state: WorldState<ArchiveScene>, hands: Hands): Shot | undefine
   return lifted({ position: add(lerpV(HELD_AT.position, WHOLE.position, away), arc), gaze: norm(lerpV(HELD_AT.gaze, WHOLE.gaze, smooth(away * 1.3))), fov: HELD_AT.fov + (WHOLE.fov - HELD_AT.fov) * away }, s.risen);
 }
 
+/**
+ * Sets a part of the world where the story has it now, whatever the rules for what falls would do with it. They ask only
+ * how high its middle is over the sea: it is given one far above.
+ */
+const ALOFT = v3(0, 1e6, 0);
+function hold(state: WorldState<ArchiveScene>, part: string, p: Vec3, yaw = 0): void {
+  const pose = { p, q: qAxis(v3(0, 1, 0), yaw) };
+  const known = state.free.get(part);
+  if (known) Object.assign(known, { pose, vel: v3() });
+  else state.free.set(part, { part, pose, vel: v3(), spin: v3(), middle: ALOFT, half: v3(), lies: POSE0.q });
+}
+
+/** The way in from the red sea, closed, m/s. */
+const COMES = 75;
+/** Carries the Voyager in along a straight slant, until its plates open and the hands have it. Whether it is still on its way. */
+function flown(plan: ArchivePlan, state: WorldState<ArchiveScene>, dt: number): boolean {
+  const v = state.voyager;
+  if (state.story.beats.has('opens')) return false;
+  const to = sub(plan.wings, v.at);
+  const left = len(to);
+  if (left > 1) {
+    v.mode = 'adrift';
+    v.vel = scale(to, COMES / left);
+    v.at = add(v.at, scale(v.vel, dt));
+    v.yaw = Math.atan2(-to.x, -to.z);
+    return true;
+  }
+  state.story.beats.add('opens');
+  const b = v.body;
+  Object.assign(b, { x: v.at.x, y: v.at.y, z: v.at.z, vx: -Math.sin(v.yaw) * 24, vy: -4, vz: -Math.cos(v.yaw) * 24, yaw: v.yaw, mode: 'lift', touching: 'air', support: 0, air: 5 });
+  b.glide.value = 1;
+  v.mode = 'lift';
+  v.since = 0;
+  return false;
+}
+
 /** The red sea bears a body: its face goes up and down under it with the swell, eased over the short waves. */
 function bear(state: WorldState<ArchiveScene>, dt: number): void {
   const { at, vel } = state.voyager;
@@ -130,7 +166,7 @@ function bear(state: WorldState<ArchiveScene>, dt: number): void {
   const [x, z] = [at.x + vel.x * 0.3, at.z + vel.z * 0.3];
   const want = clamp(Math.max(local(at.x, at.z), local(x, z)), SEA - 25, SEA + 60) + 0.6;
   s.red = Math.abs(want - s.red) > 60 ? want : approach(s.red, want, 3, dt);
-  state.free.get(RED)!.pose = { p: v3(0, s.red + s.risen, 0), q: qAxis(v3(0, 1, 0), 0) };
+  hold(state, RED, v3(0, s.red + s.risen, 0));
 }
 
 /** Fastest anything flies here, m/s. A line draws a body in much faster than that for an instant; let go in that instant, it must not keep it. */
@@ -151,7 +187,7 @@ function organs(plan: ArchivePlan, state: WorldState<ArchiveScene>, dt: number):
   const s = state.scene;
   const v = state.voyager;
   const heard = (id: string) => !!state.ears.get(id)?.hearing;
-  if (v.mode !== 'seed' && v.at.z < 40 && state.time > 6 && once(state, 'wall')) say(plan, state, 'wall');
+  if (v.mode !== 'adrift' && v.at.z < 40 && state.time > 6 && once(state, 'wall')) say(plan, state, 'wall');
   // The pump turns only while it is held, on what the homes about it burn; let go, it runs down and they come back.
   const drinks = state.story.act === 'after' ? s.after > 0.3 : heard('pump');
   s.pump = approach(s.pump, drinks ? 1 : 0, drinks ? 0.55 : 0.4, dt);
@@ -192,34 +228,28 @@ function ending(plan: ArchivePlan, state: WorldState<ArchiveScene>): void {
 }
 
 export function archiveStory(plan: ArchivePlan): Story<ArchiveScene> {
-  const loose = (state: WorldState<ArchiveScene>, part: string, p: Vec3, yaw = 0) => {
-    const pose = { p, q: qAxis(v3(0, 1, 0), yaw) };
-    const known = state.free.get(part);
-    if (known) known.pose = pose;
-    else state.free.set(part, { part, pose, vel: v3(), spin: v3(), rest: true });
-  };
   return {
-    scene: () => ({ clock: nextStrike(plan.start.wings!.x, GREAT) - (CROSSES - BURST), red: SEA, pump: 0, wheel: 0, gaze: 0, looks: -LEAVES, top: -LEAVES, rings: [], after: 0, risen: 0 }),
+    scene: () => ({ clock: nextStrike(plan.wings.x, GREAT) - (CROSSES - BURST), red: SEA, pump: 0, wheel: 0, gaze: 0, looks: -LEAVES, top: -LEAVES, rings: [], after: 0, risen: 0 }),
     step(_p, state, hands, dt) {
       const s = state.scene;
-      if (!state.free.has(RED)) loose(state, RED, v3(0, s.red, 0));
+      if (!state.free.has(RED)) hold(state, RED, v3(0, s.red, 0));
       s.clock += dt;
       bear(state, dt);
       const water = s.risen ? s.risen - FLOOD : 0;
       plan.fleet.forEach((b, i) => {
         const now = bargeAt(b, s.clock);
-        loose(state, `barge-${i}`, v3(b.x, now.grown > 0.6 ? now.y + water : -60, now.z), now.yaw);
+        hold(state, `barge-${i}`, v3(b.x, now.grown > 0.6 ? now.y + water : -60, now.z), now.yaw);
       });
 
       const v = state.voyager;
       if (state.story.act === 'start') {
-        const done = v.mode !== 'seed' && (v.at.z > OPENED || v.since > HELD || v.vel.z < 5 || v.touch.medium === 'water');
+        const done = !flown(plan, state, dt) && (v.at.z > OPENED || v.since > HELD || v.vel.z < 5 || v.touch.medium === 'water');
         if (done) {
           state.story = { ...state.story, act: 'visit', since: 0 };
           delete state.shot;
         } else state.shot = comingIn(v.at, v.vel);
       }
-      if (v.mode !== 'seed') tame(state);
+      if (v.mode !== 'adrift') tame(state);
       organs(plan, state, dt);
       ending(plan, state);
       if (state.story.act !== 'start') {

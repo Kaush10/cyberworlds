@@ -153,11 +153,11 @@ export class ArchiveStage {
       if (l.group === 'after') after.push(mesh);
     }
     const flown = lanes(world.info);
-    const lamps = { uLampAt: { value: [] as Vector4[] }, uLampHue: { value: [] as Vector3[] } };
+    const lamps = { uNearAt: { value: [] as Vector4[] }, uNearHue: { value: [] as Vector3[] } };
     // The people's thin limbs and the wall's split plates show both sides; a house never does.
     const kit = new Kit(world.kit, world.info, flown, names, (part, box) => matter.kit(part, box, lamps, !part.name.startsWith('block')));
-    lamps.uLampAt.value = kit.lampAt;
-    lamps.uLampHue.value = kit.lampHue;
+    lamps.uNearAt.value = kit.lampAt;
+    lamps.uNearHue.value = kit.lampHue;
     group.add(kit.object, traffic(shared, flown), steam(shared, own, world.info));
     const jets = spouts(shared, own, world.info);
     const shaft = beam(shared, own, new Vector3(0.8, 0.544, 0.256));

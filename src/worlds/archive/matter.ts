@@ -441,13 +441,15 @@ vec3 writing(vec2 u, vec2 px, vec3 col, float k) {
 /** The way through the air, with the haze over what stands at the far end made thicker or thinner. */
 const BANKS = /* glsl */ `
 vec3 airBanks(vec3 col, vec3 p, float bank) {
-  if (uReflect > 0.5) return airPath(col, p);
+  // One way out: two of them, after a shader that may end early, bring the browser's compiler down.
   vec3 d = p - cameraPosition;
   float t = length(d);
   vec3 low = uB0 * odLayer(cameraPosition.y, d.y / t, t, uH0);
   vec3 veil = uB1 * t;
   vec3 T = exp(-low * bank - veil);
-  return col * T + (low * uGlow0 + veil * uGlow1) / max(low + veil, vec3(1e-9)) * (1.0 - T);
+  vec3 here = col * T + (low * uGlow0 + veil * uGlow1) / max(low + veil, vec3(1e-9)) * (1.0 - T);
+  if (uReflect > 0.5) here = airPath(col, p);
+  return here;
 }
 `;
 
@@ -477,8 +479,8 @@ varying vec3 vOwn;
 flat varying vec3 vTile;
 flat varying float vSeed;
 uniform vec2 uAtlas;
-uniform vec4 uLampAt[LAMPS];
-uniform vec3 uLampHue[LAMPS];
+uniform vec4 uNearAt[LAMPS];
+uniform vec3 uNearHue[LAMPS];
 uniform vec3 uGuest;
 #endif
 
@@ -499,9 +501,9 @@ vec3 lightHere(vec3 p, vec3 n) {
   }
   vec3 e = lightOn(p, n) * 0.9;
   for (int i = 0; i < LAMPS; i++) {
-    vec3 d = uLampAt[i].xyz - vec3(p.x, p.y - uLift, p.z);
+    vec3 d = uNearAt[i].xyz - vec3(p.x, p.y - uLift, p.z);
     float r2 = dot(d, d);
-    if (r2 < 2500.0) e += uLampHue[i] * uLampAt[i].w / (r2 + 1.2) * clamp(dot(n, d) / sqrt(r2 + 1e-4) * 0.8 + 0.2, 0.0, 1.0);
+    if (r2 < 2500.0) e += uNearHue[i] * uNearAt[i].w / (r2 + 1.2) * clamp(dot(n, d) / sqrt(r2 + 1e-4) * 0.8 + 0.2, 0.0, 1.0);
   }
   return e;
 }
@@ -625,8 +627,14 @@ export interface Surfaces {
 /** One material for every still thing, told apart by the matter each vertex or box names. */
 export function surfaces(shared: Shared, own: Shared, names: readonly string[], atlas: readonly [number, number], light: { before: Texture; after: Texture }): Surfaces {
   const uniforms = { ...shared, ...own, uMatter: { value: table(names) }, uAtlas: { value: atlas }, uLightA: { value: light.before }, uLightB: { value: light.after } };
-  const make = (defines: Record<string, number>, extra: Shared, side: typeof FrontSide | typeof DoubleSide) =>
-    new ShaderMaterial({ defines: { MATTERS: names.length, ...defines }, uniforms: { ...uniforms, ...extra }, vertexShader: SURFACE_VERT, fragmentShader: SURFACE_FRAG, side });
+  const make = (defines: Record<string, number>, extra: Shared, side: typeof FrontSide | typeof DoubleSide) => {
+    const drawn = { defines: { MATTERS: names.length, ...defines }, uniforms: { ...uniforms, ...extra }, vertexShader: SURFACE_VERT, side };
+    const material = new ShaderMaterial({ ...drawn, fragmentShader: SURFACE_FRAG });
+    // Its depth goes down first, a hair behind itself, so that two compilers need not agree to the last digit. The kit's
+    // parts are small and many, and wait for the picture.
+    material.userData.depth = 'KIT' in defines ? null : new ShaderMaterial({ ...drawn, fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }', colorWrite: false, polygonOffset: true, polygonOffsetUnits: 4 });
+    return material;
+  };
   return {
     boxes: make({ BOXES: 1 }, {}, FrontSide),
     lifts: make({ BOXES: 1, LIFT: 1 }, {}, FrontSide),
