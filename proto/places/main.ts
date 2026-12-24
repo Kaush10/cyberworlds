@@ -2,6 +2,8 @@ import { PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
 import { airFor, QUALITY } from '../../src/render/hours';
 import { Pipeline } from '../../src/render/pipeline';
 import { pose } from '../../src/voyager/pose';
+import { House } from '../../src/worlds/meridian/crown';
+import { Deep, UNDER } from '../../src/worlds/meridian/deep';
 import { MERIDIAN_AIR } from '../../src/worlds/meridian/hours';
 import { MeridianStage } from '../../src/worlds/meridian/stage';
 
@@ -16,6 +18,7 @@ renderer.setPixelRatio(devicePixelRatio);
 renderer.autoClear = false;
 const pipeline = new Pipeline(renderer, QUALITY[params.get('q') === 'medium' ? 'medium' : 'high']);
 const stage = await MeridianStage.load(pipeline.shared);
+const [house, deep] = await Promise.all([House.load(pipeline.shared), Deep.load(pipeline.shared)]);
 const air = airFor(MERIDIAN_AIR, MERIDIAN_AIR.hour, null);
 stage.setHour(air);
 pipeline.setWorld(air, stage.scenery);
@@ -24,13 +27,27 @@ renderer.setSize(innerWidth, innerHeight, false);
 pipeline.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
 
 type V = [number, number, number];
-const at = { time: 40, lean: 50, curtain: undefined as number | undefined, voyager: [1212, 1.4, -322] as V, heading: 1.2 };
+const at = { time: 40, lean: 50, curtain: undefined as number | undefined, voyager: [1212, 1.4, -322] as V, heading: 1.2, wheel: 0, ear: 0 };
 const REST = pose({ rest: 1 }, { slit: { pitch: -0.2, light: 0.7 } });
 
 function draw(dt: number) {
   at.time += dt;
   const [x, y, z] = at.voyager;
   if (stage.update({ time: at.time, lean: at.lean, voyager: { x, y, z, heading: at.heading, pitch: 0, bank: 0, pose: REST }, ears: [], curtain: at.curtain })) pipeline.reshadow();
+  const tilt = (-at.lean * Math.PI) / 180;
+  const inside = House.holds(camera.position, tilt);
+  const under = camera.position.y < UNDER;
+  (inside ? house.place.root : under ? deep.place.root : stage.scenery.group).add(stage.voyager.object);
+  if (under) {
+    deep.update({ time: at.time, lean: at.lean, eye: camera.position, voyager: { x, y, z, speed: 0 }, since: 60 });
+    pipeline.renderPlace(deep.place, camera, at.time);
+    return;
+  }
+  if (inside) {
+    house.update({ time: at.time, tilt, wheel: at.wheel, ear: at.ear, voyager: { x, y, z } });
+    pipeline.renderPlace(house.place, camera, at.time);
+    return;
+  }
   pipeline.render(camera, at.time, dt, { x, z, heading: 0, onWater: false, halfLength: 2.5 });
 }
 const median = (a: number[]) => (a.length ? [...a].sort((p, q) => p - q)[a.length >> 1]! : 0);
