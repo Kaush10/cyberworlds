@@ -47,7 +47,8 @@ export const WORLDS: readonly WorldOf[] = [
   {
     id: 'crystalline-conduit', numeral: 'V', name: 'The Crystalline Conduit', line: 'Salt so still that light gets lost in it.', hues: ['#d9b8e8', '#6d7fc4'],
     song: { tonic: 77.78, mode: [0, 2, 4, 5, 7, 9, 10], tempo: 64 }, air: { low: 0.6, wind: 0.2, fine: 0.35 },
-    light: { sun: [1.5, 1.3, 1.25], high: [0.13, 0.16, 0.3], low: [0.45, 0.42, 0.52], shade: [0.07, 0.075, 0.13] },
+    light: { sun: [0.78, 0.56, 0.66], high: [0.12, 0.14, 0.28], low: [0.42, 0.38, 0.52], shade: [0.07, 0.075, 0.13] },
+    fetch: () => import('../worlds/mountain/realm'),
   },
   {
     id: 'helios-forge', numeral: 'VI', name: 'The Helios Forge', line: 'The kiln where they fired suns.', hues: ['#f08a4b', '#3a2230'],
