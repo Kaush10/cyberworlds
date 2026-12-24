@@ -108,7 +108,7 @@ ${AIR}
 ${FORGE}
 uniform float uReflect;
 uniform float uPxPerRad;
-attribute vec2 aLook;      // how wide, and 1 for a welder's arc
+attribute vec2 aLook;      // how wide, and what: 0 a lamp, 1 a welder's arc, 2 a billet under a hammer, 3 the smoke that it lights
 varying vec3 vCol;
 varying vec3 vP;
 varying vec3 vMirror;
@@ -124,9 +124,15 @@ void main() {
   // Far lamps are drawn as the design drew them: never less than nine tenths of a pixel of full light.
   float power = pow(max(px, 0.9) / shown, 2.0);
   float id = float(gl_VertexID);
-  float spark = aLook.y > 0.5 ? step(0.45, hash12(vec2(id, floor(uTime * 11.0)))) * 4.0 : 1.0;
-  float own = 0.6 + 0.8 * hash12(vec2(id, 3.0));
-  vCol = (aLook.y > 0.5 ? vec3(0.8, 0.9, 1.0) * uWork : mix(vec3(1.0, 0.66, 0.34), vec3(1.0, 0.8, 0.56), hash12(vec2(id, 9.0))) * uWindows * pulse(vP)) * 26.0 * power * spark * own;
+  if (aLook.y > 1.5) {
+    // A struck billet flares and throws its light on the smoke about it; it cools until the next blow.
+    float flare = exp(-fract(uBeat) * (aLook.y > 2.5 ? 5.0 : 7.0)) * uWork;
+    vCol = aLook.y > 2.5 ? vec3(1.0, 0.86, 0.7) * 1.7 * flare * smoothstep(250.0, 1100.0, dist) : vec3(1.0, 0.9, 0.74) * 60.0 * power * flare;
+  } else {
+    float spark = aLook.y > 0.5 ? step(0.45, hash12(vec2(id, floor(uTime * 11.0)))) * 4.0 : 1.0;
+    float own = 0.6 + 0.8 * hash12(vec2(id, 3.0));
+    vCol = (aLook.y > 0.5 ? vec3(0.8, 0.9, 1.0) * uWork : mix(vec3(1.0, 0.66, 0.34), vec3(1.0, 0.8, 0.56), hash12(vec2(id, 9.0))) * uWindows * pulse(vP)) * 26.0 * power * spark * own;
+  }
   gl_PointSize = shown;
   gl_Position = projectionMatrix * v;
   if (uReflect > 0.5 && vP.y < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -217,6 +223,12 @@ export function lamps(shared: Shared, forge: Forge, at: Float32Array, look: Floa
   g.setAttribute('position', new BufferAttribute(at, 3));
   g.setAttribute('aLook', new BufferAttribute(look, 2));
   return always(new Points(g, new ShaderMaterial({ uniforms: { ...shared, ...forge }, vertexShader: LAMP_VERT, fragmentShader: LAMP_FRAG, ...add })), 30);
+}
+
+/** The light of the blows: one flare to a hammer, and the smoke about it. */
+export function flares(shared: Shared, forge: Forge, { at, along, n, step }: WorldInfo['hammers']): Points {
+  const spots = Array.from({ length: 2 * n }, (_, i) => at.map((c, k) => c + along[k]! * step * (i >> 1) + (k === 1 ? 5 + 16 * (i % 2) : 0)));
+  return lamps(shared, forge, new Float32Array(spots.flat()), new Float32Array(spots.flatMap((_, i) => (i % 2 ? [95, 3] : [13, 2]))));
 }
 
 export function steam(shared: Shared, forge: Forge, cards: WorldInfo['steam']): Mesh {

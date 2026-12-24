@@ -1,5 +1,6 @@
 import { CircleGeometry, CustomBlending, DstColorFactor, type Group, type InstancedBufferGeometry, Mesh, Quaternion, ShaderMaterial, Vector3, ZeroFactor, BoxGeometry, BufferAttribute } from 'three';
 import type { Shared } from '../../render/matter';
+import { stroke } from './beat';
 import { Copies, type Fields, type Gaze, type Kit, nearness, PLACED } from './kit';
 import { type Forge, forgeMaterial, matter, thrownShadow } from './matter';
 import type { FileOfPeople, SetName, WorldInfo } from './shape';
@@ -17,6 +18,17 @@ const LIMB = 1.62;                       // core to the middle of a pad
 const SOLE = 0.34;                       // that middle above the ground when the pad stands flat
 const deg = Math.PI / 180;
 const HALF = LIMB * Math.sin(60 * deg);  // what one turn, a sixth of a circle, carries a body: a stride a beat
+
+/** What the blow does to those who work where they stand: degrees they tip back about their feet, metres they are thrown forward, metres they sink. */
+const HEAVES: Partial<Record<PoseName, { tip: number; on: number; sink: number }>> = {
+  haul: { tip: 13, on: -0.35, sink: 0.12 },
+  shove: { tip: -11, on: 0.5, sink: 0.1 },
+  strike: { tip: -16, on: 0.2, sink: 0.1 },
+  step: { tip: -5, on: 0.15, sink: 0.05 },
+  cup: { tip: 4, on: 0, sink: 0.1 },
+  stand: { tip: 3, on: 0, sink: 0.08 },
+};
+const ACROSS = new Vector3(0, 0, 1);
 
 /** A file that goes all the way round a terrace is thousands long: only this many are worked out, about where the eye is. */
 const ROUND = 110;
@@ -46,7 +58,7 @@ export class Crowd {
   private readonly thrown: Mesh[] = [];
   private readonly loads: Copies;
   private readonly shade: Copies;
-  private readonly here: { pose: PoseName | 'mark'; set: SetName; at: Vector3; q: Quaternion; yaw: number; k: number; tile: number; own: number; i: number }[];
+  private readonly here: { pose: PoseName | 'mark'; set: SetName; at: Vector3; q: Quaternion; yaw: number; k: number; tile: number; own: number; late: number; i: number }[];
 
   constructor(
     group: Group,
@@ -84,12 +96,13 @@ export class Crowd {
     this.here = info.people.map((p, i) => {
       const q = new Quaternion().setFromAxisAngle(up, p.yaw);
       if (p.up) q.premultiply(new Quaternion().setFromUnitVectors(up, new Vector3(...p.up)));
-      return { pose: p.pose as PoseName | 'mark', set: p.set, at: new Vector3(...p.at), q, yaw: p.yaw, k: p.k, tile: p.tile ? 1 : 0, own: (i * 0.618) % 1, i };
+      return { pose: p.pose as PoseName | 'mark', set: p.set, at: new Vector3(...p.at), q, yaw: p.yaw, k: p.k, tile: p.tile ? 1 : 0, own: (i * 0.618) % 1, late: p.late, i };
     });
   }
 
   /** Puts everyone where the beat has them. `after` the end they stand and shade themselves; `shown` says which places are peopled. */
-  update(beat: number, after: boolean, gaze: Gaze, shown: (set: SetName) => boolean) {
+  update(beat: number, work: number, after: boolean, gaze: Gaze, shown: (set: SetName) => boolean) {
+    const [away, q, tip] = [new Vector3(), new Quaternion(), new Quaternion()];
     const all = [...[...this.bodies.values()].flat(), this.loads, this.shade];
     for (const c of all) c.clear();
     for (const f of this.info.files) if (shown(f.set)) this.walk(f, beat, gaze);
@@ -106,7 +119,16 @@ export class Crowd {
         const d = -s * 60 * deg + to;
         const along = -s * HALF - LIMB * Math.sin(d);
         this.put('turn', gaze, x + Math.cos(p.yaw) * along * p.k, y, z - Math.sin(p.yaw) * along * p.k, (SOLE + LIMB * Math.cos(d)) * p.k, p.q, p.k, to, 1, p.own);
-      } else this.put(p.pose, gaze, x, y, z, 0, p.q, p.k, 0, p.tile, p.own);
+      } else {
+        const heave = HEAVES[p.pose];
+        if (!heave || work < 0.5) this.put(p.pose, gaze, x, y, z, 0, p.q, p.k, 0, p.tile, p.own);
+        else {
+          // Nobody is quite as strong, or quite as prompt, as the next.
+          const u = stroke(beat - p.late - 0.03 * p.own) * (0.8 + 0.4 * p.own);
+          away.set(heave.on * u * p.k, -heave.sink * u * p.k, 0).applyQuaternion(p.q);
+          this.put(p.pose, gaze, x + away.x, y + away.y, z + away.z, 0, q.copy(p.q).multiply(tip.setFromAxisAngle(ACROSS, heave.tip * deg * u)), p.k, 0, p.tile, p.own);
+        }
+      }
     }
     for (const c of all) c.send();
     for (const m of this.thrown) m.visible = after && (m.geometry as InstancedBufferGeometry).instanceCount > 0;

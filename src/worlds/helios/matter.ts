@@ -1,6 +1,7 @@
 import { CustomBlending, DoubleSide, DstColorFactor, FrontSide, type IUniform, LessDepth, ShaderMaterial, type Side, ZeroFactor } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
+import { BEAT } from './beat';
 
 /** The uniforms only this world has, shared by every shader in it. */
 export type Forge = Shared;
@@ -17,8 +18,6 @@ const is = (name: Matter) => `vMat == ${matter(name)}`;
 
 /** Lamps close enough to light what stands about them. */
 export const NEAR_LAMPS = 8;
-/** Seconds of one beat. Hammers, files, trains and lamps all count it. */
-export const BEAT = 1.5;
 
 /**
  * The light and air of the forge. The sun is behind the ball: what reaches a place is the thin ring round it, the slab
@@ -39,8 +38,8 @@ uniform float uRingK;
 uniform vec3 uSkyLit;      // the sky about the hidden sun
 uniform vec3 uSunWay;      // toward the sun, hidden or not
 uniform float uWindows;
-uniform vec4 uLampAt[${NEAR_LAMPS}];
-uniform vec3 uLampCol[${NEAR_LAMPS}];
+uniform vec4 uFireAt[${NEAR_LAMPS}];
+uniform vec3 uFireCol[${NEAR_LAMPS}];
 
 /** 0 inside the shadow the ball throws down the bowl, 1 clear of it. */
 float clearOfBall(vec3 p) {
@@ -121,11 +120,11 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
     }
   }
   for (int i = 0; i < ${NEAR_LAMPS}; i++) {
-    if (uLampAt[i].w <= 0.0) continue;
-    vec3 l = uLampAt[i].xyz - p;
+    if (uFireAt[i].w <= 0.0) continue;
+    vec3 l = uFireAt[i].xyz - p;
     float l2 = dot(l, l);
-    if (uLampCol[i].r < 0.0015 * l2) continue;
-    addLight(o, n, v, a2, l * inversesqrt(l2), uLampCol[i] / max(l2, 0.4));
+    if (uFireCol[i].r < 0.0015 * l2) continue;
+    addLight(o, n, v, a2, l * inversesqrt(l2), uFireCol[i] / max(l2, 0.4));
   }
   if (uSunCol.g > 0.0) {
     // On the ball itself the shadow is the ball's own turning away, finer than any map of it.

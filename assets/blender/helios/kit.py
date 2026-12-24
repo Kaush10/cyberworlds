@@ -104,8 +104,8 @@ def cable(p0, p1, sag, r=1.6, n=18):
     beams('iron', P[:-1], P[1:], r, r)
 
 
-def person(pose, p, yaw=0.0, k=1.0, tilt=None, tile_=True):
-    REC.people.append((STATE.set, pose, tuple(map(float, p)), float(yaw), float(k), tilt, tile_))
+def person(pose, p, yaw=0.0, k=1.0, tilt=None, tile_=True, late=0.0):
+    REC.people.append((STATE.set, pose, tuple(map(float, p)), float(yaw), float(k), tilt, tile_, float(late)))
 
 
 def steam(p, w, h, k=.5, seed=0, warm=0.0):

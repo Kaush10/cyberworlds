@@ -36,7 +36,7 @@ export interface WorldInfo {
   houses: { n: number; at: Slice; yaw: Slice; scale: Slice; kind: Slice; kinds: readonly string[] };
   lamps: readonly { set: SetName; n: number; at: Slice; look: Slice }[];
   lights: readonly { set: SetName; at: XYZ; watts: number; color: XYZ; r: number }[];
-  people: readonly { set: SetName; pose: string; at: XYZ; yaw: number; k: number; up: XYZ | null; tile: boolean }[];
+  people: readonly { set: SetName; pose: string; at: XYZ; yaw: number; k: number; up: XYZ | null; tile: boolean; late: number }[];
   files: readonly FileOfPeople[];
   steam: readonly { set: SetName; at: XYZ; w: number; h: number; k: number; warm: number }[];
   /** Trains on the terraces' rails: radius, height, where the head stands (radians from north), way round. */

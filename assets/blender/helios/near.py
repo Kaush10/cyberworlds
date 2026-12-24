@@ -57,12 +57,12 @@ CREWS = {
 }
 
 
-def crew(name, at, yaw, flip=False):
-    """one of the groups, with what it carries or hauls. at(x, y) gives a place, x along, y away from the ball"""
+def crew(name, at, yaw, flip=False, late=0.0):
+    """one of the groups, with what it carries or hauls. at(x, y) gives a place, x along, y away from the ball. late: beats behind everybody else"""
     s = -1 if flip else 1
     to = lambda x, y, z=0.0: np.asarray(at(s * x, s * y)) + (0, 0, z)
     for (x, y, pose, turn, k) in CREWS[name]:
-        person(pose, to(x, y), yaw + turn + (math.pi if flip else 0), k)
+        person(pose, to(x, y), yaw + turn + (math.pi if flip else 0), k, late=late)
     if name == 'file':                                                      # hand to hand; where somebody is missing the load lies on the ground
         for (x, y, z, mat, turn) in ((0, 0, 3.0, 'hot', 0.4), (7.6, -0.2, 3.25, 'spill', 0.4), (16.7, 0.1, 2.85, 'hot', 0.2), (12.6, 1.2, 0.42, 'spill', 0.7)):
             boxes(mat, to(x, y, z), (1.9, 0.95, 0.85), yaw + turn)
@@ -72,7 +72,7 @@ def crew(name, at, yaw, flip=False):
         boxes('hot', to(14.5, 0, 1.75), (4.8, 1.5, 1.4), yaw)
         P = np.array([to(x, 0, z) for x, z in ((12.3, 0.9), (10.2, 1.5), (6, 1.55), (1.5, 1.6), (-1.6, 0.7), (-4, 0.12))])
         beams('iron', P[:-1], P[1:], 0.17, 0.17)
-        light(to(12.8, 0.6, 4.2), 700, (1, 0.88, 0.72), 0.8)
+        light(to(12.8, 1.6, 4.6), 3200, (1, 0.88, 0.72), 0.8)
 
 
 def deck(p0, p1, w, t=1.2):
@@ -187,6 +187,21 @@ def tally():
     for m in range(14):
         person('cup' if m % 2 else 'stand', polar(r - 11.6, a_(40 + m * 5), z + 0.1), -a_(40 + m * 5) + 1.35, 1)
 
+OVERLOOK = 147.0
+
+
+def overlook():
+    """the one stretch of the south lip from which all the hammers are seen at once, in a row on the water: a gang and a file work to them there"""
+    a0 = math.radians(OVERLOOK)
+    at = lambda m, r, z=0.0: polar(r, a0 + np.asarray(m) / 3000, 900 + z)
+    yaw = lambda m: -a0 - np.asarray(m) / 3000
+    file('rim', at(-70, 3005.5), 190 / 3005.5, 4.6, arc=3005.5, load=6, skip=(11, 9))
+    for (g, m, r, flip) in (('gang', 4, 3017, False), ('walk', 44, 3013, True), ('pair', -9, 3012, False)):
+        crew(g, lambda x, y: at(m + x, r + y), yaw(m), flip)
+    place('fire_fork', at(29, 3012), -a0 + 0.35, 1.04)
+    light(at(27, 3010.5, 11.4), 6000, (1, 0.86, 0.68), 0.6)
+
+
 def rim():
     """the lip of the bowl from just above it: the last street, its crew, gallows that swing hot billets over the edge, a train of them along the lip, what they drop, and steam"""
     a0 = math.radians(191)
@@ -195,8 +210,9 @@ def rim():
     file('rim', at(150, 3005.5), 1500 / 3005.5, 4.6, arc=3005.5, load=6, skip=(11, 8))
     file('rim', at(-800, 3005.5), 640 / 3005.5, 4.6, arc=3005.5, load=6, skip=(11, 8))
     # Not a row: a file with somebody missing, two who hold each other up, a gang on a cable, one who has turned away.
+    overlook()
     for (g, m, r, flip) in (('file', 0.6, 3005.6, False), ('rest', -4.6, 3006.4, True), ('away', -6.5, 3014.5, False), ('pair', -19.5, 3006.0, False), ('alone', -26.5, 3005.4, False), ('gang', -17.5, 3012.6, True), ('bowed', -47, 3006, False), ('walk', 27, 3012, False), ('file', 44, 3006, False), ('gang', 72, 3014, False), ('walk', -70, 3007, False), ('file', -108, 3006, False), ('rest', 100, 3007, False), ('pair', 112, 3006, False)):
-        crew(g, lambda x, y: at(m + x, r + y), yaw(m), flip)
+        crew(g, lambda x, y: at(m + x, r + y), yaw(m), flip, 0.5 if (g, m) == ('gang', -17.5) else 0.0)                 # one gang has slipped half a beat behind
     for (m, w, l, h) in ((-150, 40, 60, 95), (-112, 26, 44, 58), (-196, 50, 70, 130), (118, 34, 60, 84), (160, 44, 66, 118), (214, 60, 70, 150), (74, 20, 34, 34)):
         house(3062 + l / 2, a0 + m / 3000, 900, [[w, l, h]])
     for m in (-90, 14, 88):

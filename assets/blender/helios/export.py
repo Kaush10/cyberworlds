@@ -35,6 +35,8 @@ def clear(C, tall=0):
     q &= ~((np.linalg.norm(C[:, :2] - rest, axis=1) < 230) & (r > 2640) & (r < 2782) & (C[:, 2] > 744))
     q &= ~((np.linalg.norm(C[:, :2] - rest, axis=1) < 70) & (r >= 2782) & (r < 2830) & (C[:, 2] > 744))
     q &= ~((r > 2200) & (r < 2995) & (np.linalg.norm(C[:, :2] - lip, axis=1) < 900) & (C[:, 2] + tall > 917 - .39 * (3037 - r)))      # whose tops would stand between that eye and the water
+    over = polar(3040, math.radians(near.OVERLOOK) + 12 / 3000, 0)[:2]
+    q &= ~((r > 2960) & (np.linalg.norm(C[:, :2] - over, axis=1) < 90) & (C[:, 2] > 880))
     return q
 
 
@@ -150,7 +152,7 @@ for name in dict.fromkeys(l[0] for l in REC.lamps):
 
 vec = lambda p: [round(float(v), 3) for v in eng(np.asarray(p, float))]
 lights = [dict(set=s, at=vec(p), watts=w, color=c, r=r) for s, p, w, c, r in REC.lights]
-people = [dict(set=s, pose=ps, at=vec(p), yaw=round(y, 3), k=round(k, 3), up=vec(t) if t is not None else None, tile=tile) for s, ps, p, y, k, t, tile in REC.people]
+people = [dict(set=s, pose=ps, at=vec(p), yaw=round(y, 3), k=round(k, 3), up=vec(t) if t is not None else None, tile=tile, late=late) for s, ps, p, y, k, t, tile, late in REC.people]
 files = [dict(f, p0=vec(f["p0"]), p1=f["p1"] if f["arc"] else vec(f["p1"])) for f in REC.files]
 steam = [dict(set=s, at=vec(p), w=w, h=h, k=k, warm=warm) for s, p, w, h, k, _, warm in REC.steam]
 struts = [dict(a=vec(a), b=vec(b)) for a, b in REC.struts]

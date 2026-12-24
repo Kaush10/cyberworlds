@@ -5,8 +5,9 @@ import type { Shared } from '../../render/matter';
 import { CASTS, type Scenery } from '../../render/pipeline';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
+import { stroke } from './beat';
 import { City } from './city';
-import { lamps, ringOfLight, steam, sunItself } from './glow';
+import { flares, lamps, ringOfLight, steam, sunItself } from './glow';
 import { FORGE_LIGHT, type ForgeLight } from './hours';
 import { Copies, Gaze, Kit, nearness, PLACED } from './kit';
 import { type Forge, forgeMaterial, forgeShadow, matter, NEAR_LAMPS } from './matter';
@@ -34,6 +35,8 @@ const FALLS = [0.25, 0.5, 1, 2, 4, 8, 16];
 /** Lamps the eye does not narrow for: too far up, or too few. */
 const DIM: ReadonlySet<SetName> = new Set<SetName>(['hammers', 'rest', 'rim']);
 const JAW = 1150;
+/** Metres a ram falls. */
+const RAM = 46;
 const WHITE = new Color(1, 1, 1);
 
 const casts = <T extends Object3D>(o: T): T => {
@@ -116,8 +119,8 @@ export class HeliosStage {
       uSkyLit: { value: new Color() },
       uSunWay: { value: new Vector3(0, 0, -1) },
       uWindows: { value: 1 },
-      uLampAt: { value: Array.from({ length: NEAR_LAMPS }, () => new Vector4()) },
-      uLampCol: { value: Array.from({ length: NEAR_LAMPS }, () => new Color()) },
+      uFireAt: { value: Array.from({ length: NEAR_LAMPS }, () => new Vector4()) },
+      uFireCol: { value: Array.from({ length: NEAR_LAMPS }, () => new Color()) },
       uRingShow: { value: 1 },
       uSunShow: { value: 0 },
       uWhite: { value: 0 },
@@ -158,7 +161,7 @@ export class HeliosStage {
       if (radius < 12) c.straightOnly();
       group.add(casts(c.mesh));
     }
-    group.add(ringOfLight(shared, forge), sunItself(shared, forge), steam(shared, forge, shape.info.steam));
+    group.add(flares(shared, forge, shape.info.hammers), ringOfLight(shared, forge), sunItself(shared, forge), steam(shared, forge, shape.info.steam));
     voyager.detail = 'near';
     group.add(voyager.object, sun, sun.target, sky);
     return stage;
@@ -251,10 +254,10 @@ export class HeliosStage {
     s.uShafts!.value = smooth(20, 120, state.open) * (slab ? -this.light.glow : 1);
     const moved = state.open !== this.open;
     if (moved) this.pull(state.open);
-    this.lay(this.lift(beat, state.work), moved);
+    this.lay(RAM * (state.work > 0.5 ? 1 - stroke(beat) : 1), moved);
     this.city.cull(this.gaze);
     const after = this.light.sun > 0;
-    this.crowd.update(beat, after, this.gaze, (set) => (set === 'lip' ? after : set === 'beat' ? state.open < 60 : true));
+    this.crowd.update(beat, state.work, after, this.gaze, (set) => (set === 'lip' ? after : set === 'beat' ? state.open < 60 : true));
     this.sort();
     for (const n of this.near) n.object.visible = !n.object.userData.gone && this.gaze.eye.distanceTo(n.at) < n.reach;
     return moved;
@@ -312,15 +315,9 @@ export class HeliosStage {
     this.adapt = (1 + 0.16 * clear * eclipse - 0.45 * lit * eclipse) / (1 + 0.012 * lamp * this.light.windows);
   }
 
-  /** How high the rams hang. Each falls on the beat and is up again before the next: driven down in half a second, let back up in more. */
-  private lift(beat: number, work: number): number {
-    const f = beat - Math.floor(beat);
-    return 46 * (work > 0.5 ? (f > 0.64 ? 1 - ((f - 0.64) / 0.36) ** 2.6 : smooth(0.05, 0.56, f)) : 1);
-  }
-
   private nearLamps(eye: Vector3, beat: number, work: number) {
-    const at = this.forge.uLampAt!.value as Vector4[];
-    const col = this.forge.uLampCol!.value as Color[];
+    const at = this.forge.uFireAt!.value as Vector4[];
+    const col = this.forge.uFireCol!.value as Color[];
     const f = beat - Math.floor(beat);
     const blow = this.shape.info.lights.map((l) => {
       const flash = l.set === 'hammers' ? (0.55 + 3.4 * Math.exp(-f * 7)) * work : 1 - 0.25 * work * Math.exp(-f * 7);
@@ -352,8 +349,8 @@ export class HeliosStage {
     else this.sun.color.setRGB(0.93 * k, 0.96 * k, k);
     // A lamp that outshines the ring takes its place.
     let best = this.sun.color.g;
-    for (const [i, at] of (this.forge.uLampAt!.value as Vector4[]).entries()) {
-      const c = (this.forge.uLampCol!.value as Color[])[i]!;
+    for (const [i, at] of (this.forge.uFireAt!.value as Vector4[]).entries()) {
+      const c = (this.forge.uFireCol!.value as Color[])[i]!;
       const e = at.w > 0 ? c.g / (Math.hypot(at.x - p.x, at.y - p.y, at.z - p.z) ** 2 + 6) : 0;
       if (day || within || e <= best) continue;
       best = e;

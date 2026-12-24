@@ -2,7 +2,8 @@ import { Vector3 } from 'three';
 import { atHour } from '../../src/render/hours';
 import { pose } from '../../src/voyager/pose';
 import { FORGE_LIGHT, HELIOS_AIR } from '../../src/worlds/helios/hours';
-import { BEAT } from '../../src/worlds/helios/matter';
+import { BEAT } from '../../src/worlds/helios/beat';
+import { beatHeard } from '../../src/worlds/helios/sound';
 import { HeliosStage, type StageState } from '../../src/worlds/helios/stage';
 import { type View, Viewer } from '../shared/viewer';
 import { type Leg, Run } from './run';
@@ -18,6 +19,8 @@ const stage = await HeliosStage.load(pipeline.shared);
 /** From the design's axes (x east, y north, z up) to the engine's. */
 const at = (x: number, y: number, z: number) => new Vector3(x, z, -y);
 const polar = (r: number, degrees: number, z: number) => at(r * Math.sin((degrees * Math.PI) / 180), r * Math.cos((degrees * Math.PI) / 180), z);
+/** Where the south lip overlooks the hammers, metres round from the crew there, as near.py counts them. */
+const rimAt = (m: number, r: number, up: number) => polar(r, 147 + ((m / 3000) * 180) / Math.PI, 900 + up);
 const skin = (up: number, round: number, off: number) => {
   const la = (69 * Math.PI) / 180 + up / 600;
   const lo = (207 * Math.PI) / 180 + round / 215;
@@ -28,6 +31,7 @@ const skin = (up: number, round: number, off: number) => {
 /** The locked pictures' own eyes. */
 const VIEWS: Record<string, View> = {
   seam: { eye: at(0, -1575, 61), at: at(0, 0, 545), fov: 84 },
+  rim: { eye: rimAt(0, 3058, 28), at: at(-560, -900, -30), fov: 53 },
   arrive: { eye: polar(3056, 190.7, 922), at: at(-20, 0, 690), fov: 78 },
   beat: { eye: at(1.5, 231.5, 1010), at: at(1, 292, 1012.2), fov: 36 },
   hammers: { eye: at(-980, -1041, 19.5), at: at(-391, -254, 330), fov: 84 },
@@ -75,6 +79,7 @@ const PERCHES: Record<string, Perch> = {
   seam: GREAT,
   sun: GREAT,
   arrive: perch(lip(191, -10.5, 3027, 14), 'flight', -191 * deg + Math.PI + 0.1, -0.08, 0.2),
+  rim: perch(rimAt(-3, 3021, 11), 'curious', -147 * deg + 0.4, -0.1, 0.15),
   beat: perch(at(8.2, 268, 1007.6), 'curious', 0.15, 0.05, -0.05),
   hammers: perch(pier(-29, 33, 6.8), 'speed', hammers.yaw - Math.PI / 2 + 0.1, 0.03, -0.16),
   skin: perch(skin(13, -4, 2.4), 'awe', -12 * deg, 0.3),
@@ -127,6 +132,10 @@ viewer.show({
   entered(view) {
     const own = view in HOURS ? view : HELIOS_AIR.hour;
     if (own !== hour) setHour(own);
+  },
+  sound: (ctx, out) => {
+    const heard = beatHeard(ctx, out, stage.info);
+    return (from, seconds, when, camera) => hour === 'eclipse' && heard(from, seconds, when, camera);
   },
   key(k) {
     const names = Object.keys(HOURS);
