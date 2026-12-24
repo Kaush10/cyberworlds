@@ -483,6 +483,19 @@ class Timers {
 }
 
 
+/** One stored sky run into another, kept the way both are stored: light over one plus light. */
+const SKY_TURN = /* glsl */ `
+uniform sampler2D uFrom;
+uniform sampler2D uTo;
+uniform vec3 uTurn;       // how far, and the gain of each
+varying vec2 vUv;
+vec3 open(vec3 s) { return s / max(1.0 - s, 2e-3); }
+void main() {
+  vec3 c = mix(open(texture(uFrom, vUv).rgb), open(texture(uTo, vUv).rgb) * uTurn.z / uTurn.y, uTurn.x);
+  gl_FragColor = vec4(c / (1.0 + c), 1.0);
+}
+`;
+
 /** What a world hands the pipeline: everything drawn and mirrored, and where its structure stands. */
 export interface Scenery {
   group: Object3D;
@@ -523,6 +536,9 @@ export class Pipeline {
   private weather: WeatherLayer | null = null;
   private loading = 0;
   private generation = 0;
+  /** The hour's own sky, and the one it is run into while an hour turns. */
+  private pano: { texture: Texture; gain: number } | null = null;
+  private turned: { target: WebGLRenderTarget; pass: Pass; k: number } | null = null;
   private textures = new Map<string, Promise<Texture>>();
   private width = 1;
   private height = 1;
@@ -717,6 +733,8 @@ export class Pipeline {
       this.loading--;
       if (gen !== this.generation) return;
       s.uPano!.value = t;
+      this.pano = { texture: t, gain: sky.gain };
+      if (this.turned) this.turned.k = 0;
       s.uPanoInfo!.value.set(sky.sunU, sun.azimuth, 90 / (90 + sky.below), sky.gain);
       s.uPanoTint!.value.set(...(sky.tint ?? [1, 1, 1]), sky.grey ?? 0);
       s.uPanoW!.value = (t.image as HTMLImageElement).width;
@@ -741,6 +759,36 @@ export class Pipeline {
     f.uVignette!.value = gr.vignette;
     f.uFilm!.value = gr.film ?? 0;
     this.reshadow();
+  }
+
+  /**
+   * Runs the hour's stored sky into another's and thins the rain, for a change the player watches. Call it as `k` goes
+   * from 0 to 1; both skies must have their sun in the same column.
+   */
+  turn(to: AirSettings['sky'], k: number, rain: number) {
+    this.weather?.thin(rain);
+    const from = this.pano;
+    // Asked for at once, so that it is there when the change begins.
+    const sky = this.texture(to.file);
+    if (!from || (this.turned?.k ?? 0) === k) return;
+    this.loading++;
+    void sky.then((texture) => {
+      this.loading--;
+      if (this.pano !== from) return;
+      const image = from.texture.image as HTMLImageElement;
+      this.turned ??= {
+        target: new WebGLRenderTarget(image.width, image.height, { type: HalfFloatType, format: RGBAFormat, wrapS: RepeatWrapping, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true, depthBuffer: false }),
+        pass: new Pass(SKY_TURN, { uFrom: { value: null }, uTo: { value: null }, uTurn: { value: new Vector3() } }),
+        k: 0,
+      };
+      const { target, pass } = this.turned;
+      this.turned.k = k;
+      pass.u.uFrom!.value = from.texture;
+      pass.u.uTo!.value = texture;
+      (pass.u.uTurn!.value as Vector3).set(k, from.gain, to.gain);
+      pass.render(this.renderer, target);
+      this.shared.uPano!.value = k > 0 ? target.texture : from.texture;
+    });
   }
 
   /** Draws the sun's shadow of every caster again: once per world and hour, and whenever the structure moves. */

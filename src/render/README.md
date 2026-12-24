@@ -31,6 +31,7 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
 | Haze that glows | `haze.glow`: light the haze gives of itself, for a city under fog. `veil`: a thin even layer at every height, far rain or dust, into which the stored sky sinks at the horizon. |
 | Weather | `weather.falls` (rain in a box around the eye; `box` sizes it, `behind` lights it only by what stands behind it) and `weather.plumes` (`{ ...SMOKE, at }`). |
 | Water between walls | `uShelter`: the colour that hides the sky where the mirror does not reach, and how much of it. |
+| An hour that turns while one looks | `pipeline.turn(sky, k, rain)`: runs the stored sky into another's and thins the rain, with no cut. Both skies keep their sun in the same column. |
 | Curve | `grade.film`: the film curve of the offline renders in place of the neutral one, its middle this steep. |
 
 ## How it works

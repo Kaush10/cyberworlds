@@ -90,6 +90,7 @@ void main() {
 class Falls {
   readonly scene = new Scene();
   private materials: ShaderMaterial[] = [];
+  private sheets: { drops: InstancedBufferGeometry; all: number }[] = [];
 
   constructor(shared: Shared, falls: readonly Fall[]) {
     const quad = new PlaneGeometry(1, 1);
@@ -104,6 +105,7 @@ class Falls {
       for (let i = 0; i < seed.length; i++) seed[i] = Math.random();
       g.setAttribute('iSeed', new InstancedBufferAttribute(seed, 4));
       g.instanceCount = n;
+      this.sheets.push({ drops: g, all: n });
       const m = new ShaderMaterial({
         uniforms: {
           ...shared,
@@ -132,6 +134,11 @@ class Falls {
       this.scene.add(mesh);
       this.materials.push(m);
     }
+  }
+
+  /** Lets only this share of the drops fall. */
+  thin(share: number) {
+    for (const s of this.sheets) s.drops.instanceCount = Math.round(s.all * share);
   }
 
   prepare(camera: PerspectiveCamera, target: WebGLRenderTarget, depth: Texture, behind: Texture) {
@@ -339,6 +346,11 @@ export class WeatherLayer {
           (o.material as ShaderMaterial).dispose();
         }
       });
+  }
+
+  /** Lets only this share of the rain fall, 0 to 1. */
+  thin(share: number) {
+    this.falls?.thin(share);
   }
 
   /** Plumes into the mirror, with plain depth testing. */
