@@ -146,7 +146,7 @@ const TELLING: { from: number; keys: Key[] }[] = [
 ];
 const TELLS = TELLING.map(({ from, keys }) => ({ from, track: track(keys) }));
 /** Seconds of the restart at which the telling is over and the eye is the player's again. */
-const TOLD = 126;
+export const TOLD = 126;
 /** After the last call the beam is watched from behind the crown, and then the way it will leave by. */
 const SENT = track([key(0, v3(60, 2080, -640), v3(0, 2010, 200), 62), key(8, v3(-46, 2092, -600), v3(0, 2140, 1600), 62), key(26, v3(-20, 2076, -540), v3(0, 2200, 1600), 62)]);
 /** Seconds from the end of the telling after which the last call goes by itself, and from the call until it may leave, and must. */
