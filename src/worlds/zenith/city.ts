@@ -18,7 +18,7 @@ import {
 } from 'three';
 import type { Shared } from '../../render/matter';
 import { LEVEL } from './floor';
-import { crownMaterial, type Gardens, gardens, type Plants, vineMaterial } from './garden';
+import { feltMaterial, type Gardens, gardens, harpMaterial, NearGarden, type Plants } from './garden';
 import { STRENGTH } from './hours';
 import { boneMaterial, lampMaterial, plainMaterial, roomsMaterial } from './matter';
 import type { Kit as NearKit } from './kit';
@@ -147,6 +147,8 @@ interface Kit {
   garden: Gardens;
   box: Box;
   boneLook: ShaderMaterial;
+  /** Half widths, curl and length, as the shader takes them. */
+  form: [number, number, number, number];
   length: number;
 }
 
@@ -155,8 +157,8 @@ class Town {
   readonly object = new Group();
   private readonly bones: Mesh[];
   private readonly rooms: Mesh[];
-  private readonly crowns: Mesh<Plants>[];
-  private readonly vines: Mesh<Plants>;
+  private readonly felts: Mesh<Plants>[];
+  private readonly harps: Mesh<Plants>;
   private readonly look: { uTown: { value: [number, number] }; uWiden: { value: number } };
   private readonly swing: { phase: number; period: number; reach: number };
   private readonly sway = new Matrix4();
@@ -165,9 +167,9 @@ class Town {
   readonly base = new Matrix4();
   readonly middle = new Vector3();
 
-  constructor(shared: Shared, atlas: Atlas, kit: Kit, world: World, light: number, dice: number, power: number, base: Matrix4) {
+  constructor(shared: Shared, atlas: Atlas, private readonly kit: Kit, world: World, near: NearKit, reach: Shared['uNear'], light: number, dice: number, power: number, base: Matrix4) {
     this.look = { uTown: { value: [dice, power] }, uWiden: { value: 1 } };
-    const own: Shared = { ...this.look, uTile: { value: atlas.tiles[light]! }, uWallDay: atlas.uWallDay, uWallDusk: atlas.uWallDusk, uGlow: { value: GLOW } };
+    const own: Shared = { ...this.look, uTile: { value: atlas.tiles[light]! }, uWallDay: atlas.uWallDay, uWallDusk: atlas.uWallDusk, uGlow: { value: GLOW }, uShape: { value: kit.form }, uNear: reach };
     this.bones = kit.bone.map(({ shape, near }) => new Mesh(world.lit(shape, `bone${light}`, near), kit.boneLook));
     const rooms = roomsMaterial(shared, kit.box, own);
     this.rooms = kit.walls.map((g) => new Mesh(g, rooms));
@@ -176,11 +178,11 @@ class Town {
       g.boundingSphere = kit.bone[0]!.shape.boundingSphere;
       return new Mesh(g, look);
     };
-    const leaves = crownMaterial(shared, own);
-    this.crowns = kit.garden.crowns.map((g) => plants(g, leaves));
-    this.vines = plants(kit.garden.vines, vineMaterial(shared, own));
-    this.vines.renderOrder = 11;
-    this.object.add(...this.bones, ...this.rooms, ...this.crowns, this.vines);
+    const matted = feltMaterial(shared, own);
+    this.felts = kit.garden.felts.map((g) => plants(g, matted));
+    this.harps = plants(kit.garden.harps, harpMaterial(shared, own, near));
+    this.harps.renderOrder = 11;
+    this.object.add(...this.bones, ...this.rooms, ...this.felts, this.harps);
     this.object.matrixAutoUpdate = false;
     const L = kit.length;
     // A pendulum of its own length would take longer still; the wind holds it to this.
@@ -191,6 +193,10 @@ class Town {
   hang(base: Matrix4) {
     this.base.copy(base);
     this.middle.set(0, 0, -0.45).multiplyScalar(this.length).applyMatrix4(base);
+  }
+  /** Its gardens and where they hang now, when the eye is close enough to see what they are made of. */
+  gardenBy(eye: Vector3): { at: Matrix4; garden: Gardens }[] {
+    return this.object.visible && this.middle.distanceTo(eye) < this.length * 0.75 + 200 ? [{ at: this.object.matrix, garden: this.kit.garden }] : [];
   }
   private get length() {
     return 1.7 / this.swing.reach;
@@ -211,9 +217,9 @@ class Town {
     this.rooms.forEach((m, i) => (m.visible = i === (far < 4200 ? 0 : 1)));
     const share = far < 420 ? 1 : Math.max(0.3, 420 / far);
     this.look.uWiden.value = Math.sqrt(1 / share);
-    this.crowns.forEach((m, i) => (m.visible = i === (far < 120 ? 0 : far < 1600 ? 1 : 2) && far < 9000));
-    this.vines.visible = far < 7000;
-    for (const { geometry: g } of [...this.crowns, this.vines]) g.instanceCount = Math.ceil(g.getAttribute('iPlant').count * share);
+    this.felts.forEach((m, i) => (m.visible = i === (far < 300 ? 0 : far < 1600 ? 1 : 2) && far < 9000));
+    this.harps.visible = far < 7000;
+    for (const { geometry: g } of [...this.felts, this.harps]) g.instanceCount = Math.ceil(g.getAttribute('iPlant').count * share);
   }
 }
 type Atlas = ReturnType<typeof wallLights>;
@@ -237,6 +243,7 @@ export class City {
   readonly signal = { value: 0 };
   private readonly jolt = { value: 0 };
   private readonly near: Near;
+  private readonly garden: NearGarden;
   private readonly shoals: Shoals;
 
   constructor(shared: Shared, world: World, near: NearKit, traffic: number) {
@@ -251,12 +258,15 @@ export class City {
           walls: [wallShape(world, kind, { rows: every(rows, 3), cols: every(cols, 4) }), wallShape(world, kind, { rows: every(rows, 6), cols: every(cols, 8) })],
           garden: gardens(world, kind),
           boneLook: boneMaterial(all, box),
+          form: [info.kinds[kind].A, info.kinds[kind].B, info.kinds[kind].K, info.kinds[kind].L],
           length: info.kinds[kind].L,
         }];
       }),
     ) as Record<Kind, Kit>;
+    this.garden = new NearGarden(near);
+    this.group.add(this.garden.group);
     info.held.forEach(([k, rows], i) => {
-      const t = new Town(all, atlas, kits[kindOf(k)], world, i, (i * 0.618) % 1, k === 'D' ? 0 : 1, placed(rows));
+      const t = new Town(all, atlas, kits[kindOf(k)], world, near, this.garden.reach, i, (i * 0.618) % 1, k === 'D' ? 0 : 1, placed(rows));
       this.towns.push(t);
       this.group.add(t.object);
     });
@@ -312,7 +322,7 @@ export class City {
     this.from.at.y = at.y + 340;
     this.from.tilted.setFromRotationMatrix(gone);
     this.mouth.copy(this.from.at);
-    this.falling = new Town(all, atlas, kits.G, world, info.held.findIndex(([k]) => k === 'G'), 0.37, 1, new Matrix4());
+    this.falling = new Town(all, atlas, kits.G, world, near, this.garden.reach, info.held.findIndex(([k]) => k === 'G'), 0.37, 1, new Matrix4());
     this.group.add(this.falling.object);
 
     // Below, where they all went.
@@ -320,7 +330,7 @@ export class City {
       const places = info.marsh.filter(([k]) => k === kind).map(([, rows]) => placed(rows));
       if (!places.length) continue;
       const light = info.held.findIndex(([k]) => k === kind), kit = kits[kind];
-            const own: Shared = { uTown: { value: [0.21, 1] }, uTile: { value: atlas.tiles[light]! }, uWallDay: atlas.uWallDay, uWallDusk: atlas.uWallDusk, uGlow: { value: GLOW * 1.6 } };
+      const own: Shared = { uTown: { value: [0.21, 1] }, uTile: { value: atlas.tiles[light]! }, uWallDay: atlas.uWallDay, uWallDusk: atlas.uWallDusk, uGlow: { value: GLOW * 1.6 }, uShape: { value: kit.form } };
       const standing = (geometry: BufferGeometry, look: ShaderMaterial) => {
         const m = new InstancedMesh(geometry, look, places.length);
         places.forEach((p, i) => m.setMatrixAt(i, p));
@@ -365,7 +375,7 @@ export class City {
     walls.setAttribute('aRound', new BufferAttribute(new Float32Array(round), 1));
     walls.setAttribute('aTown', new BufferAttribute(new Float32Array(town), 2));
     const box: Box = { lo: new Vector3(), size: new Vector3(1, 1, 1) };
-    const boneLook = boneMaterial(shared, box), roomLook = roomsMaterial(shared, box, { uGlow: { value: GLOW }, uTown: { value: [0, 1] }, uTile: { value: [0, 0, 1, 1] }, uWallDay: { value: null }, uWallDusk: { value: null } }, true);
+    const boneLook = boneMaterial(shared, box), roomLook = roomsMaterial(shared, box, { uGlow: { value: GLOW }, uShape: { value: [1, 1, 0, 1] }, uTown: { value: [0, 1] }, uTile: { value: [0, 0, 1, 1] }, uWallDay: { value: null }, uWallDusk: { value: null } }, true);
     return info.cities.flatMap((rows, c) =>
       ([[bone, boneLook, 'bone'], [walls, roomLook, 'wall']] as const).map(([g, look, name]) => {
         const own = world.lit(g, `far${c}/${name}`);
@@ -451,7 +461,12 @@ export class City {
     this.signal.value = -1e5 + (deep > 0 ? 1e5 + 9e4 * Math.max(0, deep * 1.6 - 0.6) ** 2 : 0);
     const f = this.falling;
     f.object.visible = lot !== 'gone' && lot < TOUCH + 12;
-    if (lot === 'gone' || !f.object.visible) return;
+    if (lot !== 'gone' && f.object.visible) this.fall(eye, time, lot);
+    this.garden.update(eye, [...this.towns, f].flatMap((t) => t.gardenBy(eye)));
+  }
+
+  private fall(eye: Vector3, time: number, lot: number) {
+    const f = this.falling;
     const t = Math.max(lot, 0);
     // Air holds a town of this size back only near the end.
     const down = 0.5 * 9.81 * t * t;

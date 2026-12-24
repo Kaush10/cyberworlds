@@ -126,6 +126,7 @@ varying vec3 vLight;
 varying vec3 vRoom;
 varying float vRound;
 flat varying vec2 vTown;
+varying vec3 vWay;          // from the eye, in the town's own frame
 void main() {
   vOwn = uLo + position.xyz * uSize;
   mat4 m = modelMatrix;
@@ -143,6 +144,7 @@ void main() {
   vTown.x = fract(vTown.x + float(gl_InstanceID) * 0.618);
 #endif
 #endif
+  vWay = transpose(mat3(m)) * ((m * vec4(vOwn, 1.0)).xyz - cameraPosition);
   vRoom = aRoom.xyz;
   vRound = aRound;
   place(m * vec4(vOwn, 1.0));
@@ -180,7 +182,15 @@ vec3 sparks(vec2 at, float lean, vec2 px, vec2 lv) {
     vec2 half_ = vec2(0.38, 0.34) * CELL, w = max(half_, 0.6 * px);
     vec2 d = abs(f - vec2(0.5, 0.46) * CELL);
     vec2 cover = clamp((w - d) / px + 0.5, 0.0, 1.0);
-    return paneColor(r.z) * e * cover.x * cover.y * (half_.x * half_.y) / (w.x * w.y);
+    float all = cover.x * cover.y, close = 1.0 - smoothstep(0.25, 0.6, max(px.x, px.y));
+    if (close > 0.0) {
+      // An opening is as its people are: an upright eye, bowed out at the middle and pointed at both ends. The lamp hangs high in it.
+      float y = min(d.y / 2.45, 1.0), bow = 1.32 * (1.0 - pow(y, 1.8));
+      float eye = clamp((bow - d.x) / (px.x * (1.0 + y)) + 0.5, 0.0, 1.0) * step(d.y, 2.45);
+      float lit = 0.75 + 0.85 * exp(-dot(vec2(f.x - 1.8, f.y - 4.0), vec2(f.x - 1.8, f.y - 4.0)) * 0.9);
+      all = mix(all, eye * lit * 1.2, close);
+    }
+    return paneColor(r.z) * e * all * (half_.x * half_.y) / (w.x * w.y);
   }
   float on = 1.0 - pow(1.0 - p, count);
   if (r.x > on) return vec3(0.0);
@@ -210,12 +220,15 @@ ${TOOLS}
 ${SEEN}
 ${WINDOWS}
 uniform float uGlow;
+uniform vec4 uShape;         // half widths of the town, how far it curls, how long it is
+varying vec3 vWay;
 varying vec3 vOwn;
 varying vec3 vN;
 varying vec3 vLight;
+float curl(float t) { return t * (1.55 - 1.75 * t); }
 void main() {
   if (uReflect > 0.5 && vP.y < 0.0) discard;
-  vec3 n = normalize(vN), d = eyeWay();
+  vec3 n = normalize(vN);
   vec2 u = vec2(vRoom.x * vRound, -vRoom.y * 6.0);
   vec3 flat_ = normalize(vec3(n.x, 0.0, n.z) + vec3(1e-5, 0.0, 0.0)), along = vec3(-flat_.z, 0.0, flat_.x);
   // Of the two ways the surface runs across the screen, the mix that goes one metre up and not aside.
@@ -232,14 +245,23 @@ void main() {
   if (away < 1.0) {
     float y = mod(u.y, 6.0);
     float edge = clamp((y - 4.9) / px.y + 0.5, 0.0, 1.0) * clamp((6.0 - y) / px.y + 0.5, 0.0, 1.0);
-    // The way in: to the back wall, the floor or the ceiling, whichever the eye meets first.
-    float into = max(-dot(d, flat_), 0.04), rise = d.y;
-    float tw = 7.0 / into, tv = rise > 0.0 ? (4.9 - min(y, 4.9)) / max(rise, 1e-3) : y / max(-rise, 1e-3);
+    // The way in: to the back wall, the floor or the ceiling, whichever the eye meets first. However the town slopes and
+    // curls, each storey's back wall is one upright ring seven metres in from where the lip lies at its middle height.
+    vec3 w = normalize(vWay);
+    float mid = (floor(u.y / 6.0) + 0.5) * 6.0;
+    vec2 c = vOwn.xy - vec2(uShape.z * curl(-mid / uShape.w), 0.0), o = c / uShape.xy, out_ = normalize(o / uShape.xy), v = w.xy / uShape.xy;
+    float hx = dot(dFdx(vOwn.xy), vec2(-out_.y, out_.x)), hy = dot(dFdy(vOwn.xy), vec2(-out_.y, out_.x)), D = dFdx(vOwn.z) * hy - dFdy(vOwn.z) * hx;
+    float ring = length(o), per = abs(D) > 1e-9 ? (mid - u.y) / D : 0.0, lipAt = ring + clamp((dFdx(ring) * hy - dFdy(ring) * hx) * per, -0.1, 0.1);
+    float into = max(-dot(w.xy, out_), 0.04), rise = w.z;
+    float aa = dot(v, v), bb = dot(o, v), back_ = max(lipAt - 7.0 * length(out_ / uShape.xy), 0.0), root = bb * bb - aa * (ring * ring - back_ * back_);
+    float tw = root > 0.0 ? max((-bb - sqrt(root)) / aa, 0.0) : 1e4, tv = rise > 0.0 ? (4.9 - min(y, 4.9)) / max(rise, 1e-3) : y / max(-rise, 1e-3);
     float t = min(tw, tv);
     float deep = min(t * into / 7.0, 1.0);
     vec3 dim = vLight * mix(1.0, 0.22, sqrt(deep));
     if (tw <= tv) {
-      near = back * dim + windows(u + vec2(dot(d, along) * tw * sign(ux.x * hx + uy.x * hy), rise * tw), lean, px) * glow;
+      vec3 q = vOwn + w * tw;
+      float cells = max(floor((vRound + clamp((dFdx(vRound) * hy - dFdy(vRound) * hx) * per, -24.0, 24.0)) / CELL.x), 8.0);
+      near = back * dim + windows(vec2(atan(q.y / uShape.y, (q.x - uShape.z * curl(-mid / uShape.w)) / uShape.x) / 6.2831853 * cells * CELL.x, q.z), 0.0, px) * glow;
     } else {
       vec3 warm = vec3(1.0, 0.55, 0.22) * uGlow * 0.045 * deep * vTown.y;
       near = mix(lip * 0.8, leaf, green * step(rise, 0.0)) * (dim + warm);

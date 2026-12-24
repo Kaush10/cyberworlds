@@ -1,21 +1,24 @@
-import { type BufferGeometry, Float32BufferAttribute, IcosahedronGeometry, InstancedBufferAttribute, InstancedBufferGeometry, OctahedronGeometry, PlaneGeometry, ShaderMaterial } from 'three';
+import { type BufferGeometry, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Group, Matrix4, PlaneGeometry, ShaderMaterial, Vector3 } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { HAZE } from './air';
+import { Copies, type Kit } from './kit';
 import { PLACE, SEEN, STORED, TOOLS, WALL_LIGHT } from './matter';
 import { SHEER } from './wires';
 import type { Kind, World } from './world';
 
 const PLANT = /* glsl */ `
 attribute vec4 iPlant;     // place in the town, and size
-attribute vec3 iWhere;     // turn about the axis, storeys down, its dice
+attribute vec4 iWhere;     // turn about the axis, storeys down, its dice, and which way is out
 uniform float uWiden;      // the fewer are drawn, the wider each
+uniform vec2 uNear;        // metres from the eye within which the real shelves and the real harps stand instead
 `;
 
-const VINE_VERT = /* glsl */ `
+/** Bunches of harps, each a picture of the real ones that shows how much of the sky they cover. */
+const HARP_VERT = /* glsl */ `
 uniform float uReflect;
 uniform float uTime;
-uniform float uPxPerRad;
+uniform vec2 uBunch;
 ${STORED}
 ${WALL_LIGHT}
 ${PLANT}
@@ -23,80 +26,67 @@ varying vec3 vP;
 varying vec3 vMirror;
 varying vec2 vUv;
 varying vec3 vLight;
-varying vec3 vSize;        // metres across, metres long, its dice
-varying float vPx;
+varying float vShow;
+float bunchSize(float size) { return clamp(size / 40.0, 0.75, 1.5); }
 void main() {
   vec3 at = (modelMatrix * vec4(iPlant.xyz, 1.0)).xyz, to = at - cameraPosition;
-  float dist = length(to), px = dist / uPxPerRad;
+  float dist = length(to), s = bunchSize(iPlant.w) * uWiden;
   vec3 r = normalize(cross(to, vec3(0.0, 1.0, 0.0)));
-  vPx = px;
-  vUv = position.xy * 2.0;
+  vShow = smoothstep(uNear.y * 0.82, uNear.y, dist);
+  float cell = floor(iWhere.z * 4.0), down = 0.5 - position.y;
+  vUv = vec2((cell + 0.5 + position.x * 0.98 * (fract(iWhere.z * 8.0) < 0.5 ? 1.0 : -1.0)) * 0.25, 1.0 - down);
   vLight = wallLight(iWhere.xy);
-  float wide = max(4.6 * uWiden, 0.8 * px), down = 0.5 - position.y;
-  vSize = vec3(wide, iPlant.w, iWhere.z);
   // The wind takes the ends first.
-  float sway = (sin(uTime * 0.62 + at.x * 0.006 + at.z * 0.004) + 0.35 * sin(uTime * 1.5 + at.y * 0.05 + iWhere.z * 6.0)) * down * down * iPlant.w * 0.055;
-  vec3 p = at + r * position.x * 2.0 * wide - vec3(0.0, down * iPlant.w, 0.0) + vec3(0.8, 0.0, -0.5) * sway;
+  float sway = sin(uTime * 1.571 - dot(at.xz, vec2(0.848, -0.530)) * 0.1745 + iWhere.z * 0.9) * down * down * 1.1;
+  vec3 p = at + r * position.x * uBunch.x * s - vec3(0.0, down * uBunch.y * s, 0.0) + vec3(0.848, 0.0, -0.530) * sway;
   vMirror = p; vP = p;
   if (uReflect > 0.5) vP.y = -vP.y;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }
 `;
-
-const VINE_FRAG = /* glsl */ `
+const HARP_FRAG = /* glsl */ `
 ${AIR}
 ${HAZE}
-${TOOLS}
 ${SEEN}
+uniform sampler2D uHarps;
 varying vec2 vUv;
 varying vec3 vLight;
-varying vec3 vSize;
-varying float vPx;
+varying float vShow;
 void main() {
   if (uReflect > 0.5 && vP.y < 0.0) discard;
-  // Five strands side by side, each a zigzag of leaves that thin to a point.
-  float x = vUv.x * vSize.x, y = clamp(0.5 - vUv.y * 0.5, 0.0, 1.0) * vSize.y;
-  float cell = vSize.x * 0.29, i = floor(x / cell + 0.5);
-  vec3 h = hash33(vec3(i, vSize.z * 91.0, 3.0));
-  float f = y / vSize.y / mix(0.45, 1.0, h.x);
-  if (f > 1.0) discard;
-  float leaf = 0.62 * (1.2 - 0.75 * f), row = y / 0.95, j = floor(row);
-  vec3 k = hash33(vec3(j, i, vSize.z * 57.0));
-  vec2 q = vec2(x - i * cell - (h.y - 0.5) * cell * 0.5 - (k.x - 0.5) * 1.1, (row - j - 0.5) * 0.95 - (k.y - 0.5) * 0.4);
-  float turn = (k.z - 0.5) * 1.8;
-  q = vec2(q.x * cos(turn) - q.y * sin(turn), q.x * sin(turn) + q.y * cos(turn));
-  float d = length(q * vec2(1.7, 1.0)) - leaf;
-  float one = clamp(0.5 - d / max(vPx * 1.5, 0.05), 0.0, 1.0);
-  // A cord holds them together. Smaller than a pixel it is all one thin green shade.
-  float cord = clamp(0.5 - (abs(q.x) - 0.08) / max(vPx, 0.05), 0.0, 1.0) * min(0.16 / vPx, 1.0) * (1.0 - smoothstep(0.3, 1.5, vPx));
-  float a = mix(max(one, cord), 0.62 * (1.0 - 0.75 * f) * (1.0 - vUv.x * vUv.x * 0.6), smoothstep(0.35, 1.1, vPx));
-  vec3 c = mix(vec3(0.012, 0.034, 0.013), vec3(0.060, 0.098, 0.032), k.x * 0.8);
-  float up = 0.35 + 0.5 * k.y;
-  if (a < 0.02) discard;
-  gl_FragColor = vec4(throughAir(c * (vLight * 1.6 + uAmb * 0.3) * mix(0.4, 1.5, up)) * a, a);
+  vec3 k = texture(uHarps, vUv).rgb;
+  float all = k.r + k.g + k.b, a = min(all * 1.5, 1.0) * vShow;
+  if (a < 0.01) discard;
+  vec3 e = vLight * 1.25 + uAmb * 0.3;
+  float sun = pow(max(dot(eyeWay(), uSunDir), 0.0), 3.0);
+  // Threads drink light from behind, and shine with what they have drunk.
+  vec3 c = (k.r * vec3(0.075, 0.095, 0.026) * (e + uSunCol * 0.16 * sun) + k.g * vec3(0.020, 0.031, 0.018) * e + k.b * vec3(0.55, 0.48, 0.32) * e) / all;
+  gl_FragColor = vec4(throughAir(c) * a, a);
 }
 `;
 
-const CROWN_VERT = /* glsl */ `
+const FELT_VERT = /* glsl */ `
 ${PLACE}
 ${STORED}
 ${WALL_LIGHT}
 ${PLANT}
 varying vec3 vN;
 varying vec3 vLight;
-varying vec3 vPod;         // place in the crown, as a share of its size, and its dice
+varying vec2 vRoll;        // metres along the shelf, and how far over the lip
 void main() {
-  float a = iWhere.z * 6.2832, c = cos(a), s = sin(a);
-  mat3 spin = mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0);
-  mat4 m = modelMatrix;
-  vN = turned(mat3(m), spin * normal);
+  float c = cos(iWhere.w), s = sin(iWhere.w), size = iPlant.w * 0.062;
+  // Along the wall, out from it, up: each lies a little differently, and hangs over more in some places than in others.
+  vec3 q = position * vec3(uWiden * (fract(iWhere.z * 16.0) < 0.5 ? 1.0 : -1.0), 1.0, position.z < 0.0 ? 0.6 + 0.8 * fract(iWhere.z * 7.0) : 1.0) * size;
+  mat3 lie = mat3(-s, c, 0.0, c, s, 0.0, 0.0, 0.0, 1.0);
+  vec4 at = modelMatrix * vec4(iPlant.xyz, 1.0);
+  if (distance(at.xyz, cameraPosition) < uNear.x) q = vec3(0.0);
+  vN = turned(mat3(modelMatrix), lie * normal);
   vLight = wallLight(iWhere.xy);
-  vPod = vec3(position.z, iWhere.z, 0.0);
-  place(m * vec4(iPlant.xyz + spin * position * iPlant.w * uWiden, 1.0));
+  vRoll = vec2(q.x, position.z);
+  place(at + modelMatrix * vec4(lie * q, 0.0));
 }
 `;
-
-const CROWN_FRAG = /* glsl */ `
+const FELT_FRAG = /* glsl */ `
 ${AIR}
 ${HAZE}
 ${TOOLS}
@@ -104,56 +94,42 @@ ${SEEN}
 uniform float uPxPerRad;
 varying vec3 vN;
 varying vec3 vLight;
-varying vec3 vPod;
+varying vec2 vRoll;
 void main() {
   if (uReflect > 0.5 && vP.y < 0.0) discard;
   float px = distance(vP, cameraPosition) / uPxPerRad;
   vec3 n = normalize(vN);
-  // Leaves a hand to a metre across: they break up the light, and past a pixel only their mean is left.
-  float l1 = max(log2(px * 0.55 * 16.0), 0.0), l2 = max(log2(px * 2.1 * 16.0), 0.0);
-  float g = softAt(vP * 0.55, l1), f = softAt(vP * 2.1, l2);
-  // Near enough to tell leaves apart, a crown ends in leaves and not in the edge of a pod.
-  if (abs(dot(n, eyeWay())) < (0.2 + 1.7 * (f - 0.35)) * (1.0 - smoothstep(0.1, 0.35, px))) discard;
-  float leaf = clamp(1.0 + (g - 0.5) * 3.2 + (f - 0.5) * 3.6, 0.12, 2.2);
-  float up = (0.5 + 0.5 * n.y) * mix(0.35, 1.0, clamp(vPod.x * 0.9 + 0.1, 0.0, 1.0));
-  vec3 c = mix(vec3(0.010, 0.029, 0.012), vec3(0.048, 0.082, 0.026), clamp(0.15 + 0.5 * vPod.y + (g - 0.5) * 1.6, 0.0, 1.0));
-  float near = 1.0 - smoothstep(0.05, 0.4, px);
-  vec3 col = c * (vLight * (1.0 + near) + uAmb * 0.35 * near) * leaf * mix(0.35, 1.45, up);
-  // The low sun comes through the thin ones.
-  col += vec3(0.16, 0.22, 0.035) * uSunCol * 0.030 * pow(max(dot(eyeWay(), uSunDir), 0.0), 3.0) * leaf;
+  // Matted cords, combed over the lip by what runs down them.
+  float g = softAt(vP * vec3(0.5, 0.16, 0.5), max(log2(px * 8.0), 0.0)), f = softAt(vP * vec3(2.6, 0.7, 2.6), max(log2(px * 42.0), 0.0));
+  float matted = clamp(1.0 + (g - 0.5) * 2.4 + (f - 0.5) * 2.6, 0.2, 2.0);
+  vec3 c = mix(vec3(0.013, 0.017, 0.007), vec3(0.040, 0.046, 0.014), clamp(0.5 + (g - 0.5) * 2.0, 0.0, 1.0)) * matted;
+  vec3 col = c * (vLight * 1.25 + uAmb * 0.2) * mix(0.35, 1.3, 0.5 + 0.5 * n.y) * mix(0.6, 1.0, smoothstep(-4.0, 1.0, vRoll.y));
   gl_FragColor = vec4(throughAir(col), 1.0);
 }
 `;
 
-/** Pods heaped as a crown, one unit wide, standing on its lip. */
-function crown(pods: number, make: () => BufferGeometry, seed: number): BufferGeometry {
-  let s = seed;
-  const dice = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const at: number[] = [], normal: number[] = [];
-  const pod = make().toNonIndexed().getAttribute('position');
-  for (let i = 0; i < pods; i++) {
-    const a = ((i + dice()) / pods) * Math.PI * 2, r = pods > 1 ? Math.sqrt(dice()) : 0;
-    const size = pods > 1 ? (0.26 + 0.24 * dice()) * (8 / pods) ** 0.33 : 0.85;
-    const [x, y, z] = [r * Math.cos(a), r * Math.sin(a), pods > 1 ? 0.95 - 0.62 * r * r : 0.5];
-    for (let v = 0; v < pod.count; v++) {
-      const [px, py, pz] = [pod.getX(v), pod.getY(v), pod.getZ(v)];
-      at.push(x + px * size, y + py * size, z + pz * size * 0.72);
-      const l = Math.hypot(px, py, pz / 0.72);
-      normal.push(px / l, py / l, pz / 0.72 / l);
-    }
+/** A shelf of felt forty metres long that lies on its lip and hangs over it: x along, y out, z up. The kit's own, drawn with few lines. */
+function felt(steps: number, profile: readonly (readonly [out: number, up: number])[]): BufferGeometry {
+  const at: number[] = [], index: number[] = [], wide = profile.length;
+  for (let i = 0; i <= steps; i++) {
+    const x = (i / steps) * 2 - 1, end = Math.sqrt(Math.max(1 - x ** 4, 0)), hang = 0.72 + 0.28 * Math.sin(i * 2.4 + 0.7);
+    for (const [out, up] of profile) at.push(x * 20, out * (0.35 + 0.65 * end), (up < 0 ? up * hang : up) * end);
   }
+  for (let i = 0; i < steps; i++) for (let j = 0; j < wide - 1; j++) { const q = i * wide + j; index.push(q, q + wide, q + 1, q + 1, q + wide, q + wide + 1); }
   const g = new InstancedBufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(at, 3));
-  g.setAttribute('normal', new Float32BufferAttribute(normal, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
   return g;
 }
-const CROWNS = [crown(6, () => new IcosahedronGeometry(1, 0), 11), crown(4, () => new OctahedronGeometry(1, 0), 12), crown(1, () => new OctahedronGeometry(1, 0), 13)];
+const ROLL = [[-6, 0.7], [-1.5, 1.8], [1.6, 1.4], [2.7, -0.6], [1.9, -3.2], [0.3, -4.4]] as const;
+const FELTS = [felt(9, ROLL), felt(5, [ROLL[0], ROLL[2], ROLL[3], ROLL[5]]), felt(3, [ROLL[0], ROLL[2], ROLL[5]])];
 
 export type Plants = InstancedBufferGeometry;
 export interface Gardens {
-  /** The same trees at three distances. */
-  crowns: Plants[];
-  vines: Plants;
+  /** The same shelves at three distances. */
+  felts: Plants[];
+  harps: Plants;
 }
 
 /** The gardens of one kind of town. Plants stand in a shuffled order, so that drawing the first half thins them evenly. */
@@ -161,7 +137,7 @@ export function gardens(world: World, kind: Kind): Gardens {
   const { L, A, B, K } = world.info.kinds[kind];
   const rows = (name: 'trees' | 'vines', step: number, sizeAt: number) => {
     const from = world.numbers(`${kind}/${name}`), n = from.length / step;
-    const plant = new Float32Array(n * 4), where = new Float32Array(n * 3);
+    const plant = new Float32Array(n * 4), where = new Float32Array(n * 4);
     let seed = 7;
     const dice = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const order = Array.from({ length: n }, (_, i) => i);
@@ -172,21 +148,95 @@ export function gardens(world: World, kind: Kind): Gardens {
     order.forEach((q, i) => {
       const o = q * step;
       const [x, y, z] = [from[o]!, from[o + 1]!, from[o + 2]!];
-      const t = -z / L, middle = K * (1.55 * t - 1.75 * t * t);
+      const t = -z / L, middle = K * (1.55 * t - 1.75 * t * t), a = Math.atan2(y / B, (x - middle) / A);
       plant.set([x, y, z, from[o + sizeAt]!], i * 4);
-      where.set([((Math.atan2(y / B, (x - middle) / A) / (Math.PI * 2)) % 1 + 1) % 1, -z / 6, dice()], i * 3);
+      where.set([((a / (Math.PI * 2)) % 1 + 1) % 1, -z / 6, dice(), Math.atan2(Math.sin(a) / B, Math.cos(a) / A)], i * 4);
     });
-    return { iPlant: new InstancedBufferAttribute(plant, 4), iWhere: new InstancedBufferAttribute(where, 3) };
+    return { iPlant: new InstancedBufferAttribute(plant, 4), iWhere: new InstancedBufferAttribute(where, 4) };
   };
-  const trees = rows('trees', 4, 3), hung = rows('vines', 5, 4);
-  const planted = (shape: BufferGeometry, own: typeof trees): Plants => {
+  const planted = (shape: BufferGeometry, own: ReturnType<typeof rows>): Plants => {
     const g = new InstancedBufferGeometry();
     g.index = shape.index;
     for (const [name, a] of [...Object.entries(shape.attributes), ...Object.entries(own)]) g.setAttribute(name, a);
     return g;
   };
-  return { crowns: CROWNS.map((c) => planted(c, trees)), vines: planted(new PlaneGeometry(1, 1), hung) };
+  const trees = rows('trees', 4, 3), hung = rows('vines', 5, 4);
+  return { felts: FELTS.map((c) => planted(c, trees)), harps: planted(new PlaneGeometry(1, 1), hung) };
 }
 
-export const crownMaterial = (shared: Shared, own: Shared) => new ShaderMaterial({ uniforms: { ...shared, ...own, uLo: { value: [0, 0, 0] }, uSize: { value: [1, 1, 1] } }, vertexShader: CROWN_VERT, fragmentShader: CROWN_FRAG });
-export const vineMaterial = (shared: Shared, own: Shared) => new ShaderMaterial({ uniforms: { ...shared, ...own }, vertexShader: VINE_VERT, fragmentShader: VINE_FRAG, ...SHEER });
+export const feltMaterial = (shared: Shared, own: Shared) => new ShaderMaterial({ uniforms: { ...shared, ...own, uLo: { value: [0, 0, 0] }, uSize: { value: [1, 1, 1] } }, vertexShader: FELT_VERT, fragmentShader: FELT_FRAG, side: 2 });
+export const harpMaterial = (shared: Shared, own: Shared, kit: Kit) =>
+  new ShaderMaterial({ uniforms: { ...shared, ...own, uHarps: { value: kit.harps }, uBunch: { value: [kit.bunches.wide, kit.bunches.tall] } }, vertexShader: HARP_VERT, fragmentShader: HARP_FRAG, ...SHEER });
+
+interface Spot { far: number; town: Matrix4; plants: Plants; i: number }
+/** How many of each stand near the eye at once, and from how far. */
+const SHELVES = 44, FULL = 5, SHELF_FAR = 170, BUNCHES = 9, BUNCH_FAR = 62;
+
+/** The gardens within reach of the eye, made of the kit's own felt, harps and falling water. */
+export class NearGarden {
+  readonly group = new Group();
+  /** Out to where the real shelves and harps stand; beyond it their pictures do. */
+  readonly reach = { value: [0, 0] as [number, number] };
+  private readonly felt: Copies;
+  private readonly feltFar: Copies;
+  private readonly water: Copies;
+  private readonly harps: Record<string, Copies>;
+
+  constructor(private readonly kit: Kit) {
+    this.felt = new Copies(kit, 'felt', FULL);
+    this.feltFar = new Copies(kit, 'felt_far', SHELVES);
+    this.water = new Copies(kit, 'water_fall', 12);
+    this.harps = { harp_large: new Copies(kit, 'harp_large', BUNCHES * 4), harp_middle: new Copies(kit, 'harp_middle', BUNCHES * 8), harp_small: new Copies(kit, 'harp_small', BUNCHES * 14) };
+    this.group.add(...[this.felt, this.feltFar, this.water, ...Object.values(this.harps)].map((c) => c.group));
+    this.water.group.traverse((m) => (m.renderOrder = 12));
+  }
+
+  /** Takes the nearest few of all that hangs in the towns by the eye. */
+  update(eye: Vector3, towns: readonly { at: Matrix4; garden: Gardens }[]) {
+    const all = [this.felt, this.feltFar, this.water, ...Object.values(this.harps)];
+    for (const c of all) c.begin();
+    const [shelves, reach] = nearest(eye, towns.map((t) => [t.at, t.garden.felts[0]!]), SHELF_FAR, SHELVES);
+    const m = new Matrix4(), one = new Matrix4(), at = new Vector3(), x = new Vector3(), y = new Vector3(), z = new Vector3(), up = new Vector3(0, 1, 0);
+    const stand = (s: Spot, size: number) => {
+      const p = s.plants.getAttribute('iPlant'), w = s.plants.getAttribute('iWhere'), out = w.getW(s.i);
+      at.set(p.getX(s.i), p.getY(s.i), p.getZ(s.i)).applyMatrix4(s.town);
+      // The kit's z looks back into the wall.
+      z.set(-Math.cos(out), -Math.sin(out), 0).transformDirection(s.town);
+      z.y = 0;
+      z.normalize();
+      x.crossVectors(up, z);
+      return m.makeBasis(x, y.copy(up), z).scale(at2.setScalar(size)).setPosition(at);
+    };
+    shelves.forEach((s, k) => {
+      const dice = s.plants.getAttribute('iWhere').getZ(s.i), size = s.plants.getAttribute('iPlant').getW(s.i) * 0.062;
+      stand(s, size).multiply(one.makeTranslation(-20, 0, 0));
+      (k < FULL ? this.felt : this.feltFar).add(m, dice);
+      if (dice < 0.2) this.water.add(m.multiply(one.makeTranslation(12 + dice * 80, 0, 0)), dice);
+    });
+    const [bunches, close] = nearest(eye, towns.map((t) => [t.at, t.garden.harps]), BUNCH_FAR, BUNCHES);
+    for (const s of bunches) {
+      const dice = s.plants.getAttribute('iWhere').getZ(s.i);
+      const base = stand(s, Math.min(1.5, Math.max(0.75, s.plants.getAttribute('iPlant').getW(s.i) / 40))).clone();
+      if (dice * 8 % 1 >= 0.5) base.multiply(one.makeRotationY(Math.PI));
+      for (const [part, px, py, pz, turn, size] of this.kit.bunches.made[Math.floor(dice * 4)]!) this.harps[part]!.add(m.makeRotationY(turn).scale(at2.setScalar(size)).setPosition(px, py, pz).premultiply(base), dice);
+    }
+    this.reach.value = [reach, close];
+    for (const c of all) c.end();
+  }
+}
+const at2 = new Vector3();
+
+/** The nearest few plants of all, and how far out they reach without a gap. */
+function nearest(eye: Vector3, towns: [Matrix4, Plants][], far: number, most: number): [Spot[], number] {
+  const found: Spot[] = [], own = new Vector3(), back = new Matrix4();
+  for (const [town, plants] of towns) {
+    own.copy(eye).applyMatrix4(back.copy(town).invert());
+    const p = plants.getAttribute('iPlant').array;
+    for (let i = 0; i < p.length; i += 4) {
+      const d = Math.hypot(p[i]! - own.x, p[i + 1]! - own.y, p[i + 2]! - own.z);
+      if (d < far) found.push({ far: d, town, plants, i: i / 4 });
+    }
+  }
+  found.sort((a, b) => a.far - b.far);
+  return [found.slice(0, most), found[most]?.far ?? far];
+}
