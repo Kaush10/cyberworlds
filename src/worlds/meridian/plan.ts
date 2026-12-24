@@ -282,7 +282,7 @@ export function buildMeridian(standing: readonly Standing[] = []): WorldPlan & {
   // Off the crown, over the rim's edge, through the house's round door and down onto the still water inside.
   rim.push(...smoothed(wayIn(onArc(off))));
   while (faces.length < rim.length) faces.push(levelUp);
-  lines.push({ id: 'rim', part: 'ring', points: rim, faces, width: 4, stop: true });
+  lines.push({ id: 'rim', part: 'ring', points: rim, faces, width: 4, stop: true, sight: ringOf(scale(SUNWARD, 9000)) });
 
   // The bay of ribs, and the way up the route's rib: over, along its beam, then up through the tear onto the first lake.
   const bay = baySolids();
@@ -371,8 +371,7 @@ export function buildMeridian(standing: readonly Standing[] = []): WorldPlan & {
     dive: new DeepDive(),
     start: { at: v3(2488, 54, 1634), yaw: Math.atan2(0.72, 0.69), mode: 'air', pace: 84 },
     winds: WINDS,
-    // North-west, 46 degrees north of west, 7 up.
-    sun: norm3(v3(-Math.cos(46 * DEG) * Math.cos(7 * DEG), Math.sin(7 * DEG), -Math.sin(46 * DEG) * Math.cos(7 * DEG))),
+    sun: SUNWARD,
     slats,
   };
 }
@@ -420,6 +419,9 @@ function norm3(v: Vec3): Vec3 {
   const l = Math.hypot(v.x, v.y, v.z);
   return v3(v.x / l, v.y / l, v.z / l);
 }
+
+/** The way to the sun: north-west, 46 degrees north of west, 7 up. */
+const SUNWARD = v3(-Math.cos(46 * DEG) * Math.cos(7 * DEG), Math.sin(7 * DEG), -Math.sin(46 * DEG) * Math.cos(7 * DEG));
 
 export const WORDS = [
   { id: 'instructions', text: 'Instructions: restart each transmitter. Record what was tried.' },

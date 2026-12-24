@@ -141,14 +141,14 @@ const TELLING: { from: number; keys: Key[] }[] = [
   { from: 24, keys: [key(24, QUAY_EYE, v3(QUAY_EYE.x - 100, 34, QUAY_EYE.z - 34), 86), key(46, v3(QUAY_EYE.x - 4, QUAY_EYE.y + 1, QUAY_EYE.z), v3(QUAY_EYE.x - 100, 46, QUAY_EYE.z - 44), 88)] },
   { from: 45, keys: [key(45, v3(2360, 34, 1700), v3(-60, 640, -900), 62), key(75, v3(2180, 46, 1540), v3(40, 760, -700), 68)] },
   { from: 74, keys: [key(74, v3(QUAY_EYE.x - 6, QUAY_EYE.y, QUAY_EYE.z + 2), v3(QUAY_EYE.x - 100, 56, QUAY_EYE.z - 52), 88), key(90, v3(QUAY_EYE.x - 12, QUAY_EYE.y + 2, QUAY_EYE.z), v3(QUAY_EYE.x - 100, 66, QUAY_EYE.z - 60), 88)] },
-  { from: 89, keys: [key(89, v3(1720, 60, -1500), v3(0, 760, -40), 74), key(109, v3(1560, 74, -1560), v3(0, 860, -40), 74)] },
+  { from: 89, keys: [key(89, v3(1560, 60, -1340), v3(0, 720, -40), 78), key(109, v3(1400, 74, -1400), v3(0, 820, -40), 78)] },
   { from: 108, keys: [key(108, byRim(76, 40, -220), byRim(103, 0, -61), 60), key(113, byRim(89, 20, -210), byRim(103, 0, -61), 56), key(127, byRim(94, 20, -190), byRim(102, 0, -61), 54)] },
 ];
 const TELLS = TELLING.map(({ from, keys }) => ({ from, track: track(keys) }));
 /** Seconds of the restart at which the telling is over and the eye is the player's again. */
 export const TOLD = 126;
-/** After the last call the beam is watched from behind the crown, and then the way it will leave by. */
-const SENT = track([key(0, v3(60, 2080, -640), v3(0, 2010, 200), 62), key(8, v3(-46, 2092, -600), v3(0, 2140, 1600), 62), key(26, v3(-20, 2076, -540), v3(0, 2200, 1600), 62)]);
+/** The last call is watched from out over the sea before the crown: the lamp opening over the whole ring, and the sunset behind it. */
+const SENT = track([key(0, v3(330, 1990, 20), v3(-20, 1950, -330), 60), key(10, v3(420, 1960, 190), v3(-60, 1840, -340), 62), key(26, v3(560, 1930, 420), v3(-80, 1720, -340), 64)]);
 /** Seconds from the end of the telling after which the last call goes by itself, and from the call until it may leave, and must. */
 const CALLS_ITSELF = 24;
 const MAY_LEAVE = 7;
@@ -299,6 +299,12 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       if (falling) {
         s.fell = middleOf(falling);
         state.heed = { at: s.fell, pull: 1 };
+      }
+      // The swell carries it by the ribs, and it shows them to the player.
+      if (state.swells.length && !s.watching && !v.ride && v.at.y < 40 && v.at.x > 380 && v.touch.medium === 'water') {
+        const u = uOfX(v.at.x) + 150;
+        const i = RIBS.reduce((near, r, k) => (Math.abs(r - u) < Math.abs(RIBS[near]! - u) ? k : near), 0);
+        state.heed = { at: ribHead(i), pull: 0.75, carried: true };
       }
       state.shot = watched(state);
 
@@ -574,7 +580,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
 
   /**
    * The eye of the story: the telling of the restart, the call going out, and, when the Voyager leaves along the beam,
-   * beside it, coming round before it to look back at the whole ring.
+   * before it, looking back at the whole ring.
    */
   function watched(state: WorldState<MeridianScene>): Shot | undefined {
     const s = state.scene;
@@ -593,10 +599,9 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
     const { at } = state.voyager;
     const t = state.time - s.departed;
     const gone = smooth(t / 5);
-    const round = smooth((t - 4) / 10);
-    // From south, past the sunset, to north: the ring's middle, with the Voyager before it.
-    const yaw = Math.PI * round;
-    const down = 0.1 + (Math.atan2(at.y - 900, at.z + 300) - 0.1) * round;
+    // Out ahead of the Voyager, looking back: the ring falls away behind it, with the sunset beyond, all the way.
+    const yaw = Math.PI - 0.55 * (1 - smooth(t / 12));
+    const down = Math.min(0.85, Math.atan2(at.y - 1000, Math.max(at.z, 0) + 500));
     const way = v3(-Math.sin(yaw) * Math.cos(down), -Math.sin(down), Math.cos(yaw) * Math.cos(down));
     const beside = { x: Math.cos(yaw), z: Math.sin(yaw) };
     const beyond = v3(at.x - way.x * LEAVES.back - beside.x * LEAVES.side, at.y - way.y * LEAVES.back + LEAVES.over, at.z - way.z * LEAVES.back - beside.z * LEAVES.side);

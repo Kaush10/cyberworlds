@@ -66,7 +66,10 @@ export interface RunLine {
   sway?: number[];
   /** At each point of a ride, one over the metres to what it swings round: 0 on a face, more under a beam. */
   hub?: number[];
-  /** The place a ride is best seen against, in the part's space: the eye keeps it beyond the Voyager while it hangs. */
+  /**
+   * The place a run is best seen against, in the part's space: the eye keeps it beyond the Voyager, on a ride while it
+   * hangs, and on any other line while that is level.
+   */
   sight?: Vec3;
 }
 
@@ -229,7 +232,7 @@ export interface WorldState<Scene = unknown> {
   /** The waves running over the sea. */
   swells: Swell[];
   /** What the Voyager would do well to notice, and how much it wants to, 0..1: it turns its light there, and the eye follows. */
-  heed?: { at: Vec3; pull: number } | undefined;
+  heed?: { at: Vec3; pull: number; carried?: boolean } | undefined;
   /** The line on screen, with the time it appeared. */
   words?: { line: Line; at: number };
   queue: Line[];

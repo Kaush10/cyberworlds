@@ -167,7 +167,7 @@ export class WorldEye {
       const next = rideAt(line, pose, there);
       free = line.up && next.sway < 0.5 && ride.s > 80 ? 1 : 0;
       // Thrown clear, it is still held from the side: it never goes back round behind on the way.
-      hang = next.hub > 0.02 || free ? 1 : 0;
+      hang = next.hub > 0.02 || free || (!line.up && line.sight && ride.up.y > 0.8) ? 1 : 0;
       this.hold = { hang, free };
       if (line.sight) this.sight = sight = apply(pose, line.sight);
     }
@@ -237,7 +237,7 @@ export class WorldEye {
     let up = 0;
     if (heed && !shot && !v.ride && this.hand.idle > 1) {
       const to = norm(sub(heed.at, view.position));
-      const lets = heed.pull * clamp(1.4 - len(v.vel) / HEEDS.pace, 0, 1);
+      const lets = heed.pull * (heed.carried ? 1 : clamp(1.4 - len(v.vel) / HEEDS.pace, 0, 1));
       const off = Math.atan2(-to.x, -to.z) - Math.atan2(-gaze.x, -gaze.z);
       across = clamp(Math.atan2(Math.sin(off), Math.cos(off)), -HEEDS.across, HEEDS.across) * lets;
       up = clamp(Math.asin(clamp(to.y, -1, 1)) - Math.asin(clamp(gaze.y, -1, 1)), -HEEDS.up, HEEDS.up) * lets;

@@ -47,6 +47,10 @@ function thing(world: MeridianWorld, tilt: number, from: Vec3, dir: Vec3): Thing
     const p = ringOf(hit.point, tilt);
     return hit.t > NEAR || Math.hypot(p.x, p.y - RING.centreY) < RING.inner ? 'built' : 'stone';
   }
+  // From afar it is the whole ring that is seen, with whatever sky or sea lies in its open middle.
+  const [a, b] = [ringOf(from, tilt), ringOf(add(from, dir), tilt)];
+  const t = a.z / (a.z - b.z);
+  if (t > 300 && t < Math.min(sea, FAR) && Math.hypot(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t - RING.centreY) < RING.outer) return 'built';
   const sun = world.plan.sun!;
   const off = Math.acos(Math.min(1, dir.y < 0 ? dot(norm(v3(dir.x, 0, dir.z)), norm(v3(sun.x, 0, sun.z))) : dot(dir, sun))) / DEG;
   return off < (dir.y < 0 ? ROAD : BURNS) ? 'sun' : 'plain';
