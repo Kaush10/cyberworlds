@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { Frame } from '../../src/sim/world/frame';
 import { apply, cross, DEG, dot, eulerOf, norm, qEuler, qMul, qRot, sub, v3, type Quat, type Vec3 } from '../../src/sim/world/space';
 import type { Solid, WorldPlan } from '../../src/sim/world/types';
-import { buildMeridian, GIMBAL, LEAN_AFTER, LEAN_NOW, TILT_NOW } from '../../src/worlds/meridian/plan';
+import { buildMeridian, LEAN_AFTER, LEAN_NOW } from '../../src/worlds/meridian/plan';
+import { LAKES } from '../../src/worlds/meridian/panes';
 import { onRing, ringOf } from '../../src/worlds/meridian/ring';
 
 interface OBB {
@@ -77,7 +78,7 @@ describe('World I leans', () => {
     // The rim at every lean. The mullions rest on the ribs' heads and beams at 50 (that is what holds the ring up), so
     // they need only come clear once it starts to rise.
     const ringPart = (lean: number) => (part: string, s: Solid) => part === 'ring' && (s.is === 'rim' || (lean <= 47 && (s.is === 'mullion' || s.is === 'spine')));
-    const fixed = new Set(['bay', 'cradle-e', 'cradle-w', 'drive-e']);
+    const fixed = new Set(['bay', 'cradle-e', 'cradle-w', 'drive']);
     const hits: string[] = [];
     for (let lean = 50; lean >= 10; lean -= 1) {
       const angles = new Map([['ring', -lean * DEG]]);
@@ -88,17 +89,16 @@ describe('World I leans', () => {
     expect(hits.slice(0, 12)).toEqual([]);
   });
 
-  it('level floors are level in the world: the station now, and the governor house at both leans', () => {
+  it('level now: the water on the lakes and the rain in the governor’s house, whose own floor leans as the ring does', () => {
     const plan = buildMeridian();
     const upOf = (lean: number, part: string, is: string) => {
-      const boxes = worldBoxes(plan, new Map([['ring', -lean], ['governor', lean]]), (p, s) => p === part && s.is === is);
-      return boxes[0]!.axes[1]!.y;
+      const boxes = worldBoxes(plan, new Map([['ring', -lean]]), (p, s) => p === part && s.is === is);
+      return Math.max(...boxes.map((b) => b.axes[1]!.y));
     };
-    expect(upOf(LEAN_NOW, 'ring', 'station')).toBeCloseTo(1, 6);
-    expect(upOf(LEAN_NOW, 'governor', 'house-floor')).toBeCloseTo(1, 6);
-    expect(upOf(LEAN_AFTER, 'governor', 'house-floor')).toBeCloseTo(1, 6);
-    // The way in runs along the gimbal's axis, which never moves, 1.6 m over the floor at any lean.
-    expect(ringOf(onRing(GIMBAL.x, GIMBAL.y, GIMBAL.z)).y).toBeCloseTo(GIMBAL.y, 6);
-    void TILT_NOW;
+    for (const l of LAKES) if (l.slat) expect(upOf(LEAN_NOW, l.slat, 'lake'), l.id).toBeCloseTo(1, 6);
+    expect(upOf(LEAN_NOW, 'landing', 'lake')).toBeCloseTo(1, 6);
+    expect(upOf(LEAN_NOW, 'pool', 'house-pool')).toBeCloseTo(1, 6);
+    expect(upOf(LEAN_NOW, 'governor', 'house-floor')).toBeCloseTo(Math.cos(LEAN_NOW), 6);
+    expect(upOf(LEAN_AFTER, 'governor', 'house-floor')).toBeCloseTo(Math.cos(LEAN_AFTER), 6);
   });
 });

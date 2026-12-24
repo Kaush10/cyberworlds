@@ -1,4 +1,5 @@
 import {
+  BufferAttribute,
   BufferGeometry,
   Color,
   DoubleSide,
@@ -42,9 +43,6 @@ interface Meta {
   leak: number;
   /** The bay's ends, metres along it. */
   span: [number, number];
-  /** What a body can run into, by kind, as boxes: the middle of the foot x, y, z; its turn about the vertical, where at 0
-   * its width runs east; half its width; its depth, out to sea; its height. The play and the people read these. */
-  stands: Record<string, [number, number, number, number, number, number, number][]>;
 }
 
 interface Part {
@@ -102,6 +100,7 @@ uniform vec3 uAbsorb;
 uniform sampler2D uTracks;  // how far to the nearest worn way, 0 to 3 m: along the bay, then 0 to 64 m out
 uniform vec2 uSpan;
 uniform float uLeak;
+uniform float uWay;        // where along the bay the one worn way goes up
 #ifdef WORN
 varying vec2 vWear;
 #endif
@@ -121,6 +120,7 @@ void main() {
 #ifdef WET
   if (uPlane > 0.0) discard;  // a floor is not in its own mirror
 #endif
+  if (dot(p.yz, uRoof.xy) > -0.5) discard;  // the lens lies on the bay: nothing of it stands up through the glass
   vec4 l = texture(uLm0, vUv);
   if (uRisen > 0.0) l = mix(l, texture(uLm1, vUv), uRisen);  // most of the time the ring is down
   l *= l * uRange;
@@ -239,6 +239,16 @@ void main() {
     rough = mix(rough, 0.28, slime);
   }
 #endif
+#if !defined(METAL) && !defined(WORN) && !defined(GLASS)
+  {
+    // The one way that leads up: stone worn pale and smooth down its middle, by whatever went up it for so long.
+    float off = abs(q.x - uWay + 0.5 * sin(q.z * 0.11) + g), w = 1.0 - smoothstep(0.7, 2.6, off);
+    w *= 0.72 + 0.9 * textureLod(uGrain, vec2(q.x * 0.05, q.z * 0.013 + q.y * 0.017), 0.0).r - 0.45;
+    w = clamp(w, 0.0, 1.0) * (1.0 - smoothstep(60.0, 90.0, q.y)) * step(1.2, q.z);
+    alb = mix(alb, max(alb * 1.6, vec3(0.62, 0.57, 0.48)), 0.85 * w);
+    rough = mix(rough, 0.32, w);
+  }
+#endif
   alb *= max(1.0 + g * 1.5, 0.1);
   vec3 n = normalize(n0 + bump * 0.9);
 
@@ -249,6 +259,7 @@ void main() {
   if (uTraced.x < 0.5) sun = uSunCol * max(dot(n, uSunDir), 0.0) * shadowVis(p + n0 * 2.0);
   // The bright sea lights undersides and hollows too, which the bake leaves out.
   vec3 sky = (l.rgb + uFill * (0.6 - 0.4 * n0.y)) * uTraced.y;
+  sky = sky * underBody(p, n0) + lampOn(p, n);
   float drowned = exp(-(uAbsorb.g * 4.0 + 0.8) * max(-p.y, 0.0));
   sky *= drowned;
   sun *= drowned;
@@ -348,6 +359,7 @@ function lampShape(): BufferGeometry {
 const LAMP_VERT = /* glsl */ `
 attribute float aKind;
 attribute vec2 aLamp;   // height of the glass over its foot, its radius
+attribute float aLit;
 uniform float uReflect;
 uniform float uPlane;
 uniform float uRisen;
@@ -357,6 +369,7 @@ varying vec3 vMirror;
 varying vec2 vUv;
 varying float vKind;
 varying vec3 vFrom;     // from the glass's middle, in its radii
+varying float vLit;
 varying float vAlong;   // up the shell
 void main() {
   float h = mix(aLamp.x, max(aLamp.x, ${RAISED.toFixed(1)}), uRisen), r = aLamp.y;
@@ -375,6 +388,7 @@ void main() {
   mat3 turn = mat3(instanceMatrix);
   vFrom = turn * p / r;
   vKind = aKind;
+  vLit = aLit;
   vAlong = position.x;
   vUv = vec2(0.0);
   vec4 w = modelMatrix * instanceMatrix * vec4(p + vec3(0.0, h, 0.0), 1.0);
@@ -391,21 +405,22 @@ ${PATH}
 uniform vec3 uFlame;
 varying float vKind;
 varying vec3 vFrom;
+varying float vLit;
 varying float vAlong;
 void main() {
   if (uReflect > 0.5 && vP.y < uPlane - 0.05) discard;
   // In the mirror the lamp is still drawn upright, so its own directions are those of the eye above the water.
   vec3 n = normalize(vN), v = normalize(cameraPosition - vMirror);
   if (dot(n, v) < 0.0) n = -n;
-  vec3 col;
+  vec3 col, flame = uFlame * max(vLit, 0.002);
   if (vKind < 0.5) {
     // Old amber glass, thick at its edges, with one small flame hanging in it. Far off, and in the water, all of it is flame.
     float edge = 1.0 - max(dot(n, v), 0.0), miss = length(cross(vFrom, v));
-    vec3 near = uFlame * (0.028 * mix(1.0, 0.25, edge * edge) * vec3(1.0, 0.7, 0.4) + 0.16 * exp(-miss * miss * 11.0));
-    col = mix(near, uFlame, max(uReflect, smoothstep(60.0, 220.0, length(vMirror - cameraPosition))));
+    vec3 near = flame * (0.028 * mix(1.0, 0.25, edge * edge) * vec3(1.0, 0.7, 0.4) + 0.16 * exp(-miss * miss * 11.0));
+    col = mix(near, flame, max(uReflect, smoothstep(60.0, 220.0, length(vMirror - cameraPosition))));
   } else {
     float d2 = max(dot(vFrom, vFrom), 0.3);
-    vec3 glow = uFlame * 0.35 * (max(dot(n, -vFrom) / sqrt(d2), 0.0) + 0.02) / d2;
+    vec3 glow = flame * 0.35 * (max(dot(n, -vFrom) / sqrt(d2), 0.0) + 0.02) / d2;
     float band = vKind < 1.5 ? smoothstep(-0.5, 0.5, sin(vAlong * 7.0 + 0.8 * sin(vAlong * 2.3))) : 0.5;
     col = mix(vec3(0.02, 0.016, 0.013), vec3(0.042, 0.031, 0.022), band) * (glow + uAmb * (0.7 + 0.5 * n.y) + uSunCol * max(dot(n, uSunDir), 0.0));
     col += uSunCol * pow(max(dot(n, normalize(v + uSunDir)), 0.0), 30.0) * 0.08;
@@ -421,15 +436,28 @@ export interface Harbour {
   rods: Group;
   /** How far the ring has risen, 0 at its first lean of 50 degrees, 1 at 10. */
   setRisen(r: number): void;
+  setTime(seconds: number): void;
   /** `sameSun`: whether this hour's sun is the one the bake was lit by. */
   setHour(air: AirSettings, sameSun: boolean): void;
+}
+
+/** Now and then a lamp goes out, seconds apart; someone comes and lights it again. */
+const OUT_EVERY = 6;
+const OUT_FOR = 26;
+function litAt(time: number, lit: Float32Array) {
+  lit.fill(1);
+  for (let s = Math.floor(time / OUT_EVERY); time - s * OUT_EVERY < OUT_FOR + 2; s--) {
+    const since = time - s * OUT_EVERY;
+    const lamp = Math.floor((Math.abs(Math.sin(s * 127.1 + 3.7) * 43758.5453) % 1) * lit.length);
+    lit[lamp] = Math.min(lit[lamp]!, since < OUT_FOR ? Math.max(1 - since / 1.4, 0) : (since - OUT_FOR) / 2);
+  }
 }
 
 /** Ambient light the bake's sky stands for, as the mean of its channels. */
 const BAKE_SKY = 0.467;
 
-/** Loads the bay from `base` (public/harbour/) and builds it with its materials. */
-export async function loadHarbour(base: string, shared: Shared): Promise<Harbour> {
+/** Loads the bay from `base` (public/harbour/) and builds it with its materials. `worn`: where along it, in metres, the one worn way up is. */
+export async function loadHarbour(base: string, shared: Shared, worn: number): Promise<Harbour> {
   const tex = (name: string, srgb = false) =>
     new TextureLoader().loadAsync(base + name).then((t) => {
       t.flipY = false;
@@ -467,6 +495,7 @@ export async function loadHarbour(base: string, shared: Shared): Promise<Harbour
         uTracks: { value: tracks },
         uSpan: { value: new Vector2(...meta.span) },
         uLeak: { value: meta.leak },
+        uWay: { value: worn },
         uFill: { value: new Color(0.09, 0.075, 0.068).multiplyScalar(part.fill ?? 1) },
         uEmit: { value: new Color(...(part.glow ?? [0, 0, 0])) },
       },
@@ -487,6 +516,9 @@ export async function loadHarbour(base: string, shared: Shared): Promise<Harbour
   const lamps = meta.lamps;
   const shape = lampShape();
   shape.setAttribute('aLamp', new InstancedBufferAttribute(new Float32Array(lamps.flatMap((l) => [l[3], l[4]])), 2));
+  const lit = new Float32Array(lamps.length);
+  const ofPosts = new InstancedBufferAttribute(lit, 1);
+  shape.setAttribute('aLit', ofPosts);
   const posts = new InstancedMesh(shape, new ShaderMaterial({ side: DoubleSide, uniforms: { ...shared, ...own, uFlame: { value: FLAME } }, vertexShader: LAMP_VERT, fragmentShader: LAMP_FRAG }), lamps.length);
   const m = new Matrix4();
   // Each leans along the bay, one way or the other, and turns its open side to the sea.
@@ -498,6 +530,8 @@ export async function loadHarbour(base: string, shared: Shared): Promise<Harbour
   posts.frustumCulled = false;
   const glassAt = (r: number) => lamps.flatMap(([x, y, z, h]) => [x, y + h + (Math.max(h, RAISED) - h) * r, z]);
   const glow: Points = lampPoints(shared, glassAt(0), 0.8, FLAME);
+  const ofGlow = new BufferAttribute(lit, 1);
+  glow.geometry.setAttribute('lit', ofGlow);
   group.add(posts, glow);
 
   return {
@@ -506,6 +540,10 @@ export async function loadHarbour(base: string, shared: Shared): Promise<Harbour
     setRisen(r) {
       own.uRisen!.value = Math.min(Math.max(r, 0), 1);
       glow.geometry.setAttribute('position', new Float32BufferAttribute(glassAt(own.uRisen!.value), 3));
+    },
+    setTime(seconds) {
+      litAt(seconds, lit);
+      ofPosts.needsUpdate = ofGlow.needsUpdate = true;
     },
     setHour(air, sameSun) {
       own.uTraced!.value = [sameSun ? 1 : 0, (air.ambient[0] + air.ambient[1] + air.ambient[2]) / 3 / BAKE_SKY];

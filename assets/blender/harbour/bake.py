@@ -189,5 +189,5 @@ if lean == bay.LEAN:
     at = lambda p: [round(p[0], 2), round(p[2], 2), round(-p[1], 2)]
     (WORK / "points.json").write_text(json.dumps({"lamps": [[*at(p), round(h, 2), r] for p, h, r, on in the_bay.lamps],
                                                   "tracks": the_bay.tracks, "leak": round(bay.LEAK, 2), "span": [bay.U0, bay.U1],
-                                                  "stands": {k: [[*at(bay.P(bay.ang(u), v, z)), *(round(float(x), 3) for x in (bay.ang(u) + yaw, *size))] for u, v, z, yaw, *size in s] for k, s in the_bay.stands.items()}}))
+                                                  "standing": the_bay.standing}))
     print("wrote", WORK / "bay.glb", len(the_bay.lamps), "lamps")

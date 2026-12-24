@@ -104,7 +104,7 @@ describe('riding the ribs', () => {
     expect(taken).toBe('');
   });
 
-  it('the route: up its rib, out through the tear, round over the open sky, and to a stand on the station', () => {
+  it('the route: up its rib, out through the tear, round over the open sky, and to a stand on still water', () => {
     const world = createMeridian();
     const state = before(world, ROUTE_RIB);
     let high = 0;
@@ -114,7 +114,7 @@ describe('riding the ribs', () => {
     }
     console.log(`stood at ${state.time.toFixed(1)} s, highest ${high.toFixed(0)} m`);
     expect(state.story.act).toBe('bays');
-    expect(state.voyager.touch.part).toBe('ring');
+    expect(state.voyager.touch.part).toBe('landing');
   });
 
   it('each rib rings its own note as it is ridden over, once a ride, and is woken for good', () => {

@@ -186,6 +186,7 @@ void main() {
   vec3 up = texture(uRisen, vUv).rgb;
   e = mix(e, mix(t * t, up * up, uRise) * 3.0 * uBake, uBaked);
 #endif
+  e = e * underBody(p, n) + lampOn(p, n);
   // Under the sea the light has come down through the water.
   e *= exp(-(uAbsorb * 4.0 + 0.8) * max(-p.y, 0.0));
   vec3 col = albedo * e;
@@ -273,8 +274,11 @@ void main() {
   float dust = fbmS(sq * 5.0 + 11.0);
   float lanes = smoothstep(0.48, 0.72, fbmS(vec2(alongR * 5.0, across * 26.0) + 4.0));
   vec3 field = vec3(0.0025, 0.0045, 0.0025);
-  float heart = pow(river, 5.0) * smoothstep(0.42, 0.8, dust) * smoothstep(0.38, 0.72, fbmS(sq * 26.0 + 3.0));
-  field += (vec3(0.02, 0.02, 0.015) * river * (0.06 + smoothstep(0.36, 0.72, dust)) + vec3(0.05, 0.034, 0.017) * heart) * (1.0 - 0.8 * lanes);
+  // Its golden heart stands over the harbour, aslant to the river: stars packed too close to tell apart.
+  float aslant = across + 0.3 * (alongR - 0.06);
+  float core = bend < 0.17 ? exp(-aslant * aslant / 0.0011 - (alongR - 0.06) * (alongR - 0.06) / 0.045) : 0.35 * pow(river, 5.0);
+  float heart = core * smoothstep(0.2, 0.75, dust) * (0.25 + smoothstep(0.35, 0.7, fbmS(sq * 26.0 + 3.0)));
+  field += (vec3(0.02, 0.02, 0.015) * river * (0.06 + smoothstep(0.36, 0.72, dust)) + vec3(0.13, 0.076, 0.03) * heart) * (1.0 - 0.8 * lanes);
   for (int i = 0; i < 4; i++) {
     float fi = float(i);
     float sc = 80.0 * pow(2.15, fi);
@@ -327,7 +331,8 @@ void main() {
   // In the sea the chop scatters lines this thin.
   lip *= mix(1.0, 0.15, uReflect) * (side > 0.5 ? 1.0 : sqrt(max(pw / 0.5, 1.0)));
   col += vec3(0.06, 0.27, 0.15) * uGlow * lip * (1.0 + pow(c, 8.0));
-  gl_FragColor = vec4(airPath(col, p), mix(0.96, 1.0, frame));
+  // From above and behind, nothing of the shore shows through.
+  gl_FragColor = vec4(airPath(col, p), vr.z < 0.0 ? 1.0 : mix(0.96, 1.0, frame));
 }
 `;
 

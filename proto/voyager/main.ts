@@ -1,375 +1,286 @@
-/**
- * Proves the Voyager model: black mirror water under a dark green dusk, a game camera 8 m behind, the forms, the
- * moods and the change between them. Driven from the address bar or from window.__voyager by the shoot script.
- *
- *   ?pose=water|flight|rest|<mood>|w,f,r  &view=game|flight|hero|studio|side|top  &history=0..1  &film=<seconds>
- * A frame of recorded movement (body, shell pose and camera, water at y 0) plays through window.__voyager.motion.
- */
-import {
-  ACESFilmicToneMapping,
-  BackSide,
-  Color,
-  DirectionalLight,
-  HemisphereLight,
-  FogExp2,
-  Mesh,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-  PerspectiveCamera,
-  PlaneGeometry,
-  PMREMGenerator,
-  Scene,
-  ShaderMaterial,
-  SphereGeometry,
-  SRGBColorSpace,
-  TorusGeometry,
-  Vector2,
-  Vector3,
-  WebGLRenderer,
-} from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { Reflector } from 'three/addons/objects/Reflector.js';
+import { AdditiveBlending, BackSide, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, PerspectiveCamera, PlaneGeometry, ShaderMaterial, Sphere, SphereGeometry, Vector2, Vector3, WebGLRenderer } from 'three';
+import { type AirSettings, QUALITY } from '../../src/render/hours';
+import { lampPoints, PATH, type Shared, SURFACE_VERT, stoneMaterial } from '../../src/render/matter';
+import { AIR } from '../../src/render/optics';
+import { type PassName, Pipeline, type Scenery } from '../../src/render/pipeline';
+import { shellSea } from '../../src/voyager/light';
 import { Voyager } from '../../src/voyager/model';
-import { pose, type ShellPose, type VoyagerPose } from '../../src/voyager/pose';
-import { POSES } from './poses';
+import { during, Life, type Moment, MOMENTS } from '../../src/voyager/life';
+import { pose, type VoyagerPose } from '../../src/voyager/pose';
+import { MERIDIAN_AIR } from '../../src/worlds/meridian/hours';
+import { MeridianStage } from '../../src/worlds/meridian/stage';
 
-const params = new URLSearchParams(location.search);
-const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
-renderer.toneMapping = ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
-renderer.outputColorSpace = SRGBColorSpace;
-document.body.appendChild(renderer.domElement);
-
-const scene = new Scene();
-const camera = new PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 6000);
-const SUN = new Vector3(-0.62, 0.06, -0.78).normalize();
-const WATER_Y = -1.45;
-
-// ---- the dusk ------------------------------------------------------------------------------------------------
-const skyMaterial = new ShaderMaterial({
-  side: BackSide,
-  depthWrite: false,
-  uniforms: { uSun: { value: SUN } },
-  vertexShader: /* glsl */ `
-    varying vec3 vDir;
-    void main() {
-      vDir = position;
-      vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      gl_Position = p.xyww;
-    }`,
-  fragmentShader: /* glsl */ `
-    uniform vec3 uSun;
-    varying vec3 vDir;
-    float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-    float noise(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-      return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y); }
-    float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 6; i++) { s += a * noise(p); p = p * 2.02 + 11.7; a *= 0.5; } return s; }
-    void main() {
-      vec3 d = normalize(vDir);
-      float h = d.y;
-      vec3 zen = vec3(0.006, 0.013, 0.011);
-      vec3 mid = vec3(0.028, 0.050, 0.042);
-      vec3 hor = vec3(0.075, 0.095, 0.078);
-      vec3 col = mix(hor, mid, smoothstep(0.0, 0.16, h));
-      col = mix(col, zen, smoothstep(0.16, 0.75, h));
-      float s = max(dot(d, uSun), 0.0);
-      col += vec3(0.42, 0.33, 0.18) * pow(s, 60.0) * smoothstep(-0.01, 0.04, h);
-      col += vec3(0.05, 0.045, 0.03) * pow(s, 6.0) * smoothstep(0.35, 0.0, h);
-      if (h > 0.0) {
-        vec2 p = d.xz / (h + 0.06);
-        float c = fbm(p * vec2(0.55, 1.5) + vec2(3.0, 1.0));
-        float band = smoothstep(0.42, 0.7, c) * smoothstep(0.0, 0.05, h);
-        vec3 dark = col * 0.42;
-        vec3 lit = col * 1.3 + vec3(0.10, 0.085, 0.05) * pow(s, 2.0);
-        col = mix(col, mix(dark, lit, smoothstep(0.62, 0.9, c) * 0.7), band);
-      }
-      col = mix(col, vec3(0.006, 0.009, 0.008), smoothstep(0.0, -0.05, h));
-      gl_FragColor = vec4(col, 1.0);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }`,
-});
-const sky = new Mesh(new SphereGeometry(5000, 48, 24), skyMaterial);
-sky.renderOrder = -1;
-sky.frustumCulled = false;
-scene.add(sky);
-scene.fog = new FogExp2(new Color(0.05, 0.075, 0.065), 0.00042);
-
-// the ring of the Glass Meridian, far off: only for scale and mood
-const ring = new Mesh(
-  new TorusGeometry(620, 34, 24, 180),
-  new MeshStandardMaterial({ color: new Color(0.05, 0.045, 0.034), roughness: 0.55, metalness: 0.75 }),
-);
-ring.position.set(-380, 260, -1100);
-ring.rotation.y = 0.35;
-scene.add(ring);
-const lamp = new Mesh(new SphereGeometry(1.6, 8, 6), new MeshBasicMaterial({ color: new Color(6, 3, 0.9) }));
-lamp.position.set(-760, WATER_Y + 6, -870);
-scene.add(lamp);
-
-const KEY = new Vector3(-0.55, 0.5, 0.45).normalize();
-const hemi = new HemisphereLight(new Color(0.34, 0.44, 0.40), new Color(0.02, 0.03, 0.025), 0.9);
-scene.add(hemi);
-const sun = new DirectionalLight(new Color(1.0, 0.86, 0.66), 1.6);
-sun.position.copy(SUN).multiplyScalar(100);
-scene.add(sun);
-
-const pmrem = new PMREMGenerator(renderer);
-const envScene = new Scene();
-envScene.add(new Mesh(new SphereGeometry(100, 48, 24), skyMaterial));
-const duskEnv = pmrem.fromScene(envScene, 0, 0.1, 400).texture;
-const studioEnv = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
-
-// ---- the water ------------------------------------------------------------------------------------------------
-const waterShader = {
-  name: 'VoyagerWater',
-  uniforms: {
-    color: { value: null },
-    tDiffuse: { value: null },
-    textureMatrix: { value: null },
-    uCraft: { value: new Vector3() },
-    uHeading: { value: new Vector2(0, -1) },
-    uWake: { value: 1 },
-  },
-  vertexShader: /* glsl */ `
-    uniform mat4 textureMatrix;
-    varying vec4 vUv;
-    varying vec3 vWorld;
-    void main() {
-      vUv = textureMatrix * vec4(position, 1.0);
-      vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform vec3 uCraft;
-    uniform vec2 uHeading;
-    uniform float uWake;
-    varying vec4 vUv;
-    varying vec3 vWorld;
-    void main() {
-      vec3 V = normalize(cameraPosition - vWorld);
-      vec2 p = vWorld.xz;
-      vec2 n = 0.0008 * vec2(sin(p.x * 0.31 + sin(p.y * 0.17) * 2.0), cos(p.y * 0.27 + sin(p.x * 0.13) * 2.0));
-      n += 0.0004 * vec2(sin(p.x * 1.7 + p.y * 0.9), cos(p.y * 1.9 - p.x * 0.7));
-      vec2 rel = p - uCraft.xz;
-      vec2 fwd = uHeading;
-      vec2 side = vec2(-fwd.y, fwd.x);
-      float behind = -dot(rel, fwd);
-      float lat = dot(rel, side);
-      if (behind > -1.0) {
-        float b = max(behind, 0.0);
-        float arm = abs(lat) - b * 0.34 - 0.9;
-        float env = exp(-arm * arm / (0.06 + b * 0.012)) * exp(-b / 55.0) * smoothstep(-1.0, 1.5, behind);
-        float wave = sin(arm * 7.0 - b * 0.35);
-        n += side * sign(lat) * env * wave * 0.016 * uWake;
-        // the hull's own trace straight behind
-        float trace = exp(-lat * lat / 0.35) * exp(-b / 18.0) * smoothstep(0.0, 2.0, behind);
-        n += side * sin(lat * 9.0) * trace * 0.004 * uWake;
-      }
-      vec4 uv = vUv;
-      uv.xy += n * 4.0 * uv.w;
-      vec3 refl = texture2DProj(tDiffuse, uv).rgb;
-      float cosT = clamp(V.y, 0.0, 1.0);
-      float fres = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
-      vec3 col = refl * mix(0.42, 1.0, fres) + vec3(0.0015, 0.0028, 0.0022);
-      gl_FragColor = vec4(col, 1.0);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }`,
-};
-const water = new Reflector(new PlaneGeometry(8000, 8000), {
-  textureWidth: 1024,
-  textureHeight: 1024,
-  clipBias: 0.002,
-  shader: waterShader,
-  multisample: 4,
-});
-water.rotation.x = -Math.PI / 2;
-water.position.y = WATER_Y;
-scene.add(water);
-const waterUniforms = (water.material as ShaderMaterial).uniforms;
-
-// ---- the Voyager ----------------------------------------------------------------------------------------------
-const voyager = await Voyager.load();
-scene.add(voyager.object);
-// the reflection draws the far mesh: one draw call, a tenth of the triangles
-const reflect = water.onBeforeRender.bind(water);
-water.onBeforeRender = (...args) => {
-  voyager.detail = 'far';
-  reflect(...args);
-  voyager.detail = 'near';
-};
-
-function parsePose(spec: string | null): VoyagerPose {
-  if (!spec) return POSES.water!;
-  if (POSES[spec]) return POSES[spec]!;
-  const [w, f, r] = spec.split(',').map(Number);
-  return pose({ water: w ?? 1, flight: f ?? 0, rest: r ?? 0 });
-}
-
-interface Shot {
-  pose?: string | VoyagerPose;
-  view?: string;
-  history?: number;
-  /** craft height above its water line, metres */
-  lift?: number;
-  orbit?: number;
-}
-
-const views: Record<string, (lift: number, orbit: number) => void> = {
-  game: (lift, orbit) => chase(8, 2.6, lift, orbit),
-  flight: (lift, orbit) => chase(8, 1.6, lift, orbit),
-  hero: (lift) => {
-    camera.fov = 38;
-    camera.position.set(1.2, 1.4 + lift, 15.5);
-    camera.lookAt(0, 0.1 + lift, -6);
-  },
-  studio: () => {
-    camera.fov = 30;
-    camera.position.set(3.2, 3.0, 11.5);
-    camera.lookAt(0.15, 0.05, 0);
-  },
-  close: () => {
-    camera.fov = 40;
-    camera.position.set(-2.5, 0.75, 0.15);
-    camera.lookAt(-1.35, 0.3, -0.85);
-  },
-  side: () => {
-    camera.fov = 30;
-    camera.position.set(14, 0.6, 0);
-    camera.lookAt(0, -0.1, 0);
-  },
-  top: () => {
-    camera.fov = 30;
-    camera.position.set(0, 16, 0.01);
-    camera.lookAt(0, 0, 0);
-  },
-  back: () => {
-    camera.fov = 30;
-    camera.position.set(0, 1.2, 14);
-    camera.lookAt(0, -0.1, 0);
-  },
-};
-
-function chase(distance: number, height: number, lift: number, orbit: number): void {
-  camera.fov = 55;
-  camera.position.set(Math.sin(orbit) * distance, height + lift, Math.cos(orbit) * distance);
-  camera.lookAt(-Math.sin(orbit) * 3, lift + 0.55, -3 * Math.cos(orbit));
-}
-
-function show(shot: Shot): void {
-  const studio = ['studio', 'side', 'top', 'back', 'close'].includes(shot.view ?? 'game');
-  const p = typeof shot.pose === 'string' || shot.pose === undefined ? parsePose(shot.pose ?? null) : shot.pose;
-  const view = shot.view ?? 'game';
-  const lift = shot.lift ?? (!studio && p.form.flight > p.form.water + p.form.rest ? 7 : 0);
-  voyager.apply({ ...p, history: shot.history ?? p.history });
-  voyager.object.position.set(0, lift, 0);
-  sky.visible = water.visible = ring.visible = lamp.visible = !studio;
-  scene.background = studio ? new Color(0.016, 0.02, 0.028) : null;
-  scene.environment = studio ? studioEnv : duskEnv;
-  scene.environmentIntensity = studio ? 0.12 : 1.0;
-  scene.fog = studio ? null : (scene.fog ?? new FogExp2(new Color(0.05, 0.075, 0.065), 0.00042));
-  sun.color.set(studio ? new Color(1.0, 0.92, 0.82) : new Color(1.0, 0.86, 0.66));
-  sun.position.copy(studio ? new Vector3(-0.8, 0.55, -0.35) : KEY).multiplyScalar(100);
-  sun.intensity = studio ? 2.6 : 2.0;
-  hemi.intensity = studio ? 0.25 : 0.9;
-  views[view]!(lift, shot.orbit ?? 0);
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  waterUniforms.uCraft!.value.set(0, 0, 0);
-  waterUniforms.uWake!.value = lift > 1 ? 0 : p.form.water + 0.4 * p.form.rest;
-  renderer.render(scene, camera);
-}
-
-// ---- recorded movement: the shell pose exactly as the simulation wrote it ---------------------------------------
-interface Recorded {
-  body: { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; support: number };
-  shell: ShellPose;
-  view: { position: { x: number; y: number; z: number }; look: { x: number; y: number; z: number }; fov: number };
-}
-
-const spin = new Vector3();
 /**
- * Draws one recorded frame in the craft's own heading, so the wake trails it; the camera keeps its place relative to the
- * body. Given one of the studio views instead, it shows the same shell pose up close with the body level.
+ * The Voyager judged where it lives: ?world=1 is World I as the game draws it, ?world=6 and ?world=3 are rough
+ * stand-ins for the light of the Helios Forge (one white seam against black) and the Alabaster Zenith (dusk over cloud).
+ * `window.voyager.shot` places it, poses it and stands the camera about it.
  */
-function showMotion({ body, shell, view }: Recorded, studio?: string): void {
-  show({ view: studio ?? 'game' });
-  voyager.applyShell(shell);
-  if (studio) {
-    renderer.render(scene, camera);
-    return;
-  }
-  voyager.object.position.set(0, body.y + WATER_Y, 0);
-  voyager.object.rotation.set(body.pitch, 0, body.roll, 'YXZ');
-  const place = (p: { x: number; y: number; z: number }, out: Vector3) =>
-    out.set(p.x - body.x, p.y + WATER_Y, p.z - body.z).applyAxisAngle(spin.set(0, 1, 0), -body.yaw);
-  place(view.position, camera.position);
-  camera.lookAt(place(view.look, new Vector3()));
-  camera.fov = view.fov;
-  camera.updateProjectionMatrix();
-  const low = body.y < 2.2 && body.support > 0.5 ? 1 : 0;
-  waterUniforms.uWake!.value = low * (shell.form.water + 0.4 * shell.form.rest);
-  renderer.render(scene, camera);
-  voyager.object.rotation.set(0, 0, 0);
-}
+const params = new URLSearchParams(location.search);
+const world = params.get('world') ?? '1';
+const renderer = new WebGLRenderer({ canvas: document.querySelector('canvas')!, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.autoClear = false;
+const pipeline = new Pipeline(renderer, QUALITY.high);
+const { shared } = pipeline;
+const camera = new PerspectiveCamera(50, innerWidth / innerHeight, 0.2, 120000);
 
-// ---- the film: water, flight, rest ------------------------------------------------------------------------------
-const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
-function filmShot(t: number): Shot {
-  const up = ease((t - 1.5) / 4.5);
-  const down = ease((t - 8) / 4.5);
-  const form = { water: 1 - up, flight: up * (1 - down), rest: down };
-  const lift = 6.5 * up * (1 - down) + 0.35 * down;
-  const p = pose(form, {
-    offsets: {
-      core: { y: 0.04 * Math.sin(t * 1.3) },
-      portPetal: { roll: 0.05 * Math.sin(t * 0.9) * (1 - down) },
-      starboardPetal: { roll: -0.05 * Math.sin(t * 0.9 + 0.4) * (1 - down) },
-    },
-    slit: { pitch: -0.22 - 0.25 * down, light: 1 - 0.55 * down, width: 0.072 - 0.025 * down, length: 0.232 - 0.06 * down },
+const rand = (() => {
+  let s = 4711;
+  return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+})();
+
+const plain = (fragment: string, extra: object = {}): ShaderMaterial =>
+  new ShaderMaterial({
+    uniforms: { ...shared, uGrid: { value: 1 }, uInset: { value: 0 } },
+    vertexShader: SURFACE_VERT,
+    fragmentShader: `${AIR}${PATH}\nvoid main() { if (uReflect > 0.5 && vP.y < uPlane - 0.05) discard; vec3 n = normalize(vN); vec3 col = vec3(0.0); float alpha = 1.0;\n${fragment}\n gl_FragColor = vec4(airPath(col, vP), alpha); }`,
+    ...extra,
   });
-  return { pose: p, view: 'game', lift, orbit: 0.55 * ease(t / 14) };
+
+/** One white seam against black, over still black water. */
+function forge(): { air: AirSettings; scenery: Scenery } {
+  const group = new Group();
+  const [R, y, z] = [600, 640, -1500];
+  const sun = new Mesh(new SphereGeometry(R, 96, 64), plain('vec3 q = (vP - vec3(0.0, 640.0, -1500.0)) / 600.0; float s = 1.0 - smoothstep(0.03, 0.036, abs(q.x) * (0.8 + 0.5 * hash12(vec2(floor(q.y * 40.0), 1.0)))); col = vec3(0.006, 0.0065, 0.007) * (0.6 + noise2(q.xy * 40.0)) + step(0.0, q.z) * s * vec3(34.0, 35.0, 37.0);'));
+  sun.position.set(0, y, z);
+  const halo = new Mesh(new PlaneGeometry(R * 6, R * 6), plain('float r = length(vUv - 0.5) * 6.0; col = vec3(0.9, 0.95, 1.0) * (exp(-max(r - 1.0, 0.0) * 9.0) * 6.0 + exp(-max(r - 1.0, 0.0) * 1.6) * 0.16) * smoothstep(3.0, 2.0, r);'.replace('smoothstep(3.0, 2.0, r)', '(1.0 - smoothstep(2.0, 3.0, r))'), { transparent: true, blending: AdditiveBlending, depthWrite: false }));
+  halo.position.set(0, y, z - 40);
+  const bowl = new Mesh(new CylinderGeometry(3400, 2600, 620, 96, 1, true), stoneMaterial(shared, { albedo: [0.03, 0.03, 0.033] }));
+  bowl.material.side = BackSide;
+  bowl.position.set(0, 300, -400);
+  const at: number[] = [];
+  for (let i = 0; i < 3600; i++) {
+    const a = rand() * Math.PI * 2;
+    const h = Math.floor(rand() ** 1.5 * 12) * 48 + 12;
+    const r = 2560 + (h / 620) * 780;
+    at.push(Math.cos(a) * r, h, -400 + Math.sin(a) * r);
+  }
+  for (let i = 0; i < 260; i++) {
+    const u = Math.acos(1 - 1.7 * rand());
+    const v = rand() * Math.PI * 2;
+    at.push(R * 1.004 * Math.sin(u) * Math.cos(v), y + R * 1.004 * Math.sin(u) * Math.sin(v), z + R * 1.004 * Math.cos(u));
+  }
+  group.add(sun, halo, bowl, lampPoints(shared, at, 6, new Color(5, 3.2, 1.6)), shellSea(shared));
+  const quay = new Mesh(new CylinderGeometry(14, 14, 4, 6), stoneMaterial(shared, { albedo: [0.05, 0.05, 0.052], sheen: 0.4 }));
+  quay.position.set(34, 0, -30);
+  const lampPosts: number[] = [];
+  for (let i = 0; i < 7; i++) lampPosts.push(22, 7, -10 - i * 22);
+  group.add(quay, lampPoints(shared, lampPosts, 0.7, new Color(60, 50, 38)));
+  const air: AirSettings = {
+    ...MERIDIAN_AIR,
+    name: 'seam',
+    sun: { azimuth: -Math.PI / 2, elevation: 0.36, color: [1.5, 1.55, 1.65], size: 0.02, disc: 0, hidden: true },
+    ambient: [0.05, 0.053, 0.06],
+    ground: [0.008, 0.008, 0.009],
+    haze: { extinction: [1.6e-4, 1.6e-4, 1.6e-4], height: 500, albedo: [0.7, 0.72, 0.75], g: 0.6 },
+    sky: { file: 'sky/w1-overcast.jpg', sunU: 0, below: 2, gain: 1, grey: 1, tint: [0.11, 0.115, 0.125] },
+    water: { ...MERIDIAN_AIR.water, ripple: 0.03, scatter: [0.0002, 0.0003, 0.0003] },
+    weather: { falls: [], plumes: [] },
+    grade: { exposure: 1.1, contrast: 0.4, saturation: 0.85, shadows: [1, 1, 1.02], highlights: [1, 1, 1], bloom: 0.08, vignette: 0.3 },
+  };
+  return { air, scenery: { group, bounds: new Sphere(new Vector3(0, 600, -1000), 3000), basin: [9000, 9000, 0, 60] } };
 }
 
-addEventListener('resize', () => {
-  renderer.setSize(innerWidth, innerHeight);
-  show(current);
-});
-
-let current: Shot = {
-  pose: params.get('pose') ?? 'water',
-  view: params.get('view') ?? 'game',
-  history: Number(params.get('history') ?? 0),
-};
-const film = params.get('film');
-if (film) {
-  const start = performance.now();
-  const loop = () => {
-    show(filmShot(((performance.now() - start) / 1000) % Number(film)));
-    requestAnimationFrame(loop);
+/** Dusk over a floor of cloud, among hanging things full of lit windows. The cloud lies over the renderer's sea. */
+function zenith(): { air: AirSettings; scenery: Scenery } {
+  const group = new Group();
+  const cloud = new PlaneGeometry(16000, 16000, 320, 320).rotateX(-Math.PI / 2);
+  const p = cloud.getAttribute('position');
+  const lump = (x: number, z: number) => Math.abs(Math.sin(x * 0.011 + 1.7 * Math.sin(z * 0.006)) * Math.cos(z * 0.0125 + 1.3 * Math.sin(x * 0.0071)));
+  for (let i = 0; i < p.count; i++) {
+    const [x, z] = [p.getX(i), p.getZ(i)];
+    p.setY(i, 6 + 60 * Math.sqrt(lump(x, z)) + 26 * Math.sqrt(lump(x * 2.7 + 90, z * 2.9)) + 9 * lump(x * 7.1, z * 6.3));
+  }
+  cloud.computeVertexNormals();
+  const floor = new Mesh(cloud, plain('float f = fbm2(vP.xz * 0.013); n = normalize(n + vec3(f - 0.5, 0.0, noise2(vP.zx * 0.02) - 0.5)); col = vec3(0.86) * (uAmb * (0.35 + 0.4 * n.y) + uSunCol * pow(max(dot(n, uSunDir) * 0.6 + 0.4, 0.0), 2.0) * 0.5) * (0.6 + 0.5 * f);'));
+  const outline = Array.from({ length: 24 }, (_, i) => new Vector2(58 * Math.sin((i / 23) * Math.PI) ** 0.7 * (1 - (0.45 * i) / 23) + 0.2, -(i / 23) * 420));
+  const pods = new InstancedMesh(
+    new LatheGeometry(outline, 40),
+    plain(
+      'vec2 q = vec2(atan(vN.x, vN.z) * 26.0, vP.y / 3.4); vec2 c = floor(q * vec2(1.0, 1.0)); float w = step(0.42, hash12(c)) * step(0.22, fract(q.x)) * step(0.3, fract(q.y)); float strut = smoothstep(0.82, 0.9, abs(sin(vUv.x * 18.85 + sin(vP.y * 0.021) * 1.6))); vec3 e = uAmb * (0.5 + 0.5 * n.y) + uSunCol * max(dot(n, uSunDir), 0.0); col = mix(vec3(0.03) * e + w * vec3(3.4, 2.1, 0.95) * (0.3 + hash12(c + 4.0)), vec3(0.62, 0.57, 0.55) * e, strut);',
+      { side: DoubleSide },
+    ),
+    9,
+  );
+  const m = new Matrix4();
+  [[-190, 470, -420, 1], [40, 520, -760, 0.9], [270, 500, -520, 1.05], [420, 470, -980, 1], [-420, 520, -900, 1.1], [-620, 500, -380, 1.2], [160, 480, -1500, 1], [-160, 480, -1600, 1], [620, 480, -600, 1]].forEach(([x, y, z, s], i) => pods.setMatrixAt(i, m.makeScale(s!, s!, s!).setPosition(x!, y!, z!)));
+  pods.frustumCulled = false;
+  group.add(floor, pods);
+  const air: AirSettings = {
+    ...MERIDIAN_AIR,
+    name: 'cloud',
+    sun: { azimuth: -1.15, elevation: 0.09, color: [1.9, 1.25, 0.85], size: 0.0055, disc: 600 },
+    ambient: [0.62, 0.66, 0.9],
+    ground: [0.4, 0.42, 0.55],
+    haze: { extinction: [1.5e-4, 1.5e-4, 1.6e-4], height: 260, albedo: [0.92, 0.84, 0.84], g: 0.55 },
+    sky: { ...MERIDIAN_AIR.sky, gain: 1.5, tint: [1.05, 0.95, 0.98] },
+    weather: { falls: [], plumes: [] },
   };
-  loop();
-} else show(current);
+  return { air, scenery: { group, bounds: new Sphere(new Vector3(0, 300, -600), 1400), basin: [9000, 9000, 0, 60] } };
+}
 
+/** The bay's foot line: `v` metres out to sea from it. */
+function bay(x: number, v: number, y: number): Vector3 {
+  const a = Math.asin((x - 930) / 1000);
+  const r = 1000 - v;
+  return new Vector3(930 + r * Math.sin(a), y, -(1150 - r * Math.cos(a)));
+}
+
+/** Where it can stand: the place of its core, and its heading. */
+const PLACES: Record<string, Record<string, { at: Vector3; heading: number }>> = {
+  1: {
+    quay: { at: bay(1300, 38, 3.8), heading: 1.35 },
+    quayEast: { at: bay(1322, 42, 3.8), heading: 1.62 },
+    water: { at: bay(1206, 233, 1.5), heading: 1.42 },
+    near: { at: bay(1130, 60, 1.5), heading: 1.25 },
+    air: { at: bay(1290, 420, 46), heading: 1.05 },
+    dusk: { at: bay(1300, 38, 3.8), heading: 2.3 },
+  },
+  6: { water: { at: new Vector3(0, 1.5, 0), heading: 0 }, air: { at: new Vector3(0, 40, 0), heading: 0 } },
+  3: { water: { at: new Vector3(0, 190, 0), heading: 0 }, air: { at: new Vector3(0, 190, 0), heading: 0 } },
+};
+
+let stage: MeridianStage | null = null;
+let voyager: Voyager;
+if (world === '1') {
+  stage = await MeridianStage.load(shared);
+  voyager = stage.voyager;
+  stage.setHour(MERIDIAN_AIR);
+  pipeline.setWorld(MERIDIAN_AIR, stage.scenery);
+} else {
+  const { air, scenery } = world === '6' ? forge() : zenith();
+  voyager = await Voyager.load(shared as Shared);
+  scenery.group.add(voyager.object);
+  pipeline.setWorld(air, scenery);
+}
+
+const FORMS: Record<string, VoyagerPose> = {
+  water: pose({ water: 1 }),
+  flight: pose({ flight: 1 }),
+  rest: pose({ rest: 1 }),
+};
+
+export interface Shot {
+  place: string;
+  pose?: string | VoyagerPose;
+  /** Seconds into the pose, where it is one of the moments of life.ts, and the way to what it is about. */
+  t?: number;
+  toward?: { yaw: number; pitch: number };
+  /** The camera about it, in its own heading: metres to starboard, up from its core and behind. */
+  eye: [number, number, number];
+  /** What the camera looks at, in the same frame. */
+  look?: [number, number, number];
+  /** Field of view across the frame, degrees. */
+  fov?: number;
+  turn?: number;
+  bank?: number;
+  pitch?: number;
+  /** Metres from the place, in its own heading: starboard, up, behind. */
+  shift?: [number, number, number];
+}
+/** A scene of the film: what it does from its usual pose, and when. Everything eases by `to` over the scene. */
+export interface Scene extends Shot {
+  seconds: number;
+  moment: Moment;
+  from: number;
+  until: number;
+  /** Where the camera has got to by the end. */
+  to: [number, number, number];
+  /** Metres it leaps when the moment ends, and how far on. */
+  leap?: [number, number];
+}
+/** The pass that lets it see its world, timed among the pipeline's. */
+const OWN = 'voyager' as PassName;
+let life = new Life();
+
+/** Draws a scene t seconds in. Call it in order, dt apart. */
+function play(s: Scene, t: number, dt: number): void {
+  const w = t / s.seconds;
+  const eye = s.eye.map((v, i) => v + (s.to[i]! - v) * w * w * (3 - 2 * w)) as Shot['eye'];
+  const air = s.leap && t > s.until ? Math.min((t - s.until) / 2.6, 1) : 0;
+  const spread = Math.min(air * 5, 1) * (1 - Math.max(air * 5 - 4, 0));
+  const usual = pose({ water: s.pose === 'rest' ? 0 : 1 - spread, flight: spread, rest: s.pose === 'rest' ? 1 : 0 });
+  const [up, on] = s.leap ?? [0, 0];
+  const shift: Shot['eye'] = [0, up * 4 * air * (1 - air) + 0.04 * Math.sin(t * 1.9), -on * air];
+  const look = (s.look ?? [0, 0, 0]).map((v, i) => v + shift[i]! * 0.75) as Shot['eye'];
+  draw({ ...s, eye, look, shift, pitch: air > 0 ? 0.3 * (1 - 2 * air) * spread : 0, pose: life.step(usual, t >= s.from && t < s.until ? s.moment : null, dt, s.toward) }, dt);
+}
+let time = 0;
+const up = new Vector3(0, 1, 0);
+
+function draw(s: Shot, dt = 1 / 60): void {
+  time += dt;
+  const { at: from, heading } = PLACES[world]![s.place]!;
+  const local = (v: readonly number[]) => new Vector3(...(v as [number, number, number])).applyAxisAngle(up, heading);
+  const at = from.clone().add(local(s.shift ?? [0, 0, 0]));
+  const p = typeof s.pose === 'object' ? s.pose : (FORMS[s.pose ?? 'water'] ?? during(s.pose as Moment, s.t ?? 1, s.toward));
+  const own = { x: at.x, y: at.y, z: at.z, heading: heading + (s.turn ?? 0), pitch: s.pitch ?? 0, bank: s.bank ?? 0, pose: p };
+  if (stage) {
+    if (stage.update({ time, lean: 50, voyager: own, ears: [] })) pipeline.reshadow();
+  } else {
+    voyager.object.position.copy(at);
+    voyager.object.rotation.set(own.pitch, own.heading, own.bank, 'YXZ');
+    voyager.apply(p);
+  }
+  camera.position.copy(from).add(local(s.eye));
+  camera.lookAt(from.clone().add(local(s.look ?? [0, 0, 0])));
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = (2 * Math.atan(Math.tan(((s.fov ?? 60) * Math.PI) / 360) / camera.aspect) * 180) / Math.PI;
+  camera.updateProjectionMatrix();
+  pipeline.timers.begin(OWN);
+  voyager.light(renderer, pipeline.scene);
+  pipeline.timers.end();
+  pipeline.render(camera, time, dt, { x: at.x, z: at.z, heading: Math.atan2(-Math.cos(own.heading), -Math.sin(own.heading)), onWater: at.y < 1.8, halfLength: 2.4 });
+}
+
+renderer.setSize(innerWidth, innerHeight, false);
+pipeline.setSize(innerWidth * devicePixelRatio, innerHeight * devicePixelRatio);
+
+const median = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
+
+const api = {
+  moments: MOMENTS,
+  get ready() {
+    return pipeline.ready;
+  },
+  /** Draws a still until its light, its wake and the water have settled. */
+  shot(s: Shot, frames = 14) {
+    for (let i = 0; i < frames; i++) draw(s);
+  },
+  /**
+   * What it costs, GPU ms: each pass with it less the same pass without it, and the pass that lets it see its world.
+   * Many short blocks turn about, so that a card that speeds up or slows down does so for both.
+   */
+  async profile(s: Shot, blocks = 12, frames = 24) {
+    const { timers } = pipeline;
+    const seen: Record<string, number[]>[] = [{}, {}];
+    timers.enabled = true;
+    for (let b = 0; b < blocks * 2; b++) {
+      voyager.near.visible = b % 2 === 0;
+      timers.reset();
+      timers.samples[OWN] = [];
+      for (let i = 0; i < frames + 6; i++) {
+        if (i < frames) draw(s);
+        await new Promise((r) => requestAnimationFrame(r));
+        timers.poll();
+      }
+      for (const [pass, ms] of Object.entries(timers.samples)) (seen[b % 2]![pass] ??= []).push(median(ms));
+    }
+    timers.enabled = false;
+    voyager.near.visible = true;
+    const cost = Object.entries(seen[0]!).map(([pass, ms]) => [pass, median(ms) - (pass === OWN ? 0 : median(seen[1]![pass]!))] as const);
+    return Object.fromEntries([...cost, ['all', cost.reduce((sum, [, ms]) => sum + ms, 0)] as const].map(([k, ms]) => [k, +ms.toFixed(3)]));
+  },
+  begin(s: Scene) {
+    life = new Life();
+    for (let i = 0; i < 14; i++) play(s, 0, 1 / 60);
+  },
+  play,
+};
 declare global {
   interface Window {
-    __voyager: {
-      ready: boolean;
-      show: (s: Shot) => void;
-      film: (t: number) => void;
-      motion: (f: Recorded, studio?: string) => void;
-      info: () => unknown;
-    };
+    voyager: typeof api;
   }
 }
-window.__voyager = {
-  ready: true,
-  show: (s) => show((current = s)),
-  film: (t) => show(filmShot(t)),
-  motion: showMotion,
-  info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
-};
+window.voyager = api;
+api.shot({ place: 'water', eye: [0, 3, 14] });
