@@ -1,3 +1,4 @@
+import { rng } from '../../sim/world/space';
 import { FLOOR, gapAt, type Rock } from './rock';
 
 /**
@@ -18,18 +19,6 @@ export const LAMP = { house: 0, hung: 1, rim: 2 } as const;
 export const HANDS = 28;
 export const WALK = 40;
 
-/** The same numbers every time. */
-export function seeded(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 /** Whether a point (x east, y north) is on the slit's floor, under the roof. */
 export function onFloor(rock: Rock, x: number, y: number): boolean {
   const [x0, y0, dx, nx, ny] = rock.info.grid;
@@ -39,7 +28,7 @@ export function onFloor(rock: Rock, x: number, y: number): boolean {
 }
 
 export function layTown(rock: Rock): Town {
-  const rnd = seeded(41);
+  const rnd = rng(41);
   const { jacks, light } = rock.info;
   const lamps: number[] = [];
   const nearJack = (x: number, y: number) => Math.min(...jacks.map(([a, b]) => Math.hypot(x - a, y - b)));
