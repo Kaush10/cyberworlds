@@ -9,5 +9,5 @@ describe('World I, played wrongly inside the ring', () => {
     expect(acts.every((a, i) => i === 0 || ACTS.indexOf(a as never) >= ACTS.indexOf(acts[i - 1] as never))).toBe(true);
     expect(far).toBeLessThan(5200);
     expect(longestStall(track)).toBe(0);
-  }, 120_000);
+  });
 });

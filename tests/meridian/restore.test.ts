@@ -22,5 +22,5 @@ describe('World I, restored', () => {
     const acts = play(again, restored, next, 900);
     expect(restored.story.act).toBe('departed');
     expect(inOrder(acts)).toBe(true);
-  }, 120_000);
+  });
 });

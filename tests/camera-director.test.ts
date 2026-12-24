@@ -261,7 +261,7 @@ describe('the epilogue', () => {
     }).fly(15);
     expect(together / steps).toBeGreaterThan(0.6);
     expect(lost).toBe(0);
-  }, 20_000);
+  });
 
   it('follows a skiff that crosses on the water without losing the horizon', () => {
     const game = meridian({ x: 0, z: -560, yaw: 0, speed: 38 }, awake(true, true, true));
@@ -291,7 +291,7 @@ describe('the epilogue', () => {
     expect(craft.skim).toBeGreaterThan(0.9);
     expect(inFrame(view, arch)).toBe(true);
     expect(inFrame(view, craft)).toBe(true);
-  }, 20_000);
+  });
 
   it('keeps the camera out of stone and moving gently for as long as the player stays, and when they sail on', () => {
     const seams = new Seams();
@@ -309,7 +309,7 @@ describe('the epilogue', () => {
     expect(seams.worstMove).toBeLessThan(30);
     expect(seams.worstTurn).toBeLessThan(2.2);
     expect(seams.worstZoom).toBeLessThan(18);
-  }, 20_000);
+  });
 
   it('hands the skiff back heading into the realm when the player sails on, and eases the camera home', () => {
     const seams = new Seams();

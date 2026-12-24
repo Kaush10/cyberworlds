@@ -66,5 +66,5 @@ describe('the eye on a ride', () => {
         return t.turn > most.turn || t.kick > most.kick || t.off > most.off;
       });
       expect(bad).toEqual([]);
-    }, 120_000);
+    });
 });
