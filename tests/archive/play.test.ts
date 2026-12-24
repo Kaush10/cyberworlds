@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { STEP } from '../../src/sim/world/step';
 import { FLOOD } from '../../src/worlds/archive/plan';
-import { Pilot } from '../../src/worlds/archive/pilot';
+import { archivePilot } from '../../src/worlds/archive/pilot';
 import { archiveState } from '../../src/worlds/archive/play';
 import { strikes } from '../../src/worlds/archive/swell';
 import { archive, watch } from './watched';
@@ -9,7 +9,7 @@ import { archive, watch } from './watched';
 it('the visit plays from the red sea to the lamp over it with nothing but hands', () => {
   const world = archive();
   const state = archiveState(world);
-  const pilot = new Pilot(world);
+  const pilot = archivePilot();
   let crossed: { sinceStrike: number } | undefined;
   const told = watch(world, state, (s) => pilot.hands(s, STEP), (s) => {
     // Whole as each crest strikes the back: a great wave goes up under the player as the city opens.

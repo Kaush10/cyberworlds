@@ -1,4 +1,4 @@
-import { Pilot } from '../../src/worlds/archive/pilot';
+import { archivePilot } from '../../src/worlds/archive/pilot';
 import { open } from '../../src/worlds/archive/realm';
 import { piloted, show } from '../shared/play';
 
@@ -7,6 +7,6 @@ await show({
   world: 4,
   open,
   from: { visit: { act: 'visit', beats: ['opens', 'wall'] }, after: { act: 'after', beats: ['opens', 'wall', 'pump', 'lamp', 'cells', 'after', 'chose'], latches: ['breaker'] } },
-  player: ({ world }, params) => (params.has('pilot') ? piloted(new Pilot(world)) : undefined),
+  player: (_realm, params) => (params.has('pilot') ? piloted(archivePilot()) : undefined),
   read: ({ state }) => ({ after: +state.scene.after.toFixed(2) }),
 });

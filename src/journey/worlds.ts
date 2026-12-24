@@ -36,6 +36,7 @@ export const WORLDS: readonly WorldOf[] = [
     id: 'alabaster-zenith', numeral: 'III', name: 'The Alabaster Zenith', line: 'Cathedrals that forgot the ground.', hues: ['#f3e3c3', '#8fb2cf'],
     song: { tonic: 87.31, mode: [0, 2, 4, 5, 7, 9, 11], tempo: 60 }, air: { low: 0.15, wind: 0.6, fine: 0.05 },
     light: { sun: [2.3, 1.2, 0.58], high: [0.14, 0.13, 0.2], low: [0.62, 0.42, 0.34], shade: [0.08, 0.072, 0.11] },
+    fetch: () => import('../worlds/zenith/realm'),
   },
   {
     id: 'rust-tide-archive', numeral: 'IV', name: 'The Rust-Tide Archive', line: 'Every name they had, behind one wall.', hues: ['#c9763f', '#4b4a52'],

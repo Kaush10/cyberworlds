@@ -40,6 +40,8 @@ const MIDDLE_Z = 4000;
 const CUBE = 128;
 /** Heights the stored picture runs between, metres over LEVEL. */
 const LOW = -700;
+/** Height of the city's heart, metres over LEVEL. */
+export const POUR = 2680;
 const HIGH = 1600;
 
 const base = import.meta.env.BASE_URL;
@@ -152,7 +154,8 @@ uniform float uDrift;
 layout(location = 0) out vec4 color;   // light, and how much of what lies behind is hidden
 layout(location = 1) out vec4 reach;   // from what distance, to what distance the floor hides it; how far off the thin air before it is, and its share
 // The heart of the city lets its vapour go here, and it widens as it falls to the floor.
-const float POUR = ${(LEVEL + 2680).toFixed(1)};
+const float POUR = ${(LEVEL + POUR).toFixed(1)};
+uniform vec3 uPour;        // where the heart stands now, x and z, and how far down the last of its vapour has come
 const float CEILING = ${(LEVEL + HIGH + 330).toFixed(1)};
 
 // The wind lies along this, and combs what it tears.
@@ -227,12 +230,14 @@ vec4 over(vec4 front, vec4 back) { return front + (1.0 - front.a) * back; }
 /** Vapour falling from the heart: light and cover, and how far off it is. */
 vec4 pour(vec3 o, vec3 dir, float end, out float tp) {
   tp = 0.0;
+  o.xz -= uPour.xy;
+  float top = POUR - uPour.z;
   float a = dot(dir.xz, dir.xz), b = dot(o.xz, dir.xz), c = dot(o.xz, o.xz) - 760.0 * 760.0, q = b * b - a * c;
   if (q <= 0.0 || a < 1e-6) return vec4(0.0);
   q = sqrt(q);
   float t0 = max((-b - q) / a, 0.0), t1 = min((-b + q) / a, end);
   if (abs(dir.y) > 1e-4) {
-    float ya = (POUR - o.y) / dir.y, yb = (${(LEVEL - 200).toFixed(1)} - o.y) / dir.y;
+    float ya = (top - o.y) / dir.y, yb = (${(LEVEL - 200).toFixed(1)} - o.y) / dir.y;
     t0 = max(t0, min(ya, yb)); t1 = min(t1, max(ya, yb));
   }
   if (t1 <= t0) return vec4(0.0);
@@ -246,6 +251,8 @@ vec4 pour(vec3 o, vec3 dir, float end, out float tp) {
     vec3 n = p + vec3(0.0, uTime * 38.0, 0.0);
     float m = textureLod(uBillow, n / vec3(840.0, 1700.0, 840.0), max(log2(t * uPx * ${CUBE.toFixed(1)} / 840.0), 0.0)).g * 0.65 + textureLod(uBillow, n.zyx / vec3(310.0, 700.0, 310.0), max(log2(t * uPx * ${CUBE.toFixed(1)} / 310.0), 0.0)).r * 0.35;
     float k = clamp((0.85 - r - (0.5 - m) * 1.9) / 0.7, 0.0, 1.0) * mix(0.009, 0.0022, f) * smoothstep(0.0, 0.01, f);
+    // Its last goes ragged.
+    if (uPour.z > 0.0) k *= smoothstep(0.0, 420.0, top - p.y - (0.5 - m) * 500.0);
     float took = open * (1.0 - exp(-k * ds));
     vec3 e = mix(uGround, uAmb, 0.45 + 0.4 * m) * 0.62 + uSunCol * 0.028 * smoothstep(1.2, 0.1, r + (0.5 - m)) * (1.0 - uDusk);
     sum += took * hazeCloud(e, dir, t); tp += took * t; open *= 1.0 - took / max(open, 1e-4);
@@ -393,6 +400,8 @@ export interface CloudState {
   hole: number;
   /** A town going in: where, seconds since it touched, how much of it. */
   splash: readonly [x: number, z: number, seconds: number, amount: number];
+  /** Where the heart stands, and how far the end of its stream has fallen, metres. */
+  pour: readonly [x: number, z: number, down: number];
 }
 
 export interface CloudQuality {
@@ -442,7 +451,7 @@ export class CloudFloor {
   ) {
     this.march = new FullPass(
       MARCH,
-      { ...shared, ...this.uniforms, cameraPosition: { value: new Vector3() }, uInvVP: { value: this.invVP }, uPx: { value: 0.001 }, uDrift: { value: 0 } },
+      { ...shared, ...this.uniforms, cameraPosition: { value: new Vector3() }, uInvVP: { value: this.invVP }, uPx: { value: 0.001 }, uDrift: { value: 0 }, uPour: { value: new Vector3() } },
       { STEPS: quality.steps },
     );
   }
@@ -486,6 +495,7 @@ export class CloudFloor {
     u.uDusk.value = state.dusk;
     u.uHole.value.w = state.hole;
     u.uSplash.value.set(...state.splash);
+    (this.march.material.uniforms.uPour!.value as Vector3).set(...state.pour);
     this.march.material.uniforms.uDrift!.value = (state.time * 1.6) % 6300;
   }
 

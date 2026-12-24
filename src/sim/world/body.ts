@@ -74,15 +74,17 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
         if (state.gone.has(line.part) || state.free.has(line.part)) continue;
         const pose = poseOf(state, line.part);
         const reach = line.width / 2 + 14;
-        if (!lineNear(line, pose, at, reach)) continue;
+        const ride = line.id === state.voyager.ride?.line ? state.voyager.ride : undefined;
+        // Carved to its side, a ride on something wide is further from its middle than any line reaches.
+        const wide = reach + (ride ? Math.max(...line.sway!) : 0);
+        if (!lineNear(line, pose, at, wide)) continue;
         const n = nearestOnLine(line, pose, at);
-        if (n.gap >= reach) continue;
+        if (n.gap >= wide) continue;
         const across = speed > 5 ? 1 - Math.abs(dot(n.dir, vel)) / speed : 0;
         // A ride is met along it. Crossed, it is only stone: nobody is snatched up a rib for passing its foot.
         if (line.up && line.id !== current && across > 0.45) continue;
         // A gentle line is a way up and no other way: nobody going back past its foot is turned about by it.
         if (line.gentle && line.id !== current && ((speed > 3 && dot(n.dir, vel) < 0.35 * speed) || n.s > lineLength(line) - 8)) continue;
-        const ride = line.id === state.voyager.ride?.line ? state.voyager.ride : undefined;
         // Until its last metres a ride lets no other line take the Voyager, however near its swing brings one.
         const held = line.id === current ? (ride && (ride.sense > 0 ? lineLength(line) - n.s : n.s) > 5 ? 40 : 3) : 0;
         const score = n.gap + 8 * across - held;
