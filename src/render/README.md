@@ -3,7 +3,8 @@
 One tone curve, one haze, one sun and one sea for everything in a world. A world gives it an `AirSettings` sheet
 and a `Scenery` (its group, bounds, sea basin and, if it has one, its wet floor). The world builds its own picture with the materials here.
 World I is `src/worlds/meridian/`. Look at it through `/cyberworlds/proto/meridian/index.html?q=high|medium&lean=10..50&view=harbour`
-on the dev server.
+on the dev server. World VI is `src/worlds/helios/`, on the page every later world can use: `proto/shared/viewer.ts`
+(named views, free camera, chase, script) with `node proto/shared/shoot.mjs <world> <out> --views a,b --film 15 --profile`.
 Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a metre apart flicker 3 km off. H steps through the hours, W through the weathers, and [ and ] lean the ring.
 
 ## Using it in a world
@@ -19,6 +20,17 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
    pass `uReflect` is 1: discard below `uPlane`, and haze only from the surface to the water (`airPath`).
 5. Set `uRoof` (sine and cosine of the lean, centre height in the ring's plane, radius) to give the light under a
    roof. It shades the sky for every surface and for the sea.
+
+6. A mesh with vertices of its own (instances, bodies) throws its own shadow through `customDepthMaterial`.
+7. Near things first: set a negative `renderOrder` above -1000, where the sky is painted. Nothing sorts instances for you.
+
+If the sun is hidden, or lights only some of the air, set these in `pipeline.shared` every frame, after `setWorld`:
+
+| Uniform | What it does | Unless set |
+| --- | --- | --- |
+| `uHazeDir`, `uHazeSun` | Where the light that the haze scatters comes from, and how much | The sun |
+| `uShafts` | 1: shaded air loses that light. 0: no shafts, and no pass. Below 0: the air is dark, and the sun lights this much of it where it reaches | 1 |
+| `uGlint` | A broad path of glitter on the water from `uHazeDir` | None |
 
 ## Giving a world a new sky, hour or weather
 
@@ -37,7 +49,7 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
 
 | Part | Method |
 | --- | --- |
-| Edges | `samples.ts` teaches every material it meets to store its light toned (`c / (1 + max c)`) while the frame is drawn, so the card averages a pixel's samples as the eye would. The composite undoes it. Alpha says how much of a pixel the scene covers; the sea fills the rest. A material needs nothing for this, but it must write `gl_FragColor` in `main`. |
+| Edges | `samples.ts` teaches every material it meets to store its light toned (`c / (1 + max c)`) while the frame is drawn, so the card averages a pixel's samples as the eye would. The composite undoes it. Alpha says how much of a pixel the scene covers; the sea fills the rest. A material needs nothing for this, but it must write `gl_FragColor` in `main`. A painted shadow (blended with `DstColorFactor`) is a share of the light behind it and stays as it is. |
 | Reflection | Planar, half resolution, then smeared up and down into two smaller copies. Chop bends the lookup through twice its slope along the view. Chop too small to see spreads it into a vertical streak, so every lamp throws a long broken line of gold. |
 | Far columns | From kilometres off, whatever stands lit at the waterline against the dark is carried down the water in a long broken column. |
 | Cover | `Scenery.cover` lets a world draw a body of cloud or fog of its own before the frame is put together. It gives GLSL for `coverAt(uv, t)`, what hides the first t metres of a pixel, and the frame lays it before or behind each thing and over the sea. |
@@ -52,8 +64,8 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
 | Traced light | A lightmap holds under the sun it was baked by. Under another, a world sets `uBaked` to 0 and the live sun and shadow take over. Stone takes two maps, for the ring as it lies and risen; `uRise` blends them. |
 | Harbour | `harbour.ts`: World I's bay with its own colour and two traced lights, for the ring at 50 and at 10 degrees, blended by lean. The roof beams belong to the ring and leave their clamps as it rises. |
 | Places on the lens | `starglass.ts` in World I: panes that hold a sky, drawn only to an eye that has come up through the tear or stands in the street of glass. From afar the lens stays one sheet. `lakes.ts`, `shards.ts` and `bays.ts` draw them from the plain numbers in `panes.ts`. The lake under the Voyager borrows the wet floor's mirror. |
-| Calm | `Scenery.calm` keeps the wind off a stretch of sea. `Scenery.opens` opens the exposure where the world says the eye would. |
-| Shafts | The air the structure shades loses its sun light, marched against the shadow map. |
+| Calm | `Scenery.calm` keeps the wind off a stretch of sea. `Scenery.opens` opens the exposure where the world says the eye would; with `Scenery.unmetered` no frame is stopped down for its light besides. |
+| Shafts | The air the structure shades loses its sun light, marched against the shadow map; or the little that is lit gains it. |
 | Exposure | A frame brighter than dusk is stopped down for its light, so a sunset keeps its colour and the structure goes dark. It never brightens a frame. |
 | Glare | Near the sun the bloom is laid on thicker, so its light spills over every edge and fades with distance from it. No edge is ever drawn. |
 | Grade | Bloom pyramid, hue-keeping shoulder, split tone, S-curve, dither. |

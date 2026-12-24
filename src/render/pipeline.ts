@@ -100,7 +100,10 @@ void main() {
 }
 `;
 
-/** Light shafts: the air the structure shades loses its sun light, marched against the shadow map. */
+/**
+ * Light shafts, marched against the shadow map: the air the structure shades loses its sun light, or, where nearly all of
+ * it is shaded (uShafts below 0), the little the sun reaches gains it. What is taken away is positive.
+ */
 const VOLUME = /* glsl */ `
 ${AIR}
 uniform sampler2D uDepth;
@@ -120,12 +123,26 @@ void main() {
   float tW = (uCam.y > 0.0 && dir.y < 0.0) ? uCam.y / -dir.y : 1e9;
   float tMax = min(min(tScene, tW), 26000.0);
   float jit = ign(gl_FragCoord.xy);
-  float mu = dot(dir, uSunDir);
+  float mu = dot(dir, uHazeDir);
   float ph0 = hg(mu, uG0) * 0.0796;
   vec3 od = vec3(0.0);
   vec3 loss = vec3(0.0);
+  if (uShafts == 0.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
   float prev = 0.0;
-  for (int i = 0; i < 64; i++) {
+  if (uShafts < 0.0) {
+    // A slab of light in the dark can stand anywhere along the way: even steps, no farther than the shadow map knows.
+    tMax = min(tMax, 8000.0);
+    float ds = tMax / float(uShaftSteps);
+    for (int i = 0; i < 64; i++) {
+      if (i >= uShaftSteps) break;
+      vec3 p = uCam + dir * (float(i) + jit) * ds;
+      float e0 = exp(-max(p.y, 0.0) / uH0);
+      od += uB0 * e0 * ds;
+      // The smoke in it hangs in banks.
+      float bank = 0.35 + 1.3 * smoothstep(0.25, 0.75, noise2(p.xz * 0.0031 + p.y * 0.0012) * 0.6 + noise2(p.zy * 0.0083 + p.x * 0.004 + uTime * 0.01) * 0.4);
+      loss -= shadowVis(p) * inShadowMap(p) * bank * uSunCol * uB0 * uA0 * e0 * ph0 * exp(-od) * ds;
+    }
+  } else for (int i = 0; i < 64; i++) {
     if (i >= uShaftSteps) break;
     float f = (float(i) + jit) / float(uShaftSteps);
     float s = tMax * f * f;
@@ -136,9 +153,9 @@ void main() {
     float e0 = exp(-y / uH0);
     od += uB0 * e0 * ds;
     float shade = 1.0 - shadowVis(p);
-    if (shade > 0.0) loss += shade * uSunCol * uB0 * uA0 * e0 * ph0 * exp(-od) * ds;
+    if (shade > 0.0) loss += shade * uHazeSun * uB0 * uA0 * e0 * ph0 * exp(-od) * ds;
   }
-  gl_FragColor = vec4(loss, 1.0);
+  gl_FragColor = vec4(loss * abs(uShafts), 1.0);
 }
 `;
 
@@ -439,7 +456,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   // The sun's own width softens the edge of a shadow this long; close by, what throws it stands near.
   vec3 reach = normalize(vec3(L.x, 1e-5, L.z)) * min(tW * 0.12, 130.0);
   float vis = 0.0;
-  for (int k = -4; k <= 4; k++) {
+  if (max(uSunCol.r, max(uSunCol.g, uSunCol.b)) > 0.0) for (int k = -4; k <= 4; k++) {
     float t = float(k) / 5.0;
     vis += (1.0 - t * t) * (1.0 - t * t) * 0.1875 * shadowVis(W + reach * t);
   }
@@ -464,6 +481,14 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
     float ndh = max(dot(n, normalize(l + v)), 0.0);
     float den = ndh * ndh * (a2 - 1.0) + 1.0;
     spec += e * a2 / (PI * den * den) * (0.02 + 0.98 * pow(1.0 - clamp(dot(normalize(l + v), v), 0.0, 1.0), 5.0)) / (4.0 * max(ndv, 0.15)) * max(dot(n, l), 0.0);
+  }
+
+  if (uGlint.g > 0.0) {
+    vec3 h = normalize(uHazeDir + v);
+    float ndh = max(dot(n, h), 0.0);
+    float a2 = 0.003 + lost;
+    float den = ndh * ndh * (a2 - 1.0) + 1.0;
+    spec += uGlint * a2 / (PI * den * den) * F / (4.0 * ndv);
   }
 
   // What lies under: refracted a little, losing light along the bent path down through the water to the bed.
@@ -492,6 +517,25 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   vec3 I;
   hazeSeg(uCam, dir, tW, T, I);
   return (refl + (1.0 - F) * under + spec) * T + I;
+}
+
+/** Light added to dark air ends sharply at whatever stands before it: the small picture is taken up by depth, a wide soft tent of it. */
+vec3 shaftsByDepth(float here) {
+  vec2 g = vUv / uVolTexel - 0.5;
+  vec2 i = floor(g + 0.5);
+  vec3 sum = vec3(0.0);
+  float all = 0.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
+    vec2 at = i + vec2(x, y);
+    vec2 uv = (at + 0.5) * uVolTexel;
+    float z = texture(uDepth, uv).r;
+    float d = isOpen(z) ? 2e4 : min(distance(worldAt(uv, z), uCam), 2e4);
+    vec2 t = max(1.5 - abs(at - g), 0.0);
+    float w = t.x * t.y * (exp(-12.0 * abs(d - here) / here) + 1e-4);
+    sum += texture(uVol, uv).rgb * w;
+    all += w;
+  }
+  return sum / all;
 }
 
 void main() {
@@ -551,6 +595,7 @@ void main() {
   col = untoned(col);
   vec2 o = uVolTexel * 0.5;
   vec3 loss = 0.25 * (texture(uVol, vUv + vec2(-o.x, -o.y)) + texture(uVol, vUv + vec2(o.x, -o.y)) + texture(uVol, vUv + vec2(-o.x, o.y)) + texture(uVol, vUv + vec2(o.x, o.y))).rgb;
+  if (uShafts < 0.0) loss = shaftsByDepth(min(min(tScene, tW), 2e4));
   col = max(col - loss, col * 0.15);
   gl_FragColor = vec4(col, 1.0);
 }
@@ -643,6 +688,9 @@ void main() {
 }
 `;
 
+/** A frame brighter than this is stopped down. */
+const DUSK = 0.28;
+
 /** `shell` is the Voyager's picture of what stands round it, which whoever draws the frame asks for: `voyager.light`. */
 export type PassName = 'shell' | 'cover' | 'wake' | 'reflection' | 'floor' | 'main' | 'volume' | 'composite' | 'weather' | 'bloom+grade';
 const PASSES: PassName[] = ['shell', 'cover', 'wake', 'reflection', 'floor', 'main', 'volume', 'composite', 'weather', 'bloom+grade'];
@@ -722,6 +770,8 @@ export interface Scenery {
   /** How far the eye opens where it stands, 1 for the hour's own exposure. */
   opens?: (eye: Vector3) => number;
   cover?: Cover;
+  /** The world opens and narrows the eye by itself: no frame is stopped down for being bright. */
+  unmetered?: boolean;
 }
 
 /**
@@ -827,6 +877,10 @@ export class Pipeline {
       uSunSize: { value: 0.01 },
       uSunDisc: { value: 1 },
       uSunDraw: { value: 1 },
+      uHazeDir: { value: new Vector3(0, 1, 0) },
+      uHazeSun: { value: new Color() },
+      uGlint: { value: new Color(0, 0, 0) },
+      uShafts: { value: 1 },
       uAmb: { value: new Color() },
       uGround: { value: new Color() },
       uB0: { value: new Vector3() },
@@ -923,7 +977,7 @@ export class Pipeline {
       uBloomMix: { value: 0.05 },
       uGlare: { value: new Vector4() },
       uExposure: { value: 1 },
-      uBright: { value: 0.28 },
+      uBright: { value: DUSK },
       uMeter: { value: null },
       uContrast: { value: 0.3 },
       uSat: { value: 1 },
@@ -1012,6 +1066,8 @@ export class Pipeline {
     const sun = air.sun;
     s.uSunDir!.value.set(...sunVector(sun));
     s.uSunCol!.value.setRGB(...sun.color);
+    s.uHazeDir!.value.copy(s.uSunDir!.value);
+    s.uHazeSun!.value.copy(s.uSunCol!.value);
     s.uSunSize!.value = sun.size;
     s.uSunDisc!.value = sun.disc;
     s.uSunDraw!.value = sun.hidden ? 0 : 1;
@@ -1105,7 +1161,13 @@ export class Pipeline {
     cam.updateProjectionMatrix();
     const s = this.shared as Record<string, { value: any }>;
     s.uShadowBias!.value = 3 / far;
-    this.scene.overrideMaterial = this.shadowDepth;
+    // A caster whose own shader places it says how to draw its shadow, as three has it: customDepthMaterial.
+    const worn: [Mesh, Mesh['material']][] = [];
+    this.scene.traverse((o) => {
+      if (!(o instanceof Mesh) || !o.layers.isEnabled(CASTS)) return;
+      worn.push([o, o.material]);
+      o.material = o.customDepthMaterial ?? this.shadowDepth;
+    });
     this.sky.visible = false;
     this.scene.updateMatrixWorld(true);
     this.renderer.setRenderTarget(this.shadow);
@@ -1114,7 +1176,7 @@ export class Pipeline {
     this.renderer.render(this.scene, cam);
     const z = s.uReversed!.value ? [1, 0] : [0.5, 0.5];
     s.uShadowMat!.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, z[0], z[1], 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
-    this.scene.overrideMaterial = null;
+    for (const [o, material] of worn) o.material = material;
     this.sky.visible = true;
     this.renderer.setRenderTarget(null);
   }
@@ -1388,6 +1450,7 @@ export class Pipeline {
     f.uVignette!.value = gr.vignette;
     f.uFilm!.value = gr.film ?? 0;
     f.uHdr!.value = frame;
+    f.uBright!.value = this.scenery?.unmetered ? 1e6 : DUSK;
     f.uBloom!.value = small;
     f.uGlare!.value.set(0, 0, 1, 0);
     if (camera) {
