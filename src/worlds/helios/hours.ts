@@ -42,12 +42,12 @@ export const HELIOS_AIR: AirSettings = {
     rain: 0,
   },
   bake: 1,
-  grade: { exposure: 1.02, contrast: 0.36, saturation: 0.9, shadows: [1, 1, 1], highlights: [1.02, 1, 0.98], bloom: 0.012, vignette: 0.3 },
+  grade: { exposure: 1.02, contrast: 0.36, saturation: 0.9, shadows: [1, 1, 1], highlights: [1.02, 1, 0.98], bloom: 0.017, vignette: 0.3 },
   hours: {
     // The jaws have pulled the halves 550 m apart; the first slab of day comes down through the smoke.
     'first-light': {
       sun: { color: [46, 44, 41] },
-      ambient: [0.24, 0.25, 0.265],
+      ambient: [0.36, 0.375, 0.395],
       sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.5 },
       haze: { extinction: [1.5e-4, 1.52e-4, 1.56e-4], g: 0.12 },
       grade: { exposure: 1 },
@@ -57,7 +57,7 @@ export const HELIOS_AIR: AirSettings = {
       sun: { color: [5.1, 4.85, 4.5] },
       ambient: [0.34, 0.36, 0.385],
       ground: [0.07, 0.072, 0.076],
-      sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.5 },
+      sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.85 },
       haze: { extinction: [1.4e-4, 1.42e-4, 1.45e-4] },
       grade: { exposure: 0.62, bloom: 0.03 },
     },

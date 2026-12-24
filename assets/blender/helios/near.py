@@ -1,4 +1,4 @@
-"""What stands near the eye in each scene: decks, rails, lamps, the skin of the ball, the tally wall, and the people who are not in a file."""
+"""What stands near the eye in each scene: decks, kerbs, fires, the skin of the ball, the tally wall, and the people who are not in a file."""
 import math
 
 import numpy as np
@@ -8,14 +8,72 @@ from kit import REC, STATE, beams, boxes, cable, lamps, light, person, place, po
 from plan import GAP, HAMMERS, HO, HP, HT, HY, Z_, fbm, rng, skin_at, skin_n
 
 
-def rail(P, h=1.5, post=3.0, r=0.09, mat='iron'):
+def kerb(p0, p1, h=1.2, w=0.95):
+    """what holds an edge: the kit's worn kerb, 14 m at a time, straight from p0 to p1"""
+    p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
+    d = p1 - p0
+    long = float(np.linalg.norm(d))
+    n = max(1, round(long / 14))
+    for i in range(n):
+        place('kerb', p0 + d * (i + 0.5) / n, math.atan2(d[1], d[0]), (long / n / 14, w / 0.95, h / 1.2))
+
+
+def kerb_over(P, h=0.9, w=0.8):
+    """the same kerb laid along a line that bends upward, worn hollow every 2.8 m where a limb comes down on it"""
     P = np.asarray(P, float)
-    for z in (h, h * 0.55):
-        beams(mat, P[:-1] + (0, 0, z), P[1:] + (0, 0, z), r * 1.6, r * 1.6)
-    for (a, b) in zip(P[:-1], P[1:]):
-        n = max(1, int(np.linalg.norm(b - a) / post))
-        q = a + (b - a) * (np.arange(n + 1) / n)[:, None]
-        boxes(mat, q + (0, 0, h / 2), (r * 1.8, r * 1.8, h))
+    L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+    q = np.linspace(0, L[-1], int(L[-1] / 0.35) + 1)
+    C = np.stack([np.interp(q, L, P[:, i]) for i in range(3)], -1)
+    D = np.gradient(C, axis=0)
+    S = np.stack([D[:, 1], -D[:, 0], 0 * q], -1)
+    S /= np.linalg.norm(S, axis=1)[:, None]
+    k = np.floor(q / 2.8).astype(int)
+    own = np.random.default_rng(5)
+    deep = own.uniform(0.35, 1.0, k.max() + 1)[k]
+    c = np.clip(1 - ((q / 2.8 - k - 0.5) * 2.8 / 0.9) ** 2, 0, 1) ** 1.3
+    worn = c * deep > 0.6
+    z, t = (h * (1 - 0.4 * c * deep))[:, None], (w * (0.36 + 0.1 * c))[:, None]
+    up = np.array([0, 0, 1.0])
+    R = [C + S * w * 0.5, C + S * t + up * (z - 0.12), C + S * t * 0.7 + up * z, C - S * t * 0.7 + up * z, C - S * t + up * (z - 0.12), C - S * w * 0.5]
+    for j, (A, B) in enumerate(zip(R[:-1], R[1:])):
+        V = np.stack([A[:-1], A[1:], B[1:], B[:-1]], 1)
+        UV = np.stack([np.stack([q[a:len(q) - 1 + a], np.full(len(q) - 1, (j + b) * 0.9)], -1) for a, b in ((0, 0), (1, 0), (1, 1), (0, 1))], 1)
+        m = (worn[:-1] | worn[1:]) & (0 < j < 4)
+        for mat, s in (('iron', ~m), ('steel', m)):
+            if s.any():
+                raw(mat, V[s], np.arange(4 * s.sum()).reshape(-1, 4), UV[s], np.full(s.sum(), 0.5))
+
+
+# Who stands together: x along the street, y away from the ball, stance, turn, size. No two groups alike, and no even spacing.
+CREWS = {
+    'gang': [(0, 0.5, 'haul', 0, 1.06), (4.1, -0.5, 'haul', 0.08, 0.90), (8.9, 0.45, 'haul', -0.06, 1.12), (19.6, -0.3, 'shove', math.pi, 0.98)],
+    'file': [(0, 0, 'cup', 0.10, 1.02), (4.0, 0.3, 'stand', -0.15, 0.93), (7.6, -0.2, 'cup', 0.05, 1.10), (16.7, 0.1, 'cup', -0.2, 0.96), (20.6, 0.5, 'bow', 0.5, 1.0)],
+    'pair': [(-1.45, -0.15, 'prop', 0.10, 1.0), (1.42, 0.15, 'prop', math.pi + 0.05, 0.92)],
+    'rest': [(0, 0, 'sit', 0.25, 1.05), (3.0, 0.4, 'stand', -0.6, 0.46)],
+    'away': [(0, 0, 'step', math.pi + 0.55, 1.03)],
+    'alone': [(0, 0, 'lean', 0.3, 0.97)],
+    'bowed': [(0, 0, 'bow', -0.2, 1.08)],
+    'walk': [(0, 0, 'step', 0.1, 0.95), (4.6, 0.9, 'stand', 0.25, 1.1), (8.0, -0.6, 'step', -0.2, 0.88)],
+}
+
+
+def crew(name, at, yaw, flip=False):
+    """one of the groups, with what it carries or hauls. at(x, y) gives a place, x along, y away from the ball"""
+    s = -1 if flip else 1
+    to = lambda x, y, z=0.0: np.asarray(at(s * x, s * y)) + (0, 0, z)
+    for (x, y, pose, turn, k) in CREWS[name]:
+        person(pose, to(x, y), yaw + turn + (math.pi if flip else 0), k)
+    if name == 'file':                                                      # hand to hand; where somebody is missing the load lies on the ground
+        for (x, y, z, mat, turn) in ((0, 0, 3.0, 'hot', 0.4), (7.6, -0.2, 3.25, 'spill', 0.4), (16.7, 0.1, 2.85, 'hot', 0.2), (12.6, 1.2, 0.42, 'spill', 0.7)):
+            boxes(mat, to(x, y, z), (1.9, 0.95, 0.85), yaw + turn)
+    if name == 'gang':                                                      # a hot billet on two runners, and its cable
+        boxes('iron', [to(14.5, y, 0.35) for y in (-1, 1)], (6.4, 0.5, 0.7), yaw)
+        boxes('rib', [to(x, 0, 0.85) for x in (12.6, 16.4)], (0.6, 2.8, 0.4), yaw)
+        boxes('hot', to(14.5, 0, 1.75), (4.8, 1.5, 1.4), yaw)
+        P = np.array([to(x, 0, z) for x, z in ((12.3, 0.9), (10.2, 1.5), (6, 1.55), (1.5, 1.6), (-1.6, 0.7), (-4, 0.12))])
+        beams('iron', P[:-1], P[1:], 0.17, 0.17)
+        light(to(12.8, 0.6, 4.2), 700, (1, 0.88, 0.72), 0.8)
+
 
 def deck(p0, p1, w, t=1.2):
     beams('tread', p0, p1, w, 0.3)
@@ -47,14 +105,13 @@ def landing():
     s = np.array([d[1], -d[0], 0])
     deck(p - d * 20, q, 9.0)
     boxes('iron', [p + d * t - (0, 0, 32) for t in np.arange(20, 270, 60.0)], (4, 4, 60))
-    rail([p - d * 20 - s * 4.2, q - s * 4.2])
-    for i in range(34):
-        person('mark', p + d * (7 + i * 6.6) + s * (-1.2 + 3.0 * (i % 2)), math.radians(8 + rng.normal(0, 5)), 1 + rng.normal(0, 0.05))
+    kerb(p - d * 20 - s * 4.2, q - s * 4.2, 0.85, 0.8)
+    # The end of a shift: some still keep the beat on the spot, some watch, some have stopped watching.
+    for (t, o, ps, y, k) in ((7, -1.2, 'stand', .14, 1.0), (13.4, 1.6, 'mark', .3, .90), (17.6, -1.9, 'sit', .5, 1.08), (21.2, -1.3, 'stand', -.3, .46), (28, .2, 'prop', .1, 1.0), (28.3, 3.0, 'prop', math.pi + .1, .93), (41, -1.6, 'cup', .2, 1.1), (44.5, 1.8, 'mark', -.2, .95), (47.6, -.9, 'step', .3, 1.0), (60, 1.2, 'step', math.pi + .4, 1.04), (72, -1.8, 'bow', .2, 1.1), (76, 1.4, 'mark', .1, .9), (79, -1.1, 'cup', 0, 1.05), (83, 1.9, 'mark', .3, 1.0), (97, -1.6, 'lean', .1, 1), (101, 1.0, 'mark', 0, 1.1), (118, -.8, 'cup', .2, .95), (121, 1.7, 'step', -.2, 1), (125, -1.5, 'mark', .1, 1.08), (143, 1.2, 'mark', 0, .9), (147, -1.2, 'cup', .1, 1), (170, 0, 'step', .2, 1), (176, 1.6, 'mark', 0, 1.1), (205, -1, 'cup', 0, 1), (211, 1, 'mark', 0, .95)):
+        person(ps, p + d * t + s * o, y, k)
     for t in (14, 74, 134, 194):
-        c = p + d * t + s * 4.4
-        beams('iron', c, c + (0, 0, 7.5), 0.35, 0.35)
-        beams('iron', c + (0, 0, 7.4), c - s * 4 + (0, 0, 7.9), 0.3, 0.3)
-        boxes('bar', c - s * 4 + (0, 0, 7.6), (0.5, 3.2, 0.16))
+        c = p + d * t + s * 4.3
+        place('fire_fork', c, math.atan2(s[1], s[0]) + 0.5, 0.7)
         light(c - s * 4 + (0, 0, 7.2), 1800)
     for (x, y, z, w, h, k) in ((-420, -260, 90, 420, 260, 0.5), (380, -200, 80, 380, 220, 0.45), (0, -20, 120, 260, 190, 0.8), (-800, 500, 330, 700, 260, 0.5), (850, 520, 350, 700, 260, 0.45)):
         steam((x, y, z), w, h, k, x * 0.01)
@@ -64,7 +121,12 @@ def shift():
     """the files either side of the anvils, all on one beat: in along the lit side, out along the other"""
     at = lambda s, o: HP + HT * s + HO * o + (0, 0, 0.15)
     file('pier-in', at(-112, 37), at(808, 37), 5.4, load=6)
-    file('pier-side', at(-112, 42.5), at(808, 42.5), 5.4, skip=(9, 7))
+    t, i = -53.0, 0                                                         # the gangs outside them are on the same beat, but nobody is the same
+    while t < 800:
+        g = ('gang', 'alone', 'pair', 'walk', 'rest', 'bowed', 'gang', 'away', 'walk', 'pair')[i % 10]
+        crew(g, lambda x, y: at(t + x, 43.2 - y), HY)
+        t += {'gang': 22, 'pair': 5, 'rest': 6, 'walk': 12}.get(g, 3) + float(rng.uniform(3, 11))
+        i += 1
     file('pier-out', at(808, -38), at(-112, -38), 5.4)
     for i in range(0, HAMMERS, 2):
         steam(HP + HT * (i * 74 + 34) + HO * 8 + (0, 0, 60), 120, 110, 0.45, i, 0.12)
@@ -76,7 +138,7 @@ def skin():
     for (la, lo, ps, y, k) in ((15, 9.5, 'bow', 0.5, 1), (17.5, 6.2, 'open', 0.3, 0.45), (40, -8, 'haul', 0.5, 1), (45, -10, 'haul', 0.5, 1), (50, -12, 'haul', 0.5, 1), (46, 20, 'strike', 0.4, 1), (62, 4, 'cup', 0, 1), (70, 15, 'stand', 0, 1)):
         person(ps, at(la, lo), y, k, skin_n(la, lo))
     P = np.array([at(la, 25 - la * 0.06) for la in np.arange(-20, 130, 4.0)])
-    rail(P, 1.4)
+    kerb_over(P)
     lamps('lamp', P[::5] + skin_n(0, 0) * 1.7, 0.11, 0.0008)
     boxes('arc', at(47, 17.6, 0.3), (0.2, 0.2, 0.2))
     light(at(47, 17.6, 0.9), 900, (0.75, 0.87, 1), 0.1)
@@ -106,7 +168,9 @@ def tally():
     revolve('tread', [(r - 16, z + 0.12), (r + 0.3, z + 0.12)], 500, a0 - 0.05, a0 + 0.5)
     q_ = a0 + (np.arange(-2, 24) * 26 + 9) / r
     boxes('iron', polar(r - 16, q_, z + 14), (2.2, 2.6, 28), -q_)
-    rail(polar(r - 15.6, a0 + np.arange(-60, 600, 6.0) / r, z + 0.1), 1.5, 3.0, 0.08)
+    E = polar(r - 15.6, a0 + np.arange(-60, 600, 28.0) / r, z + 0.1)
+    for (e0, e1) in zip(E[:-1], E[1:]):
+        kerb(e0, e1, 1.15)
     revolve('iron', [(r - 18, z + 27), (r - 18, z + 24.5), (r + 1, z + 25.5), (r + 1, z + 28), (r - 18, z + 27)], 500, a0 - 0.05, a0 + 0.5)
     a_ = lambda m: a0 + m / r
     c = polar(r - 2.6, a_(13.5), z + 7.6)
@@ -128,12 +192,15 @@ def rim():
     a0 = math.radians(191)
     at = lambda m, r, z=0.0: polar(r, a0 + np.asarray(m) / 3000, 900 + z)
     yaw = lambda m: -a0 - np.asarray(m) / 3000
-    file('rim', at(-420, 3005.5), 2100 / 3005.5, 4.6, arc=3005.5, load=6, skip=(11, 8))
+    file('rim', at(150, 3005.5), 1500 / 3005.5, 4.6, arc=3005.5, load=6, skip=(11, 8))
+    file('rim', at(-800, 3005.5), 640 / 3005.5, 4.6, arc=3005.5, load=6, skip=(11, 8))
+    # Not a row: a file with somebody missing, two who hold each other up, a gang on a cable, one who has turned away.
+    for (g, m, r, flip) in (('file', 0.6, 3005.6, False), ('rest', -4.6, 3006.4, True), ('away', -6.5, 3014.5, False), ('pair', -19.5, 3006.0, False), ('alone', -26.5, 3005.4, False), ('gang', -17.5, 3012.6, True), ('bowed', -47, 3006, False), ('walk', 27, 3012, False), ('file', 44, 3006, False), ('gang', 72, 3014, False), ('walk', -70, 3007, False), ('file', -108, 3006, False), ('rest', 100, 3007, False), ('pair', 112, 3006, False)):
+        crew(g, lambda x, y: at(m + x, r + y), yaw(m), flip)
     for (m, w, l, h) in ((-150, 40, 60, 95), (-112, 26, 44, 58), (-196, 50, 70, 130), (118, 34, 60, 84), (160, 44, 66, 118), (214, 60, 70, 150), (74, 20, 34, 34)):
         house(3062 + l / 2, a0 + m / 3000, 900, [[w, l, h]])
     for m in (-90, 14, 88):
-        boxes('iron', at(m, 3009, 6), (1, 1, 12), -a0)
-        boxes('bar', at(m, 3007.5, 12), (0.5, 4, 0.3), -a0)
+        place('fire_fork', at(m, 3009), -a0 + 0.35, 1.04)
         light(at(m, 3007.5, 11.4), 6000, (1, 0.86, 0.68), 0.6)
     for m in np.arange(-240, 241, 30.0):
         if abs(m) > 50:
@@ -184,15 +251,15 @@ def rest():
     """after the shift, on the eighth terrace: some sit, some lean, some have folded down over themselves"""
     a0 = math.radians(168)
     at = lambda m, r, z=0.0: polar(r, a0 + np.asarray(m) / 2760, Z_[8] + z)
-    rail(at(np.arange(-40, 41, 8.0), 2763.5), 1.9, 4.0, 0.1)
+    kerb(at(-40, 2764.2), at(40, 2764.2), 1.35, 1.2)
     place('block_shelf', at(-16, 2784), -a0 + 0.1)
     place('block_yard', at(38, 2786), -a0)
     place('spill', at(7, 2758), 0.4, 0.5)
-    for (m, r, ps, y, k) in ((-7.6, 2759, 'bow', 0.35, 1), (-2.6, 2761.5, 'sit', -0.2, 1), (3.4, 2762.3, 'lean', 0.1, 1), (-4.9, 2757.4, 'bow', -0.5, 0.45), (8.4, 2757.5, 'sit', 2.7, 1), (14, 2761, 'stand', 0.5, 1), (20, 2760, 'cup', 0.3, 1)):
+    for (m, r, ps, y, k) in ((-7.6, 2759, 'bow', 0.35, 1), (-2.6, 2761.5, 'sit', -0.2, 1), (3.4, 2762.3, 'lean', 0.1, 1), (-4.9, 2757.4, 'bow', -0.5, 0.45), (8.4, 2757.5, 'sit', 2.7, 1), (13.1, 2760.6, 'prop', 0.1, 1), (16, 2760.9, 'prop', math.pi + 0.1, 0.92), (22, 2760, 'step', 2.6, 1)):
         person(ps, at(m, r), -a0 + y, k)
     light(at(-1, 2753.5, 7.5), 6000, (1, 0.86, 0.68), 0.5)
-    boxes('bar', at(-1, 2753.5, 7.8), (4, 0.4, 0.2), -a0)
-    beams('iron', at(-1, 2753.5, 7.9), at(-1, 2753.5, 40), 0.12, 0.12)
+    boxes('hot', [at(-1 + x, 2753.5, 7.7) for x in (-1.75, 0, 1.75)], [(0.5, 0.6, 0.55), (3, 0.88, 0.84), (0.5, 0.62, 0.58)], -a0)          # a billet hung on two cables
+    beams('iron', [at(-1 + e, 2753.5, 7.9) for e in (-1.2, 1.2)], at(-1, 2753.5, 40), 0.14, 0.14)
 
 
 def beat():
@@ -206,11 +273,11 @@ def beat():
         P = np.stack([X, X * 0 + y, z + zz], -1)
         beams('iron', P[:-1], P[1:], 1.6, 1.4)
         beams('iron', P, np.stack([X, X * 0 + y, X * 0 + z - 1], -1), 0.6, 0.6)
-        rail([(L[0], y - 2.4, z), (R[0], y - 2.4, z)], 1.0, 4.0, 0.07)
+        kerb((L[0], y - 2.4, z), (R[0], y - 2.4, z), 0.5, 0.7)
         file('beat', (-74, y + 0.3, z), (74, y + 0.3, z), 4.05)
     p = np.array([-3.0, 226, 1006.6])
     beams('tread', (-80, 226, 1006.0), (80, 226, 1006.0), 9, 1.2)
-    rail([(-80, 230.2, 1006.6), (80, 230.2, 1006.6)], 1.3)
+    kerb((-80, 230.2, 1006.6), (80, 230.2, 1006.6), 0.6, 0.7)
     for (x, y, z, w, h) in ((-30, 330, 985, 60, 50), (34, 410, 1040, 70, 60), (10, 520, 1000, 120, 60)):
         steam((x, y, z), w, h, 0.3, x)
 

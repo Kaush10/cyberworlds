@@ -95,7 +95,7 @@ void main() {
   if (d.y < -0.02) discard;
   float a = acos(clamp(dot(d, uSunWay), -1.0, 1.0));
   float w = fwidth(a);
-  float disc = (1.0 - smoothstep(0.03 - w, 0.03 + w, a)) * 220.0 + exp(-a / 0.03) * 6.0 + exp(-a / 0.2) * 0.4;
+  float disc = (1.0 - smoothstep(0.03 - w, 0.03 + w, a)) * 220.0 + exp(-a / 0.037) * 7.5 + exp(-a / 0.24) * 1.0;
   float cloud = 0.55 + 0.6 * fbm2(d.xy * 3.0 + uTime * 0.002);
   float white = (1.0 - smoothstep(0.1, 0.75, a)) * cloud;
   float soft = 1.0 - smoothstep(0.7, 0.92, a);

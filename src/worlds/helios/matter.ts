@@ -6,7 +6,7 @@ import { AIR } from '../../render/optics';
 export type Forge = Shared;
 
 /** Every matter there is, in the order export.py lists it. The kit's files name theirs from here. The first twelve are plated iron and stone. */
-const MATTER = ['iron', 'wall', 'tread', 'plate', 'rib', 'under', 'steel', 'chestwall', 'slab', 'block', 'city', 'slot', 'tile', 'chest', 'lit', 'rod', 'grease', 'spill', 'body', 'lamp', 'bar', 'arc', 'hot', 'pour', 'melt', 'water'] as const;
+const MATTER = ['iron', 'wall', 'tread', 'plate', 'rib', 'under', 'steel', 'chestwall', 'slab', 'block', 'city', 'slot', 'tile', 'chest', 'split', 'lit', 'rod', 'grease', 'spill', 'body', 'lamp', 'bar', 'arc', 'hot', 'pour', 'melt', 'water'] as const;
 export type Matter = (typeof MATTER)[number];
 export function matter(name: string): number {
   const i = (MATTER as readonly string[]).indexOf(name);
@@ -33,6 +33,7 @@ uniform vec3 uBall;        // the ball's middle
 uniform vec2 uGapHalf;     // half the seam's width, and the ball's radius
 uniform vec3 uRake;        // where the smoke's glow stands for this eye
 uniform float uRakeK;
+uniform vec4 uShore;       // the ring's light thrown back off the water, by the hammers: from where, how strong
 uniform float uSeamK;
 uniform float uRingK;
 uniform vec3 uSkyLit;      // the sky about the hidden sun
@@ -112,6 +113,11 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
     float r2 = dot(r, r);
     // The glow is wide and soft, and the bowl is full of things to stand behind: what it only grazes it leaves dark.
     addLight(o, n, v, a2, r * inversesqrt(r2), smoothstep(0.12, 0.65, dot(n, r) * inversesqrt(r2)) * vec3(0.93, 0.96, 1.0) * uRakeK * clearOfBall(p) / max(r2, 4e5) * mix(0.35, 1.0, open));
+    if (uShore.w > 0.0) {
+      vec3 w = uShore.xyz - p;
+      float w2 = dot(w, w);
+      addLight(o, n, v, a2, w * inversesqrt(w2), vec3(0.95, 0.97, 1.0) * uShore.w * 4e5 / max(w2, 4e5) * open);
+    }
   }
   for (int i = 0; i < ${NEAR_LAMPS}; i++) {
     if (uLampAt[i].w <= 0.0) continue;
@@ -178,6 +184,7 @@ varying float vFoot;
 varying float vThin;
 flat varying int vMat;
 flat varying float vRnd;
+varying float vHeat;
 #ifdef BOX
 attribute vec3 iAt;
 attribute vec3 iSize;
@@ -219,7 +226,7 @@ vec2 onFace(vec3 l, vec3 n, vec3 size) {
 }
 void main() {
   vMat = int(aInfo.x + 0.5);
-  vRnd = aInfo.y / 255.0;
+  vRnd = vHeat = aInfo.y / 255.0;
   vThin = 1.0;
   vFoot = 1e3;
   vec3 n = normal;
@@ -244,6 +251,7 @@ void main() {
 #ifdef PART
   l = turn(iQuat, position * iSize) + iAt;
   n = turn(iQuat, normal / iSize);
+  // vHeat stays: a rod's number is its heat, running smoothly along it, the same on every copy
   vRnd = fract(vRnd + iOwn);
   vUv = uv;
 #endif
@@ -258,7 +266,7 @@ void main() {
     l.xy = spin(spin(l.xy - pad, flat_) + pad, iBody.y);
     n.xy = spin(n.xy, flat_ + iBody.y);
   }
-  if (iBody.z < 0.5 && vMat == ${matter('chest')}) l *= 0.0;
+  if (iBody.z < 0.5 && vMat == ${matter('split')}) vMat = ${matter('under')};
   l = turn(iQuat, l * iBody.x) + iAt;
 #ifdef THROWN
   // Laid along the sun's light on to the floor it stands on.
@@ -323,6 +331,7 @@ varying float vFoot;
 varying float vThin;
 flat varying int vMat;
 flat varying float vRnd;
+varying float vHeat;
 #ifdef BODY
 varying vec3 vTint;
 varying vec4 vWarm;
@@ -482,7 +491,7 @@ void main() {
     rough = 0.42;
   } else if (${is('rod')}) {
     // Bright steel, stained by heat along its length: clean, then straw, then blue, then burnt.
-    float t = vRnd + (grain(uv * vec2(0.6, 0.02), far * 0.6) - 0.5) * 0.8;
+    float t = vHeat + (grain(uv * vec2(0.6, 0.02), far * 0.6) - 0.5) * 0.3;
     albedo = mix(vec3(0.52, 0.53, 0.55), vec3(0.33, 0.28, 0.21), smoothstep(0.05, 0.3, t));
     albedo = mix(albedo, vec3(0.1, 0.108, 0.135), smoothstep(0.35, 0.6, t));
     albedo = mix(albedo, vec3(0.035, 0.033, 0.034), smoothstep(0.7, 0.95, t));
@@ -525,6 +534,10 @@ void main() {
   } else {
     albedo = mix(vec3(0.6, 0.575, 0.52), vec3(0.26, 0.245, 0.22), smoothstep(0.35, 0.75, noise2(uv * 2.0 + vRnd * 50.0) * 0.6 + noise2(p.xy * 5.0) * 0.4));
     rough = 0.3;
+#ifdef BODY
+    // The tile, down in the split over the core, lit by the heat of whoever wears it.
+    if (${is('split')}) glow = vec3(1.0, 0.9, 0.74) * mix(0.75, 0.12, smoothstep(0.36, 0.64, noise2(vOwnP.xy * 6.0 + vRnd * 40.0))) * uWindows;
+#endif
   }
   Lit o = light(p, n, v, rough, open);
 #ifdef BODY

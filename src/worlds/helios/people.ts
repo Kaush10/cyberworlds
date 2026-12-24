@@ -4,7 +4,7 @@ import { Copies, type Fields, type Gaze, type Kit, nearness, PLACED } from './ki
 import { type Forge, forgeMaterial, matter, thrownShadow } from './matter';
 import type { FileOfPeople, SetName, WorldInfo } from './shape';
 
-export const POSES = ['turn', 'stand', 'cup', 'strike', 'haul', 'bow', 'sit', 'lean', 'open'] as const;
+export const POSES = ['turn', 'stand', 'cup', 'strike', 'haul', 'bow', 'sit', 'lean', 'open', 'step', 'shove', 'prop'] as const;
 type PoseName = (typeof POSES)[number];
 /** Each body in three finenesses, and how far off each gives way to the next, metres. */
 const DETAIL = [['', 34], ['_far', 240], ['_dot', 2600]] as const;

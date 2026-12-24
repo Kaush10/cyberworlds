@@ -1,9 +1,14 @@
-"""The people of Helios Forge: three equal heavy limbs from one core, no head, no front. Any limb is a foot or a hand.
-Metaballs to mesh, then jointed, worn and dirtied, and written to public/helios/kit/ as person_<pose>.glb, _far and _dot
-beside it. `turn` is the one that walks: its limbs stand off its core untouched by any floor, and each point says which
-limb it belongs to and how far down it lies, so the page can roll it over and set each foot flat as it lands.
+"""What the game adds to the designer's people of Helios Forge: three equal heavy limbs from one core, no head, no front.
+Any limb is a foot or a hand. Written to public/helios/kit/:
 
-    blender --background --factory-startup --python assets/blender/helios/people.py [-- pose ...]
+person_turn, _far and _dot: the one that walks. The designer's clay (metaballs to mesh, jointed, worn, split over its
+tile), but its limbs stand off its core untouched by any floor, and each point says which limb it belongs to and how far
+down it lies, so the page can roll it over and set each foot flat as it lands.
+person_<pose>_dot: every pose the designer drew, cut down from its _far for those a few pixels tall.
+
+    blender --background --factory-startup --python assets/blender/helios/people.py
+
+Run it after bring_kit.py has brought new people.
 """
 import math
 import sys
@@ -23,55 +28,30 @@ clip01 = lambda x, lo, hi: np.clip((x - lo) / (hi - lo), 0, 1)[:, None]
 
 
 def limb(core, end):
-    """a limb's middle line: end is (x, z), or (x, z, bow), or a list of control points after the core"""
-    c = np.array([core[0], 0, core[1]], float)
+    """a limb's middle line, core to cuff"""
     t = np.linspace(0, 1, 25)[:, None]
-    if isinstance(end, list):
-        P = [c] + [np.array(p, float) for p in end]
-        n = len(P) - 1
-        return sum(math.comb(n, i) * t ** i * (1 - t) ** (n - i) * p for i, p in enumerate(P))
-    e = np.array([end[0], 0, end[1]], float)
-    d = unit(e - c)
-    return c + (e - c) * t + np.array([-d[2], 0, d[0]]) * 4 * (end[2] if len(end) > 2 else 0) * t * (1 - t)
+    c, e = (np.array([p[0], 0, p[1]], float) for p in (core, end))
+    return c + (e - c) * t
 
 
-def body(core, ends):
-    limbs = [limb(core, e) for e in ends]
-    balls = [(core[0], y, core[1], .74) for y in (-.2, .2)]
+def body():
+    """standing off the ground, one limb straight up"""
+    ends = [(math.cos(math.radians(90 + k)) * 1.62, LIFT + math.sin(math.radians(90 + k)) * 1.62) for k in (0, 120, 240)]
+    limbs = [limb((0, LIFT), e) for e in ends]
+    balls = [(0, y, LIFT, .74) for y in (-.2, .2)]
     for P in limbs:
         for t in np.linspace(.15, 1, 9):
             p = P[int(round(t * 24))]
             r = .70 - .30 * math.sin(math.pi * min(1, t * 1.02)) ** .8 * (1 - .15 * t) - .10 * t
             balls += [(p[0], p[1] - .14, p[2], r), (p[0], p[1] + .14, p[2], r)]
         e, d = P[-1], unit(P[-1] - P[-4])
-        down = e[2] < .6
-        touch = not down and abs(e[1]) > .6
-        f = np.array([1., 0, 0]) if down or touch else unit(np.array([-d[2], 0, d[0]]))
-        s = np.array([0, 0, 1.]) if touch else np.array([0, 1., 0])
-        o = np.array([0, 0, -.08]) if down else d * (0 if touch else .1)
-        for k in (-1, 0, 1):                                                # the cuff: a blunt cross-bar with three swellings, flat when it stands
-            balls += [(*(e + f * k * .42 + o), .44 if not touch else .38), (*(e + f * k * .3 + s * .34 + o), .36), (*(e + f * k * .3 - s * .34 + o), .36)]
-    return dict(core=core, limbs=limbs, balls=balls)
+        f, s, o = unit(np.array([-d[2], 0, d[0]])), np.array([0, 1., 0]), d * .1
+        for k in (-1, 0, 1):                                                # the cuff: a blunt cross-bar with three swellings
+            balls += [(*(e + f * k * .42 + o), .44), (*(e + f * k * .3 + s * .34 + o), .36), (*(e + f * k * .3 - s * .34 + o), .36)]
+    return dict(limbs=limbs, balls=balls)
 
 
-def tri(rot, z=None, L=1.62):
-    e = [(math.cos(math.radians(rot + k)) * L, math.sin(math.radians(rot + k)) * L) for k in (0, 120, 240)]
-    c = (0, z if z is not None else .34 - min(y for _, y in e))
-    return c, [(c[0] + x, c[1] + y) for x, y in e]
-
-
-POSES = {
-    "turn": body(*tri(90, LIFT)),
-    "stand": body(*tri(90)),
-    "cup": body((0, 1.72), [(0, .30), (-1.36, 2.62), (1.36, 2.62)]),
-    "strike": body((.1, 1.30), [(-1.05, .30), (1.55, .42, .28), (-.95, 2.55, .1)]),
-    "haul": body((-.75, 1.22), [(.35, .30, -.05), (-.55, .30, .05), (.95, 1.62, .08)]),
-    "bow": body((0, 1.02), [(-1.42, .30, .12), (1.30, .30, -.1), [(.25, -.05, 2.75), (.45, -1.75, 2.55), (.10, -1.22, 1.12)]]),
-    "sit": body((.1, .84), [[(-1.0, -.1, 2.05), (-1.62, -.15, 1.5), (-1.42, -.15, .30)], (1.62, .30, -.06), [(.35, .3, 1.9), (-.2, .1, 2.5), (-1.05, -.1, 1.95)]]),
-    "lean": body((.0, 1.36), [(.55, .30, .05), (-1.05, .30, -.1), [(.55, 0, 1.75), (1.0, 0, 2.55), (1.62, 0, 2.02)]]),
-    "open": body((0, 1.80), [(0, .30), (-.95, 3.10, .22), (.95, 3.10, -.22)]),
-}
-SOCKET = {"turn": (0, LIFT), "stand": (0, 1.15), "cup": (0, 1.72), "strike": (.1, 1.30), "haul": (-.75, 1.22), "bow": (0, 1.02), "sit": (.1, .90), "lean": (0, 1.36), "open": (0, 1.80)}
+TURN = body()
 
 
 def noise3(P, f, seed=0):
@@ -83,44 +63,41 @@ def noise3(P, f, seed=0):
     return out / 3.2
 
 
-def where(P, V):
+def where(V):
     """for each point: its limb, how far down that limb it lies (0 core, 1 cuff), and its offset from the limb's line"""
-    L = np.stack(P["limbs"])
+    L = np.stack(TURN["limbs"])
     D = np.linalg.norm(V[:, None, None] - L[None], axis=3)
     k = D.min(2).argmin(1)
     j = D[np.arange(len(V)), k].argmin(1)
-    T = np.stack([l[np.minimum(24, np.arange(25) + 1)] - l[np.maximum(0, np.arange(25) - 1)] for l in P["limbs"]])
+    T = np.stack([l[np.minimum(24, np.arange(25) + 1)] - l[np.maximum(0, np.arange(25) - 1)] for l in TURN["limbs"]])
     T /= np.linalg.norm(T, axis=2)[..., None]
     q, along = L[k, j], T[k, j]
     s = ((V - q) * along).sum(1)
     return k, np.clip(j / 24.0 + s / 1.7, 0, 1.3), V - q - s[:, None] * along, T
 
 
-def finish(name, V, N):
+def finish(V, N):
     """joints as real steps, then colour: where each point lies on its limb decides both. Also the iron band round each cuff"""
-    P = POSES[name]
-    k, t, R, T = where(P, V)
+    k, t, R, T = where(V)
     side = np.abs(R[:, 1]) / np.maximum(np.linalg.norm(R, axis=1), 1e-6)
     a, b, w = .36, .70, .034
-    step = np.where(t < a, .07, np.where(t < b, -.05, .05))
+    step = np.where(t < a, .015, np.where(t < b, -.012, 0))
     g = np.exp(-((t - a) / w) ** 2) + np.exp(-((t - b) / w) ** 2)
     groove = np.exp(-(side / .10) ** 2) * (t > a + .03) * (t < b - .03)
-    disp = np.where((V[:, 2] < .06) & (N[:, 2] < -.5), 0, step - .13 * g - .05 * groove)
-    X = V + N * disp[:, None]
-    X[:, 2] = np.maximum(X[:, 2], 0)
+    X = V + N * (step - .06 * g - .035 * groove)[:, None]
     n1, n2, n3 = noise3(V, 1.3, 1), noise3(V, 3.6, 2), noise3(V, 7.0, 3)
     mix = lambda c, d, f: c * (1 - f) + np.array(d) * f
     C = np.array([[.013, .013, .015]]) * (1 + .35 * n1 + .25 * n3)[:, None]
     C = mix(C, (.026, .025, .027), clip01(np.where((t > a) & (t < b), 1.0, 0) + n1 * .2, .5, 1) * .5)
-    C = mix(C, (.052, .049, .044), clip01((0 if name == "turn" else N[:, 2]) + .5 * n2 + .3 * n1, .8, 1.25) * .55)      # dust lies on what faces up
-    C = mix(C, (.115, .112, .106), clip01(t + .16 * n2 + .08 * n3, .98, 1.2) * .8)                                     # the grips, worn bright
-    up = clip01(N[:, 2] + .5 * n2, .1, .7) if name in ("cup", "strike", "open") else clip01(n2 + n1 * .5, .25, .7)
+    C = mix(C, (.044, .041, .037), clip01(.6 * n2 + .4 * n1, .9, 1.4) * .55)                                           # dust
+    C = mix(C, (.062, .060, .057), clip01(t + .22 * n2 + .14 * n3, 1.0, 1.2) * .8)                                     # the grips, worn bright
+    up = clip01(n2 + n1 * .5, .25, .7)
     burnt = clip01(t, .38, .5) * clip01(-t, -.98, -.86)
     C = mix(C, (.052, .030, .021), up * burnt * .8)
     C = mix(C, (.005, .005, .005), clip01(n1 + n2 * .6, .28, .55) * up * burnt)
     C = mix(C, (.0015, .0015, .002), np.clip(g * 1.4 + groove * .9, 0, 1)[:, None])
     bands = []
-    for i, L in enumerate(P["limbs"]):
+    for i, L in enumerate(TURN["limbs"]):
         j = int(round(b * 24))
         c, d_ = L[j], T[i][j]
         e1 = unit(np.array([0, 1., 0]) - d_ * d_[1]) if abs(d_[1]) < .9 else np.array([1., 0, 0])
@@ -133,10 +110,42 @@ def finish(name, V, N):
         rad = np.array([np.max(np.where(np.abs((an - x + math.pi) % math.tau - math.pi) < .3, rr, 0), initial=0) for x in th])
         rad = np.where(rad < .1, np.median(rad), rad)
         rad = (np.roll(rad, 1) + 2 * rad + np.roll(rad, -1)) / 4
-        bands.append(np.stack([c + d_ * s_ + (np.cos(th)[:, None] * e1 + np.sin(th)[:, None] * e2) * (rad + h)[:, None] for s_, h in ((-.13, -.05), (-.10, .035), (.10, .035), (.13, -.05))]))
-    H = np.array(bands)
-    H[..., 2] = np.maximum(H[..., 2], .005)
-    return X, np.clip(C, 0, 1), H
+        bands.append(np.stack([c + d_ * s_ + (np.cos(th)[:, None] * e1 + np.sin(th)[:, None] * e2) * (rad + h)[:, None] for s_, h in ((-.11, -.05), (-.085, .02), (.085, .02), (.11, -.05))]))
+    return X, np.clip(C, 0, 1), np.array(bands)
+
+
+def crack(V, F, e, fine):
+    """the split over the tile, laid on the shell: a ragged upright lens, wide on the side e = -1, narrow on the other.
+    Strips of (matter, points): the tile down in it, then a dark wall, then the broken lip standing up on each side"""
+    r = np.random.default_rng(7 + e)
+    m = 12 if fine else 5
+    t = np.linspace(0, 1, m)
+    h, w = (.94, .135) if e < 0 else (.80, .075)
+    z = (t - .5) * h
+    mid = z * math.tan(r.uniform(-.28, .28)) + (np.interp(t, np.linspace(0, 1, 6), r.uniform(-.055, .055, 6)) if fine else 0)
+    wide = w * np.sin(math.pi * np.clip(t, .02, .98)) ** .6 * (r.uniform(.68, 1.18, m) if fine else 1.35)
+    A = V[F]
+    cross = lambda u, v: u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
+
+    def lay(s, k, grow, out):
+        """points on the shell, `out` above it"""
+        x, up = mid + s * -e * (wide * k + grow), z * (1 + .5 * grow) + LIFT
+        P = []
+        for p in np.stack([x, up], -1):
+            a, b, c = (A[:, i][:, (0, 2)] - p for i in range(3))
+            q = np.stack([cross(b, c), cross(c, a), cross(a, b)], -1)
+            q /= np.where(np.abs(q.sum(1)) > 1e-9, q.sum(1), np.nan)[:, None]
+            y = e * (q * A[:, :, 1]).sum(1)[(q >= 0).all(1)]
+            y = y[(y > .3) & (y < 1.12)]
+            P.append((p[0], e * ((y.max() if len(y) else .86) + out), p[1]))
+        return P
+
+    if not fine:
+        return [("split", lay(-1, 1, 0, .03) + lay(1, 1, 0, .03))]
+    strips = [("split", lay(-1, .62, 0, .014) + lay(1, .62, 0, .014))]
+    for a, b, mat in (((.62, 0, .012), (1.0, .015, .062), "under"), ((1.0, .015, .062), (1.25, .085, -.01), "body")):
+        strips += [(mat, lay(-1, *b) + lay(-1, *a)), (mat, lay(1, *a) + lay(1, *b))]
+    return strips
 
 
 def cast(balls, res):
@@ -196,59 +205,84 @@ def corners(X, T, crease):
 
 
 eng = lambda P: np.stack([P[..., 0], P[..., 2], -P[..., 1]], -1)
-CUBE = np.array([(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]) / 2
-QUADS = np.array([(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7), (3, 2, 1, 0)])
 
 
-def write(name, suffix, X, T, C, H):
-    """body with its colours in its points, chest for the tile, rib for its socket and the bands"""
-    P = POSES[name]
-    drop = np.array([0, 0, LIFT if name == "turn" else 0.0])
+def write(name, pieces):
+    """pieces: (matter, points, triangles, colours or None, limb of each point or None, crease)"""
     prims = []
-
-    def add(mat, X, T, C=None, hang=False, crease=.9):
+    for mat, X, T, C, L, crease in pieces:
         v, n, i = corners(X, T, crease)
-        V = X[v]
-        k, t, _, _ = where(P, V)
-        s = np.clip((t - .55) / .3, 0, 1)
-        tie = np.stack([np.full(len(V), 3.0) if hang else k.astype(float), np.zeros(len(V)) if hang else s * s * (3 - 2 * s)], -1)
-        more = dict(COLOR_0=np.concatenate([C[v] if C is not None else np.full((len(V), 3), .3), np.ones((len(V), 1))], 1))
-        if name == "turn":
-            more["_LIMB"] = tie
-        prims.append((mat, eng(V - drop), eng(n), V[:, (0, 2)], i, more))
-
-    add("body", X, T, C)
-    cx, cz = SOCKET[name]
-    tiles, frame, back = [], [], []
-    for e in (-1, 1):
-        y = e * .90
-        tiles.append(((cx, y + e * .06, cz), (.66, .13, .48)))
-        back.append(((cx, y - e * .03, cz), (.66, .1, .48)))
-        frame += [((cx + i * .40, y, cz), (.09, .2, .62)) for i in (-1, 1)] + [((cx, y, cz + i * .29), (.86, .2, .08)) for i in (-1, 1)]
-    if suffix == "_dot":
-        frame = back = []
-    if suffix == "_far":
-        frame = []
-    for mat, bx in (("chest", tiles), ("rib", frame), ("under", back)):
-        if bx:
-            V = np.concatenate([np.array(c) + CUBE * np.array(z) for c, z in bx])
-            Q = np.concatenate([QUADS + 8 * i for i in range(len(bx))])
-            add(mat, V, np.concatenate([Q[:, [0, 1, 2]], Q[:, [0, 2, 3]]]), hang=True, crease=.5)
-    if not suffix:
-        V = H.reshape(-1, 3)
-        Q = np.array([(n * 56 + r * 14 + i, n * 56 + r * 14 + (i + 1) % 14, n * 56 + r * 14 + 14 + (i + 1) % 14, n * 56 + r * 14 + 14 + i) for n in range(3) for r in range(3) for i in range(14)])
-        add("rib", V, np.concatenate([Q[:, [0, 1, 2]], Q[:, [0, 2, 3]]]), crease=.6)
-    path = OUT / f"person_{name}{suffix}.glb"
+        more = dict(COLOR_0=np.concatenate([C[v] if C is not None else np.full((len(v), 3), .022), np.ones((len(v), 1))], 1))
+        if L is not None:
+            more["_LIMB"] = L[v]
+        prims.append((mat, eng(X[v]), eng(n), X[v][:, (0, 2)], i, more))
+    path = OUT / f"person_{name}.glb"
     write_glb(path, prims, f"person_{name}")
     print("PERSON", path.name, sum(len(p[4]) // 3 for p in prims), "triangles", path.stat().st_size // 1024, "kB", flush=True)
 
 
-want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else list(POSES)
-bpy.ops.wm.read_factory_settings(use_empty=True)
-for name in want:
-    V, N, F = cast(POSES[name]["balls"], .085)
-    X, C, H = finish(name, V, N)
-    for suffix, count in (("", 1900), ("_far", 340), ("_dot", 96)):
+def nearest(Y, X, C):
+    return np.concatenate([C[((y[:, None] - X[None]) ** 2).sum(2).argmin(1)] for y in np.array_split(Y, max(1, len(Y) // 200))])
+
+
+def turner():
+    V, N, F = cast(TURN["balls"], .075)
+    X, C, H = finish(V, N)
+    down = np.array([0, 0, LIFT])
+    for suffix, count in (("", 3000), ("_far", 420), ("_dot", 96)):
         Y, T = thin(X, F, count)
-        near = np.concatenate([C[((y[:, None] - X[None]) ** 2).sum(2).argmin(1)] for y in np.array_split(Y, max(1, len(Y) // 200))])
-        write(name, suffix, Y, T, near, H)
+        k, t, _, _ = where(Y)
+        s = np.clip((t - .55) / .3, 0, 1)
+        pieces = [("body", Y - down, T, nearest(Y, X, C), np.stack([k, s * s * (3 - 2 * s)], -1), .9)]
+        for e in (-1, 1):
+            for mat, P in crack(Y, T, e, not suffix):
+                m = len(P) // 2
+                i = np.arange(m - 1)
+                pieces.append((mat, np.array(P) - down, np.concatenate([np.stack([i, m + i, m + i + 1], -1), np.stack([i, m + i + 1, i + 1], -1)]), None, np.zeros((2 * m, 2)), .5))
+        if not suffix:
+            for limb_, h in enumerate(H):
+                r_, i = (a.ravel() for a in np.meshgrid(np.arange(3), np.arange(14), indexing="ij"))
+                q = np.stack([r_ * 14 + i, r_ * 14 + (i + 1) % 14, r_ * 14 + 14 + (i + 1) % 14, r_ * 14 + 14 + i], -1)
+                pieces.append(("iron", h.reshape(-1, 3) - down, np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]]), None, np.tile([limb_, 1.0], (56, 1)), .6))
+        write("turn" + suffix, pieces)
+
+
+def dot(pose):
+    """the designer's far body with a quarter of its triangles; its cracks stay as they are"""
+    bpy.ops.import_scene.gltf(filepath=str(OUT / f"person_{pose}_far.glb"))
+    o = next(o for o in bpy.context.selected_objects if o.type == "MESH")
+    me = o.data
+    me.calc_loop_triangles()
+    at = np.array([tuple(o.matrix_world @ v.co) for v in me.vertices])
+    T, mat = np.array([t.vertices for t in me.loop_triangles]), np.array([t.material_index for t in me.loop_triangles])
+    col = me.color_attributes[0]
+    C = np.empty(len(col.data) * 4, np.float32)
+    col.data.foreach_get("color", C)
+    C = C.reshape(-1, 4)[:, :3]
+    if col.domain == "CORNER":
+        by = np.zeros((len(at), 3), np.float32)
+        by[[l.vertex_index for l in me.loops]] = C
+        C = by
+    pieces = []
+    for i, m in enumerate(me.materials):
+        name, F = m.name.split(".")[0], T[mat == i]
+        if not len(F) or name not in ("body", "split"):
+            continue
+        used, back = np.unique(np.round(at[F.ravel()], 4), axis=0, return_inverse=True)
+        F = back.reshape(-1, 3)
+        F = F[(F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])]
+        if name == "body":
+            Y, F = thin(used, [tuple(map(int, f)) for f in F], 96)
+            pieces.append((name, Y, F, nearest(Y, at, C), None, .9))
+        else:
+            pieces.append((name, used, F, None, None, .5))
+    write(pose + "_dot", pieces)
+    bpy.data.objects.remove(o)
+
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+turner()
+for file in sorted(OUT.glob("person_*_far.glb")):
+    pose = file.stem[7:-4]
+    if pose != "turn":
+        dot(pose)

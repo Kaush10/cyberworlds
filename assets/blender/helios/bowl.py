@@ -3,7 +3,7 @@ import math
 
 import numpy as np
 
-from kit import REC, STATE, beams, boxes, lamps, light, pboxes, polar, raw, revolve
+from kit import REC, STATE, beams, boxes, lamps, light, pboxes, place, polar, raw, revolve
 from plan import HA, HAMMERS, HO, HP, HT, HY, R_, STEP, Z_, fbm, rng
 
 BLOCKS = {"block_fork": (32, 24, 80), "block_shelf": (44, 32, 47), "block_kiln": (36, 36, 60), "block_mast": (22, 22, 150), "block_yard": (50, 34, 28)}
@@ -29,7 +29,8 @@ def house(r, a, z0, S):
 
 
 def hammers(n=HAMMERS, step=STEP):
-    """a pier of drop hammers running straight at the ball. Its rams are the page's to move"""
+    """a pier of drop hammers running straight at the ball, each with its own name. What is in the set "ram" lies at the bottom of its fall; the page lifts it"""
+    STATE.set = 'hammers'
     L = n * step
     m = HP + HT * (L / 2 - 60)
     boxes('tread', m - (0, 0, 0.5), (L + 120, 96, 1), HY)
@@ -41,24 +42,18 @@ def hammers(n=HAMMERS, step=STEP):
         lamps('lamp', HP + HT * np.arange(-90, L - 60, 13.0)[:, None] + HO * s + (0, 0, 1.4), 0.22, 0.0005)
     for i in range(n):
         c = HP + HT * i * step
-        y = HY
+        mark = f'hammer_mark_{i % 11 + 1}'
+        STATE.set = 'hammers'
+        for part in ('hammer_frame', 'hammer_anvil', 'hammer_billet'):
+            place(part, c, HY)
         for s in (-1, 1):
-            boxes('iron', [c + HO * s * 24 + (0, 0, 62), c + HO * s * 24 + HT * 11 + (0, 0, 30), c + HO * s * 24 - HT * 11 + (0, 0, 30)], [(13, 9, 124), (9, 7, 60), (9, 7, 60)], y)
-            boxes('steel', c + HO * s * 17.5 + (0, 0, 58), (6, 2.4, 100), y)
-            boxes('rib', [c + HO * s * 24 + (0, 0, h) for h in (14, 44, 78, 110)], (17, 11, 3), y)
-            boxes('bar', [c + HO * s * 29.4 + (0, 0, h) for h in (17, 81)], (9, 0.5, 0.7), y)
-        boxes('iron', [c + (0, 0, 128), c + (0, 0, 141)], [(34, 66, 18), (20, 40, 12)], y)
-        boxes('city', c + (0, 0, 153), (15, 26, 13), y)
-        boxes('iron', [c + (0, 0, 3), c + (0, 0, 7)], [(34, 36, 6), (20, 26, 4)], y)
+            place(mark, c + HO * s * 28.2 + (0, 0, 33), HY - s * math.pi / 2)
+        place(mark, c - HT * 16.2 + (0, 0, 132), HY + math.pi)
         light(c + (0, 0, 17), 32000, (1, 0.9, 0.78), 3)
-
-
-def ram():
-    """one ram at the bottom of its fall, its face on the metal; the page lifts it. Origin at the anvil's foot"""
-    boxes('rib', (0, 0, 27.5), (22, 31, 32))
-    boxes('steel', (0, 0, 12.7), (16, 22, 2.4))
-    boxes('steel', (0, 0, 83.5), (5, 5, 80))
-    boxes('hot', (0, 0, 10.2), (11, 5.5, 2.6))
+        STATE.set = 'ram'
+        place('hammer_ram', c + (0, 0, 11), HY)
+        for s in (-1, 1):
+            place(mark, c + HT * s * 10.1 + (0, 0, 28.4), HY + (0 if s > 0 else math.pi))
 
 
 def bowl():

@@ -4,7 +4,8 @@
 
 Every .glb there is copied under its own name to public/helios/kit, after a check that the game can use it: metres, a
 matter the game knows for every material, colours on the people. What changed is listed. Nothing else has to be done;
-README.md beside the files says what each must hold. The walking body and the distant ones are cast by people.py."""
+README.md beside the files says what each must hold. After new people, run people.py: it casts the walking body
+and the distant ones."""
 import json
 import struct
 import sys

@@ -67,6 +67,8 @@ export class HeliosStage {
   private readonly moving = new Map<SetName, Object3D[]>();
   private readonly gaze = new Gaze();
   private readonly placed = new Map<string, Copies>();
+  /** How far each piece of the kit reaches from its origin, and from how far off it is still worth drawing, metres. */
+  private readonly sizes = new Map<string, { ball: number; reach: number }>();
   private city!: City;
   private crowd!: Crowd;
   private readonly near: { object: Object3D; at: Vector3; reach: number }[] = [];
@@ -81,7 +83,6 @@ export class HeliosStage {
     private readonly forge: Forge,
     group: Group,
     readonly voyager: Voyager,
-    private readonly rams: InstancedBufferGeometry,
     private readonly ties: InstancedBufferGeometry,
     private readonly sun: DirectionalLight,
     private readonly sky: HemisphereLight,
@@ -109,6 +110,7 @@ export class HeliosStage {
       uGapHalf: { value: new Vector2(75, 600) },
       uRake: { value: new Vector3() },
       uRakeK: { value: 0 },
+      uShore: { value: new Vector4() },
       uSeamK: { value: 0 },
       uRingK: { value: 0 },
       uSkyLit: { value: new Color() },
@@ -131,20 +133,16 @@ export class HeliosStage {
     };
     const sun = new DirectionalLight();
     const sky = new HemisphereLight();
-    const rams = ramInstances(shape);
     const ties = tieInstances(shape);
-    const stage = new HeliosStage(shape, shared, forge, group, voyager, rams, ties, sun, sky);
+    const stage = new HeliosStage(shape, shared, forge, group, voyager, ties, sun, sky);
     const sets = new Set<SetName>([...shape.info.sets.map((s) => s.set), ...shape.info.meshes.map((m) => m.set), ...shape.info.rings.map((r) => r.set)]);
     for (const set of sets) {
-      if (set === 'ram') continue;
       for (const { geometry, falls } of shape.boxes(set)) stage.put(set, thinned(drawn(geometry, boxes, shades.boxes), falls, shared));
       for (const geometry of shape.meshes(set)) stage.put(set, drawn(geometry, meshed, shades.meshed));
     }
-    for (const g of [rams, ties]) {
-      const m = casts(drawn(g, boxes, shades.boxes));
-      m.frustumCulled = false;
-      group.add(m);
-    }
+    const tied = casts(drawn(ties, boxes, shades.boxes));
+    tied.frustumCulled = false;
+    group.add(tied);
     for (const l of shape.info.lamps) stage.put(l.set, lamps(shared, forge, shape.floats(l.at), shape.floats(l.look)), false);
     const part = forgeMaterial(shared, forge, 'PART', DoubleSide);
     const partShade = forgeShadow(shared, forge, 'PART');
@@ -155,6 +153,9 @@ export class HeliosStage {
     for (const name of new Set(names)) {
       const c = new Copies(kit.part(name), part, names.filter((n) => n === name).length, PLACED, partShade);
       stage.placed.set(name, c);
+      const { center, radius } = kit.part(name).boundingSphere!;
+      stage.sizes.set(name, { ball: center.length() + radius, reach: radius * 160 });
+      if (radius < 12) c.straightOnly();
       group.add(casts(c.mesh));
     }
     group.add(ringOfLight(shared, forge), sunItself(shared, forge), steam(shared, forge, shape.info.steam));
@@ -238,7 +239,6 @@ export class HeliosStage {
     f.uBeat!.value = beat;
     f.uWork!.value = state.work;
     this.see(this.gaze.eye);
-    this.strike(beat, state.work);
     this.nearLamps(this.gaze.eye, beat, state.work);
     const v = state.voyager;
     const o = this.voyager.object;
@@ -251,6 +251,7 @@ export class HeliosStage {
     s.uShafts!.value = smooth(20, 120, state.open) * (slab ? -this.light.glow : 1);
     const moved = state.open !== this.open;
     if (moved) this.pull(state.open);
+    this.lay(this.lift(beat, state.work), moved);
     this.city.cull(this.gaze);
     const after = this.light.sun > 0;
     this.crowd.update(beat, after, this.gaze, (set) => (set === 'lip' ? after : set === 'beat' ? state.open < 60 : true));
@@ -290,6 +291,14 @@ export class HeliosStage {
     f.uRingShow!.value = this.light.seam > 0 ? 1 : 0;
     const side = new Vector3().crossVectors(way, new Vector3(0, 1, 0)).normalize();
     (f.uRake!.value as Vector3).copy(BALL).addScaledVector(side, 430).add(new Vector3(0, -560, 0));
+    const { hammers } = this.shape.info;
+    const [hx, , hz] = hammers.at.map((c, i) => eye.getComponent(i) - c) as [number, number, number];
+    const run = Math.min(hammers.n * hammers.step, Math.max(0, hx * hammers.along[0] + hz * hammers.along[2]));
+    const pier = 1 - smooth(70, 420, Math.hypot(hx - hammers.along[0] * run, eye.y - hammers.at[1], hz - hammers.along[2] * run));
+    // Among the hammers the water throws some of the ring's light back up, from the side the eye is on.
+    const aside = Math.sign(hx * hammers.right[0] + hz * hammers.right[2]);
+    const from = new Vector3(...hammers.right).multiplyScalar(640 * aside).addScaledVector(new Vector3(...hammers.along), -260).add(eye);
+    (f.uShore!.value as Vector4).set(from.x, 260, from.z, 0.55 * eclipse * pier);
     f.uRakeK!.value = this.light.rake * clear;
     (s.uHazeDir!.value as Vector3).copy(eclipse > 0 && lit < 0.5 ? way : sunWay);
     const glow = [0.125, 0.134, 0.146].map((c) => c * (1 + 0.6 * lit + 1.2 * between));
@@ -303,24 +312,10 @@ export class HeliosStage {
     this.adapt = (1 + 0.16 * clear * eclipse - 0.45 * lit * eclipse) / (1 + 0.012 * lamp * this.light.windows);
   }
 
-  /** Every ram falls on the beat and is up again before the next: driven down in half a second, let back up in more. */
-  private strike(beat: number, work: number) {
-    const { hammers } = this.shape.info;
+  /** How high the rams hang. Each falls on the beat and is up again before the next: driven down in half a second, let back up in more. */
+  private lift(beat: number, work: number): number {
     const f = beat - Math.floor(beat);
-    const down = f > 0.64 ? 1 - ((f - 0.64) / 0.36) ** 2.6 : smooth(0.05, 0.56, f);
-    const lift = 46 * (work > 0.5 ? down : 1);
-    const at = this.rams.getAttribute('iAt') as InstancedBufferAttribute;
-    const size = this.rams.getAttribute('iSize') as InstancedBufferAttribute;
-    const rest = this.rams.userData.rest as Float32Array;
-    for (let i = 0; i < at.count; i++) {
-      const part = i % (at.count / hammers.n);
-      const y = rest[i * 3 + 1]!;
-      const rod = part === this.rams.userData.rod;
-      if (part === this.rams.userData.billet) continue;
-      at.setY(i, rod ? y + lift / 2 : y + lift);
-      if (rod) size.setZ(i, 80 - lift);
-    }
-    at.needsUpdate = size.needsUpdate = true;
+    return 46 * (work > 0.5 ? (f > 0.64 ? 1 - ((f - 0.64) / 0.36) ** 2.6 : smooth(0.05, 0.56, f)) : 1);
   }
 
   private nearLamps(eye: Vector3, beat: number, work: number) {
@@ -374,17 +369,39 @@ export class HeliosStage {
   /** The jaws pull: each half goes out by `open`; the housings give way and their arms sink into the rim. */
   private pull(open: number) {
     this.open = open;
-    const back = Math.max(JAW, 780 + open + 60) - JAW;
-    const by = (set: SetName) => ({ ballW: -open, clawW: -open, ballE: open, clawE: open, armW: -back, armE: back })[set as string] ?? 0;
-    for (const [set, all] of this.moving) for (const o of all) o.position.x = by(set);
-    for (const c of this.placed.values()) c.clear();
-    for (const p of this.shape.info.parts) this.placed.get(p.part)!.add(p.at[0] + by(p.set), p.at[1], p.at[2], ...p.scale, 0, Math.sin(p.yaw / 2), 0, Math.cos(p.yaw / 2), (p.at[2] * 0.37) % 1);
-    this.legs(back);
-    for (const c of this.placed.values()) c.send();
+    for (const [set, all] of this.moving) for (const o of all) o.position.x = this.outward(set);
     this.moving.get('gap')?.forEach((o) => (o.visible = open < 60));
     this.moving.get('beat')?.forEach((o) => (o.userData.gone = open >= 60));
     (this.forge.uGapHalf!.value as Vector2).x = 75 + open;
     placeTies(this.shape, this.ties, open);
+  }
+
+  /** How far the jaws have pulled a set along x. */
+  private outward(set: SetName): number {
+    if (set === 'ballW' || set === 'clawW') return -this.open;
+    if (set === 'ballE' || set === 'clawE') return this.open;
+    return set === 'armW' ? -this.housing() : set === 'armE' ? this.housing() : 0;
+  }
+
+  /** How far the housings have given way. */
+  private housing(): number {
+    return Math.max(JAW, 780 + this.open + 60) - JAW;
+  }
+
+  /** Lays out the kit's pieces: those the eye can make out, or `all` when the shadow is drawn again. */
+  private lay(lift: number, all: boolean) {
+    for (const c of this.placed.values()) c.clear();
+    for (const p of this.shape.info.parts) {
+      if (p.set === 'beat' && this.open >= 60) continue;
+      const x = p.at[0] + this.outward(p.set);
+      const y = p.at[1] + (p.set === 'ram' ? lift : 0);
+      const { ball, reach } = this.sizes.get(p.part)!;
+      const k = Math.max(...p.scale);
+      if (!all && (this.gaze.far(x, y, p.at[2]) > reach * k || !this.gaze.sees(x, y, p.at[2], ball * k))) continue;
+      this.placed.get(p.part)!.add(x, y, p.at[2], ...p.scale, 0, Math.sin(p.yaw / 2), 0, Math.cos(p.yaw / 2), (p.at[2] * 0.37) % 1);
+    }
+    this.legs(this.housing());
+    for (const c of this.placed.values()) c.send();
   }
 
   /** Each leg of a housing hangs from its pin and leans to its foot; as the housings give way the pins turn. */
@@ -429,29 +446,6 @@ function thinned(m: Mesh, falls: readonly number[], shared: Shared): Mesh {
 }
 
 const UP = new Vector3(0, 1, 0);
-
-/** The rams of all the hammers, a few boxes each, as one draw. */
-function ramInstances(shape: Shape): InstancedBufferGeometry {
-  const { hammers } = shape.info;
-  const set = shape.info.sets.find((s) => s.set === 'ram')!;
-  const at0 = shape.floats(set.at);
-  const size0 = shape.floats(set.size);
-  const info0 = shape.bytes(set.info);
-  const along = new Vector3(...hammers.along);
-  const turn = new Quaternion().setFromAxisAngle(UP, hammers.yaw).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2));
-  const at: number[] = [];
-  const p = new Vector3();
-  for (let h = 0; h < hammers.n; h++)
-    for (let i = 0; i < set.n; i++) {
-      p.set(...hammers.at).addScaledVector(along, h * hammers.step);
-      at.push(p.x + at0[i * 3]!, p.y + at0[i * 3 + 1]!, p.z + at0[i * 3 + 2]!);
-    }
-  const n = hammers.n * set.n;
-  const g = boxInstances(new Float32Array(at), new Float32Array(n * 3).map((_, i) => size0[i % (set.n * 3)]!), new Float32Array(n * 4).map((_, i) => turn.toArray()[i % 4]!), new Uint8Array(n * 2).map((_, i) => info0[i % (set.n * 2)]!));
-  const index = (test: (i: number) => boolean) => Array.from({ length: set.n }, (_, i) => i).findIndex(test);
-  g.userData = { rest: new Float32Array(at), billet: index((i) => info0[i * 2] === matter('hot')), rod: index((i) => size0[i * 3 + 2]! > 60) };
-  return g;
-}
 
 const CABLE = 18;
 

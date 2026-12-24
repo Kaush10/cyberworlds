@@ -21,7 +21,7 @@ from kit import REC, STATE, polar  # noqa: E402
 from plan import BC, HAMMERS, HO, HP, HT, HY, STEP  # noqa: E402
 
 OUT = HERE.parents[2] / "public" / "helios"
-MATS = ["iron", "wall", "tread", "plate", "rib", "under", "steel", "chestwall", "slab", "block", "city", "slot", "tile", "chest", "lit", "rod", "grease", "spill", "body", "lamp", "bar", "arc", "hot", "pour", "melt", "water"]   # as in src/worlds/helios/matter.ts
+MATS = ["iron", "wall", "tread", "plate", "rib", "under", "steel", "chestwall", "slab", "block", "city", "slot", "tile", "chest", "split", "lit", "rod", "grease", "spill", "body", "lamp", "bar", "arc", "hot", "pour", "melt", "water"]   # as in src/worlds/helios/matter.ts
 SECTORS = 16
 
 
@@ -41,10 +41,7 @@ def clear(C, tall=0):
 STATE.keep = clear
 bowl.bowl()
 STATE.keep = None
-STATE.set = "hammers"
 bowl.hammers()
-STATE.set = "ram"
-bowl.ram()
 ball.ball()
 ball.cage()
 for name, make in (("landing", near.landing), ("pier", near.shift), ("skin", near.skin), ("tally", near.tally), ("rim", near.rim), ("rest", near.rest), ("beat", near.beat), ("lip", near.lip)):
