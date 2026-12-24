@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, DynamicDrawUsage, Group, HemisphereLight, InstancedBufferAttribute,
+  AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute,
   InstancedBufferGeometry, InstancedMesh, LinearMipmapLinearFilter, Matrix4, Mesh, type Object3D, PlaneGeometry, Points, ShaderMaterial, SphereGeometry, type Texture, TextureLoader, TorusGeometry, Vector3, Vector4,
 } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -549,8 +549,6 @@ export interface DeepState {
 export class Deep {
   readonly place: Place;
   private readonly u;
-  private readonly sun = new DirectionalLight();
-  private readonly sky = new HemisphereLight();
   private readonly ring: Mesh;
   private readonly back: Mesh;
   private readonly shells: { mesh: Mesh; hung: InstancedBufferAttribute; look: InstancedBufferAttribute }[] = [];
@@ -563,7 +561,7 @@ export class Deep {
   private constructor(shared: Shared, scene: Object3D, map: Texture, range: number) {
     this.u = { uTime: shared.uTime!, uNoise2: shared.uNoise2!, uPxPerRad: shared.uPxPerRad!, uVoy: { value: new Vector4(0, 0, 0, 0) }, uCall: { value: new Vector4(0, 0, 0, 0) } };
     const matter = (vertexShader: string, fragmentShader: string, more: Record<string, { value: unknown }> = {}, o: object = {}) => new ShaderMaterial({ uniforms: { ...this.u, ...more }, vertexShader, fragmentShader, ...o });
-    const root = new Group().add(this.sun, this.sun.target, this.sky);
+    const root = new Group();
     const add = <T extends Object3D>(o: T, order = 0): T => {
       o.frustumCulled = false;
       o.renderOrder = order;
@@ -675,13 +673,6 @@ export class Deep {
     (this.u.uCall!.value as Vector4).set(c?.x ?? 0, c?.y ?? 0, c?.z ?? 0, c?.radius ?? 0);
     if (this.sorted.distanceTo(eye as Vector3) > 3) this.sort(this.sorted.set(eye.x, eye.y, eye.z));
     this.breathe(state, dt);
-
-    const k = Math.exp(Math.min(v.y, 0) / 300);
-    this.sun.target.position.set(v.x, v.y, v.z);
-    this.sun.position.set(v.x + 10, v.y + 60, v.z + 45);
-    this.sun.color.setRGB(0.42, 1.0, 0.86).multiplyScalar(0.4 + 1.0 * k);
-    this.sky.color.setRGB(0.28, 0.85, 0.72).multiplyScalar(0.7 + 0.9 * k);
-    this.sky.groundColor.setRGB(0.05, 0.2, 0.18);
   }
 
   /** Shells near the eye are drawn whole, far ones with a handful of faces. */

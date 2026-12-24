@@ -249,6 +249,7 @@ function signals(b: Body, events: readonly VoyagerEvent[]): void {
 
 const voyager = await Voyager.load();
 voyager.object.rotation.order = 'YXZ';
+voyager.setSun(SUN_DIR, sun.color.clone().multiplyScalar(sun.intensity));
 /** A pulse brightens the slit for a moment. */
 let flash = 0;
 function draw(b: Body, s: ShellPose): void {
@@ -374,6 +375,7 @@ function render(dt: number, events: readonly VoyagerEvent[]): void {
   sun.target.position.set(body.x, body.y, body.z);
   sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 800);
   lookDir.set(0, 0, 0);
+  voyager.light(renderer, scene);
   renderer.render(scene, camera);
   const f = run.feel.tuning.name;
   const speed = `${Math.round(body.speed)} m/s`;

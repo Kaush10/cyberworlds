@@ -11,6 +11,7 @@ import type { Vec3 } from '../../src/sim/world/space';
 import { step, STEP } from '../../src/sim/world/step';
 import { NO_HANDS, type Hands } from '../../src/sim/world/voyager';
 import { bayPoint, RIBS, uOfX } from '../../src/worlds/meridian/bay';
+import { Life, momentOf } from '../../src/voyager/life';
 import { fromShell } from '../../src/voyager/pose';
 import { MERIDIAN_AIR } from '../../src/worlds/meridian/hours';
 import type { Standing } from '../../src/worlds/meridian/harbour';
@@ -101,6 +102,7 @@ const body = bodyWorld(world.body);
 const eye = new WorldEye(state, feel.framing, feel.tuning.cruise, feel.tuning.run);
 view = eye.view;
 const shell = newShell();
+const life = new Life();
 /** What the shell may look up at: the crown, and the lit lamps' end of the rim. */
 const sights = [{ x: 0, y: 1285, z: -1532 }, { x: 1404, y: 48, z: 37 }];
 const sound = new Sound();
@@ -177,6 +179,7 @@ function fade(o: HTMLElement, which: keyof typeof shown, on: boolean, dt: number
 }
 const basis = new Matrix4();
 const turn = new Euler();
+let litBy = pipeline.scene;
 function draw(dt: number) {
   const p = picture(world, state);
   const { at, lie } = p.voyager;
@@ -186,7 +189,9 @@ function draw(dt: number) {
   // An organ that asks for a held call breathes, slowly, and brighter than one that was only touched.
   const breath = 0.5 - 0.5 * Math.cos(p.time * 1.9);
   const ears = p.ears.filter((e) => e.lit > 0.02 || e.hearing || e.latched || e.asks > 0).map((e) => ({ at: [e.at.x, e.at.y, e.at.z] as const, ring: false, lit: Math.max(e.lit, e.hearing ? 1.6 : 0, e.latched ? 1 : 0, e.asks * (0.35 + 2 * breath)) }));
-  const leaned = stage.update({ time: p.time, lean: (-p.tilt * 180) / Math.PI, voyager: { ...at, heading: turn.y, pitch: turn.x, bank: turn.z, pose: fromShell(shell.pose) }, ears, curtain: p.curtain });
+  const held = fromShell(shell.pose);
+  const pose = life.step(held, momentOf({ mood: shell.pose.mood, dip: state.voyager.body.dip }), dt, held.slit);
+  const leaned = stage.update({ time: p.time, lean: (-p.tilt * 180) / Math.PI, voyager: { ...at, heading: turn.y, pitch: turn.x, bank: turn.z, pose }, ears, curtain: p.curtain });
   if (things.update(p, aim, dt) || leaned) pipeline.reshadow();
   pipeline.setSwell(p.swell);
   const v = view;
@@ -195,10 +200,13 @@ function draw(dt: number) {
   camera.lookAt(v.look.x, v.look.y, v.look.z);
   camera.fov = v.fov;
   camera.updateProjectionMatrix();
-  const onWater = p.voyager.touching === 'water';
   const place = within?.around(camera, state, p, aim);
+  // The shell takes its light from what is drawn round it, all of it anew when it passes from one place to another.
+  const scene = place ? pipeline.sceneOf(place) : pipeline.scene;
+  stage.voyager.light(renderer, scene, scene === litBy ? 1 : 6);
+  litBy = scene;
   if (place) pipeline.renderPlace(place, camera, p.time);
-  else pipeline.render(camera, p.time, dt, { x: at.x, z: at.z, heading: Math.atan2(lie.fwd.z, lie.fwd.x), onWater, halfLength: 2.5 });
+  else pipeline.render(camera, p.time, dt, { x: at.x, z: at.z, heading: Math.atan2(lie.fwd.z, lie.fwd.x), onWater: p.voyager.touching === 'water', halfLength: 2.5 });
   // The words come and go by the world's clock, so a film shows them as a player sees them.
   if (p.words && p.words !== words.textContent && shown.words < 0.02) words.textContent = p.words;
   fade(words, 'words', !!p.words && p.words === words.textContent, dt);

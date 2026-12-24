@@ -1,5 +1,5 @@
 import {
-  AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, type Object3D, Group, HemisphereLight,
+  AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DoubleSide, type Object3D, Group,
   LinearMipmapLinearFilter, Matrix4, Mesh, PlaneGeometry, ShaderMaterial, SphereGeometry, TextureLoader, TorusGeometry, Vector3,
 } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -309,8 +309,6 @@ export class House {
   private readonly line: Mesh;
   private readonly pool: Mesh;
   private readonly shafts: Mesh[];
-  private readonly sun = new DirectionalLight();
-  private readonly sky = new HemisphereLight(0x000000, 0x000000, 1);
   /** The plumb line's own swing off the upright, radians: how far, how fast, and what its hook last did. */
   private swing = { off: 0, rate: 0, z: NaN, going: 0, time: NaN };
 
@@ -320,7 +318,7 @@ export class House {
     const matter = (albedo: RGB, gloss: number) => surface(STONE, { uAlbedo: { value: new Color(...albedo) }, uGloss: { value: gloss } });
     const iron = matter([0.2, 0.195, 0.18], 0.1);
     const traced = surface(STONE, { uAlbedo: { value: new Color(0.42, 0.4, 0.36) }, uGloss: { value: 0.03 }, uMap: { value: map.texture }, uRange: { value: map.range } }, { defines: { TRACED: 1 } });
-    const root = new Group().add(this.room, this.sun, this.sun.target, this.sky);
+    const root = new Group().add(this.room);
     const inside = new Group();
     inside.position.y = HOUSE.base;
     this.room.add(inside);
@@ -429,7 +427,6 @@ export class House {
     at.needsUpdate = true;
     this.place.mirror = y;
 
-    this.light(state.voyager);
   }
 
   /** The line hangs true to the world and not to the house; carried by the ring, it lags, and swings a while after. */
@@ -456,23 +453,5 @@ export class House {
     this.line.quaternion.setFromUnitVectors(new Vector3(0, -1, 0), down);
     this.bob.quaternion.copy(this.line.quaternion);
     this.bob.position.copy(this.line.position).addScaledVector(down, PLUMB.length);
-  }
-
-  /** The Voyager is lit by three's own lights: here one, from where most of the room's light reaches it. */
-  private light(at: HouseState['voyager']): void {
-    const p = new Vector3(at.x, at.y, at.z).applyMatrix4(this.toRoom);
-    const from = new Vector3();
-    const all = new Color(0, 0, 0);
-    for (const [x, y, z, c, watts] of LAMPS) {
-      const d = new Vector3(x, y, z).sub(p);
-      const e = watts / (d.lengthSq() + 20);
-      from.addScaledVector(d.normalize(), e);
-      all.add(new Color(...c).multiplyScalar(e));
-    }
-    this.sun.target.position.set(at.x, at.y, at.z);
-    this.sun.position.copy(from.normalize().transformDirection(this.room.matrixWorld)).multiplyScalar(50).add(this.sun.target.position);
-    this.sun.color.copy(all).multiplyScalar(0.75);
-    this.sky.color.setRGB(0.36, 0.5, 0.52);
-    this.sky.groundColor.setRGB(0.16, 0.25, 0.24);
   }
 }

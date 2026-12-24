@@ -46,6 +46,8 @@ export interface VoyagerPose {
   form: FormBlend;
   offsets: Partial<Record<Part, Partial<PartOffset>>>;
   slit: Slit;
+  /** The whole of it leaning, turning or rising together about its core, over what the movement does with the body. */
+  lean?: Partial<PartOffset>;
   /** 0 new, 1 after all seven worlds. Each sixth adds the marks of one world. */
   history: number;
 }

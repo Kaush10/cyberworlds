@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
+import { PerspectiveCamera, type Scene, Vector3, WebGLRenderer } from 'three';
 import { airFor, QUALITY } from '../../src/render/hours';
 import { Pipeline } from '../../src/render/pipeline';
 import { pose } from '../../src/voyager/pose';
@@ -30,6 +30,12 @@ type V = [number, number, number];
 const at = { time: 40, lean: 50, curtain: undefined as number | undefined, voyager: [1212, 1.4, -322] as V, heading: 1.2, wheel: 0, ear: 0 };
 const REST = pose({ rest: 1 }, { slit: { pitch: -0.2, light: 0.7 } });
 
+let litBy: Scene | undefined;
+function light(scene: Scene) {
+  stage.voyager.light(renderer, scene, scene === litBy ? 1 : 6);
+  litBy = scene;
+}
+
 function draw(dt: number) {
   at.time += dt;
   const [x, y, z] = at.voyager;
@@ -40,14 +46,17 @@ function draw(dt: number) {
   (inside ? house.place.root : under ? deep.place.root : stage.scenery.group).add(stage.voyager.object);
   if (under) {
     deep.update({ time: at.time, lean: at.lean, eye: camera.position, voyager: { x, y, z, speed: 0 }, since: 60 });
+    light(pipeline.sceneOf(deep.place));
     pipeline.renderPlace(deep.place, camera, at.time);
     return;
   }
   if (inside) {
     house.update({ time: at.time, tilt, wheel: at.wheel, ear: at.ear, voyager: { x, y, z } });
+    light(pipeline.sceneOf(house.place));
     pipeline.renderPlace(house.place, camera, at.time);
     return;
   }
+  light(pipeline.scene);
   pipeline.render(camera, at.time, dt, { x, z, heading: 0, onWater: false, halfLength: 2.5 });
 }
 const median = (a: number[]) => (a.length ? [...a].sort((p, q) => p - q)[a.length >> 1]! : 0);
