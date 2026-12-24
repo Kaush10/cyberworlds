@@ -34,7 +34,7 @@ const VIEWS: Record<string, View> = {
   tally: { eye: polar(2143.6, 214.06, 374.9), at: polar(2145.2, 214.75, 375.9), fov: 70 },
   rest: { eye: polar(2750.5, 167.93, 750.9), at: polar(2762, 167.97, 750), fov: 66 },
   'first-light': { eye: at(-2350, -1000, 800), at: at(0, -1180, 420), fov: 82 },
-  sun: { eye: at(0, -1575, 58.2), at: at(0, 0, 545), fov: 84 },
+  sun: { eye: at(0, -1575, 59.8), at: at(0, 0, 545), fov: 84 },
   daylight: { eye: polar(3037, 351, 917.5), at: at(130, 0, 345), fov: 84 },
 };
 /** The ending's steps, and how far the halves stand from their places at each. */

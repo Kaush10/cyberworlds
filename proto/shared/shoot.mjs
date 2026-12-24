@@ -40,6 +40,7 @@ try {
   await page.waitForFunction(() => window.viewer?.ready, null, { timeout: 40000 }).catch((e) => {
     throw new Error(`The page never became ready.\n${problems.join('\n') || e.message}`);
   });
+  const ready = () => page.waitForFunction(() => window.viewer.ready, null, { timeout: 20000 });
   const step = (s, dt = 1 / 60) => page.evaluate(([s, dt]) => window.viewer.step(s, dt), [s, dt]);
   await step(Number(values.warm));
   console.log(`first view after ${((Date.now() - t0) / 1000).toFixed(1)} s (dev server, cold)`);
@@ -52,6 +53,7 @@ try {
   };
   for (const v of values.views ? values.views.split(',') : []) {
     await page.evaluate((v) => window.viewer.view(v), v);
+    await ready();
     await step(0.1);
     await shoot(v);
   }

@@ -245,7 +245,7 @@ export class HeliosStage {
     if (moved) this.pull(state.open);
     this.city.cull(this.gaze);
     const after = this.light.sun > 0;
-    this.crowd.update(beat, this.gaze, (set) => (set === 'lip' ? after : set === 'beat' ? state.open < 60 : true));
+    this.crowd.update(beat, after, this.gaze, (set) => (set === 'lip' ? after : set === 'beat' ? state.open < 60 : true));
     for (const n of this.near) n.object.visible = !n.object.userData.gone && this.gaze.eye.distanceTo(n.at) < n.reach;
     return moved;
   }
@@ -264,8 +264,8 @@ export class HeliosStage {
     const clear = along > 0 ? 1 : smooth(560, 900, off.addScaledVector(sunWay, -along).length());
     // High on the ball, or between its lips, the eye has come out from behind it; farther off the smoke hides the sun again.
     const lit = (1 - smooth(640, 1000, d)) * smooth(-40, 20, along);
-    const between = (1 - smooth(60, 110, Math.abs(eye.x))) * (1 - smooth(560, 640, d));
-    const eclipse = 1 - this.light.sun;
+    const between = (1 - smooth(60, 110, Math.abs(eye.x))) * (1 - smooth(575, 598, d));
+    const eclipse = this.light.seam > 0 ? 1 : 0;
     f.uSunShow!.value = Math.max(this.light.sun, lit);
     f.uWhite!.value = 3 * between * eclipse;
     f.uRingShow!.value = this.light.seam > 0 ? 1 : 0;
@@ -277,6 +277,7 @@ export class HeliosStage {
     (s.uGlint!.value as Color).setRGB(1, 0.98, 0.95).multiplyScalar(this.light.seam > 0 ? 0.35 * (1 - clear) : 0);
     if (this.light.seam > 0) (s.uSunCol!.value as Color).setRGB(...air.sun.color).multiplyScalar(1.7 * lit);
     if (eclipse > 0) (s.uGlow!.value as Color).setRGB(glow[0]!, glow[1]!, glow[2]!);
+    else (s.uGlow!.value as Color).setRGB(...air.sun.color).multiplyScalar(this.light.glow);
     const dark = 1 + 0.75 * clear * eclipse;
     (s.uAmb!.value as Color).setRGB(air.ambient[0] * dark, air.ambient[1] * dark, air.ambient[2] * dark);
     const lamp = this.shape.info.lights.reduce((e, l) => e + (l.set === 'hammers' ? 0 : l.watts / ((l.at[0] - eye.x) ** 2 + (l.at[1] - eye.y) ** 2 + (l.at[2] - eye.z) ** 2 + 20)), 0);

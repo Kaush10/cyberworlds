@@ -53,7 +53,7 @@ export class Crowd {
     const material = forgeMaterial(shared, forge, 'BODY');
     const walkers = info.files.reduce((n, f) => n + count(f), 0) + 60;
     for (const p of POSES) {
-      const room = p === 'turn' ? walkers : info.people.filter((o) => o.pose === p).length + 1;
+      const room = p === 'turn' ? walkers : info.people.filter((o) => o.pose === p || (p === 'open' && o.pose === 'mark')).length + 1;
       const each = DETAIL.map(([d]) => new Copies(kit.part(`person_${p}${d}`), material, room, BODY));
       this.bodies.set(p, each);
       group.add(...each.map((c) => c.mesh));
@@ -73,15 +73,16 @@ export class Crowd {
     });
   }
 
-  /** Puts everyone where the beat has them. `shown` says which places are peopled at this hour. */
-  update(beat: number, gaze: Gaze, shown: (set: SetName) => boolean) {
+  /** Puts everyone where the beat has them. `after` the end they stand and shade themselves; `shown` says which places are peopled. */
+  update(beat: number, after: boolean, gaze: Gaze, shown: (set: SetName) => boolean) {
     const all = [...[...this.bodies.values()].flat(), this.loads, this.shade];
     for (const c of all) c.clear();
     for (const f of this.info.files) if (shown(f.set)) this.walk(f, beat, gaze);
     for (const p of this.here) {
       if (!shown(p.set)) continue;
       const { x, y, z } = p.at;
-      if (p.pose === 'mark') {
+      if (p.pose === 'mark' && after) this.put('open', gaze, x, y, z, 0, p.q, p.k, 0, 1, p.own);
+      else if (p.pose === 'mark') {
         // Waiting, they still keep it: off one foot and on to the other.
         const n = Math.floor(beat) + p.i;
         const side = (i: number) => (i % 2 ? 1 : -1);

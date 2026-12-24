@@ -232,7 +232,8 @@ void main() {
   vec3 b = vec3(iSize.x, iSize.z, iSize.y);
   vUv = onFace(vec3(l.x, l.z, l.y), vec3(n.x, n.z, n.y), b) + floor(vRnd * 255.0) * 5.0;
   l = turn(iQuat, l) + iAt;
-  n = turn(iQuat, n);
+  // Nothing here was ever set quite true: low light finds which way each piece leans.
+  n = normalize(turn(iQuat, n) + (fract(vRnd * vec3(17.3, 41.7, 93.1)) - 0.5) * 0.09);
 #endif
 #ifdef PART
   l = turn(iQuat, position * iSize) + iAt;
@@ -420,13 +421,14 @@ void main() {
     rough = sort.z > 0.0 ? sort.z : mix(0.38, 0.72, clamp((t - 0.4) / 0.7, 0.0, 1.0));
     metal = sort.x;
     // Hammered faces, only near enough to be seen.
-    float near = 1.0 - smoothstep(0.02, 0.25, far);
+    float near = 1.0 - smoothstep(0.008, 0.09, far);
     if (near > 0.0) {
-      vec2 e = vec2(0.12, 0.0);
-      float h0 = noise2(uv * 1.3) + 0.4 * noise2(uv * 4.1);
-      vec2 slope = vec2(noise2((uv + e.xy) * 1.3) + 0.4 * noise2((uv + e.xy) * 4.1) - h0, noise2((uv + e.yx) * 1.3) + 0.4 * noise2((uv + e.yx) * 4.1) - h0);
+      vec2 e = vec2(0.04, 0.0);
+#define DENT(q) (noise2((q) * 2.7) + 0.5 * noise2((q).yx * 7.3 + 3.0) + 0.25 * noise2((q) * 19.0))
+      float h0 = DENT(uv);
+      vec2 slope = vec2(DENT(uv + e.xy), DENT(uv + e.yx)) - h0;
       vec3 tx = normalize(cross(vec3(0.0, 1.0, 0.0) + n.yzx * 0.01, n));
-      n = normalize(n - (tx * slope.x + cross(n, tx) * slope.y) * 0.2 * near);
+      n = normalize(n - (tx * slope.x + cross(n, tx) * slope.y) * 0.16 * near);
     }
     if (vMat >= ${matter('city')} && abs(vN.y) < 0.4) {
       float busy = 0.05 + 0.95 * awake(p);
