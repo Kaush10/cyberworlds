@@ -1,4 +1,5 @@
 import {
+  Box3,
   BoxGeometry,
   BufferGeometry,
   CircleGeometry,
@@ -86,8 +87,8 @@ const RIM_CLEAR = 112;
 const ROD_DROP = 1.5;
 /** The years still left when the count was made. */
 const LIT = 23;
-/** The wet quay round the landing, whose top lies 2.3 m over the sea. */
-const QUAY = { y: 2.3, reach: new Sphere(new Vector3(1300, 2, -200), 260) };
+/** The wet quay from end to end, whose top lies 2.3 m over the sea. */
+const QUAY = { y: 2.3, over: new Box3(new Vector3(440, 2, -300), new Vector3(1400, 21, -150)), near: 170 };
 const MULLIONS = [-1200, -900, -600, -300, 0, 300, 600, 900, 1200];
 /** Depth of the sea round the pit, metres. */
 const SHALLOWS = 26;

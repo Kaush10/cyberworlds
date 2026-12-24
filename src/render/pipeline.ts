@@ -25,6 +25,7 @@ import {
   WebGLRenderTarget,
   type Object3D,
   PerspectiveCamera,
+  type Box3,
   type Sphere,
   type Texture,
   type WebGLRenderer,
@@ -532,8 +533,8 @@ export interface Scenery {
   bounds: Sphere;
   /** The basin: half length of its straight sides, radius, z of its middle; and the depth of the shallow sea. */
   basin: readonly [number, number, number, number];
-  /** A wet floor, the height it lies at and the ground it covers: from near it, it gets a mirror of its own. */
-  floor?: { y: number; reach: Sphere };
+  /** A wet floor, the height it lies at, the ground it covers, and from how near (in metres) it gets a mirror of its own. */
+  floor?: { y: number; over: Box3; near: number };
 }
 
 /** How much taller than the frame a floor's mirror looks: what hangs over the frame still shows underfoot. */
@@ -865,7 +866,7 @@ export class Pipeline {
 
     this.timers.begin('floor');
     const floor = this.scenery?.floor;
-    s.uFloorOn!.value = floor && camera.position.y > floor.y ? 1 - MathUtils.smoothstep(floor.reach.center.distanceTo(camera.position), floor.reach.radius, floor.reach.radius * 1.5) : 0;
+    s.uFloorOn!.value = floor && camera.position.y > floor.y ? 1 - MathUtils.smoothstep(floor.over.distanceToPoint(camera.position), floor.near, floor.near * 1.5) : 0;
     if (floor && s.uFloorOn!.value > 0) {
       const f = this.floorCam;
       f.copy(camera, false);
