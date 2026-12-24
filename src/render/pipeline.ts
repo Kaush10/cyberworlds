@@ -89,14 +89,16 @@ void main() {
 const SKY_FRAG = /* glsl */ `
 ${AIR}
 uniform float uReflect;
+uniform float uSea;
 uniform float uPx;
 varying vec3 vDir;
 void main() {
   vec3 d = normalize(vDir);
-  // Under the horizon is the sea's: black here, and alpha 0, so that alpha tells how much of a pixel the scene covers.
-  if (uReflect < 0.5 && cameraPosition.y > 0.0 && d.y * -5e5 > cameraPosition.y) { gl_FragColor = vec4(0.0); return; }
+  // Leave a hole only for the composite sea. With a finite lake mesh the
+  // reflected sky must continue from the far clip plane to the horizon.
+  if (uSea > 0.5 && uReflect < 0.5 && cameraPosition.y > 0.0 && d.y * -5e5 > cameraPosition.y) { gl_FragColor = vec4(0.0); return; }
   vec3 col;
-  if (uReflect > 0.5) {
+  if (uReflect > 0.5 || (uSea < 0.5 && d.y < 0.0)) {
     vec3 up = vec3(d.x, abs(d.y), d.z);
     col = skyThrough(skyRadiance(up, uPx, false), vec3(0.0), up);
   } else col = skyThrough(skyRadiance(d, uPx, true), cameraPosition, d);
@@ -389,7 +391,13 @@ vec2 hullWake(vec2 x, float foot, inout vec2 g, inout float lost) {
   return vec2(calm, foam);
 }
 
-vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
+vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScene) {
+  // The last few kilometres dissolve into the same ray the sky draws.
+  vec3 rim;
+  if (tW > 24000.0) {
+    rim = skyThrough(skyRadiance(dir, uPx, false), uCam, dir);
+    if (tW >= 60000.0) return rim;
+  }
   vec2 lee = abs(W.xz - uCalm.xy) - uCalm.zw;
   float lost;
   float roughen = 0.0;
@@ -424,14 +432,15 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   // a rough sea draws every light into a long streak that runs down toward the viewer.
   // Far off, the waves hide one another's steep faces, so the streak holds together.
   float hold = smoothstep(300.0, 1200.0, tW);
-  float sig = sqrt(lost) * mix(1.0, 0.7, hold);
+  float sig = sqrt(lost) * mix(0.9, 0.58, hold);
   float span = 12.0 / float(TAPS) * sig * uStreak * uReflSize;
   float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
   vec3 far = vec3(dl.x, abs(dl.y) + 2.0 * sig, dl.z);
   float roof = roofCover(W, far);
-  vec3 beyond = panoAt(normalize(far), 4.0) * mix(vec3(1.0), vec3(0.02, 0.05, 0.035), roof);
+  vec3 skyRay = normalize(far);
+  vec3 beyond = panoAt(skyRay, 4.0) * mix(vec3(1.0), vec3(0.02, 0.05, 0.035), roof);
   float depth = tW * (uVPDir * vec4(dir, 0.0)).w;
-  if (uSkyRim > 0.0) beyond = skyThrough(beyond, W, normalize(far));
+  beyond = skyThrough(beyond, W, skyRay);
   beyond = mix(beyond, uShelter.rgb, uShelter.a);
   vec3 refl = vec3(0.0);
   float F = 0.0;
@@ -441,7 +450,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
     float s = sig * t;
     float w = exp(-abs(t) * mix(1.4, 0.5, hold)) * max(ndv + s, 0.0);
     if (w <= 0.0) continue;
-    float f = uFilmed + (1.0 - uFilmed) * pow(1.0 - min(ndv + s, 1.0), 5.0);
+    float f = uFilmed + (1.0 - uFilmed) * pow(1.0 - min(ndv + s, 1.0), 4.65);
     vec4 clip = uVPDir * vec4(dl.x, -abs(-dl.y + 2.0 * s), dl.z, 0.0);
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
     float inside = clip.w > 0.0 ? smoothstep(0.0, 0.06, min(uv.y, 1.0 - uv.y)) : 0.0;
@@ -483,14 +492,14 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   vec3 sky = skyAt(W, vec3(0.0, 1.0, 0.0));
   vec3 spec = vec3(0.0);
   if (L.y > -0.02) {
-    float a = clamp(0.012 + sqrt(lost) * 1.6, 0.012, 0.5);
+    float a = clamp(0.009 + sqrt(lost) * 1.34, 0.009, 0.5);
     float a2 = a * a;
     vec3 h = normalize(L + v);
     float ndh = max(dot(n, h), 0.0);
     float den = ndh * ndh * (a2 - 1.0) + 1.0;
     float D = a2 / (PI * den * den);
     float Fh = 0.02 + 0.98 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
-    spec = min(uSunCol * D * Fh / (4.0 * ndv), uSunCol * uSunDisc * 0.4) * vis * smoothstep(-0.02, 0.03, L.y) * (1.0 - uShelter.a);
+    spec = min(uSunCol * D * Fh / (4.0 * ndv + 2.0 * a), uSunCol * uSunDisc * 0.4) * vis * smoothstep(-0.02, 0.03, L.y) * (1.0 - uShelter.a);
   }
 
   // The light the Voyager carries, broken on the near ripples.
@@ -514,7 +523,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   // What lies under: refracted a little, losing light along the bent path down through the water to the bed.
   vec2 uvR = vUv - g * 0.02;
   float tR = distAt(uvR);
-  if (tR < tW) { uvR = vUv; tR = distAt(vUv); }
+  if (tR < tW) { uvR = vUv; tR = tScene; }
   float cosE = sqrt(max(1.0 - dir.y * dir.y, 0.0));
   float cosT = sqrt(max(1.0 - (cosE / 1.333) * (cosE / 1.333), 0.05));
   float bed = bedDepth(W.xz + dir.xz / max(cosT, 0.2) * 2.0, foot);
@@ -525,9 +534,15 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   vec3 body = uScatter * (sky + 0.35 * uAmb * roofCover(W, vec3(0.0, 1.0, 0.0)) + uSunCol * max(L.y, 0.0) * vis) / max(uAbsorb, vec3(0.01));
   vec3 under = mix(floorCol * Tw + body * (1.0 - Tw), 0.55 * (sky + 0.5 * uAmb + uSunCol * 0.3 * vis), hulls.y * 0.6);
   // Steep lips of the travelling wake entrain air. The old ripples keep their reflection.
-  if (wl > 0.055) {
-    float froth = smoothstep(0.055, 0.23, wl) * smoothstep(0.18, 0.75, noiseAt(W.xz * 1.6, foot * 1.6));
-    refl = mix(refl, (sky + uAmb + uSunCol * 0.14 * vis) * 0.62, froth);
+  // Shallows use the unbent depth: refracted edges would put foam on the dry stone.
+  float shore = (1.0 - smoothstep(0.0, 1.3, (tScene - tW) * max(-dir.y, 0.09))) * (1.0 - smoothstep(180.0, 520.0, tW));
+  if (wl > 0.026 || shore > 0.0) {
+    float lace = noiseAt(W.xz * 1.65 + vec2(0.0, 0.17) * uTime, foot * 1.65);
+    float froth = smoothstep(0.026, 0.175, wl) * smoothstep(0.13, 0.70, lace);
+    froth = max(froth, shore * smoothstep(0.28, 0.81, lace + 0.16 * sin(1.8 * uTime + W.x)));
+    refl = mix(refl, (sky + uAmb + uSunCol * 0.19 * vis) * 0.72, froth);
+    spec *= 1.0 - froth;
+    under *= 1.0 - froth;
   }
   // The low sun shines through the swell's thin top, and lies white on what has broken.
   if (stands > 0.05) {
@@ -541,7 +556,8 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   vec3 T;
   vec3 I;
   hazeSeg(uCam, dir, tW, T, I);
-  return (refl + (1.0 - F) * under + spec) * T + I;
+  vec3 surface = (refl + (1.0 - F) * under + spec) * T + I;
+  return tW > 24000.0 ? mix(surface, rim, smoothstep(24000.0, 60000.0, tW)) : surface;
 }
 
 /** Light added to dark air ends sharply at whatever stands before it: the small picture is taken up by depth, a wide soft tent of it. */
@@ -564,6 +580,13 @@ vec3 shaftsByDepth(float here) {
 }
 
 void main() {
+#ifndef COVER
+  // The lake and the sanctuary already have water and atmosphere in the scene.
+  if (uSea < 0.5) {
+    gl_FragColor = vec4(untoned(texture(uScene, vUv).rgb), 1.0);
+    return;
+  }
+#endif
   float z = texture(uDepth, vUv).r;
   vec3 dir = normalize(worldAt(vUv, 1.0 - uReversed) - uCam);
   float tScene = isOpen(z) ? 1e9 : distance(worldAt(vUv, z), uCam);
@@ -610,15 +633,19 @@ void main() {
     }
 #ifdef COVER
     if (cover < 0.998) {
-      vec3 sea = all.a > 0.995 ? vec3(0.0) : water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015));
+      vec3 sea = all.a > 0.995 ? vec3(0.0) : water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015), tScene);
       col += toned(sea * (1.0 - all.a) + all.rgb) * (1.0 - cover);
     }
 #else
     // What the scene holds past its cover is added light, and the sea goes under that as a screen.
-    if (cover < 0.998) col += toned(water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015))) * (1.0 - cover) * (1.0 - clamp(col - cover, 0.0, 1.0));
+    if (cover < 0.998) col += toned(water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015), tScene)) * (1.0 - cover) * (1.0 - clamp(col - cover, 0.0, 1.0));
 #endif
   }
   col = untoned(col);
+  if (uShafts == 0.0) {
+    gl_FragColor = vec4(col, 1.0);
+    return;
+  }
   vec2 o = uVolTexel * 0.5;
   vec3 loss = 0.25 * (texture(uVol, vUv + vec2(-o.x, -o.y)) + texture(uVol, vUv + vec2(o.x, -o.y)) + texture(uVol, vUv + vec2(-o.x, o.y)) + texture(uVol, vUv + vec2(o.x, o.y))).rgb;
   if (uShafts < 0.0) loss = shaftsByDepth(min(min(tScene, tW), 2e4));
@@ -791,6 +818,8 @@ export interface Scenery {
   /** The world draws its own water and its own air: the height its mirror lies at. The pipeline then lays no sea and no
    * shafts, and hands the mirror to every material as uMirror, uMirrorTall and uMirrorTaller, read through uMirrorVP. */
   waterline?: number;
+  /** An opaque dome fills the sky in both the main view and the reflection. */
+  ownSky?: boolean;
   /** A wet floor, the height it lies at, the ground it covers, and from how near (in metres) it gets a mirror of its own. */
   floor?: { y: number; over: Box3; near: number };
   /** Called with true before the sea's mirror is drawn and with false after: a world may leave out what water is too rough to show. */
@@ -933,6 +962,7 @@ export class Pipeline {
     this.shadow.depthTexture.minFilter = this.shadow.depthTexture.magFilter = NearestFilter;
     this.shadowCam.layers.set(CASTS);
     this.shared = {
+      uSea: { value: 1 },
       uSunDir: { value: new Vector3(0, 1, 0) },
       uSunCol: { value: new Color() },
       uSunSize: { value: 0.01 },
@@ -1039,7 +1069,6 @@ export class Pipeline {
       uWakeInfo: { value: new Vector4() },
       uReflSize: { value: 1 },
       uStreak: { value: 1 },
-      uSea: { value: 1 },
       uFar: { value: 0 },
     });
     this.composite.material.defines = this.sea;
@@ -1177,6 +1206,9 @@ export class Pipeline {
     if (this.scenery) this.mirror.remove(this.scenery.group);
     if (this.scenery?.cover !== scenery.cover) this.coverWith(scenery.cover);
     this.scenery = scenery;
+    this.shared.uSea!.value = scenery.waterline === undefined ? 1 : 0;
+    if (scenery.ownSky) this.sky.removeFromParent();
+    else if (!this.sky.parent) this.scene.add(this.sky);
     this.mirror.add(scenery.group);
     seenByShell(this.sky, ...scenery.shell);
     scenery.group.traverse((o) => {
@@ -1423,7 +1455,7 @@ export class Pipeline {
     this.timers.poll();
     this.markFirst();
     this.timers.begin('wake');
-    this.wake.update(this.renderer, dt, craft.x, craft.z, craft.heading, craft.halfLength, craft.onWater);
+    if (this.scenery?.waterline === undefined) this.wake.update(this.renderer, dt, craft.x, craft.z, craft.heading, craft.halfLength, craft.onWater);
     this.timers.end();
     this.expose(camera, time);
     this.finish(this.hdr.texture, this.grade!, camera);
@@ -1523,11 +1555,7 @@ export class Pipeline {
     const v = this.volume.u;
     v.uDepth!.value = this.main.depthTexture;
     v.uCam!.value.copy(camera.position);
-    if (waterline === undefined) this.volume.render(r, this.vol);
-    else {
-      r.setRenderTarget(this.vol);
-      r.clear(true, false, false);
-    }
+    if (waterline === undefined && s.uShafts!.value !== 0) this.volume.render(r, this.vol);
     this.timers.end();
 
     this.timers.begin('composite');
@@ -1543,7 +1571,6 @@ export class Pipeline {
     c.uPx!.value = 1 / pxPerRad;
     c.uStreak!.value = pxPerRad / this.height;
     const bounds = this.scenery?.bounds;
-    c.uSea!.value = waterline === undefined ? 1 : 0;
     c.uFar!.value = bounds && waterline === undefined ? MathUtils.smoothstep(bounds.center.distanceTo(camera.position), bounds.radius * 0.8, bounds.radius * 1.4) : 0;
     c.uReflSize!.value = this.refl.height;
     c.uWakeInfo!.value.set(this.wake.origin.x, this.wake.origin.y, this.wake.size, 1 / this.quality.wakeCells);

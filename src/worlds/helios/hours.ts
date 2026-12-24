@@ -42,7 +42,7 @@ export const HELIOS_AIR: AirSettings = {
     rain: 0,
   },
   bake: 1,
-  grade: { exposure: 1.02, contrast: 0.28, saturation: 0.9, shadows: [1, 1, 1], highlights: [1.02, 1, 0.98], bloom: 0.017, vignette: 0.22 },
+  grade: { exposure: 1.02, contrast: 0.28, saturation: 1.08, shadows: [0.81, 0.96, 1.09], highlights: [1.12, 1, 0.83], bloom: 0.017, vignette: 0.22 },
   hours: {
     // The jaws have pulled the halves 550 m apart; the first slab of day comes down through the smoke.
     'first-light': {

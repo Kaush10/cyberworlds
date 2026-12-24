@@ -52,6 +52,6 @@ export const CONTINUUM_AIR: AirSettings = {
   sky: { file: 'continuum/sky-before.webp', sunU: 0.5, below: 2, gain: 1 },
   water: { absorb: [0.3, 0.08, 0.1], scatter: [0.001, 0.003, 0.003], ripple: 0, wind: 0, gust: 300, swell: { amplitude: 0, length: 60, heading: 0 }, rain: 0 },
   bake: 1,
-  grade: { exposure: 1, contrast: 0, saturation: 1, shadows: [1, 1, 1], highlights: [1, 1, 1], bloom: 0.045, vignette: 0.08, film: 1.23 },
+  grade: { exposure: 1.14, contrast: 0.07, saturation: 1.06, shadows: [0.92, 1, 1.08], highlights: [1.08, 1, 0.9], bloom: 0.045, vignette: 0.08, film: 1.23 },
   hours: { morning: { sun: { color: [5, 3, 1.6], hidden: false } } },
 };

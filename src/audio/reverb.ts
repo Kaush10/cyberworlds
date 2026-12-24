@@ -16,7 +16,7 @@ function buildImpulse(sampleRate: number, seconds: number, seed: number): [Sampl
     let y = 0;
     for (let i = 0; i < length; i++) {
       const t = i / sampleRate;
-      const cutoff = 600 + 8000 * Math.exp(-t / 1.1);
+      const cutoff = 480 + 5400 * Math.exp(-t / 0.85);
       const a = Math.exp((-2 * Math.PI * cutoff) / sampleRate);
       y = (1 - a) * (rng() * 2 - 1) + a * y;
       const envelope = Math.exp((-6.9 * t) / seconds) * (i < fadeIn ? 0.5 - 0.5 * Math.cos((Math.PI * i) / fadeIn) : 1);
@@ -42,8 +42,8 @@ interface Reverb {
 export function createReverb(ctx: BaseAudioContext, seed: number): Reverb {
   const input = ctx.createGain();
   // Low end stays out of the tail so long decays never turn to mud.
-  const highpass = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 220, Q: 0.6 });
-  const preDelay = new DelayNode(ctx, { delayTime: 0.038, maxDelayTime: 0.1 });
+  const highpass = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 175, Q: 0.6 });
+  const preDelay = new DelayNode(ctx, { delayTime: 0.029, maxDelayTime: 0.1 });
   const [left, right] = buildImpulse(ctx.sampleRate, 5, seed);
   const buffer = ctx.createBuffer(2, left.length, ctx.sampleRate);
   buffer.copyToChannel(left, 0);

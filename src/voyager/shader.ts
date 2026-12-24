@@ -434,6 +434,7 @@ const LIGHT = /* glsl */ `
   col += textureLod(uWorld, r, 1.5 + rough * 5.0).rgb * F * shut * pearl;
   float coat = (0.045 + 0.62 * grazing) * glaze;
   col += textureLod(uWorld, r, 0.9).rgb * coat * shut * pearl;
+  col += grazing * open * (0.31 * lit + 0.24 * sun * (0.3 + 0.7 * lip) + 0.12 * uSlitColor * uSlitLamp);
   col += base * base * lit * 0.10 * (1.0 - open);
   vec3 h = normalize(v + uSunDir);
   float nh = max(dot(n, h), 0.0);

@@ -27,5 +27,5 @@ export const MOUNTAIN_AIR: AirSettings = {
     rain: 0,
   },
   bake: 1,
-  grade: { exposure: 1.6, contrast: 0, saturation: 1, shadows: [0.98, 0.98, 1.04], highlights: [1.02, 1, 1], bloom: 0.07, vignette: 0.14, film: 1.23 },
+  grade: { exposure: 1.66, contrast: 0.22, saturation: 1.13, shadows: [0.86, 0.97, 1.09], highlights: [1.15, 1.01, 0.87], bloom: 0.07, vignette: 0.14, film: 1.23 },
 };

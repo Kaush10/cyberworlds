@@ -4,6 +4,7 @@ import { airFor, QUALITY } from '../../render/hours';
 import { Pipeline } from '../../render/pipeline';
 import type { Glance } from '../../sim/follow';
 import type { Eye } from '../../sim/world/eye';
+import { add, lerpV, norm, smooth, sub, v3 } from '../../sim/world/space';
 import type { Hands } from '../../sim/world/voyager';
 import { meridianFelt } from './feels';
 import { airAtLean, MERIDIAN_AIR } from './hours';
@@ -20,7 +21,8 @@ export const open: OpenRealm<Meridian> = async (renderer, fineness, saved) => {
   const state = saved ? restoreMeridian(world, saved, saved.journey) : meridianState(world);
   const pipeline = new Pipeline(renderer, QUALITY[fineness]);
   const stage = await MeridianStage.load(pipeline.shared);
-  return new Meridian(world, state, pipeline, stage);
+  const sweep = (!saved || saved.act === 'arrival') && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return new Meridian(world, state, pipeline, stage, sweep ? 0 : 1);
 };
 
 export class Meridian implements Realm {
@@ -36,6 +38,7 @@ export class Meridian implements Realm {
     readonly state: MeridianState,
     readonly pipeline: Pipeline,
     private readonly stage: MeridianStage,
+    private approach: number,
   ) {
     this.things = new MeridianThings(stage, pipeline.shared, world.plan);
     const air = airFor(MERIDIAN_AIR, MERIDIAN_AIR.hour, null);
@@ -54,8 +57,20 @@ export class Meridian implements Realm {
     return !!this.within;
   }
 
-  stepped(eye: Eye, _hands: Hands, glance: Glance, dt: number): Eye {
-    return this.within?.look(this.state, eye, glance, dt) ?? eye;
+  stepped(eye: Eye, hands: Hands, glance: Glance, dt: number): Eye {
+    if (this.approach >= 1) return this.within?.look(this.state, eye, glance, dt) ?? eye;
+    // Fly down the western parapet, then level with the wings. Blend unit sight lines:
+    // the crown is kilometres away, the chase target only metres from the eye.
+    const turning = hands.steer || hands.leap || glance.yaw || glance.pitch;
+    this.approach = Math.min(1, this.approach + dt / (turning ? 1.4 : 7.2));
+    const t = this.approach;
+    const chase = smooth(t);
+    const from = add(this.state.voyager.at, v3(-175 + 310 * t, 105 - 98 * t, 370 - 300 * t));
+    const position = lerpV(from, eye.position, chase);
+    const landmark = norm(sub(v3(640, 305, -560), position));
+    const look = add(position, lerpV(landmark, norm(sub(eye.look, eye.position)), chase));
+    const bank = 0.055 * Math.sin(t * 2 * Math.PI) * (1 - chase);
+    return { position, look, up: lerpV(v3(bank, 1, -bank), eye.up, chase), fov: 55 + 6 * Math.sin(chase * Math.PI) + (eye.fov - 55) * chase };
   }
 
   feels() {

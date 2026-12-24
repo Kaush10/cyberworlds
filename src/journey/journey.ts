@@ -16,8 +16,8 @@ import { drawWordmark } from './wordmark';
 import { Words } from './words';
 import { WORLDS } from './worlds';
 
-/** Seconds of flight through the cloud at the least: at the very first, between two worlds, and back to one already begun. */
-const FLIES = { first: 10, between: 7, back: 4.5 };
+/** Only journeys between worlds and back to a save pass through the cloud. */
+const FLIES = { between: 7, back: 4.5 };
 /** Seconds before its end at which the name of the world ahead comes. */
 const NAMED = 3.6;
 /** Seconds the keys stand in the corner at first. */
@@ -47,7 +47,7 @@ interface Held {
 }
 
 /**
- * The whole way, from the first cloud to the last world. One world is held at a time; the crossing's cloud lies between
+ * The whole way, from the harbour to the last world. One world is held at a time; the crossing's cloud lies between
  * two, answers the hands while the next one is built beneath it, and tears open on it.
  */
 export class Journey {
@@ -65,6 +65,7 @@ export class Journey {
   private readonly close = button('Close', 'act act-minor', () => this.shut());
   private readonly photograph = button('Photo mode', 'act act-minor', () => this.asked('photo'));
   private keysUntil = 0;
+  private titleUntil = 0;
   /** Seconds of journey so far. */
   private seconds = this.file.seconds;
   /** A world is being left or come to. */
@@ -84,7 +85,9 @@ export class Journey {
     const start = this.file.next;
     const touch = matchMedia('(pointer: coarse)').matches;
     this.fineness = touch ? 'medium' : 'high';
-    this.crossing = new Crossing(WORLDS[start]!.light);
+    const saved = this.file.of(start);
+    const opening = start === 0 && (!saved || saved.act === 'arrival');
+    this.crossing = new Crossing(opening ? undefined : WORLDS[start]!.light);
     stage.append(this.crossing.canvas);
     this.hands = new PlayerHands(stage, (ask) => this.asked(ask), () => this.wake());
     const sound = button('Sound on', 'act act-minor', () => {
@@ -116,20 +119,21 @@ export class Journey {
     addEventListener('resize', () => this.resize());
     addEventListener('pagehide', () => this.keep());
     document.addEventListener('visibilitychange', () => void (document.hidden ? this.audio?.suspend() : this.audio?.resume()));
-    const saved = this.file.of(start);
-    this.showKeys();
-    if (!this.seconds) {
-      this.call(drawWordmark());
-      this.keysUntil = KEYS_STAND;
+    if (opening) {
+      stage.classList.add('opening');
+      this.call(drawWordmark(), el('p', '', 'I   ·   ' + WORLDS[0]!.name));
     }
     requestAnimationFrame((now) => this.frame(now));
-    void this.come(start, saved, saved ? FLIES.back : FLIES.first);
+    void this.come(start, saved, opening ? 0 : FLIES.back);
   }
 
   /** Leaves the world the Voyager is in and crosses to another: from its beginning, or where a save left it. */
   async go(world: number, saved?: WorldSave): Promise<void> {
     if (this.between) return;
     this.between = true;
+    this.endTitle();
+    this.keysUntil = 0;
+    this.keys.classList.remove('flight');
     this.keep();
     if (this.held) {
       await this.crossing.over(WORLDS[this.held.world]!.light);
@@ -142,7 +146,7 @@ export class Journey {
   private async come(world: number, saved: WorldSave | undefined, flies: number): Promise<void> {
     this.between = true;
     this.bound = world;
-    this.crossing.light(WORLDS[world]!.light);
+    if (flies) this.crossing.light(WORLDS[world]!.light);
     this.sound?.towards(WORLDS[world]!);
     const { numeral, name, line } = WORLDS[world]!;
     const [held] = await Promise.all([
@@ -152,12 +156,13 @@ export class Journey {
         box.append(el('h1', '', 'This world could not load.'), button('Try again', 'act', () => location.reload()));
         document.body.append(box);
       }),
-      seconds(flies - NAMED).then(() => this.call(el('span', '', numeral), el('h1', '', name), el('p', '', line))),
-      seconds(flies),
+      flies && seconds(flies - NAMED).then(() => this.call(el('span', '', numeral), el('h1', '', name), el('p', '', line))),
+      flies && seconds(flies),
     ]);
     if (!held) return;
-    await this.crossing.thicken();
+    if (flies) await this.crossing.thicken();
     this.stage.prepend(held.canvas);
+    if (!flies) held.canvas.style.opacity = '0';
     this.held = held;
     this.kept = '';
     this.long = 0;
@@ -168,8 +173,17 @@ export class Journey {
     }
     this.between = false;
     this.voice();
+    if (world === 0 && (!flies || !saved)) {
+      this.showKeys();
+      this.keys.classList.add('flight');
+      this.keysUntil = this.seconds + KEYS_STAND;
+    }
+    if (!flies) {
+      held.canvas.style.removeProperty('opacity');
+      this.titleUntil = this.seconds + 3.1;
+      return;
+    }
     this.name.classList.remove('is-shown');
-    if (!saved && world === 0) this.keysUntil = this.seconds + KEYS_STAND;
     await this.crossing.part();
   }
 
@@ -230,7 +244,12 @@ export class Journey {
         if (!held) this.sound?.flies(now.signal);
       }
       if (held && !(this.between && !crossing.up)) this.live(held, dt, passed);
-      this.keys.classList.toggle('is-shown', this.seconds < this.keysUntil);
+      if (this.titleUntil && this.seconds >= this.titleUntil) this.endTitle();
+      if (this.keysUntil <= this.seconds && this.keysUntil) {
+        this.keysUntil = 0;
+        this.keys.classList.remove('flight');
+      }
+      this.keys.classList.toggle('is-shown', !this.titleUntil && this.seconds < this.keysUntil);
       this.sound?.frame();
     }
     requestAnimationFrame((next) => this.frame(next));
@@ -278,6 +297,7 @@ export class Journey {
   }
 
   private asked(what: Ask): void {
+    if (this.titleUntil) this.endTitle();
     if (this.photo) {
       this.photo.node.remove();
       this.photo = undefined;
@@ -290,7 +310,9 @@ export class Journey {
       this.photo = new Photo(this.held.play, this.held.canvas, () => this.asked('photo'));
     } else if (what === 'keys') {
       this.showKeys();
-      this.keysUntil = this.keysUntil > this.seconds ? 0 : Infinity;
+      const brief = this.keys.classList.contains('flight');
+      this.keys.classList.remove('flight');
+      this.keysUntil = !brief && this.keysUntil > this.seconds ? 0 : Infinity;
     } else if (this.atlas.open) {
       if (this.held) this.shut();
     } else if (!this.between && (!this.held || !this.crossing.up)) {
@@ -317,13 +339,21 @@ export class Journey {
     if (this.held && pads.went(PAD.b)) this.shut();
   }
 
+  private endTitle(): void {
+    this.titleUntil = 0;
+    this.stage.classList.remove('opening');
+    this.name.classList.remove('is-shown');
+  }
+
   private showKeys(): void {
+    this.keys.dataset.device = this.hands.device;
     this.keys.replaceChildren(...KEYS[this.hands.device].flatMap(([key, does]) => [el('dt', '', key), el('dd', '', does)]));
   }
 
   /** Puts a name in the sky, in place of the last. */
   private call(...what: Element[]): void {
     this.name.classList.remove('is-shown');
+    this.name.classList.toggle('title', what[0] instanceof SVGElement);
     this.name.replaceChildren(...what);
     void this.name.offsetWidth;
     this.name.classList.add('is-shown');

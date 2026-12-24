@@ -48,7 +48,7 @@ export const ARCHIVE_AIR: AirSettings = {
       weather: { falls: RAIN.map((f) => ({ ...f, density: f.density * 0.3 })), plumes: [] },
     },
   },
-  grade: { exposure: 1.27, contrast: 0, saturation: 1, shadows: [1, 1, 1], highlights: [1, 1, 1], bloom: 0.06, vignette: 0.12, film: 1.23 },
+  grade: { exposure: 1.34, contrast: 0.13, saturation: 1.04, shadows: [0.84, 0.98, 1.1], highlights: [1.09, 1, 0.9], bloom: 0.06, vignette: 0.12, film: 1.23 },
 };
 
 /** The air of a place: it thickens and turns as one goes in, and the walls round the water hide the sky from it. */

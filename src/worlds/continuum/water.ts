@@ -113,7 +113,7 @@ void main() {
   float ndv = max(dot(n, v), 0.0);
   float sig = sqrt(lost);
   vec3 r = reflect(-v, n);
-  float F = 0.02 + 0.98 * pow(1.0 - min(ndv + sig * 0.8, 1.0), 5.0);
+  float F = 0.032 + 0.968 * pow(1.0 - min(ndv + sig * 0.73, 1.0), 4.6);
   vec3 soft = softSky(bearing(normalize(vec3(r.x, abs(r.y) + sig * 1.6, r.z))));
   vec3 seen = vec3(0.0);
   float sum = 0.0;
@@ -126,7 +126,7 @@ void main() {
     vec2 uv = q.xy / max(q.w, 1e-3) * 0.5 + 0.5;
     float in_ = step(0.0, q.w) * smoothstep(0.0, 0.04, min(uv.y, 1.0 - uv.y)) * smoothstep(-0.02, 0.01, min(uv.x, 1.0 - uv.x));
     uv = clamp(uv, 0.001, 0.999);
-    float step_ = span * 0.7;
+    float step_ = span * 0.55;
     vec3 c = textureLod(uMirror, uv, 0.0).rgb;
     vec3 tall = textureLod(uMirrorTall, uv, 0.0).rgb, taller = textureLod(uMirrorTaller, uv, 0.0).rgb;
     c = mix(mix(c, tall, smoothstep(0.5, 2.5, step_)), taller, smoothstep(3.0, 14.0, step_));

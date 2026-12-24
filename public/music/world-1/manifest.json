@@ -6,31 +6,43 @@
       "file": "hum.mp3",
       "loopSamples": 3200000,
       "seconds": 100.0,
-      "feel": "The ring itself, humming: felt in the chest more than heard."
+      "feel": "The ring itself, humming: felt in the chest more than heard.",
+      "gain": 0.8
     },
     "count": {
       "file": "count.mp3",
       "loopSamples": 1944000,
       "seconds": 60.75,
-      "feel": "The years being counted off: patient, indifferent, slightly out of step."
+      "feel": "The years being counted off: patient, indifferent, slightly out of step.",
+      "gain": 0.82
     },
     "explore": {
       "file": "explore.mp3",
       "loopSamples": 4224000,
       "seconds": 132.0,
-      "feel": "Alone in an enormous, nearly silent place; a melody remembered from another room."
+      "feel": "Alone in an enormous, nearly silent place; a melody remembered from another room.",
+      "gain": 1
     },
     "before": {
       "file": "before.mp3",
       "loopSamples": 2688000,
       "seconds": 84.0,
-      "feel": "Dread and awe: the size of what is ahead pressing in, nothing yet happening."
+      "feel": "Dread and awe: the size of what is ahead pressing in, nothing yet happening.",
+      "gain": 0.65
     },
     "run": {
       "file": "run.mp3",
       "loopSamples": 2194240,
       "seconds": 68.57,
-      "feel": "Weight and momentum: something huge moving with you, not cheering you on."
+      "feel": "Weight and momentum: something huge moving with you, not cheering you on.",
+      "gain": 0.61
+    },
+    "evening": {
+      "file": "evening.mp3",
+      "seconds": 35,
+      "loopSamples": 1120000,
+      "feel": "Bowed strings hanging over the outer harbour.",
+      "gain": 0.86
     }
   },
   "oneShots": {
@@ -45,7 +57,8 @@
     "exploring": [
       "hum",
       "count",
-      "explore"
+      "explore",
+      "evening"
     ],
     "before": [
       "hum",
@@ -58,8 +71,7 @@
       "run"
     ],
     "restart": [
-      "hum",
-      "restart"
+      "hum"
     ]
   },
   "note": "Each stem file holds `pad` samples of its loop's end, the loop, then `pad` samples of its start. Loop [pad, pad + loopSamples) after decoding; the file is periodic, so a decoder delay under `pad` cannot open a gap. Stems have different lengths on purpose and drift against one another. The count stops when the restart begins and returns when it has faded."

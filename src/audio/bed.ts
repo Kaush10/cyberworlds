@@ -36,9 +36,9 @@ export function createBed(rig: Rig, out: AudioNode): Bed {
     return osc;
   });
 
-  const padChannel = createChannel(rig, out, 0.6);
+  const padChannel = createChannel(rig, out, 0.48);
   const padLevel = new GainNode(ctx, { gain: 0.6 });
-  const padClean = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 160, Q: 0.6 });
+  const padClean = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 118, Q: 0.6 });
   padLevel.connect(padClean).connect(padChannel);
   // A pad barely wavers: vibrato swept across narrow formants would pulse in the low mids.
   const pad = createVowelBank(rig, padLevel, 'oo', 2.6, 2.5);
@@ -66,7 +66,7 @@ export function createBed(rig: Rig, out: AudioNode): Bed {
     },
     setAwaken(awaken, time) {
       follow(droneFilter.frequency, 180 + 160 * awaken, time, 1.2);
-      follow(padLevel.gain, 0.6 + 0.3 * awaken, time, 1.2);
+      follow(padLevel.gain, 0.73 + 0.31 * awaken, time, 1.2);
       const next = awaken < 0.5 ? 'oo' : 'oh';
       if (next !== vowel) pad.setVowel((vowel = next), time, 3);
     },

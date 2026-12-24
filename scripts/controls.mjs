@@ -19,7 +19,7 @@ export async function checkControls(page, folder) {
     memories.push(await page.locator('.memory').innerText());
   }
   await stations.nth(4).focus();
-  await page.screenshot({ path: folder + '/codex.jpg', quality: 94 });
+  await page.screenshot({ path: folder + '/memory.jpg', quality: 94 });
   assert.equal(new Set(memories).size, 7);
   await stations.nth(1).click();
   await garden();

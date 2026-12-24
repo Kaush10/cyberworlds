@@ -290,6 +290,7 @@ export class HeliosStage {
     const v = state.voyager;
     const o = this.voyager.object;
     o.position.set(v.x, v.y, v.z);
+    this.voyager.detail = eye.distanceTo(o.position) < 100 ? 'near' : 'far';
     o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');
     this.voyager.apply(v.pose);
     // Until the pall tears nearly all the air is dark, and only the slab between the halves is lit.

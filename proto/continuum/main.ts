@@ -112,6 +112,7 @@ viewer.show({
       const low = viewer.camera.position.y < 250;
       stage.enter(low && x > 300 && z > -7300 ? 'rafts' : 'crossing');
       stage.update({ time, hour: { from: 'morning', to: 'morning', mix: 0 }, six: [0, 0, 0, 0, 0, 0], since: -1, low: 0, camera: viewer.camera, waterline: inBasin(x) ? -16 : 0, voyager: { ...v, pose: FLIES } });
+      stage.voyager.light(viewer.renderer, pipeline.scene);
       return { x: v.x, z: v.z, heading: 0, onWater: false, halfLength: 2.5 };
     }
     const e = EYES[shown];
@@ -124,6 +125,7 @@ viewer.show({
     const open = now?.open ?? 0;
     const voyager: StageState['voyager'] = placed(shown, time) ?? { ...perch, heading: (129 - 225 * open) * deg, pitch: 0, bank: 0, pose: pose(open > 0 ? { rest: 1 - open, water: open } : REST) };
     stage.update({ time, hour: now?.hour ?? { from: e.hour, to: e.hour, mix: 0 }, six: now?.six ?? [0, 0, 0, 0, 0, 0], since: now?.since ?? -1, low: now?.low ?? 0, camera: viewer.camera, waterline: e.level, voyager });
+    stage.voyager.light(viewer.renderer, pipeline.scene);
     return { x: voyager.x, z: voyager.z, heading: 0, onWater: false, halfLength: 2.5 };
   },
 });

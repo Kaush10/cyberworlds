@@ -43,6 +43,7 @@ import { PeoplePicture } from './people';
 import { rowAt } from './ring';
 import { shards } from './shards';
 import { anyNear, lensGlass, type Places } from './starglass';
+import { Tideworks } from './tideworks';
 import { bar, wornIron, wornStone } from './worn';
 
 /** What ring.py writes beside the bake: the plan's numbers, the module copies and their atlas tiles. */
@@ -274,6 +275,7 @@ export class MeridianStage {
   private ears: Points;
   private readonly curtain: Curtain;
   private readonly life: Life;
+  private readonly tideworks: Tideworks;
   private lean = NaN;
 
   private constructor(
@@ -296,7 +298,8 @@ export class MeridianStage {
     this.ears = lampPoints(shared, [], 3, EAR);
     group.add((this.curtain = new Curtain(shared)).object);
     this.life = new Life(shared);
-    group.add(this.ears, this.life.group);
+    this.tideworks = new Tideworks(shared, ring);
+    group.add(this.ears, this.life.group, this.tideworks.group);
     this.scenery = {
       group,
       // The quay can show the ring in both the sea and the wet paving in the same frame.
@@ -404,6 +407,7 @@ export class MeridianStage {
 
   /** After that, for the eye that is to see it: who is drawn how finely depends on how near they are. */
   seenFrom(camera: PerspectiveCamera, people: Parameters<PeoplePicture['update']>[0]): void {
+    this.voyager.detail = camera.position.distanceTo(this.voyager.object.position) < 100 ? 'near' : 'far';
     this.harbour.seenFrom(camera.position);
     this.people.update(people, camera);
   }
@@ -431,6 +435,7 @@ export class MeridianStage {
       this.ringInv.setFromMatrix4(this.ring.matrixWorld).transpose();
       (this.shared.uRoof!.value as Vector4).setX(Math.sin(state.lean * DEG)).setY(Math.cos(state.lean * DEG));
     }
+    this.tideworks.update(state.time, this.shared.uRise!.value);
     this.curtain.update(state.lean, state.curtain);
     o.updateMatrixWorld(true);
     this.bays.meet(this.voyager, this.ring.matrixWorld);

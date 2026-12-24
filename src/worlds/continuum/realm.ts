@@ -14,7 +14,7 @@ import { ContinuumStage } from './stage';
 import { BASIN } from './weir';
 
 export const open: OpenRealm = async (renderer, fineness, saved) => {
-  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, volume: 0.02 });
+  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, volume: 0.02, turns: true });
   const stage = await ContinuumStage.load(pipeline.shared, renderer, fineness === 'high');
   stage.prepare(ending(0).hour);
   const world = sanctuary(WORLDS.map((w) => w.memory));
@@ -45,6 +45,7 @@ export const open: OpenRealm = async (renderer, fineness, saved) => {
       const shell = resting ? form({ rest: 1 - now.open, water: now.open }) : scene.run ? form({ flight: 1 }) : pose;
       const turn = resting ? { heading: (129 - 225 * now.open) * Math.PI / 180, pitch: 0, bank: 0 } : turnOf(v.lie);
       stage.update({ ...now, time, camera, waterline: BASIN, voyager: { ...v.at, ...turn, pose: shell } });
+      stage.voyager.light(renderer, pipeline.scene);
       pipeline.render(camera, time, dt, { x: v.at.x, z: v.at.z, heading: Math.atan2(v.lie.fwd.z, v.lie.fwd.x), onWater: false, halfLength: 2.5 });
     },
   };

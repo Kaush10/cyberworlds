@@ -47,9 +47,9 @@ void main() {
   // Catspaws move across the brine, breaking the reflected lamps into short strokes.
   vec2 drift = texture(uGrain, p.xz * vec2(0.013, 0.073) + uTime * vec2(0.025, 0.08)).rg - 0.5;
   float wind = smoothstep(0.43, 0.75, texture(uGrain, p.xz / 560.0 - uTime * 0.006).r);
-  vec2 ripple = drift * vec2(0.002, 0.009) * wind * (1.0 - smoothstep(8.0, 70.0, px));
+  vec2 ripple = drift * vec2(0.0024, 0.012) * (0.14 + 0.86 * wind) * (1.0 - smoothstep(8.0, 70.0, px));
   vec3 seen = mix(skyThrough(panoAt(r, 1.0), p, r), textureLod(uMirror, clamp(uv + ripple, 0.001, 0.999), 0.0).rgb, in_);
-  float F = 0.03 + 0.97 * pow(1.0 - v.y, 5.0);
+  float F = 0.038 + 0.962 * pow(1.0 - clamp(v.y + ripple.y, 0.0, 1.0), 4.7);
   float wet = (1.0 - 0.7 * ridge) * (0.75 + 0.25 * t);
   // The mirror has its own air in it already, all the way from the eye; the salt is hazed only from here.
   float k = F * mix(wet, 1.0, smoothstep(0.5, 0.9, F));

@@ -7,7 +7,7 @@ import { type Eye, WorldEye } from '../sim/world/eye';
 import type { Vec3 } from '../sim/world/space';
 import { step, STEP } from '../sim/world/step';
 import type { WorldState } from '../sim/world/types';
-import type { Hands } from '../sim/world/voyager';
+import { type Hands, NO_HANDS } from '../sim/world/voyager';
 import { Life } from '../voyager/life';
 import { fromShell } from '../voyager/pose';
 import { Feels, towardIt } from './feels';
@@ -50,7 +50,7 @@ export class Play {
     const { state, world } = this.realm;
     this.eye = new WorldEye(state, framing, tuning.cruise, tuning.run);
     for (let t = 0; t < RESTS; t += 1 / 30) this.eye.step(state, world.lines, this.body, { yaw: 0, pitch: 0 }, 1 / 30);
-    this.view = this.eye.view;
+    this.view = this.realm.stepped?.(this.eye.view, NO_HANDS, this.glance, 0) ?? this.eye.view;
     this.aim = this.eye.aim;
   }
 

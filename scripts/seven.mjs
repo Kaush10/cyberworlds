@@ -43,7 +43,10 @@ try {
         const rec = window.rec = { world, pilot, peak: 0, mode: 'wait', frames: [], flags: [], errors: [] };
         const advance = play.advance.bind(play);
         play.advance = (seconds) => {
-          const time = rec.mode === 'run' ? 2 : rec.mode === 'pace' ? seconds : 0;
+          // Sample the moving hall of mirrors more often. Both the wet
+          // floor and the sea can see all six images while crossing a bay.
+          const stride = world === 0 && play.realm.state.story.act === 'bays' ? 0.25 : 2;
+          const time = rec.mode === 'run' ? stride : rec.mode === 'pace' ? seconds : 0;
           if (time) advance(time, (state, step) => pilot.hands(state, step));
         };
         renderer.info.autoReset = false;
@@ -127,7 +130,7 @@ try {
       if (report.mode === 'stuck') throw new Error('Pilot stopped at ' + report.phase);
       if (report.mode === 'done') {
         records.push({ ...report, timing });
-        if (!report.fullMix || !report.latched.length || report.errors.length || report.flags.length !== (world === 6 ? 6 : 4) || report.peak > 2500000) problems.push(report);
+        if (!report.fullMix || !report.latched.length || report.errors.length || report.flags.length !== (world === 6 ? 6 : 4) || report.peak >= 2500000) problems.push(report);
         break;
       }
       await snap(report.mode);

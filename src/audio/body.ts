@@ -25,8 +25,8 @@ export interface Body {
 
 export function createBody(rig: Rig, out: AudioNode, rng: Rng): Body {
   const { ctx } = rig;
-  const near = createChannel(rig, out, 0.08);
-  const far = createChannel(rig, out, 0.5);
+  const near = createChannel(rig, out, 0.16);
+  const far = createChannel(rig, out, 0.68, 0.8);
   const band = (type: BiquadFilterType, frequency: number, Q: number, from: number) => {
     const noise = noiseSource(rig);
     const cut = new BiquadFilterNode(ctx, { type, frequency, Q });
@@ -36,7 +36,6 @@ export function createBody(rig: Rig, out: AudioNode, rng: Rng): Body {
     return { tone: cut.frequency, level: level.gain };
   };
   const wind = band('bandpass', 400, 0.7, 0.4);
-  const spray = band('highpass', 2200, 0.5, 2.1);
   const wake = band('bandpass', 260, 0.9, 3.3);
   // What it runs on sings under it: a fifth, rising as it goes faster.
   const sings = new GainNode(ctx, { gain: 0 });
@@ -61,22 +60,21 @@ export function createBody(rig: Rig, out: AudioNode, rng: Rng): Body {
     goes({ speed, on, calls }, time) {
       const fast = Math.min(speed / 90, 1);
       const tau = 0.12;
-      follow(wind.tone, 260 + 1100 * fast, time, tau);
-      follow(wind.level, on === 'under' ? 0 : 0.15 * fast ** 1.5, time, tau);
-      follow(spray.level, on === 'water' ? 0.06 * fast ** 0.8 : 0, time, tau);
+      follow(wind.tone, 210 + 550 * fast, time, tau);
+      follow(wind.level, on === 'under' ? 0 : 0.055 * fast ** 1.5, time, tau);
       follow(wake.tone, 200 + 260 * fast, time, tau);
-      follow(wake.level, on === 'water' ? 0.16 * fast ** 0.7 : on === 'under' ? 0.1 + 0.2 * fast : 0, time, tau);
+      follow(wake.level, on === 'water' ? 0.074 * fast ** 0.7 : on === 'under' ? 0.1 + 0.2 * fast : 0, time, tau);
       follow(sings.gain, on === 'line' ? 0.035 * Math.min(1, fast * 2) : 0, time, tau);
       for (const { ratio, hz } of line) follow(hz, pitch * 0.5 * ratio * (1 + 0.5 * fast), time, 0.3);
-      follow(call.gain, 0.06 * calls, time, calls ? 0.09 : 0.25);
+      follow(call.gain, 0.042 * calls, time, calls ? 0.09 : 0.25);
     },
     tune(hz, time) {
       pitch = hz;
       for (const c of calling) follow(c.hz, hz * c.ratio, time, 0.05);
     },
     speaks(hz, time) {
-      glass(rig, far, time, hz, 0.09, { attack: 0.004, decay: 0.32, bright: 0.8 });
-      glass(rig, far, time + 0.09, hz * 1.5, 0.045, { attack: 0.004, decay: 0.4, bright: 0.5 });
+      glass(rig, far, time, hz, 0.06, { attack: 0.013, decay: 0.54, bright: 0.24 });
+      glass(rig, far, time + 0.09, hz * 1.5, 0.024, { attack: 0.018, decay: 0.65, bright: 0.18 });
     },
     lands(on, hard, time) {
       thump(rig, near, time, on === 'water' ? 62 : 84, 0.3 * hard, on === 'water' ? 0.14 : 0.07);

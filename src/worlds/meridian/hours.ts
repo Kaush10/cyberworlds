@@ -17,21 +17,22 @@ export const MERIDIAN_AIR: AirSettings = {
   name: 'The Glass Meridian',
   hour: 'dusk',
   // 46 degrees north of west: azimuth from +x toward +z (south) in engine axes.
-  sun: { azimuth: -134 * deg, elevation: 7 * deg, color: [1.6, 1.15, 0.75], size: 0.0055, disc: 1800 },
-  ambient: [0.42, 0.41, 0.57],
-  ground: [0.05, 0.06, 0.06],
-  haze: { extinction: [1.3e-4, 1.3e-4, 1.35e-4], height: 160, albedo: [0.85, 0.8, 0.76], g: 0.6 },
-  sky: { file: 'sky/w1-dusk.jpg', sunU: 0.6049, below: 2, gain: 1, tint: [1.08, 0.97, 0.9] },
+  sun: { azimuth: -134 * deg, elevation: 7 * deg, color: [2.08, 1.32, 0.68], size: 0.009, disc: 1800 },
+  ambient: [0.47, 0.52, 0.68],
+  ground: [0.085, 0.11, 0.135],
+  haze: { extinction: [1.75e-4, 1.97e-4, 2.22e-4], height: 225, albedo: [0.9, 0.79, 0.71], g: 0.65 },
+  sky: { file: 'sky/w1-dusk.jpg', sunU: 0.6049, below: 2, gain: 1, tint: [1.22, 0.99, 0.86] },
   water: {
     absorb: [0.34, 0.07, 0.09],
-    scatter: [0.0022, 0.0045, 0.0051],
-    ripple: 0.042,
+    scatter: [0.0022, 0.0085, 0.011],
+    film: 0.035,
+    ripple: 0.049,
     wind: 0.5,
     gust: 320,
     swell: { amplitude: 0.1, length: 70, heading: 0.9 },
     rain: 0,
   },
-  bake: 0.84,
+  bake: 1.04,
   // The few who still live here keep fires: threads of smoke and steam off the ledges, up to the glass. Mist lies on the
   // water at the ribs' feet.
   weather: {
@@ -55,9 +56,9 @@ export const MERIDIAN_AIR: AirSettings = {
       ambient: [0.80, 0.76, 0.82],
       ground: [0.12, 0.115, 0.12],
       haze: { extinction: [1.3e-4, 1.3e-4, 1.33e-4], height: 260, albedo: [0.96, 0.93, 0.93], g: 0.5 },
-      sky: { file: 'sky/w1-dusk.jpg', sunU: 0.6049, below: 2, gain: 2.05, tint: [1.0, 0.95, 0.97], grey: 0.22 },
-      water: { scatter: [0.006, 0.0085, 0.009] },
-      grade: { exposure: 0.84, contrast: 0.45, saturation: 0.82, shadows: [1.04, 1.0, 0.92], highlights: [1.02, 1.0, 0.98], bloom: 0.1, vignette: 0.24, bright: 1.0 },
+      sky: { file: 'sky/w1-dusk.jpg', sunU: 0.6049, below: 2, gain: 2.05, tint: [0.85, 1.04, 1.16], grey: 0.08 },
+      water: { scatter: [0.005, 0.018, 0.026] },
+      grade: { exposure: 0.84, contrast: 0.45, saturation: 1.04, shadows: [0.82, 1.0, 1.12], highlights: [1.02, 1.0, 0.98], bloom: 0.1, vignette: 0.24, bright: 1.0 },
     },
     // Grey weather off the sea (sky/w1-overcast.jpg): no sun, the lens dark as a storm, the lit lamps the warmest thing.
     overcast: {
@@ -70,7 +71,7 @@ export const MERIDIAN_AIR: AirSettings = {
       grade: { exposure: 0.8, contrast: 0.4, saturation: 0.8, shadows: [0.95, 1.0, 1.02], highlights: [1.03, 1.0, 0.96] },
     },
   },
-  grade: { exposure: 0.8, contrast: 0.42, saturation: 0.85, shadows: [1.05, 1.0, 0.88], highlights: [1.07, 1.0, 0.9], bloom: 0.06, vignette: 0.32 },
+  grade: { exposure: 0.91, contrast: 0.55, saturation: 1.02, shadows: [0.83, 1.0, 1.12], highlights: [1.14, 1.0, 0.87], bloom: 0.077, vignette: 0.27, bright: 0.33 },
 };
 
 const RISEN = airFor(MERIDIAN_AIR, 'risen', null);
