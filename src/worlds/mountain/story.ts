@@ -1,5 +1,6 @@
 import { type Guide, lead, newGuide, type Next } from '../../sim/world/guide';
 import { add, approach, clamp, cross, dist, len, lerpV, norm, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
+import { eased } from '../../sim/world/shot';
 import { say, sound } from '../../sim/world/step';
 import type { Shot, Story, WorldState } from '../../sim/world/types';
 import type { Hands } from '../../sim/world/voyager';
@@ -115,17 +116,6 @@ const WATCHES = 6;
 const WEST = { position: v3(-1060, FLOOR + 22, 60), gaze: norm(v3(-1, 0.04, -0.05)), fov: 62 };
 /** Out on the salt to the south-west, low: the whole mountain, the gap under it, and the falls going thin. */
 const WHOLE = { cut: 1, position: v3(-1650, 26, 4300), gaze: norm(v3(1250, 300, -4300)), fov: 52 };
-
-/** One shot goes over into the next with a soft start and a soft end. */
-function eased(s: MountainScene, want: Shot, dt: number): Shot {
-  const after = (a: Shot, b: Shot): Shot => {
-    const k = 1 - Math.exp(-dt * 1.6);
-    return { position: lerpV(a.position, b.position, k), gaze: norm(lerpV(a.gaze, b.gaze, k)), fov: a.fov + (b.fov - a.fov) * k };
-  };
-  const first = after(s.shots?.[0] ?? want, want);
-  s.shots = [first, after(s.shots?.[1] ?? want, first)];
-  return s.shots[1];
-}
 
 function watched(state: WorldState<MountainScene>, hands: Hands): Shot | undefined {
   const { act, since, beats } = state.story;
