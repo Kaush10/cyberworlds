@@ -27,6 +27,10 @@ attribute vec3 aSlat;
 varying vec3 vSlat;
 varying vec3 vFace;
 #endif
+#ifdef WORN
+attribute vec2 uv1;
+varying vec2 vWear;
+#endif
 void main() {
   mat4 m = modelMatrix;
   vOwn = position;
@@ -47,6 +51,9 @@ void main() {
 #ifdef SLAT
   vSlat = aSlat;
   vFace = normal;
+#endif
+#ifdef WORN
+  vWear = vec2(uv1.x, 1.0 - uv1.y);  // glTF counts v from the top
 #endif
   gl_Position = projectionMatrix * viewMatrix * w;
 }
@@ -83,13 +90,14 @@ vec3 floorMirror(vec3 p, vec3 r, float soft) {
   vec2 uv = clamp(c.xy / max(c.w, 1e-3) * 0.5 + 0.5, 0.002, 0.998);
   return mix(textureLod(uFloor, uv, 0.0).rgb, textureLod(uFloorTall, uv, 0.0).rgb, soft);
 }
-vec3 wetFloor(vec3 col, vec3 p, vec3 v) {
+/** held: 1 where the stone is worn hollow and always holds water. */
+vec3 wetFloor(vec3 col, vec3 p, vec3 v, float held) {
   // Each slab has settled its own way, and the film on it lies in slow swells; the low places hold clear water.
   float own = fract(sin(floor(p.y * 64.0) * 12.9898) * 43758.5453);
   float px = length(fwidth(p.xz));
   float pool = noise2(p.xz * 0.11 + own * 0.6) * 0.7 + noise2(p.zx * 0.43) * 0.3;
   float edge = 0.012 + fwidth(pool);
-  pool = smoothstep(0.55 - edge, 0.55 + edge, pool);
+  pool = max(smoothstep(0.55 - edge, 0.55 + edge, pool), held);
   vec2 lap = (vec2(noise2(p.xz * 0.9), noise2(p.zx * 0.9 + 5.3)) - 0.5) * 0.05 + (vec2(noise2(p.xz * 3.7), noise2(p.zx * 3.7 + 2.7)) - 0.5) * 0.04 * (1.0 - smoothstep(0.1, 0.4, px));
   vec2 tilt = (vec2(own, fract(own * 7.3)) - 0.5) * 0.022;
   vec3 w = normalize(vec3(0.0, 1.0, 0.0) + vec3(tilt.x, 0.0, tilt.y) + vec3(lap.x, 0.0, lap.y) * (1.0 - 0.9 * pool));
@@ -182,6 +190,7 @@ void main() {
   vec3 up = texture(uRisen, vUv).rgb;
   e = mix(e, mix(t * t, up * up, uRise) * 3.0 * uBake, uBaked);
 #endif
+  e = e * underBody(p, n) + lampOn(p, n);
   // Under the sea the light has come down through the water.
   e *= exp(-(uAbsorb * 4.0 + 0.8) * max(-p.y, 0.0));
   vec3 col = albedo * e;

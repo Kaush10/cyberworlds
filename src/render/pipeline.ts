@@ -15,6 +15,7 @@ import {
   NearestFilter,
   OrthographicCamera,
   PlaneGeometry,
+  RepeatWrapping,
   RGBAFormat,
   Scene,
   ShaderMaterial,
@@ -92,16 +93,11 @@ void main() {
   vec3 d = normalize(vDir);
   // Under the horizon is the sea's: black here, and alpha 0, so that alpha tells how much of a pixel the scene covers.
   if (uReflect < 0.5 && cameraPosition.y > 0.0 && d.y * -5e5 > cameraPosition.y) { gl_FragColor = vec4(0.0); return; }
-  vec3 col, T, I;
+  vec3 col;
   if (uReflect > 0.5) {
     vec3 up = vec3(d.x, abs(d.y), d.z);
-    hazeSeg(vec3(0.0), up, 6e4, T, I);
-    col = skyRadiance(up, uPx, false) * T + I;
-  } else {
-    col = skyRadiance(d, uPx, true);
-    hazeSeg(cameraPosition, d, 6e4, T, I);
-    col = col * T + I;
-  }
+    col = skyThrough(skyRadiance(up, uPx, false), vec3(0.0), up);
+  } else col = skyThrough(skyRadiance(d, uPx, true), cameraPosition, d);
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -177,11 +173,15 @@ uniform vec3 uScatter;
 uniform vec4 uBasin;       // half length of its straight sides, radius, z of its middle, depth of the shallows
 uniform float uRain;
 uniform vec4 uSwell;
+uniform vec4 uCalm;        // middle and half size of the water kept from the wind
+uniform float uCalmBy;
 uniform vec4 uWakeInfo;
 uniform vec4 uHulls[3];       // place and heading of each hull under way; no heading, no hull
 uniform float uReflSize;   // height of the mirror, pixels
 uniform float uStreak;     // screen heights per radian
 uniform float uFar;        // 1 where the whole structure is seen from outside, kilometres off
+uniform vec4 uWave;        // one great swell: a place on its crest, and the way it runs
+uniform vec3 uWaveSize;    // how high it stands now, half its width, how much it breaks
 varying vec2 vUv;
 
 vec3 worldAt(vec2 uv, float z) { vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, clipZ(z), 1.0); return w.xyz / w.w; }
@@ -200,6 +200,51 @@ float wakeHeight(vec2 xz, out vec2 grad) {
   float fade = smoothstep(0.0, 0.12, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
   grad = vec2(hr - hl, hu - hd) / (2.0 * uWakeInfo.z * e) * fade;
   return h * fade;
+}
+
+/** Where the ground point x lies of the swell: metres ahead of its crest, and how much of its height it has across. */
+vec2 waveAt(vec2 x) {
+  vec2 d = x - uWave.xy;
+  float side = dot(d, vec2(-uWave.w, uWave.z));
+  // Its ends trail behind its middle.
+  return vec2(dot(d, uWave.zw) + side * side * 0.0016, smoothstep(0.0, 0.5, 1.0 - abs(side) / uWaveSize.y));
+}
+float waveHeight(vec2 x) {
+  vec2 w = waveAt(x);
+  float e = w.x / (w.x > 0.0 ? 16.0 : 44.0);
+  return uWaveSize.x * w.y * exp(-e * e);
+}
+/** Where the eye's ray meets the swell before it meets the flat sea, or the farthest there is. */
+float waveHit(vec3 dir, float flat_) {
+  float top = uWaveSize.x + 0.05;
+  float t0 = 0.0, t1 = min(flat_, 3000.0);
+  if (dir.y < 0.0) t0 = max((uCam.y - top) / -dir.y, 0.0);
+  else if (uCam.y > top) return 1e9;
+  else if (dir.y > 1e-4) t1 = min(t1, (top - uCam.y) / dir.y);
+  // Only the stretch of the ray that crosses the band it stands in.
+  float a0 = dot(uCam.xz - uWave.xy, uWave.zw), k = dot(dir.xz, uWave.zw);
+  if (abs(k) > 1e-3) {
+    float a = (-130.0 - a0) / k, b = (50.0 - a0) / k;
+    t0 = max(t0, min(a, b));
+    t1 = min(t1, max(a, b));
+  } else if (a0 < -130.0 || a0 > 50.0) return 1e9;
+  if (t1 <= t0) return 1e9;
+  float was = t0;
+  for (int i = 1; i <= 36; i++) {
+    float t = mix(t0, t1, float(i) / 36.0);
+    vec3 p = uCam + dir * t;
+    if (p.y < waveHeight(p.xz)) {
+      float lo = was, hi = t;
+      for (int j = 0; j < 7; j++) {
+        float m = 0.5 * (lo + hi);
+        vec3 q = uCam + dir * m;
+        if (q.y < waveHeight(q.xz)) hi = m; else lo = m;
+      }
+      return hi;
+    }
+    was = t;
+  }
+  return 1e9;
 }
 
 /** How hard the wind touches the water here: rough patches that drift, and glassy slicks between them. */
@@ -289,6 +334,7 @@ vec3 bedLight(vec2 xz, float foot, float d, float vis, vec3 sky) {
   return stone * (sunIn + sky * exp(-uAbsorb * d * 1.4));
 }
 
+uniform vec4 uShelter;   // what stands round the water where the mirror does not reach: its light, and how much of the sky it hides
 /**
  * The wake of a hull under way, some 4.5 m/s: astern a smooth lane, and at its two edges, 19 degrees out, short steep
  * waves that lean 35 degrees from the course. Waves finer than a pixel roughen it. Returns how calm the lane is, and how white
@@ -320,11 +366,12 @@ vec2 hullWake(vec2 x, float foot, inout vec2 g, inout float lost) {
 }
 
 vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
+  vec2 lee = abs(W.xz - uCalm.xy) - uCalm.zw;
   float lost;
   float roughen = 0.0;
   vec2 hg_ = vec2(0.0);
   vec2 hulls = hullWake(W.xz, foot, hg_, roughen);
-  float paws = gusts(W.xz, foot) * (1.0 - 0.75 * hulls.x);
+  float paws = gusts(W.xz, foot) * (1.0 - 0.75 * hulls.x) * (1.0 - uCalmBy * (1.0 - smoothstep(-90.0, 60.0, max(lee.x, lee.y))));
   vec2 g = slope(W.xz, dx, dy, foot, paws, lost) + hg_;
   lost += roughen;
   vec2 wg;
@@ -332,6 +379,17 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   // A steep wake tilts the mirror toward the dark water below; past a gentle slope it only roughens.
   float wl = length(wg);
   g += wg * min(1.0, 0.09 / max(wl, 1e-4));
+  float foam = 0.0, stands = 0.0;
+  if (uWaveSize.x > 0.05) {
+    stands = waveHeight(W.xz);
+    float e = 0.6;
+    g += vec2(waveHeight(W.xz + vec2(e, 0.0)) - stands, waveHeight(W.xz + vec2(0.0, e)) - stands) / e;
+    vec2 at = waveAt(W.xz);
+    // It breaks along its lip, and the broken water runs down its face and lies in streaks behind it.
+    float lace = fbm2(vec2(dot(W.xz, vec2(-uWave.w, uWave.z)) * 0.16, at.x * 0.05 + uTime * 0.7));
+    float lip = exp(-pow((at.x - 3.0) / 5.0, 2.0)), face = (1.0 - smoothstep(4.0, 26.0, at.x)) * step(0.0, at.x), wash = smoothstep(-90.0, -4.0, at.x) * step(at.x, 0.0) * smoothstep(4.0, 60.0, tW);
+    foam = clamp((lip * 1.25 + face * 0.55 + wash * 0.36) * smoothstep(0.62 - 0.35 * lip, 0.86, lace + 0.24 * lip), 0.0, 1.0) * at.y * uWaveSize.z;
+  }
   vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
   vec3 v = -dir;
   float ndv = max(dot(n, v), 1e-3);
@@ -349,6 +407,8 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   float roof = roofCover(W, far);
   vec3 beyond = panoAt(normalize(far), 4.0) * mix(vec3(1.0), vec3(0.02, 0.05, 0.035), roof);
   float depth = tW * (uVPDir * vec4(dir, 0.0)).w;
+  if (uSkyRim > 0.0) beyond = skyThrough(beyond, W, normalize(far));
+  beyond = mix(beyond, uShelter.rgb, uShelter.a);
   vec3 refl = vec3(0.0);
   float F = 0.0;
   float wsum = 1e-4;
@@ -406,7 +466,17 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
     float den = ndh * ndh * (a2 - 1.0) + 1.0;
     float D = a2 / (PI * den * den);
     float Fh = 0.02 + 0.98 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
-    spec = min(uSunCol * D * Fh / (4.0 * ndv), uSunCol * uSunDisc * 0.4) * vis * smoothstep(-0.02, 0.03, L.y);
+    spec = min(uSunCol * D * Fh / (4.0 * ndv), uSunCol * uSunDisc * 0.4) * vis * smoothstep(-0.02, 0.03, L.y) * (1.0 - uShelter.a);
+  }
+
+  // The light the Voyager carries, broken on the near ripples.
+  if (distance(W, uLampAt) < 40.0) {
+    vec3 l;
+    vec3 e = lampAt(W, l) * 0.3;
+    float a2 = 0.0009 + lost * 2.0;
+    float ndh = max(dot(n, normalize(l + v)), 0.0);
+    float den = ndh * ndh * (a2 - 1.0) + 1.0;
+    spec += e * a2 / (PI * den * den) * (0.02 + 0.98 * pow(1.0 - clamp(dot(normalize(l + v), v), 0.0, 1.0), 5.0)) / (4.0 * max(ndv, 0.15)) * max(dot(n, l), 0.0);
   }
 
   // What lies under: refracted a little, losing light along the bent path down through the water to the bed.
@@ -416,12 +486,20 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   float cosE = sqrt(max(1.0 - dir.y * dir.y, 0.0));
   float cosT = sqrt(max(1.0 - (cosE / 1.333) * (cosE / 1.333), 0.05));
   float bed = bedDepth(W.xz + dir.xz / max(cosT, 0.2) * 2.0, foot);
-  float down = min(max(tR - tW, 0.0) * -dir.y, bed);
+  float down = min(max(tR - tW, 0.0) * max(-dir.y, 0.1), bed);
   vec3 floorCol = down < bed - 0.01 ? untoned(textureLod(uScene, uvR, 0.0).rgb) : bedLight(W.xz, foot, bed, vis, sky);
   vec3 Tw = exp(-uAbsorb * min(down / cosT, 1e4));
   // Under the glass the low sky still comes in from the sides.
   vec3 body = uScatter * (sky + 0.35 * uAmb * roofCover(W, vec3(0.0, 1.0, 0.0)) + uSunCol * max(L.y, 0.0) * vis) / max(uAbsorb, vec3(0.01));
   vec3 under = mix(floorCol * Tw + body * (1.0 - Tw), 0.55 * (sky + 0.5 * uAmb + uSunCol * 0.3 * vis), hulls.y * 0.6);
+  // The low sun shines through the swell's thin top, and lies white on what has broken.
+  if (stands > 0.05) {
+    float thin = stands / 6.0;
+    under += uSunCol * vec3(0.03, 0.2, 0.15) * thin * thin * (0.25 + pow(max(dot(dir, L), 0.0), 2.0)) * (0.3 + 0.7 * vis);
+    under = mix(under, 0.75 * (sky + 0.6 * uAmb + uSunCol * (0.12 + 0.5 * vis)), foam);
+    refl *= 1.0 - 0.8 * foam;
+    spec *= 1.0 - foam;
+  }
 
   vec3 T;
   vec3 I;
@@ -436,13 +514,22 @@ void main() {
   vec4 scene = texture(uScene, vUv);
   vec3 col = scene.rgb;
   float tW = (uCam.y > 0.0 && dir.y < 0.0) ? uCam.y / -dir.y : 1e9;
+  bool swell = false;
+  if (uWaveSize.x > 0.05 && uCam.y > 0.0) {
+    float tS = waveHit(dir, tW);
+    swell = tS < tW;
+    tW = min(tW, tS);
+  }
   vec3 W = uCam + dir * min(tW, 5e5);
   vec2 dx = dFdx(W.xz);
   vec2 dy = dFdy(W.xz);
   if (tW < 5e5) {
     // The sea fills what the scene leaves of the pixel, and lies over whatever stands below the waterline.
     float cover = scene.a;
-    if (!isOpen(z)) {
+    if (swell && tW < tScene) {
+      cover = 0.0;
+      col = vec3(0.0);
+    } else if (!isOpen(z)) {
       float above = uCam.y + dir.y * tScene;
       float px = tScene * uPx;
       if (above < px * 0.5) { cover = clamp(above / px + 0.5, 0.0, 1.0); col *= cover; }
@@ -484,7 +571,8 @@ uniform sampler2D uSrc;
 uniform vec2 uTexel;
 uniform float uKaris;
 varying vec2 vUv;
-vec3 tap(vec2 o) { vec3 c = texture(uSrc, vUv + o * uTexel).rgb; return c; }
+// One bad pixel must not spread through the bloom, nor through the rain that is lit by it, into every later frame.
+vec3 tap(vec2 o) { return clamp(texture(uSrc, vUv + o * uTexel).rgb, 0.0, 6e4); }
 float w(vec3 c) { return uKaris > 0.5 ? 1.0 / (1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722))) : 1.0; }
 void main() {
   vec3 a = tap(vec2(-1.0, -1.0)), b = tap(vec2(1.0, -1.0)), c = tap(vec2(-1.0, 1.0)), d = tap(vec2(1.0, 1.0));
@@ -528,6 +616,7 @@ uniform float uSat;
 uniform vec3 uShadowTint;
 uniform vec3 uHighTint;
 uniform float uVignette;
+uniform float uFilm;
 uniform vec2 uRes;
 varying vec2 vUv;
 float tri(vec2 p) { float a = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); float b = fract(sin(dot(p + 0.37, vec2(39.3468, 11.135))) * 24634.6345); return a + b - 1.0; }
@@ -540,7 +629,7 @@ void main() {
   c = (mix(c, b, uBloomMix) + b * glare) * uExposure * pow(min(uBright / max(vMet, 1e-3), 1.0), 1.5);
   vec2 q = vUv - 0.5;
   c *= 1.0 - uVignette * dot(q, q) * 1.6;
-  c = neutral(max(c, 0.0));
+  c = uFilm > 0.0 ? agx(c, uFilm) : neutral(max(c, 0.0));
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c *= mix(uShadowTint, uHighTint, smoothstep(0.02, 0.5, l));
   c = mix(vec3(l), c, uSat);
@@ -552,8 +641,9 @@ void main() {
 }
 `;
 
-export type PassName = 'wake' | 'reflection' | 'floor' | 'main' | 'volume' | 'composite' | 'weather' | 'bloom+grade';
-const PASSES: PassName[] = ['wake', 'reflection', 'floor', 'main', 'volume', 'composite', 'weather', 'bloom+grade'];
+/** `shell` is the Voyager's picture of what stands round it, which whoever draws the frame asks for: `voyager.light`. */
+export type PassName = 'shell' | 'wake' | 'reflection' | 'floor' | 'main' | 'volume' | 'composite' | 'weather' | 'bloom+grade';
+const PASSES: PassName[] = ['shell', 'wake', 'reflection', 'floor', 'main', 'volume', 'composite', 'weather', 'bloom+grade'];
 
 /** GPU time per pass from EXT_disjoint_timer_query_webgl2, kept as rolling samples. */
 class Timers {
@@ -601,19 +691,52 @@ class Timers {
 }
 
 
+/** One stored sky run into another, kept the way both are stored: light over one plus light. */
+const SKY_TURN = /* glsl */ `
+uniform sampler2D uFrom;
+uniform sampler2D uTo;
+uniform vec3 uTurn;       // how far, and the gain of each
+varying vec2 vUv;
+vec3 open(vec3 s) { return s / max(1.0 - s, 2e-3); }
+void main() {
+  vec3 c = mix(open(texture(uFrom, vUv).rgb), open(texture(uTo, vUv).rgb) * uTurn.z / uTurn.y, uTurn.x);
+  gl_FragColor = vec4(c / (1.0 + c), 1.0);
+}
+`;
+
 /** What a world hands the pipeline: everything drawn and mirrored, and where its structure stands. */
 export interface Scenery {
   group: Object3D;
   /** Holds every mesh that throws a shadow; it is drawn on layer CASTS. */
   bounds: Sphere;
+  /** Height of the eye above which nobody can read the mirror in the water, and it is not drawn; never when left out. */
+  mirrorBelow?: number;
   /** The basin: half length of its straight sides, radius, z of its middle; and the depth of the shallow sea. */
   basin: readonly [number, number, number, number];
   /** A wet floor, the height it lies at and the ground it covers: from near it, it gets a mirror of its own. */
   floor?: { y: number; reach: Sphere };
+  /** Water that something standing in it keeps from the wind: middle, half its size, and the share of the chop it loses. */
+  calm?: { x: number; z: number; half: readonly [number, number]; share: number };
+  /** How far the eye opens where it stands, 1 for the hour's own exposure. */
+  opens?: (eye: Vector3) => number;
+}
+
+/**
+ * A place closed off from the world: a room, or the water under the sea. While the eye is in it, it alone is drawn, by
+ * surfaces that carry their own light and air, in two passes at most and the grade. The world's sun does not reach it: a
+ * thing that comes in from the world is lit by what stands round it here.
+ */
+export interface Place {
+  root: Object3D;
+  /** Height of a level mirror in it: its surfaces find their upside-down picture in uFloor, pixel for pixel. */
+  mirror?: number | undefined;
+  grade: AirSettings['grade'];
 }
 
 /** How much taller than the frame a floor's mirror looks: what hangs over the frame still shows underfoot. */
 const FLOOR_VIEW = 1.35;
+
+const NO_SUN = new Color(0, 0, 0);
 
 /** Meshes on this layer throw the sun's shadow. */
 export const CASTS = 1;
@@ -656,12 +779,18 @@ export class Pipeline {
   /** The finished picture, where it is drawn smaller than the screen. */
   private picture: WebGLRenderTarget | null = null;
   private scenery: Scenery | null = null;
+  private grade: AirSettings['grade'] | null = null;
+  private readonly placeScene = new Scene();
+  private readonly placeMirror = new Group();
   private weather: WeatherLayer | null = null;
   private loading = 0;
   private beginning: Promise<void> | null = null;
   private begun = false;
   private shadowStale = false;
   private generation = 0;
+  /** The hour's own sky, and the one it is run into while an hour turns. */
+  private pano: { texture: Texture; gain: number } | null = null;
+  private turned: { target: WebGLRenderTarget; pass: Pass; k: number } | null = null;
   private textures = new Map<string, Promise<Texture>>();
   private width = 1;
   private height = 1;
@@ -705,6 +834,11 @@ export class Pipeline {
       uH0: { value: 1000 },
       uA0: { value: new Color() },
       uG0: { value: 0.7 },
+      uGlow0: { value: new Color(0, 0, 0) },
+      uB1: { value: new Vector3() },
+      uGlow1: { value: new Color(0, 0, 0) },
+      uSkyRim: { value: 0 },
+      uShelter: { value: new Vector4(0, 0, 0, 0) },
       uTime: { value: 0 },
       uReversed: { value: renderer.capabilities.reversedDepthBuffer ? 1 : 0 },
       uNoise2: { value: noise2D() },
@@ -729,7 +863,13 @@ export class Pipeline {
       uRise: { value: 0 },
       uRoof: { value: new Vector4(1, 0, 0, 0) },
       uDust: { value: null },
+      uWave: { value: new Vector4(0, 0, 1, 0) },
+      uWaveSize: { value: new Vector3() },
       uHulls: { value: [new Vector4(), new Vector4(), new Vector4()] },
+      uLampAt: { value: new Vector3(0, -1e4, 0) },
+      uLampWay: { value: new Vector3(0, 0, 1) },
+      uLampCol: { value: new Color(0, 0, 0) },
+      uBody: { value: new Vector4(0, -1e4, 0, 1) },
     };
     (this.shared.uPano!.value as DataTexture).needsUpdate = true;
     const dust = new WebGLRenderTarget(2048, 2048, { depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
@@ -744,6 +884,7 @@ export class Pipeline {
     this.sky.frustumCulled = false;
     this.sky.renderOrder = 1000;  // after all that is solid, so it is worked out only where it shows
     this.scene.add(this.sky, this.mirror);
+    this.placeScene.add(this.placeMirror);
     this.volume = new Pass(VOLUME, {
       ...this.shared,
       uDepth: { value: null },
@@ -773,6 +914,8 @@ export class Pipeline {
       uBasin: { value: new Vector4() },
       uRain: { value: 0 },
       uSwell: { value: new Vector4() },
+      uCalm: { value: new Vector4() },
+      uCalmBy: { value: 0 },
       uWakeInfo: { value: new Vector4() },
       uReflSize: { value: 1 },
       uStreak: { value: 1 },
@@ -794,6 +937,7 @@ export class Pipeline {
       uShadowTint: { value: new Color(1, 1, 1) },
       uHighTint: { value: new Color(1, 1, 1) },
       uVignette: { value: 0.3 },
+      uFilm: { value: 0 },
       uRes: { value: new Vector2() },
     }, METER_VERT);
     this.upscale = new Pass(UPSCALE, { uPicture: { value: null } });
@@ -892,6 +1036,10 @@ export class Pipeline {
     s.uH0!.value = air.haze.height;
     s.uA0!.value.setRGB(...air.haze.albedo);
     s.uG0!.value = air.haze.g;
+    s.uGlow0!.value.setRGB(...(air.haze.glow ?? [0, 0, 0]));
+    s.uB1!.value.set(...(air.veil?.extinction ?? [0, 0, 0]));
+    s.uGlow1!.value.setRGB(...(air.veil?.glow ?? [0, 0, 0]));
+    s.uSkyRim!.value = air.veil?.rim ?? 0;
     s.uAbsorb!.value.set(...air.water.absorb);
     s.uBake!.value = air.bake;
     // The stored sky stays up until the next hour's is loaded, so a change of hour never flashes.
@@ -905,6 +1053,8 @@ export class Pipeline {
       this.loading--;
       if (gen !== this.generation) return;
       s.uPano!.value = t;
+      this.pano = { texture: t, gain: sky.gain };
+      if (this.turned) this.turned.k = 0;
       s.uPanoInfo!.value.set(sky.sunU, sun.azimuth, 90 / (90 + sky.below), sky.gain);
       s.uPanoTint!.value.set(...(sky.tint ?? [1, 1, 1]), sky.grey ?? 0);
       s.uPanoW!.value = (t.image as HTMLImageElement).width;
@@ -915,20 +1065,45 @@ export class Pipeline {
     c.uGust!.value = w.gust;
     c.uScatter!.value.set(...w.scatter);
     c.uBasin!.value.set(...scenery.basin);
+    const calm = scenery.calm;
+    c.uCalmBy!.value = calm?.share ?? 0;
+    if (calm) c.uCalm!.value.set(calm.x, calm.z, ...calm.half);
     c.uRain!.value = w.rain;
     c.uSwell!.value.set(w.swell.amplitude, (Math.PI * 2) / w.swell.length, w.swell.heading, 0);
     c.uWind!.value = w.wind;
-    const f = this.final.u;
-    const gr = air.grade;
-    f.uBloomMix!.value = gr.bloom;
-    f.uExposure!.value = gr.exposure;
-    f.uContrast!.value = gr.contrast;
-    f.uSat!.value = gr.saturation;
-    f.uShadowTint!.value.setRGB(...gr.shadows);
-    f.uHighTint!.value.setRGB(...gr.highlights);
-    f.uVignette!.value = gr.vignette;
+    this.grade = air.grade;
     this.reshadow();
     this.beginning ??= this.begin();
+  }
+
+  /**
+   * Runs the hour's stored sky into another's and thins the rain, for a change the player watches. Call it as `k` goes
+   * from 0 to 1; both skies must have their sun in the same column.
+   */
+  turn(to: AirSettings['sky'], k: number, rain: number) {
+    this.weather?.thin(rain);
+    const from = this.pano;
+    // Asked for at once, so that it is there when the change begins.
+    const sky = this.texture(to.file);
+    if (!from || (this.turned?.k ?? 0) === k) return;
+    this.loading++;
+    void sky.then((texture) => {
+      this.loading--;
+      if (this.pano !== from) return;
+      const image = from.texture.image as HTMLImageElement;
+      this.turned ??= {
+        target: new WebGLRenderTarget(image.width, image.height, { type: HalfFloatType, format: RGBAFormat, wrapS: RepeatWrapping, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true, depthBuffer: false }),
+        pass: new Pass(SKY_TURN, { uFrom: { value: null }, uTo: { value: null }, uTurn: { value: new Vector3() } }),
+        k: 0,
+      };
+      const { target, pass } = this.turned;
+      this.turned.k = k;
+      pass.u.uFrom!.value = from.texture;
+      pass.u.uTo!.value = texture;
+      (pass.u.uTurn!.value as Vector3).set(k, from.gain, to.gain);
+      pass.render(this.renderer, target);
+      this.shared.uPano!.value = k > 0 ? target.texture : from.texture;
+    });
   }
 
   /** Has the sun's shadow of every caster drawn again: once per world and hour, and whenever the structure moves. */
@@ -1034,12 +1209,12 @@ export class Pipeline {
   }
 
   /** Turns the world over in a level mirror at height y, or sets it upright again. */
-  private flip(y: number | null) {
+  private flip(y: number | null, turned = this.mirror) {
     this.shared.uReflect!.value = y === null ? 0 : 1;
     this.shared.uPlane!.value = y ?? 0;
-    this.mirror.scale.y = y === null ? 1 : -1;
-    this.mirror.position.y = 2 * (y ?? 0);
-    this.mirror.updateMatrixWorld(true);
+    turned.scale.y = y === null ? 1 : -1;
+    turned.position.y = 2 * (y ?? 0);
+    turned.updateMatrixWorld(true);
   }
 
   /** A quarter of the height: the image smeared up and down. */
@@ -1049,12 +1224,17 @@ export class Pipeline {
     this.tall.render(this.renderer, to);
   }
 
+  /** One great swell on the sea, or none: a place on its crest, the way it runs, how high it stands and half its width. */
+  setSwell(w?: { x: number; z: number; dx: number; dz: number; height: number; reach: number }) {
+    if (w) this.shared.uWave!.value.set(w.x, w.z, w.dx, w.dz);
+    this.shared.uWaveSize!.value.set(w?.height ?? 0, w?.reach ?? 1, Math.min(1, (w?.height ?? 0) / 3));
+  }
+
   render(camera: PerspectiveCamera, time: number, dt: number, craft: { x: number; z: number; heading: number; onWater: boolean; halfLength: number }) {
     const s = this.shared as Record<string, { value: any }>;
     if (!this.begun) return;
     if (this.shadowStale) this.drawShadow();
     const r = this.renderer;
-    const gl = r.getContext() as WebGL2RenderingContext;
     s.uTime!.value = time;
     camera.updateMatrixWorld();
     const pxPerRad = this.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
@@ -1081,7 +1261,9 @@ export class Pipeline {
       this.flip(0);
       r.setRenderTarget(this.refl);
       r.clear(true, true, false);
+      this.scenery!.group.visible = camera.position.y < (this.scenery!.mirrorBelow ?? Infinity);
       r.render(this.scene, camera);
+      this.scenery!.group.visible = true;
       this.weather?.drawMirror(r, camera, time, this.refl);
       this.smear(this.refl, this.talls[0]!);
       this.smear(this.talls[0]!, this.talls[1]!);
@@ -1154,11 +1336,55 @@ export class Pipeline {
     this.timers.end();
 
     this.timers.begin('weather');
-    this.weather?.draw(r, camera, time, this.hdr, this.main.depthTexture!, this.invVP);
+    this.weather?.draw(r, camera, time, this.hdr, this.main.depthTexture!, this.invVP, this.ups[0]!.texture);
     this.timers.end();
 
+    this.finish(this.hdr.texture, this.grade!, camera);
+  }
+
+  /** The scene that holds a place alone. */
+  sceneOf(place: Place): Scene {
+    if (place.root.parent !== this.placeMirror) this.placeMirror.clear().add(place.root);
+    return this.placeScene;
+  }
+
+  /** Draws a place by itself, as the frame. */
+  renderPlace(place: Place, camera: PerspectiveCamera, time: number) {
+    const s = this.shared as Record<string, { value: any }>;
+    const r = this.renderer;
+    s.uTime!.value = time;
+    camera.updateMatrixWorld();
+    s.uPxPerRad!.value = this.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    const scene = this.sceneOf(place);
+    const sun = s.uSunCol!.value;
+    s.uSunCol!.value = NO_SUN;
+    this.timers.poll();
+    r.setClearColor(0x000000, 1);
+    this.timers.begin('reflection');
+    s.uFloor!.value = null;
+    if (place.mirror !== undefined) {
+      this.flip(place.mirror, this.placeMirror);
+      r.setRenderTarget(this.refl);
+      r.clear(true, true, false);
+      r.render(scene, camera);
+      s.uFloor!.value = this.refl.texture;
+    }
+    this.flip(null, this.placeMirror);
+    this.timers.end();
+    this.timers.begin('main');
+    r.setRenderTarget(this.main);
+    r.clear(true, true, false);
+    r.render(scene, camera);
+    this.timers.end();
+    s.uSunCol!.value = sun;
+    this.finish(this.main.texture, place.grade);
+  }
+
+  /** Bloom, tone and grade: from a frame of light to the screen. Under the open sky the eye opens where it stands, and the sun glares in it. */
+  private finish(frame: Texture, gr: AirSettings['grade'], camera?: PerspectiveCamera) {
+    const r = this.renderer;
     this.timers.begin('bloom+grade');
-    let src: Texture = this.hdr.texture;
+    let src = frame;
     let sw = this.width;
     let sh = this.height;
     this.downs.forEach((t, i) => {
@@ -1181,12 +1407,24 @@ export class Pipeline {
       small = this.ups[i]!.texture;
     }
     const f = this.final.u;
-    f.uHdr!.value = this.hdr.texture;
+    f.uBloomMix!.value = gr.bloom;
+    f.uExposure!.value = gr.exposure * ((camera && this.scenery?.opens?.(camera.position)) ?? 1);
+    f.uContrast!.value = gr.contrast;
+    f.uSat!.value = gr.saturation;
+    f.uShadowTint!.value.setRGB(...gr.shadows);
+    f.uHighTint!.value.setRGB(...gr.highlights);
+    f.uVignette!.value = gr.vignette;
+    f.uFilm!.value = gr.film ?? 0;
+    f.uHdr!.value = frame;
     f.uBloom!.value = small;
-    const sun = (s.uSunDir!.value as Vector3).clone().transformDirection(camera.matrixWorldInverse);
-    const ahead = s.uSunDraw!.value * MathUtils.smoothstep(-sun.z, 0.1, 0.4);
-    sun.applyMatrix4(camera.projectionMatrix);
-    f.uGlare!.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5, camera.aspect, ahead * 0.1);
+    f.uGlare!.value.set(0, 0, 1, 0);
+    if (camera) {
+      const s = this.shared as Record<string, { value: any }>;
+      const sun = (s.uSunDir!.value as Vector3).clone().transformDirection(camera.matrixWorldInverse);
+      const ahead = s.uSunDraw!.value * MathUtils.smoothstep(-sun.z, 0.1, 0.4);
+      sun.applyMatrix4(camera.projectionMatrix);
+      f.uGlare!.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5, camera.aspect, ahead * 0.1);
+    }
     f.uMeter!.value = this.downs[this.downs.length - 1]!.texture;
     this.final.render(r, this.picture);
     if (this.picture) {
@@ -1194,6 +1432,7 @@ export class Pipeline {
       this.upscale.render(r, null);
     }
     this.timers.end();
+    const gl = r.getContext() as WebGL2RenderingContext;
     if (this.shown === undefined && this.ready) this.shown = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   }
 }

@@ -83,7 +83,7 @@ def face_out(me):
 def materials(lean, clay=False):
     M = lambda n: bpy.data.materials.get(n) or bpy.data.materials.new(n)
     if clay:
-        for n in ("wall", "rim", "paving", "seat", "craft", "hollow", "iron", "rod", "leaf", "mullion"):
+        for n in ("wall", "rim", "paving", "seat", "craft", "hollow", "iron", "rod", "leaf", "mullion", "rope", "net", "weed", "shard"):
             look.plain(M(n), (.42, .4, .37), .8)
     else:
         lo, hi = (.27, .26, .235), (.6, .58, .53)
@@ -97,9 +97,13 @@ def materials(lean, clay=False):
         look.iron(M("rod"), worn=(.93, .76))
         look.iron(M("mullion"))
         look.iron(M("leaf"), (.05, .04, .032), worn=(.93, .76))
+        look.plain(M("rope"), (.2, .15, .095), .85)
+        look.plain(M("net"), (.13, .1, .07), .85)
+        look.plain(M("weed"), (.05, .04, .016), .4)
+        look.plain(M("shard"), (.012, .04, .032), .12)
         look.weathered_stone(M("hollow"), (.05, .05, .047), (.1, .1, .092), plate=(9, 5), arc=arc)
     look.plain(M("dark"), (.004, .004, .004), .9)
-    look.plain(M("slit"), (1, .6, .3), .5, emit=((1, .5, .18), 60))
+    look.plain(M("slit"), (1, .6, .3), .5, emit=((1, .5, .18), 30))
     look.plain(M("lamp"), (1, .6, .3), .5, emit=((1, .55, .2), 90))
     look.plain(M("edge"), (.1, .3, .22), .12, emit=((.12, .5, .36), .05))
     sea(M("sea"))
@@ -234,8 +238,14 @@ def stage(lean=bay.LEAN, clay=False, haze=HAZE, sea_plane=True, sky_strength=SKY
         if name == "rod":  # which roof beam each point belongs to, counted from 1
             n = len(V) // len(b.rods)
             me.attributes.new("rod", "INT", "POINT").data.foreach_set("value", [i // n + 1 for i in range(len(V))])
+        if name in b.wear:
+            at = np.zeros((len(V), 3), np.float32)
+            for i, w in b.wear[name].items():
+                at[i, :2] = w
+            me.attributes.new("wear", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", at.ravel())
         face_out(me)
-        me.set_sharp_from_angle(angle=math.radians(32))
+        if name != "rope":  # its few sides are to look round
+            me.set_sharp_from_angle(angle=math.radians(32))
     for name, (V, F) in bay.ring(lean).groups.items():
         mesh_object(scene, name, V, F, smooth=name == "rim")
     if sea_plane:

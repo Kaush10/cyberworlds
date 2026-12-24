@@ -49,7 +49,11 @@ What costs most, and what to do about it:
 | Sky | Take an unclipped CC0 equirectangular HDR, run `python scripts/bake-sky.py <in.hdr> public/sky/<name>.jpg --width 8192` and put `sky: { file, sunU, below: 2, gain: 1 }` in the sheet. If the photo hides its sun, take `sunU` from the brightest column. The panorama is turned so `sunU` stands at `sun.azimuth`. Record the source in `public/licenses.txt`. |
 | Hour | Add an entry to `hours`: only what differs (sun, ambient, haze, sky, water, grade, weather). |
 | Haze | `haze.extinction` and `haze.height`. It is a low sea haze: it thickens with distance and toward the water. |
-| Weather | `weather.falls` (rain in a box around the eye) and `weather.plumes` (`{ ...SMOKE, at }`). |
+| Haze that glows | `haze.glow`: light the haze gives of itself, for a city under fog. `veil`: a thin even layer at every height, far rain or dust, into which the stored sky sinks at the horizon. |
+| Weather | `weather.falls` (rain in a box around the eye; `box` sizes it, `behind` lights it only by what stands behind it) and `weather.plumes` (`{ ...SMOKE, at }`). |
+| Water between walls | `uShelter`: the colour that hides the sky where the mirror does not reach, and how much of it. |
+| An hour that turns while one looks | `pipeline.turn(sky, k, rain)`: runs the stored sky into another's and thins the rain, with no cut. Both skies keep their sun in the same column. |
+| Curve | `grade.film`: the film curve of the offline renders in place of the neutral one, its middle this steep. |
 
 ## How it works
 
@@ -65,11 +69,14 @@ What costs most, and what to do about it:
 | Chop | One tile of wind waves (`chop.ts`) laid at five sizes, 117 m to under a metre, over a slow swell and patched by gusts. Its mipmaps say how much slope a pixel cannot see, and that becomes roughness. |
 | Wake | Damped wave equation on a grid that follows the craft. |
 | Hulls | Up to three hulls under way in `uHulls` (place and heading). The sea draws each a smooth lane, two arms of short waves and a little churned white. |
+| Places closed off | A room, or the water under the sea: `renderPlace(place, camera, time)` draws its `root` alone, with its own `grade` and one level `mirror` if it has one, and the world outside costs nothing. No sun reaches it: its surfaces carry their own light, and the Voyager is lit by `sceneOf(place)`. |
 | Under water | Refracted scene, light lost along the bent path down to a dark bed or the 1,100 m deep basin, water body colour. |
 | Roof | Each point asks how much sky the leaning lens hides about its normal. Under the glass, only dim green light and the low sun from the stone reach it. |
 | Haze | One exponential layer, integrated in closed form in every shader. It scatters the light from all round once, and the sun's light forward. The stored sky holds the high air. |
 | Traced light | A lightmap holds under the sun it was baked by. Under another, a world sets `uBaked` to 0 and the live sun and shadow take over. Stone takes two maps, for the ring as it lies and risen; `uRise` blends them. |
 | Harbour | `harbour.ts`: World I's bay with its own colour and two traced lights, for the ring at 50 and at 10 degrees, blended by lean. The roof beams belong to the ring and leave their clamps as it rises. |
+| Places on the lens | `starglass.ts` in World I: panes that hold a sky, drawn only to an eye that has come up through the tear or stands in the street of glass. From afar the lens stays one sheet. `lakes.ts`, `shards.ts` and `bays.ts` draw them from the plain numbers in `panes.ts`. The lake under the Voyager borrows the wet floor's mirror. |
+| Calm | `Scenery.calm` keeps the wind off a stretch of sea. `Scenery.opens` opens the exposure where the world says the eye would. |
 | Shafts | The air the structure shades loses its sun light, marched against the shadow map. |
 | Exposure | A frame brighter than dusk is stopped down for its light, so a sunset keeps its colour and the structure goes dark. It never brightens a frame. |
 | Glare | Near the sun the bloom is laid on thicker, so its light spills over every edge and fades with distance from it. No edge is ever drawn. |
