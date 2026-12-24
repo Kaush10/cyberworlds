@@ -213,9 +213,9 @@ class Bay:
             rings.append(ring)
         self.loft(name, rings)
 
-    def door(self, u, v, z, w, hh, lit):
+    def door(self, u, v, z, w, hh, lit, back=.6):
         """Wider than tall, for a body lying across its stilts: a thick iron lip, a leaf that rolls aside along a track,
-        and three deep holes to take the stilts' tips."""
+        and three deep holes to take the stilts' tips. `back`: how far the lip reaches into the wall."""
         n = 64
 
         def oval(sx, sz, dv):
@@ -227,7 +227,7 @@ class Bay:
                 out.append(P(ang(u + x * w * sx), v + dv, z + hh * .5 + y * hh * sz))
             return out
 
-        self.loft("iron", [oval(.58, .6, -.6), oval(.58, .6, .1), oval(.565, .58, .32), oval(.53, .535, .9), oval(.505, .505, .9), oval(.5, .5, .75), oval(.5, .5, -.5)], caps=False)
+        self.loft("iron", [oval(.58, .6, -back), oval(.58, .6, .1), oval(.565, .58, .32), oval(.53, .535, .9), oval(.505, .505, .9), oval(.5, .5, .75), oval(.5, .5, -.5)], caps=False)
         leaf = [oval(.5, .5, -.5), oval(.46, .455, -.42), oval(.45, .44, -.42), oval(.44, .43, -.34)]
         self.loft("leaf", leaf, caps=False)
         self.emit("leaf", leaf[-1], [tuple(range(n))])
@@ -278,7 +278,7 @@ class Bay:
                     if u is None:
                         continue
                     self.taken[k].append((u - w * .6, u + w * .6))
-                    self.door(u, v + 2.0, z0 + .2, w, 3.0, lit)
+                    self.door(u, v + 2.9, z0 + .2, w, 3.0, lit, back=2.4)
                     for du in knot:
                         self.lamp(u + du, v + 4.2 if k else 9, z0, 2.0, .28)
                 for _ in range(rng.choice((0, 1, 2))):
