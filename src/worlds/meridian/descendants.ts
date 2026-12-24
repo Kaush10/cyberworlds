@@ -1,6 +1,7 @@
 import { bayPlans, gapAt, LAMPS, onBay, onQuay, THINGS } from '../../sim/bay';
 import { type BeingPlan, initPeople, LEAN, type PeopleState, stepPeople } from '../../sim/people';
 import { initTended, stepTended, type Tended } from '../../sim/tend';
+import { v3, type Vec3 } from '../../sim/world/space';
 import { middleOf } from '../../sim/world/step';
 import type { WorldState } from '../../sim/world/types';
 import { bayPoint, RIBS, ROUTE_RIB } from './bay';
@@ -39,6 +40,17 @@ export function newDescendants(when: 'found' | 'risen' | 'returned' = 'found'): 
 
 /** Whether they have turned their backs on what came, and gone down: most of them, for a few never do. */
 export const haveTurned = ({ people }: Descendants): boolean => people.beings.filter((b) => b.mood === 'away' && b.base < 0.1).length > 0.6 * people.beings.length;
+
+/** How near the Voyager they must be, how slow it, and how long they are worth the look once they turn away. */
+const MET = { within: 60, pace: 14, turning: 22 };
+/** Where those are that attend to the Voyager while it lingers by them, and how much they ask to be looked at. */
+export function meeting({ people }: Descendants, v: WorldState['voyager']): { at: Vec3; pull: number } | undefined {
+  const pull = 1 - Math.hypot(v.vel.x, v.vel.y, v.vel.z) / MET.pace;
+  const those = pull > 0 ? people.beings.filter((b) => (b.mood === 'noticed' || (b.mood === 'away' && people.time - b.moodSince < MET.turning)) && Math.hypot(b.x - v.at.x, b.z - v.at.z) < MET.within) : [];
+  if (!those.length) return undefined;
+  const middle = (of: (b: (typeof those)[number]) => number) => those.reduce((sum, b) => sum + of(b), 0) / those.length;
+  return { at: v3(middle((b) => b.x), 4, middle((b) => b.z)), pull };
+}
 
 export function stepDescendants({ people, tended }: Descendants, state: WorldState<MeridianScene>, dt: number): Descendants {
   const { scene: s, voyager: v, time } = state;

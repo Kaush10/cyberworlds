@@ -7,7 +7,7 @@ import { track } from '../../sim/track';
 import type { Shot, Story, WorldEvent, WorldPlan, WorldState } from '../../sim/world/types';
 import type { Hands } from '../../sim/world/voyager';
 import { bayPoint, LANDING_X, QUAY, RIB_NOTES, ribHead, RIBS, uOfX } from './bay';
-import { type Descendants, haveTurned, newDescendants, stepDescendants } from './descendants';
+import { type Descendants, haveTurned, meeting, newDescendants, stepDescendants } from './descendants';
 import { guide, type Guide, newGuide } from './guide';
 import { CROWN_LAMP, inHouse } from './house';
 import { LAKES } from './panes';
@@ -281,7 +281,12 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       restart(state, dt);
       state.swells = state.swells.filter((w) => (now - w.born) * w.speed < SWELL_LONG);
       s.splashes = s.splashes.filter((p) => now - p.born < 14);
-      if (!s.returned) guide(plan, state, s.guide, dt);
+      // While they stand up for the Voyager it is they who are to be looked at, and the way on can wait.
+      const met = s.returned || s.driveLocked ? undefined : meeting(s.descendants, state.voyager);
+      if (met) {
+        Object.assign(s.guide, { lost: 0, pull: 0 });
+        state.heed = met;
+      } else if (!s.returned) guide(plan, state, s.guide, dt);
       // While something great falls, that is what there is to look at.
       const falling = s.watching && state.free.get(s.watching);
       if (falling) {

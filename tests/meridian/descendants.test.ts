@@ -83,4 +83,17 @@ describe('the thirty-one, in the world as it is played', () => {
     go(state, 5);
     expect(beings(state).filter((b) => b.lie === 1)).toHaveLength(2);
   });
+
+  it('are what there is to look at while they attend to the Voyager, and the way on is shown again after', () => {
+    const state = off(230);
+    let met = 0;
+    go(state, 26, visit, () => {
+      if (speed(state) > 1 || !beings(state).some((b) => b.mood === 'noticed' && flat(b, state.voyager.at) < 40)) return;
+      met++;
+      expect(flat(state.heed!.at, bayPoint(U, 45, 0))).toBeLessThan(35);
+    });
+    expect(met).toBeGreaterThan(100);
+    go(state, 40);
+    expect(state.heed && flat(state.heed.at, bayPoint(U, 45, 0))).toBeGreaterThan(35);
+  });
 });
