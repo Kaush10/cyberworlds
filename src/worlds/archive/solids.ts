@@ -26,7 +26,7 @@ export function shellAt(x: number, angle: number, off = 0): Vec3 {
 const REACH = { x: 3900, north: -1200, south: 4900 };
 /** The least a face or a box may measure to stop a body, and how thick a bare face is taken to be. */
 const LEAST = 2.4;
-const FACE = 2;
+const FACE = 1.2;
 const TILE = 220;
 
 export type SolidGroup = 'city' | 'feet' | 'arm' | 'armAfter';
@@ -82,14 +82,15 @@ export function solidsOf(info: WorldInfo, bin: ArrayBuffer): Record<SolidGroup, 
     const corner = (t: number, k: number) => view.getUint32(f.index + t * 12 + k * 4, true);
     for (let t = 0; t < f.tris; t++) {
       const [a, b, c] = [corner(t, 0), corner(t, 1), corner(t, 2)];
-      // Two triangles that share a side in the order the export writes a quad are one face.
-      const quad = t + 1 < f.tris && corner(t + 1, 0) === a && corner(t + 1, 1) === c;
-      const d = quad ? corner(t + 1, 2) : undefined;
-      if (quad) t++;
-      const [p, q, r] = [f.at[a]!, f.at[b]!, f.at[c]!];
+      // Two triangles that share a side in the order the export writes a quad are one face. A lone one only caps a beam.
+      if (t + 1 >= f.tris || corner(t + 1, 0) !== a || corner(t + 1, 1) !== c) continue;
+      const d = corner(++t, 2);
+      const p = f.at[a]!;
       if (!within(p.x, p.z)) continue;
-      const is = info.matter[view.getUint8(f.matter + a * VERT + 6)]!;
-      const solid = d === undefined ? shard(p, q, r, is) : slab(p, q, r, f.at[d]!, is);
+      const [q, r, u] = [f.at[b]!, f.at[c]!, f.at[d]!];
+      // Two corners in one place: a triangle, and only the cap of a beam.
+      if (len(sub(r, u)) < 0.05) continue;
+      const solid = slab(p, q, r, u, info.matter[view.getUint8(f.matter + a * VERT + 6)]!);
       if (solid) out[f.group].push(solid);
     }
   }
@@ -110,14 +111,6 @@ function groupOf(group: string): SolidGroup | undefined {
   if (group === 'after') return 'feet';
   // The lifts move, a veil is only water, and a kit is drawn elsewhere.
   return group === 'city' || group === 'cut' || group.startsWith('near:') ? 'city' : undefined;
-}
-
-/** A lone triangle, the end of a beam: the box that lies within it, so nothing stands out past what is drawn. */
-function shard(p: Vec3, q: Vec3, r: Vec3, is: string): Solid | undefined {
-  const mid = scale(v3(p.x + q.x + r.x, p.y + q.y + r.y, p.z + q.z + r.z), 1 / 3);
-  const by = (a: Vec3, b: Vec3) => v3(mid.x + (a.x + b.x - 2 * mid.x) * 0.3, mid.y + (a.y + b.y - 2 * mid.y) * 0.3, mid.z + (a.z + b.z - 2 * mid.z) * 0.3);
-  const [a, b, c] = [by(p, q), by(q, r), by(r, p)];
-  return slab(a, b, c, v3(a.x + c.x - b.x, a.y + c.y - b.y, a.z + c.z - b.z), is);
 }
 
 /** A face as a thin box laid in it. The wall's own faces go back to its other side, so no hollow lies behind them. */

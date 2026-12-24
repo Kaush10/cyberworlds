@@ -1,4 +1,4 @@
-import { type Color, Color as Paint, Group, Mesh, type Object3D, Sphere, Vector3, type Vector4 } from 'three';
+import { type Color, Color as Paint, Group, Mesh, type Object3D, Sphere, Vector2, Vector3, Vector4 } from 'three';
 import { type AirSettings, airFor, type RGB } from '../../render/hours';
 import type { Shared } from '../../render/matter';
 import type { Scenery } from '../../render/pipeline';
@@ -10,6 +10,8 @@ import { ARCHIVE_AIR, PLACES, type Place } from './hours';
 import { lampBoxes, traffic } from './lights';
 import { cloud3D, ROUND, surfaces } from './matter';
 import { type People, people } from './people';
+import { breaker } from './organs';
+import { FLOOD, PUMP } from './plan';
 import { type RedSea, redSea } from './sea';
 import { bursts } from './surge';
 import { type Beam, beam, falls, steam } from './veils';
@@ -21,13 +23,25 @@ export interface StageState {
   /** How far the ending has gone: 0 the storm, 1 the wall dark near the breach and the city lit. */
   after: number;
   /** Metres above the flood of the storm, wherever the water stands now. */
+  /** What the visit moves: the pumps' wheels and how much the first drinks, the lamp's look at a body, the breaker, the rings in the wall. */
+  organs?: Organs;
   voyager: { x: number; y: number; z: number; heading: number; pitch: number; bank: number; pose: VoyagerPose };
 }
 
+export interface Organs {
+  pump: number;
+  wheel: number;
+  gaze: number;
+  /** How far the breaker's blade has fallen, radians, and how long it has been held, 0..1. */
+  blade: number;
+  held: number;
+  /** Each ring: where it began, how far it has come, how loud it still is. */
+  rings: { x: number; y: number; z: number; reach: number; gain: number }[];
+}
+const STILL: Organs = { pump: 0, wheel: 0, gaze: 0, blade: 0, held: 0, rings: [] };
+
 /** From how far away what stands near an eye is still worth drawing, metres. */
 const NEAR_SEEN = 900;
-/** Metres the flood falls once the pumps run. */
-const FLOOD = 26;
 /** Metres each way of the breach that the wall gives up. */
 const FRONT = 2350;
 
@@ -78,9 +92,11 @@ export class ArchiveStage {
     private readonly group: Group,
     readonly voyager: Voyager,
     readonly info: WorldInfo,
+    /** The packed shapes themselves, for the rules to stand on. */
+    readonly bin: ArrayBuffer,
     private readonly air: AirUniforms,
     private readonly own: Own,
-    private readonly parts: { near: { object: Object3D; at: Vector3; r: number }[]; after: Object3D[]; before: Object3D[]; spouts: Object3D },
+    private readonly parts: { near: { object: Object3D; at: Vector3; r: number }[]; after: Object3D[]; before: Object3D[]; spouts: Object3D; boats: { update(time: number): void }; breaker: ReturnType<typeof breaker> },
     private readonly beam: Beam,
     private readonly sea: RedSea,
     private readonly people: People,
@@ -100,6 +116,10 @@ export class ArchiveStage {
       uSwing: { value: 0 },
       uLift: { value: 0 },
       uSunk: { value: 0 },
+      uWheels: { value: new Vector4() },
+      uDraw: { value: new Vector4(PUMP.at.x, PUMP.at.z, PUMP.draws, 0) },
+      uRing: { value: [new Vector4(), new Vector4()] },
+      uRung: { value: new Vector2() },
       uCity: { value: new Paint(0.5, 0.21, 0.07) },
       uCloud: { value: cloud3D() },
     };
@@ -122,7 +142,7 @@ export class ArchiveStage {
     }
     for (const m of world.meshes) {
       if (m.group.startsWith('kit:')) continue;
-      const mesh = m.group.startsWith('veil:') ? falls(shared, own, m) : new Mesh(m.geometry, matter.mesh(m.place, m.group === 'arm'));
+      const mesh = m.group.startsWith('veil:') ? falls(shared, own, m) : new Mesh(m.geometry, matter.mesh(m.place, m.group === 'arm' ? 'SWINGS' : m.group === 'near:pumps' ? 'WHEELS' : undefined));
       if (m.group === 'arm') mesh.frustumCulled = false;
       place(mesh, m);
     }
@@ -132,15 +152,17 @@ export class ArchiveStage {
       group.add(mesh);
       if (l.group === 'after') after.push(mesh);
     }
-    group.add(...traffic(shared, own.uCity, world.info), steam(shared, own, world.info), boats(shared, own, world));
+    const fleet = boats(shared, own, world);
+    group.add(...traffic(shared, own.uCity, world.info), steam(shared, own, world.info), fleet.mesh);
     const jets = spouts(shared, own, world.info);
     const shaft = beam(shared, own, new Vector3(0.8, 0.544, 0.256));
     const sea = redSea(shared, own);
     const folk = people(shared, own, world.info);
-    group.add(jets, shaft.mesh, sea.mesh, bursts(shared, own, sea.uCalm), folk.object);
+    const lever = breaker(shared, own);
+    group.add(lever.object, jets, shaft.mesh, sea.mesh, bursts(shared, own, sea.uCalm), folk.object);
 
     group.add(voyager.object, shellSea(shared));
-    return new ArchiveStage(group, voyager, world.info, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets }, shaft, sea, folk);
+    return new ArchiveStage(group, voyager, world.info, world.bin, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets, boats: fleet, breaker: lever }, shaft, sea, folk);
   }
 
   /** Puts the picture at the state. The structure never moves here, so its shadow never needs drawing again. */
@@ -169,7 +191,18 @@ export class ArchiveStage {
     parts.spouts.visible = pumps > 0;
     const { at, to, after: then } = info.lamp;
     const from = new Vector3(...mix3(at, then.at, swing)).addScaledVector(new Vector3(...ROUND), new Vector3(...at).distanceTo(new Vector3(...then.at)) * Math.sin(Math.PI * swing)), along = new Vector3(...mix3(to, then.to, swing)).normalize();
-    this.beam.aim(from, along, mix(1300, 5200, swing), mix(0.25, 0.06, swing));
+    const { pump, wheel, gaze, blade, held, rings } = state.organs ?? STILL;
+    if (gaze > 0.001) {
+      const to = new Vector3(v.x, v.y, v.z).sub(from);
+      along.lerp(to.clone().normalize(), gaze * gaze * (3 - 2 * gaze)).normalize();
+      this.beam.aim(from, along, mix(1300, Math.max(to.length() * 1.5, 1300), gaze), mix(0.25, 0.07, gaze));
+    } else this.beam.aim(from, along, mix(1300, 5200, swing), mix(0.25, 0.06, swing));
+    own.uWheels.value.set(wheel, wheel * pumps, wheel * 1.1 * pumps, wheel * 0.94 * pumps);
+    own.uDraw.value.w = 0.93 * pump * (1 - pumps);
+    own.uRing.value.forEach((at, k) => at.set(rings[k]?.x ?? 0, rings[k]?.y ?? 0, rings[k]?.z ?? 0, rings[k]?.reach ?? 0));
+    own.uRung.value.set(rings[0]?.gain ?? 0, rings[1]?.gain ?? 0);
+    parts.breaker.blade.rotation.x = blade;
+    parts.breaker.uHeld.value = held;
 
     const own3 = eye.clone();
     own3.y -= this.lift;
@@ -195,6 +228,7 @@ export class ArchiveStage {
     o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');
     this.voyager.apply(v.pose);
     for (const n of parts.near) n.object.visible = n.at.distanceTo(own3) - n.r < NEAR_SEEN;
+    parts.boats.update(time);
     this.sea.update(time, own3, city);
     this.people.update(dt, time, own3, o.position, after);
     return false;
@@ -210,6 +244,10 @@ type Own = {
   uSwing: { value: number };
   uLift: { value: number };
   uSunk: { value: number };
+  uWheels: { value: Vector4 };
+  uDraw: { value: Vector4 };
+  uRing: { value: Vector4[] };
+  uRung: { value: Vector2 };
   uCity: { value: Color };
   uCloud: { value: unknown };
 };

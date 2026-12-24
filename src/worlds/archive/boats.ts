@@ -1,7 +1,8 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, Float32BufferAttribute, InstancedBufferAttribute, Mesh, ShaderMaterial, TubeGeometry, CatmullRomCurve3, Vector3 } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Float32BufferAttribute, InstancedBufferAttribute, Mesh, ShaderMaterial, TubeGeometry, CatmullRomCurve3, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PATH, type Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
+import { bargeAt, barges } from './barges';
 import { instanced } from './lights';
 import { DYNAMIC, TOOLS } from './matter';
 import { veil } from './veils';
@@ -15,16 +16,14 @@ const COLOR: Record<string, { albedo: number[]; glow: number[] }> = {
 };
 const RED = [18, 0.6, 0.5];
 
-/** Metres of the Cut a boat works, from out in the low city to past the first bridge. */
-const RUN = [1400, 3420] as const;
-
 const VERT = /* glsl */ `
 uniform float uReflect;
 uniform float uTime;
 uniform float uSunk;
 attribute vec3 aAlbedo;
 attribute vec3 aGlow;
-attribute vec4 iBoat;      // x, how far along, which way, size
+attribute vec4 iBoat;      // x, how far along, which way it lies, size
+attribute vec2 iFloat;     // how high it floats, and a number of its own
 varying vec3 vP;
 varying vec3 vN;
 varying vec3 vMirror;
@@ -33,14 +32,11 @@ varying vec3 vAlbedo;
 varying vec3 vGlow;
 varying vec3 vOwn;
 void main() {
-  float yaw = iBoat.z + sin(uTime * 0.07 + iBoat.x) * 0.05;
-  float go = sin(iBoat.z) > 0.0 ? -1.0 : 1.0;
-  float z = mod(iBoat.y + go * uTime * (2.4 + fract(iBoat.x * 0.37) * 1.6) - ${RUN[0].toFixed(1)}, ${(RUN[1] - RUN[0]).toFixed(1)}) + ${RUN[0].toFixed(1)};
-  float s = iBoat.w * smoothstep(0.0, 12.0, z - ${RUN[0].toFixed(1)}) * smoothstep(0.0, 12.0, ${RUN[1].toFixed(1)} - z);
+  float yaw = iBoat.z, s = iBoat.w, z = iBoat.y;
   float c = cos(yaw), d = sin(yaw);
-  float rock = sin(uTime * 0.8 + iBoat.y) * 0.018;
+  float rock = sin(uTime * 0.8 + iFloat.y) * 0.018;
   vec3 l = vec3(position.x, position.y + position.z * rock, position.z - position.y * rock) * s;
-  vec4 w = modelMatrix * vec4(iBoat.x + l.x * c + l.z * d, l.y + sin(uTime * 0.6 + iBoat.y) * 0.07 - uSunk, z - l.x * d + l.z * c, 1.0);
+  vec4 w = modelMatrix * vec4(iBoat.x + l.x * c + l.z * d, l.y + iFloat.x - uSunk, z - l.x * d + l.z * c, 1.0);
   vN = vec3(normal.x * c + normal.z * d, normal.y, -normal.x * d + normal.z * c);
   vAlbedo = aAlbedo;
   vGlow = aGlow;
@@ -53,7 +49,8 @@ void main() {
 }
 `;
 
-const FRAG = /* glsl */ `
+/** Bare iron with its own lamps, for what moves: a colour and a glow at each corner. */
+export const BARE_FRAG = /* glsl */ `
 ${AIR}
 ${PATH}
 ${TOOLS}
@@ -120,13 +117,27 @@ function boatShape(world: World): BufferGeometry {
   return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
 }
 
-/** The barges of the Cut, creeping both ways. */
-export function boats(shared: Shared, own: Shared, world: World): Mesh {
-  const g = instanced(boatShape(world), world.info.boats.length);
-  g.setAttribute('iBoat', new InstancedBufferAttribute(new Float32Array(world.info.boats.flatMap(([x, , z, yaw, length]) => [x!, z!, yaw!, length! / 26])), 4));
-  const mesh = new Mesh(g, new ShaderMaterial({ uniforms: { ...shared, ...own }, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide }));
+/** The barges of the Cut, drawn where the rules have them. */
+export function boats(shared: Shared, own: Shared, world: World): { mesh: Mesh; update(time: number): void } {
+  const fleet = barges(world.info.boats);
+  const g = instanced(boatShape(world), fleet.length);
+  const at = new InstancedBufferAttribute(new Float32Array(fleet.length * 4), 4).setUsage(DynamicDrawUsage);
+  const float = new InstancedBufferAttribute(new Float32Array(fleet.length * 2), 2).setUsage(DynamicDrawUsage);
+  g.setAttribute('iBoat', at);
+  g.setAttribute('iFloat', float);
+  const mesh = new Mesh(g, new ShaderMaterial({ uniforms: { ...shared, ...own }, vertexShader: VERT, fragmentShader: BARE_FRAG, side: DoubleSide }));
   mesh.frustumCulled = false;
-  return mesh;
+  return {
+    mesh,
+    update(time) {
+      fleet.forEach((b, i) => {
+        const now = bargeAt(b, time);
+        at.setXYZW(i, b.x, now.z, now.yaw, (now.grown * b.length) / 26);
+        float.setXY(i, now.y, b.z);
+      });
+      at.needsUpdate = float.needsUpdate = true;
+    },
+  };
 }
 
 // ---------------------------------------------------------------- the eight spouts

@@ -11,6 +11,7 @@ import {
   Vector3,
 } from 'three';
 import type { RGB } from '../../render/hours';
+import { BOX, VERT } from './solids';
 
 export const BASE = `${import.meta.env.BASE_URL}archive/`;
 
@@ -90,9 +91,6 @@ export interface World {
   lamps: LampPart[];
 }
 
-/** Bytes of one box and of one vertex, as export.py packs them. */
-const BOX = 28;
-const VERT = 20;
 
 /** The six faces of a box, four corners each: which face, and where on it. */
 function corners(): { corner: BufferAttribute; index: BufferAttribute } {
@@ -127,7 +125,7 @@ const lightmap = (name: string): Promise<Texture> =>
 
 const sphere = (p: Part) => new Sphere(new Vector3(...p.at), p.r);
 
-export async function loadWorld(): Promise<World & { light: { before: Texture; after: Texture } }> {
+export async function loadWorld(): Promise<World & { bin: ArrayBuffer; light: { before: Texture; after: Texture } }> {
   const [info, bin, before, after] = await Promise.all([
     fetch(`${BASE}world.json`).then((r) => r.json() as Promise<WorldInfo>),
     unpacked(`${BASE}world.bin.gz`),
@@ -210,5 +208,5 @@ export async function loadWorld(): Promise<World & { light: { before: Texture; a
     o += arm.verts * 4;
   }
   if (o !== bin.byteLength) throw new Error(`world.bin does not match world.json: read ${o} of ${bin.byteLength} bytes`);
-  return { info, boxes, meshes, lamps, light: { before, after } };
+  return { info, bin, boxes, meshes, lamps, light: { before, after } };
 }

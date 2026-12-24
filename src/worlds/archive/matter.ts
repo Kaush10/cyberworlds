@@ -13,6 +13,7 @@ import {
 import type { RGB } from '../../render/hours';
 import { PATH, type Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
+import { CLOUD, cloud } from './swell';
 
 /** How a matter gives light, if it does. */
 type Glow =
@@ -98,34 +99,9 @@ function table(names: readonly string[]): Vector4[] {
   });
 }
 
-/** Cloudy noise in a cube that repeats: eight cells a side, four octaves, mean a half, two independent channels. */
+/** The noise of this world's clouds, rust and swell as a texture. */
 export function cloud3D(): Data3DTexture {
-  const N = 64;
-  const data = new Float32Array(N * N * N * 2);
-  let seed = 11;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let c = 0; c < 2; c++) {
-    let gain = 1;
-    for (const cells of [8, 16, 32]) {
-      const v = Float32Array.from({ length: cells ** 3 }, rnd);
-      const step = cells / N;
-      const at = (x: number, y: number, z: number) => v[(x % cells) + cells * ((y % cells) + cells * (z % cells))]!;
-      const ease = Float32Array.from({ length: N }, (_, i) => ((f) => f * f * (3 - 2 * f))((i * step) % 1));
-      const base = Uint8Array.from({ length: N }, (_, i) => Math.floor(i * step));
-      for (let z = 0, o = c; z < N; z++)
-        for (let y = 0; y < N; y++)
-          for (let x = 0; x < N; x++, o += 2) {
-            const i = base[x]!, j = base[y]!, k = base[z]!;
-            const u = ease[x]!, w = ease[y]!, t = ease[z]!;
-            const a = (at(i, j, k) * (1 - u) + at(i + 1, j, k) * u) * (1 - w) + (at(i, j + 1, k) * (1 - u) + at(i + 1, j + 1, k) * u) * w;
-            const b = (at(i, j, k + 1) * (1 - u) + at(i + 1, j, k + 1) * u) * (1 - w) + (at(i, j + 1, k + 1) * (1 - u) + at(i + 1, j + 1, k + 1) * u) * w;
-            data[o]! += gain * (a * (1 - t) + b * t - 0.5);
-          }
-      gain *= 0.55;
-    }
-  }
-  const rms = Math.sqrt(data.reduce((s, v) => s + v * v, 0) / data.length);
-  const t = new Data3DTexture(Uint8Array.from(data, (v) => Math.max(0, Math.min(255, 127.5 + (v / rms) * 0.085 * 255))), N, N, N);
+  const t = new Data3DTexture(cloud(), CLOUD, CLOUD, CLOUD);
   t.format = RGFormat;
   t.wrapS = t.wrapT = t.wrapR = RepeatWrapping;
   t.magFilter = LinearFilter;
@@ -185,6 +161,10 @@ attribute vec3 aThen;       // where the ending leaves it
 attribute vec4 aThenNormal;
 uniform float uSwing;
 #endif
+#ifdef WHEELS
+uniform vec4 uWheels;       // how far round each of the pumps' wheels has turned
+const vec3 AXLE = vec3(-0.5524, 0.0, -0.8336);
+#endif
 #endif
 void main() {
 #ifdef BOXES
@@ -234,6 +214,17 @@ void main() {
   at = mix(at, aThen, uSwing) + vec3(${ROUND.join(', ')}) * far * sin(3.14159265 * uSwing);
   vN = mix(vN, aThenNormal.xyz, uSwing);
 #endif
+#ifdef WHEELS
+  // What lies within a wheel's own hoop turns with it.
+  for (int k = 0; k < 4; k++) {
+    vec3 d = at - vec3(1104.0 + 114.0 * float(k), 15.0, 445.0);
+    float off = dot(d, AXLE);
+    if (abs(off) > 2.6 || length(d) > 22.6) continue;
+    float c = cos(uWheels[k]), s = sin(uWheels[k]);
+    at += d * (c - 1.0) + cross(AXLE, d) * s + AXLE * off * (1.0 - c);
+    vN = vN * c + cross(AXLE, vN) * s + AXLE * dot(AXLE, vN) * (1.0 - c);
+  }
+#endif
   vec4 w = modelMatrix * vec4(at, 1.0);
   vMat = int(aPos.w);
   vUv = uUvMin + aUv * uUvStep;
@@ -257,6 +248,11 @@ const LIGHTS = /* glsl */ `
 flat varying vec4 vSpan;
 uniform float uLive;       // how much of the city has its power: 1 now, 2.3 when the wall has given its own
 uniform float uFront;      // metres from the breach that the wall has gone dark
+uniform vec4 uDraw;        // where a pump drinks the living's share: x, z, metres about it, how much
+uniform vec4 uRing[2];     // a signal running out through the wall: from where, and how far it has come
+uniform vec2 uRung;        // how loud each still is
+/** What the living have left where a pump draws. */
+float share(vec3 q) { return 1.0 - uDraw.w * (1.0 - smoothstep(uDraw.z * 0.55, uDraw.z, distance(vec2(q.x, -q.y), uDraw.xy) + (n3(q * 0.02) - 0.5) * 300.0)); }
 vec3 lampColor(float c) {
   vec3 a = mix(vec3(1.0, 0.20, 0.02), vec3(1.0, 0.32, 0.05), clamp(c * 2.0, 0.0, 1.0));
   a = mix(a, vec3(1.0, 0.46, 0.12), rng(c, 0.5, 0.85));
@@ -345,6 +341,10 @@ vec3 archive(vec2 u, vec2 px, vec4 g, vec3 where) {
   else lum *= mix(rng(n3(where * 0.0021), 0.3, 0.42, 0.35, 1.0), 1.0, 0.0);
   float edge = abs(where.x) - 800.0 + (rh.z - 0.5) * 260.0 + (h.z - 0.5) * 60.0 * (1.0 - mean);
   lum *= mix(1.0, smoothstep(-6.0, 30.0, edge - uFront), step(1.0, uFront));
+  for (int k = 0; k < 2; k++) {
+    float past = distance(vec3(where.x, where.z, -where.y), uRing[k].xyz) - uRing[k].w;
+    lum *= 1.0 + uRung[k] * exp(-past * past / 9000.0);
+  }
   return col * lum * g.y;
 }
 vec3 writing(vec2 u, vec2 px, vec3 col, float k) {
@@ -409,11 +409,11 @@ void main() {
   vec3 q = vec3(p.x, -p.z, p.y - uLift);
   bool side = abs(n.y) < 0.5;
   vec3 glow = vec3(0.0);
-  if (mode == 1 && side) glow = homes(vUv, px, D, E.xy, q);
+  if (mode == 1 && side) glow = homes(vUv, px, D, E.xy, q) * share(q);
   else if (mode == 2 && side) glow = archive(vUv, px, D, q);
   else if (mode == 3) {
     float m = rng(n3(vec3((q.x + q.y) * 1.6, 0.0, q.z * 0.5)), 0.32, 0.68, 0.35, 1.35);
-    glow = mix(vec3(1.0, 0.20, 0.025), vec3(1.0, 0.44, 0.11), rng(vUv.y, 0.0, 0.8)) * m * rng(vUv.y, 0.0, 0.7, 0.45, 2.0);
+    glow = mix(vec3(1.0, 0.20, 0.025), vec3(1.0, 0.44, 0.11), rng(vUv.y, 0.0, 0.8)) * m * rng(vUv.y, 0.0, 0.7, 0.45, 2.0) * share(q);
   } else if (mode == 4 && side) {
     vec2 c = abs(vec2(mod(vUv.x, 35.0) / 8.9, vUv.y / 7.0) - 0.5);
     float d = pow(pow(c.x, 4.0) + pow(c.y, 4.0), 0.25);
@@ -421,7 +421,7 @@ void main() {
     ring = mix(ring, 0.88, smoothstep(0.02, 0.06, max(px.x / 8.9, px.y / 7.0)));
     glow = mix(vec3(1.0, 0.62, 0.24), vec3(1.0, 0.33, 0.05), rng(d, 0.0, 0.5)) * rng(d, 0.05, 0.5, 1.5, 0.28) * ring * rng(n3(vec3(vUv.x * 0.4, vUv.y * 5.0, 0.0)), 0.3, 0.7, 0.6, 1.2) * 0.62;
   } else if (mode == 5) glow = D.rgb;
-  else if (mode == 6) glow = writing(vUv, px, D.rgb, D.w);
+  else if (mode == 6) glow = writing(vUv, px, D.rgb, D.w) * share(q);
 
   // Old wet iron: plates with dark seams, rust in patches, runs down from the seams, a wet shine.
   float size = B.w, amount = A.w;
@@ -479,7 +479,7 @@ export interface Surfaces {
   boxes: ShaderMaterial;
   /** Boxes that ride in the lift towers. */
   lifts: ShaderMaterial;
-  mesh(place: { min: RGB; step: RGB; uvMin: readonly [number, number]; uvStep: readonly [number, number] }, swings: boolean): ShaderMaterial;
+  mesh(place: { min: RGB; step: RGB; uvMin: readonly [number, number]; uvStep: readonly [number, number] }, moves?: 'SWINGS' | 'WHEELS'): ShaderMaterial;
 }
 
 /** One material for every still thing, told apart by the matter each vertex or box names. */
@@ -490,6 +490,6 @@ export function surfaces(shared: Shared, own: Shared, names: readonly string[], 
   return {
     boxes: make({ BOXES: 1 }, {}, FrontSide),
     lifts: make({ BOXES: 1, LIFT: 1 }, {}, FrontSide),
-    mesh: (m, swings) => make({ TWO_SIDED: 1, ...(swings ? { SWINGS: 1 } : {}) }, { uMin: { value: m.min }, uStep: { value: m.step }, uUvMin: { value: m.uvMin }, uUvStep: { value: m.uvStep } }, DoubleSide),
+    mesh: (m, moves) => make({ TWO_SIDED: 1, ...(moves ? { [moves]: 1 } : {}) }, { uMin: { value: m.min }, uStep: { value: m.step }, uUvMin: { value: m.uvMin }, uUvStep: { value: m.uvStep } }, DoubleSide),
   };
 }
