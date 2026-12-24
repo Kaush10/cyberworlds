@@ -67,21 +67,24 @@ const BEND = 0.4
 /** The room a body needs on either side of its line, metres. */
 const ROOM = 1.05
 const WAYS: Stop[] = (() => {
-  const stops: Stop[] = [], ends: [number, number, number][] = []
+  const stops: Stop[] = [], ways: [number, number][] = []
   for (const way of quay.ways as number[][][]) {
-    const first = stops.length
-    way.forEach(([u, v], i) => {
-      const [a, b] = way[i - 1] ?? [u, v], n = Math.max(1, Math.round(Math.hypot(u! - a!, v! - b!) / GRAIN))
-      for (let k = i ? 1 : n; k <= n; k++) {
-        const at = stops.push({ u: a! + ((u! - a!) * k) / n, v: b! + ((v! - b!) * k) / n, next: [] }) - 1
-        if (at > first) (stops[at]!.next.push(at - 1), stops[at - 1]!.next.push(at))
-      }
-    })
-    ends.push([first, first, stops.length], [stops.length - 1, first, stops.length])
+    // However finely it was drawn, the stops along it are even.
+    const first = stops.length, far = way.map(() => 0)
+    way.forEach(([u, v], i) => i && (far[i] = far[i - 1]! + Math.hypot(u! - way[i - 1]![0]!, v! - way[i - 1]![1]!)))
+    const n = Math.max(1, Math.round(far.at(-1)! / GRAIN))
+    for (let k = 0, i = 1; k <= n; k++) {
+      const d = (far.at(-1)! * k) / n
+      while (i < way.length - 1 && far[i]! < d) i++
+      const [a, b] = [way[i - 1]!, way[i]!], t = (d - far[i - 1]!) / (far[i]! - far[i - 1]! || 1)
+      const at = stops.push({ u: a[0]! + (b[0]! - a[0]!) * t, v: a[1]! + (b[1]! - a[1]!) * t, next: [] }) - 1
+      if (k) (stops[at]!.next.push(at - 1), stops[at - 1]!.next.push(at))
+    }
+    ways.push([first, stops.length])
   }
-  // Where one way runs into another.
-  for (const [end, from, to] of ends) {
-    const [at, off] = closest(stops, stops[end]!, (i) => i < from || i >= to)
+  // Where one way runs into others: into each of them, or two short ones would lead only to each other.
+  for (const way of ways) for (const end of [way[0], way[1] - 1]) for (const other of ways) {
+    const [at, off] = other === way ? [end, Infinity] : closest(stops, stops[end]!, (i) => i >= other[0] && i < other[1])
     if (off < 1.5 * GRAIN) (stops[end]!.next.push(at), stops[at]!.next.push(end))
   }
   return stops
@@ -174,7 +177,7 @@ const wayAt = (u: number) => {
 const beside = (u: number) => bent([u - GRAIN, u, u + GRAIN].map((u) => onBay(u, wayAt(u))))[1]!
 
 /** The room the largest of them needs round its middle to turn in with its whole length. */
-const TURN = 2.45
+const TURN = 2.6
 const free = (p: V2, room: number) => onQuay(p.x, p.z) && THINGS.every((o) => dist(o, p) > o.r + room)
 /** The place nearest to u along the quay where one can stand and turn, `out(u)` metres out; or, where there is none, only stand. */
 function stand(u: number, out: (u: number) => V2): V2 {
@@ -185,11 +188,29 @@ function stand(u: number, out: (u: number) => V2): V2 {
   return out(u)
 }
 
+/** The place nearest to p where one can stand and turn, at most 14 m off; or, where there is none, only stand. */
+function spot(p: V2): V2 {
+  for (const room of [TURN, ROOM]) for (let off = 0; off <= 14; off += 0.5) for (let k = 0, n = Math.max(1, Math.ceil(off * 4)); k < n; k++) {
+    const q = { x: p.x + off * Math.cos((2 * Math.PI * k) / n), z: p.z + off * Math.sin((2 * Math.PI * k) / n) }
+    if (free(q, room)) return q
+  }
+  return p
+}
+/** The one of `wishes` that comes first and is all of `fine`; where none is, all but the last of it, and so on. */
+const first = <T>(wishes: T[], ...fine: ((w: T) => boolean)[]): T => wishes.find((w) => fine.every((f) => f(w))) ?? first(wishes, ...fine.slice(0, -1))
+/** 0, then further and further to either side. */
+const SIDES = Array.from({ length: 33 }, (_, i) => (i % 2 ? 1 : -1) * Math.ceil(i / 2))
+/** May a body walk this line, from point to point. */
+const clear = (way: V2[]) => way.every((p, i) => {
+  const from = way[i - 1] ?? p, n = Math.ceil(dist(from, p)) || 1
+  return Array.from({ length: n }, (_, k) => ({ x: p.x + ((from.x - p.x) * k) / n, z: p.z + ((from.z - p.z) * k) / n })).every((q) => free(q, ROOM - 0.1))
+})
+
 type Day = (at: (du: number, v?: number) => V2, u: number) => Omit<BeingPlan, 'id'>[]
 const wait = (seconds: number): Task => ({ kind: 'wait', seconds })
-/** Walks there straight, or in the worn ways. */
-const walk = (to: V2): Task => ({ kind: 'walk', to })
+/** Walks there in the worn ways, or straight where nothing stands between. */
 const tread = (from: V2, to: V2): Task => ({ kind: 'walk', to, by: route(from, to) })
+const walk = (from: V2, to: V2): Task => (clear([from, to]) ? { kind: 'walk', to } : tread(from, to))
 /** Metres from the middle of a gap to the door in the rib at either end, and how far out one stands before it. */
 const DOOR = 30.6, STEP = 11
 
@@ -205,12 +226,17 @@ const pacer: Day = (at, u) => {
 }
 /** Two that go apart, each to its own work, and come back and greet. */
 const friends = (from = 0, near = 0): Day => (at, u) => {
-  // Where the two of them, each with its low end behind it, have room on all sides to turn in.
-  const room = (shift: number) => [1, -1].every((s) => [ARCH, ARCH + 1.6].every((du) => free(at(shift + s * du, wayAt(u + shift)), TURN)))
-  const shift = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6].map((by) => near + by).find(room) ?? near
-  return [1, -1].map((s) => {
-    const v = wayAt(u + shift), work = at(shift - s * (ARCH + 9)), meet = at(shift - s * ARCH, v), before = at(shift - s * (ARCH + 1.6), v), heading = s > 0 ? along(u + shift) : along(u + shift) + Math.PI
-    return { start: work, heading, day: [wait(4 + from), { kind: 'meet', at: meet, heading, seconds: 32, with: s, by: route(work, before) }, tread(meet, work), { kind: 'face', heading: along(u, s * 1.2) }, wait(20)] }
+  const on = (du: number, v: number) => onBay(u + du / (1 - v / BAY.radius), v)
+  const pair = (shift: number) => [1, -1].map((s) => {
+    const v = wayAt(u + shift), work = at(shift - s * (ARCH + 9)), meet = on(shift - s * ARCH, v), before = on(shift - s * (ARCH + 1.6), v)
+    return { s, work, meet, before, by: route(work, before), back: tread(meet, work) }
+  })
+  // Where both, each with its low end behind it, have room on all sides to turn in, and a clear way there from their work.
+  const shift = first(SIDES.map((by) => near + by), 
+    (by) => pair(by).every((p) => free(p.meet, TURN) && free(p.before, TURN)), (by) => pair(by).every((p) => free(p.work, TURN)), (by) => pair(by).every((p) => clear([p.work, ...p.by, p.before])))
+  return pair(shift).map(({ s, work, meet, by, back }) => {
+    const heading = s > 0 ? along(u + shift) : along(u + shift) + Math.PI
+    return { start: work, heading, day: [wait(4 + from), { kind: 'meet', at: meet, heading, seconds: 32, with: s, by }, back, { kind: 'face', heading: along(u, s * 1.2) }, wait(20)] }
   })
 }
 /** A large one and a small one that keeps behind it. */
@@ -224,7 +250,7 @@ const elder: Day = (at, u) => {
 /** One at work near the edge, bent over what it does. */
 const worker = (du: number): Day => (at, u) => {
   const [here, there] = [du, du + 4].map((du) => stand(du, (du) => at(du, 13.4))) as [V2, V2]
-  return [{ start: here, heading: along(u, -1.1), day: [wait(40), walk(there), { kind: 'face', heading: along(u, -0.6) }, wait(30), walk(here)] }]
+  return [{ start: here, heading: along(u, -1.1), day: [wait(40), walk(here, there), { kind: 'face', heading: along(u, -0.6) }, wait(30), walk(there, here)] }]
 }
 
 /** The keeper: the oldest of them, apart at the last rib, turned along the quay toward all the others. It has seen
@@ -235,12 +261,15 @@ const keeper: Day = (at, u) => [{ start: at(25, 11.5), heading: along(u + 25, 0.
  * its round, by the moorings to the casks under the wall and on past the seats, with a small one behind it; one at the edge with a line
  * down into the water. */
 const landing: Day = (at, u) => {
-  const mid = 15, h = along(u + mid), [left, right] = [at(mid - ARCH, 46), at(mid + ARCH, 46)], [inland, edgeward] = [at(41, 31.6), at(35, 44.4)]
+  // Where the two that greet have room to turn in, each with its low end behind it.
+  const ends = (mid: number, v: number) => [-ARCH, ARCH, -ARCH - 1.6, ARCH + 1.6].map((du) => onBay(u + (mid + du) / (1 - v / BAY.radius), v))
+  const [mid, v] = first(SIDES.flatMap((dv) => SIDES.map((du) => [15 + du, 46 + dv] as const)).sort((a, b) => Math.hypot(a[0] - 15, a[1] - 46) - Math.hypot(b[0] - 15, b[1] - 46)), (m) => ends(...m).every((p) => free(p, TURN)))
+  const h = along(u + mid), [left, right, west, east] = ends(mid, v) as [V2, V2, V2, V2], [inland, edgeward, by, past] = [at(41, 31.6), at(35, 44.4), at(25, 43), at(29, 43.6)]
   const [out, over, moor, casks] = [at(26, 52), at(3, 52), at(-1.5, 49.4), at(14)]
   return [
-    { start: at(mid - ARCH - 1.6, 46), heading: h, day: [{ kind: 'meet', at: left, heading: h, seconds: 40, with: 1, by: route(inland, left) }, tread(left, inland), wait(14)] },
-    { start: at(mid + ARCH + 1.6, 46), heading: h + Math.PI, day: [{ kind: 'meet', at: right, heading: h + Math.PI, seconds: 40, with: -1, by: route(edgeward, at(25, 43)) }, tread(at(25, 43), edgeward), wait(14)] },
-    { start: out, heading: h + Math.PI, day: [walk(over), walk(moor), wait(14), tread(moor, casks), wait(16), tread(casks, at(29, 43.6)), walk(out), wait(12)] },
+    { start: west, heading: h, day: [{ kind: 'meet', at: left, heading: h, seconds: 40, with: 1, by: route(inland, left) }, tread(left, inland), wait(14)] },
+    { start: east, heading: h + Math.PI, day: [{ kind: 'meet', at: right, heading: h + Math.PI, seconds: 40, with: -1, by: route(edgeward, by) }, tread(by, edgeward), wait(14)] },
+    { start: out, heading: h + Math.PI, day: [walk(out, over), walk(over, moor), wait(14), tread(moor, casks), wait(16), tread(casks, past), walk(past, out), wait(12)] },
     { start: at(31.4, 52), heading: h + Math.PI, size: 0.62, lamp: 0, day: [{ kind: 'follow', id: -1, gap: 5.4, seconds: 9999 }] },
     { start: at(9, 57.6), heading: along(u, 0.35 - Math.PI / 2), size: 1.06, day: [wait(9999)] },
   ]
@@ -255,17 +284,18 @@ const GROUPS: Day[][] = [
 ]
 
 /** All thirty-one. Within a group a plan names its neighbour by how far on it is in the list: made into its id here. */
-const PLANS = (() => {
-  const plans: BeingPlan[] = []
+const [PLANS, FIRST] = (() => {
+  const plans: BeingPlan[] = [], firsts: number[] = []
   GROUPS.forEach((days, k) => {
-    const u = gapAt(k), at = (du: number, v?: number) => (v === undefined ? stand(u + du, beside) : onBay(u + du / (1 - v / BAY.radius), v))
+    firsts.push(plans.length)
+    const u = gapAt(k), at = (du: number, v?: number) => (v === undefined ? stand(u + du, beside) : spot(onBay(u + du / (1 - v / BAY.radius), v)))
     for (const p of days.flatMap((d) => d(at, u))) {
       const id = plans.length
       const day = p.day.map((t): Task => (t.kind === 'meet' ? { ...t, with: id + t.with } : t.kind === 'follow' ? { ...t, id: id + t.id } : t))
       plans.push({ ...p, id, day })
     }
   })
-  return plans
+  return [plans, firsts] as const
 })()
 export const bayPlans = (): BeingPlan[] => PLANS
 
@@ -274,6 +304,6 @@ export const KEEPER = PLANS.length - 1
 
 /** Who carries what, by id: a coil of rope on the back, a row of hung tools, a line let down off the landing. */
 export const CARRIED = (() => {
-  const u = gapAt(STAGE), v = 57.6, first = PLANS.findIndex((p) => dist(p.start, onBay(u + 15 / (1 - 46 / BAY.radius), 46)) < 4)
-  return { coils: [first + 2, 3, 20], tools: [first + 1, 4, 22], line: { id: first + 4, over: onBay(u + (9 + 1) / (1 - v / BAY.radius), edge(u + 9) + 1), y: quay.height + 0.05 } }
+  const first = FIRST[STAGE]!, { u } = place(PLANS[first + 4]!.start.x, PLANS[first + 4]!.start.z)
+  return { coils: [first + 2, 3, 20], tools: [first + 1, 4, 22], line: { id: first + 4, over: onBay(u + 1, edge(u) + 1), y: quay.height + 0.05 } }
 })()
