@@ -149,14 +149,15 @@ function leaves(state: WorldState<MountainScene>, hands: Hands, dt: number): voi
   delete v.on;
   delete v.run;
   delete v.ride;
-  // Into the light, then along it, faster and faster, under the roof and out of the east mouth, and low over the salt.
-  const gone = 4 * t * t;
+  // Into the light, then along it, faster and faster to 120 m/s, under the roof and out of the east mouth, and low over
+  // the salt for as long as the next world takes.
+  const gone = t < 15 ? 4 * t * t : 900 + 120 * (t - 15);
   const x = s.left.from.x + gone;
   const into = smooth(t / 3);
   const out = smooth((x - 2300) / 1500);
   const y = lerpV(s.left.from, v3(0, LANE.y, LANE.z), into).y * (1 - out) + 40 * out;
   const z = s.left.from.z + (LANE.z - s.left.from.z) * into;
-  v.vel = v3(8 * t, 0, 0);
+  v.vel = v3(Math.min(8 * t, 120), 0, 0);
   v.at = v3(x, y, z);
   v.yaw = -Math.PI / 2;
   if (t > TAKES.gone && once(state, 'departed')) state.story = { ...state.story, act: 'departed', since: 0 };
