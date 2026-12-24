@@ -669,7 +669,7 @@ export class Pipeline {
       uB1: { value: new Vector3() },
       uGlow1: { value: new Color(0, 0, 0) },
       uSkyRim: { value: 0 },
-      uShelter: { value: new Vector4() },
+      uShelter: { value: new Vector4(0, 0, 0, 0) },
       uTime: { value: 0 },
       uReversed: { value: renderer.capabilities.reversedDepthBuffer ? 1 : 0 },
       uNoise2: { value: noise2D() },
