@@ -351,12 +351,17 @@ function clear(b: BeingState, x: number, z: number, h: number, space = BODY.spac
     const c = claim(o), d = gap(to, c)
     if (d < space && d < gap(now, c) - 1e-9) return false
   }
-  for (const o of standing(x, z)) {
-    if (Math.abs(o.x - x) > BESIDE || Math.abs(o.z - z) > BESIDE) continue
+  return !grazes(b, x, z, h)
+}
+
+/** Would b, going to (x, z, h), come up against one of the things that stand there for good? */
+function grazes(b: BeingState, x: number, z: number, h: number): boolean {
+  const now = claim(b), to = { ...now, x, z, heading: h }
+  return standing(x, z).some((o) => {
+    if (Math.abs(o.x - x) > BESIDE || Math.abs(o.z - z) > BESIDE) return false
     const d = gap(to, o)
-    if (d < 0.1 && d < gap(now, o) - 1e-9) return false
-  }
-  return true
+    return d < 0.1 && d < gap(now, o) - 1e-9
+  })
 }
 
 /** Is there one too close for b to come down from upright, where it needs its whole length? */
@@ -592,7 +597,7 @@ function next(b: BeingState, by: readonly V2[] = [], to: V2): V2 {
 /** Walk to a point: turn first if it is well off to one side, then go, easing to a stop on it unless it goes `on` from
  * there. Slows and stops for another body in the way, and after a while steps round it. */
 function walkTo(b: BeingState, to: V2, dt: number, t: number, pace = 1, on = false): boolean {
-  if (b.detour && (dist2(b, b.detour) < 0.4 || dist2(b, to) < 1.5)) b.detour = null
+  if (b.detour && (dist2(b, b.detour) < 0.4 || (!on && dist2(b, to) < 1.5))) b.detour = null
   const goal = b.detour ?? to
   const d = dist2(b, goal)
   if (d < 1e-3) return b.detour ? ((b.detour = null), false) : rest(b, dt, t)
@@ -623,7 +628,10 @@ function walkTo(b: BeingState, to: V2, dt: number, t: number, pace = 1, on = fal
   if (blocked) target = 0
   b.speed += clamp(target - b.speed, -BODY.accel * dt, BODY.accel * dt)
   let step = Math.min(d, b.speed * dt * surge(b))
-  const steer = d > 0.3 ? clamp(err, -0.15 * dt, 0.15 * dt) : 0
+  // It bears for where it goes; and off whatever its low end would come up against on the way there, in good time.
+  const strikes = (h: number) => grazes(b, b.x + Math.cos(h) * Math.min(d, 1.5), b.z + Math.sin(h) * Math.min(d, 1.5), h)
+  const off = strikes(b.heading) ? [0.2, -0.2, 0.4, -0.4].find((by) => !strikes(b.heading + by)) : undefined
+  const steer = d > 0.3 ? clamp(off ?? err, -0.15 * dt, 0.15 * dt) : 0
   let nh = wrap(b.heading + steer)
   const open = (h: number) => clear(b, b.x + Math.cos(h) * step, b.z + Math.sin(h) * step, h)
   if (step > 0 && !open(nh)) nh = b.heading
@@ -664,17 +672,18 @@ function held(b: BeingState, stuck: boolean, t: number) {
   }
   if (b.blockedSince < 0) b.blockedSince = t
   if (t - b.blockedSince < patience(b)) return
-  // Well to one side if there is stone enough, closer by if not.
-  const sides = (b.detour ? [-1, 1] : [1, -1]).flatMap((s) => [3 * s, 1.9 * s]).sort((a, c) => Math.abs(c) - Math.abs(a))
-  for (const side of sides) {
-    const p = toWorld(b.x, b.z, b.heading, { x: 2.0, z: side })
-    const h = Math.atan2(p.z - b.z, p.x - b.x)
-    if (ground(p.x, p.z) && standing(p.x, p.z).every((o) => gap({ ...claim(b), x: p.x, z: p.z, heading: h }, o) > 0.1) && crowd.every((o) => o.id === b.id || gap({ ...claim(b), x: p.x, z: p.z, heading: h }, claim(o)) > BODY.space)) {
+  b.blockedSince = t
+  // On and well to one side if there is stone enough, closer by if not; and where neither goes, some way back.
+  const sides = b.detour ? [-1, 1] : [1, -1]
+  for (const [on, by] of [[2, 3], [2, 1.9], [-2, 1.9], [-3, 0]] as const) for (const side of sides) {
+    const p = toWorld(b.x, b.z, b.heading, { x: on, z: by * side })
+    // There must be room there for it as it comes, and as it turns back into its line.
+    const comes = [Math.atan2(p.z - b.z, p.x - b.x), b.heading].map((heading) => ({ ...claim(b), ...p, heading }))
+    if (ground(p.x, p.z) && comes.every((q) => standing(p.x, p.z).every((o) => gap(q, o) > 0.1) && crowd.every((o) => o.id === b.id || gap(q, claim(o)) > BODY.space))) {
       b.detour = p
-      break
+      return
     }
   }
-  b.blockedSince = t
 }
 
 function setAct(b: BeingState, act: Act, t: number) {

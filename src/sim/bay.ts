@@ -1,7 +1,7 @@
 // Where the thirty-one live: the quay along the bay of ribs, and what each of them does all day. A place along the bay
 // is (u, v): u metres along the foot line from its middle (east positive), v metres out toward the water from it.
 
-import { ARCH, type BeingPlan, type Task, type V2 } from './people'
+import { ARCH, BODY, type BeingPlan, type Task, type V2 } from './people'
 // Read from the harbour as it was built, by scripts/quay.mjs: the stone's edge, its doors and what stands on it.
 import quay from './quay.json'
 
@@ -43,10 +43,13 @@ export function bayGround(x: number, z: number): number {
   return v >= edge(u) ? 0 : u > quay.slabs.u && v > quay.slabs.v ? quay.slabs.height : quay.height
 }
 
+/** How far to the side of its middle a being sets its feet, metres. */
+const REACH = 1.7
 /** May a being stand with its middle here: all three feet on the quay, and clear of the wall and its doors. */
 export function onQuay(x: number, z: number): boolean {
   const { u, v } = place(x, z)
-  return v > wall(u) + 1 && v < edge(u) - 1.3
+  // Its feet stand as far to either side of it as before it: where the edge steps back beside it, there is no stone under one.
+  return v > wall(u) + 1 && v < edge(u) - 1.3 && v < Math.min(edge(u - REACH), edge(u + REACH))
 }
 
 /** The middle of gap k between two ribs, 0 to 14 from west to east. */
@@ -66,6 +69,8 @@ const GRAIN = 2
 const BEND = 0.4
 /** The room a body needs on either side of its line, metres. */
 const ROOM = 1.05
+/** The room a way leaves where it bends round something: they cut its corners, as anyone walking does. */
+const BERTH = 1.3
 const WAYS: Stop[] = (() => {
   const stops: Stop[] = [], ways: [number, number][] = []
   for (const way of quay.ways as number[][][]) {
@@ -117,8 +122,8 @@ const HEAPS = (() => {
   }
   return heaps
 })()
-/** The line `way`, bent aside round whatever stands on it: to the side with stone under it where it need bend least. It
- * bends off early and comes back late, as a long body must. */
+/** The line `way`, bent aside round whatever stands on it: to the side with stone under it where it need bend least. It is
+ * as far aside as it goes by the time the end of a long body comes there, and stays so until the other end is past. */
 function bent(way: V2[]): V2[] {
   const across = way.map((_, i) => {
     const a = way[Math.max(0, i - 1)]!, b = way[Math.min(way.length - 1, i + 1)]!, d = dist(a, b) || 1
@@ -130,22 +135,29 @@ function bent(way: V2[]): V2[] {
     const round = [1, -1].map((side) => way.map((p, i) => {
       const n = across[i]!
       return side * Math.max(0, ...heap.map((o) => {
-        const c = (o.x - p.x) * n.x + (o.z - p.z) * n.z, a = (o.x - p.x) * n.z - (o.z - p.z) * n.x, w = (o.r + ROOM) ** 2 - a * a
+        const c = (o.x - p.x) * n.x + (o.z - p.z) * n.z, a = (o.x - p.x) * n.z - (o.z - p.z) * n.x, w = (o.r + BERTH) ** 2 - a * a
         return w > 0 && Math.abs(c) < o.r + 4 ? side * c + Math.sqrt(w) : 0 // what is further off is beside another stretch of it
       }))
     }))
     const cost = round.map((by) => Math.max(...by.map((s, i) => { const q = aside(i, s); return Math.abs(s) + (s && !onQuay(q.x, q.z) ? 100 : 0) })))
     const by = round[cost[0]! <= cost[1]! ? 0 : 1]!
     off.forEach((_, i) => by.forEach((s, k) => {
-      const left = Math.abs(s) - BEND * Math.abs(i - k) * GRAIN
+      const left = Math.abs(s) - BEND * Math.max(0, Math.abs(i - k) * GRAIN - BODY.half)
       if (left > Math.abs(off[i]!)) off[i] = Math.sign(s) * left
     }))
   }
   return way.map((_, i) => {
     const q = aside(i, off[i]!), { u, v } = place(q.x, q.z)
-    const beside = [u - 1, u, u + 1] // a corner is given room before it is reached
+    const beside = [u - REACH, u, u + REACH] // a corner is given room before it is reached
     return onBay(u, Math.min(Math.max(v, ...beside.map((u) => wall(u) + 1.5)), ...beside.map((u) => edge(u) - 1.8)))
   })
+}
+
+/** Two ways that run side by side meet only at their ends: here one steps across to the other, not to the end and back. */
+function straight(way: V2[]): V2[] {
+  const out = way.slice(0, 1)
+  for (let i = 0; i < way.length - 1; out.push(way[i]!)) i = Math.max(i + 1, way.findLastIndex((p) => dist(p, way[i]!) < 1.5 * GRAIN))
+  return out
 }
 
 /** From one place to another by the worn ways: the points to pass. None, where no way leads there. */
@@ -166,8 +178,8 @@ export function route(from: V2, to: V2): V2[] {
   if (!far.has(b)) return []
   const path = [b]
   while (path[0] !== a) path.unshift(back.get(path[0]!)!)
-  const way = path.map((i) => onBay(WAYS[i]!.u, WAYS[i]!.v))
-  return bent(way.filter((p, i) => !i || dist(p, way[i - 1]!) > GRAIN / 4))
+  const way = path.map((i) => onBay(WAYS[i]!.u, WAYS[i]!.v)).filter((p, i, all) => !i || dist(p, all[i - 1]!) > GRAIN / 4)
+  return straight(bent(straight(way)))
 }
 /** The place on the way along the bay at u, or as near as one can stand to it; how far out that is. */
 const wayAt = (u: number) => {
