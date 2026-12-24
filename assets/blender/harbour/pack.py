@@ -15,7 +15,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[3]
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
 WORK = ROOT / "tmp" / "harbour"
 OUT = ROOT / "public" / "harbour"
 RANGE = 3.0
@@ -94,6 +95,8 @@ def tracks():
     at = json.loads((WORK / "points.json").read_text())
     W, H, (u0, u1) = 4096, 512, at["span"]
     u, v = np.meshgrid(u0 + (u1 - u0) * (np.arange(W) + .5) / W, 64 * (np.arange(H) + .5) / H)
+    # The people walk in them: scripts/quay.mjs reads the lines themselves.
+    (HERE / "ways.json").write_text(json.dumps([[[round(float(c), 2) for c in p] for p in way] for way in at["tracks"]], separators=(",", ":")) + "\n")
     far = np.full((H, W), 3.0, np.float32)
     for way in at["tracks"]:
         for (a, b), (c, d) in zip(way[:-1], way[1:]):

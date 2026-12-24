@@ -1,5 +1,5 @@
 // Reads the harbour as it was built (public/harbour: bay.glb, harbour.json) and writes down where its people can go:
-// src/sim/quay.json. Run it again whenever the harbour is built again; tests/bay.test.ts fails until it has been.
+// src/sim/quay.json. The ways worn into it come from the drawing (assets/blender/harbour/ways.json). Run it again whenever the harbour is built again; tests/bay.test.ts fails until it has been.
 //
 //   node scripts/quay.mjs
 import { readFile, writeFile } from 'node:fs/promises';
@@ -18,6 +18,7 @@ const HIGH = 6;
 /** The ledges' foot, and how far out a door can stand: what is further out stands free on the quay. */
 const WALL = 3.5;
 const NEAR = 10;
+const WAYS = new URL('../assets/blender/harbour/ways.json', import.meta.url);
 
 const toPlace = (x, z) => [Math.atan2(x - ARC.x, z - ARC.z) * ARC.radius, ARC.radius - Math.hypot(x - ARC.x, z - ARC.z)];
 
@@ -25,7 +26,8 @@ const toPlace = (x, z) => [Math.atan2(x - ARC.x, z - ARC.z) * ARC.radius, ARC.ra
 const LAMP = 0.3;
 
 export async function readQuay(folder) {
-  const { lamps, tracks = [] } = JSON.parse(await readFile(`${folder}/harbour.json`, 'utf8'));
+  const { lamps } = JSON.parse(await readFile(`${folder}/harbour.json`, 'utf8'));
+  const ways = JSON.parse(await readFile(WAYS, 'utf8'));
   const bytes = await readFile(`${folder}/bay.glb`);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
@@ -161,7 +163,7 @@ export async function readQuay(folder) {
     things: things.map((t) => t.map(round)),
     // The last of the things are lamps: which ones, in the harbour's own list.
     lamps: low,
-    ways: tracks.map((way) => way.map((p) => p.map(round))),
+    ways: ways.map((way) => way.map((p) => p.map(round))),
   };
 }
 
