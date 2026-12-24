@@ -331,7 +331,7 @@ export class House {
     };
     this.wheel.add(dressed(named('wheel'), iron), dressed(named('wheel-pale'), matter([0.3, 0.29, 0.26], 0.03)));
     this.wheel.position.set(0, WHEEL.y, WHEEL.z);
-    this.bob = dressed(named('bob'), matter([0.26, 0.2, 0.125], 0.5));
+    this.bob = dressed(named('bob'), matter([0.17, 0.118, 0.066], 0.3));
     this.line = new Mesh(new CylinderGeometry(0.07, 0.07, 1, 8).translate(0, -0.5, 0), matter([0.1, 0.095, 0.085], 0.05));
     this.line.position.set(PLUMB.top.x, PLUMB.top.y, PLUMB.top.z);
     const ear = new Mesh(new SphereGeometry(1.5, 48, 32), surface(GLASS));

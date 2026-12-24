@@ -118,9 +118,9 @@ void main() {
   vec3 albedo = vec3(0.17, 0.17, 0.15) * grain;
   col += albedo * vec3(0.050, 0.105, 0.095) * deepens(vP.y) * (0.6 + 0.4 * n.y);
   // The sea's own ripples, thrown on whatever is near under it.
-  vec2 c = q * 0.15;
+  vec2 c = q * 0.24;
   float web = 1.0 - abs(noise2(c + uTime * 0.12) + noise2(c * 1.37 - uTime * 0.10 + 3.3) - 1.0) * 2.2;
-  col += albedo * vec3(0.5, 1.5, 1.25) * pow(max(web, 0.0), 5.0) * exp(vP.y / 13.0) * (0.35 + 0.65 * max(n.y, 0.0)) * 0.9;
+  col += albedo * vec3(0.5, 1.5, 1.25) * pow(max(web, 0.0), 5.0) * exp(vP.y / 13.0) * (0.35 + 0.65 * max(n.y, 0.0)) * (vP.z < 12.0 && vP.y < -9.5 ? 0.45 : 0.9);
   vec3 v = uVoy.xyz - vP;
   col += albedo * vec3(1.0, 0.62, 0.34) * uVoy.w * max(dot(n, normalize(v)), 0.0) / (dot(v, v) + 6.0);
   gl_FragColor = vec4(through(col, vP, 1.0), 1.0);

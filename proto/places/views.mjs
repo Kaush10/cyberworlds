@@ -24,6 +24,7 @@ export const VIEWS = {
   'deep-odd-down': { eye: [650, -200, 190], dir: [-0.05, -0.96, -0.12], fov: 70, set: { voyager: [646, -230, 172], heading: 0.3 } },
   'deep-odd-close': { eye: [563, -48, 71], dir: [0.6, -0.05, -0.8], fov: 60, set: { voyager: [566, -49, 62], heading: 2.2 } },
   'crown-odd-pool': { eye: [24, 1277.5, inHouse(24, -18, 0)[2]], dir: to([24, 1277.5, inHouse(24, -18, 0)[2]], inHouse(0, -4, 12)), fov: 64, set: { voyager: float, heading: 1.5 } },
+  ...Object.fromEntries([[45, -36, 12, 1, -14, 74], [30, -35, 12, 1, -12, 72], [11, -34, 12, 1, -10, 70]].map(([lean, x, s, n, m, fov]) => [`plumb-${lean}`, { eye: inHouse(x, n, s, lean), dir: to(inHouse(x, n, s, lean), inHouse(-4, m, 13.5, lean)), fov, set: { lean, voyager: inHouse(0, -5, 13, lean), heading: 0, wheel: (50 - lean) * 0.3 } }])),
   'crown-odd-hatch': { eye: inHouse(-11, 14, 12), dir: to(inHouse(-11, 14, 12), inHouse(12, -20, 14)), fov: 74, set: { voyager: float, heading: 1.5 } },
   'rise-40': { ...quay, set: { lean: 40, curtain: 40 } },
   'rise-25': { ...quay, set: { lean: 25, curtain: 50 } },
