@@ -1,6 +1,6 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, DoubleSide, Euler, ExtrudeGeometry, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry,
-  Matrix4, Mesh, Path, type Points, Quaternion, RingGeometry, type ShaderMaterial, ShaderMaterial as Shader, Shape, SphereGeometry, Vector2, Vector3,
+  AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, DoubleSide, Euler, ExtrudeGeometry, Group, InstancedBufferAttribute, InstancedMesh,
+  Matrix4, Mesh, Path, type Points, Quaternion, RingGeometry, type ShaderMaterial, ShaderMaterial as Shader, Shape, SphereGeometry, Vector3,
 } from 'three';
 import { lampPoints, type Shared, stoneMaterial } from '../../render/matter';
 import { CASTS } from '../../render/pipeline';
@@ -18,7 +18,7 @@ import type { MeridianPlan } from './world';
 
 /**
  * What the play moves and the stage does not draw: every blade of the lens where the world has it, the shard that tilts,
- * the people, the signal, the crown's lamp, and the air and water that something has stirred. All of it is read from the picture of one
+ * the signal, the crown's lamp, and the air and water that something has stirred. All of it is read from the picture of one
  * instant; it decides nothing.
  */
 
@@ -112,7 +112,6 @@ export class MeridianThings {
   private readonly group = new Group();
   private readonly blades: { mesh: InstancedMesh; list: readonly Blade[]; slat: InstancedBufferAttribute }[] = [];
   private readonly boxes: { mesh: InstancedMesh; list: { part: string; local: Matrix4 }[] }[] = [];
-  private readonly people: InstancedMesh;
   private readonly keeper: Mesh;
   private readonly keeperLight: Points;
   private readonly crownLight: Points;
@@ -183,10 +182,6 @@ export class MeridianThings {
     const rim = root.getObjectByName('rim-lamps');
     if (rim) this.lamps = { discs: (rim.children[1] as InstancedMesh).geometry.getAttribute('aSlat') as InstancedBufferAttribute, halo: rim.children[2] as Points };
 
-    // Stand-ins: tall, cloaked, no faces.
-    const cloak = new LatheGeometry([[0.02, 2.45], [0.13, 2.36], [0.15, 2.2], [0.09, 2.05], [0.27, 1.85], [0.3, 1.2], [0.42, 0.1], [0.4, 0]].map(([x, y]) => new Vector2(x, y)), 14);
-    this.people = new InstancedMesh(cloak, stoneMaterial(shared, { albedo: [0.1, 0.085, 0.07] }), 8);
-    this.add(this.people);
     this.keeper = new Mesh(new BoxGeometry(3.4, 2.4, 2.4), stoneMaterial(shared, { albedo: [0.06, 0.055, 0.05], sheen: 0.2 }));
     this.add(this.keeper);
     this.keeperLight = lampPoints(shared, [0, 0, 0], 2.4, new Color(40, 34, 22));
@@ -279,14 +274,6 @@ export class MeridianThings {
       for (let i = 0; i < power.count; i++) power.setX(i, i >= power.count - lit ? 1 : 0);
       discs.needsUpdate = power.needsUpdate = true;
     }
-
-    p.people.forEach((one, i) => {
-      m.makeTranslation(one.at.x, one.at.y, one.at.z).multiply(t.makeRotationY(one.yaw));
-      m.multiply(t.makeRotationX(-0.16 * (one.lean ?? 0)));
-      if (one.pose === 'lie') m.multiply(t.makeRotationX(-80 * DEG));
-      this.people.setMatrixAt(i, m);
-    });
-    this.people.instanceMatrix.needsUpdate = true;
 
     const ring = p.parts.get('ring') ?? POSE0;
     const q = new Quaternion(ring.q.x, ring.q.y, ring.q.z, ring.q.w);

@@ -383,6 +383,7 @@ uniform float uReflect;
 uniform float uPlane;
 uniform float uPxPerRad;
 uniform float uSize;
+uniform float uGrow;
 attribute float lit;
 varying vec3 vP;
 varying vec3 vMirror;
@@ -394,7 +395,7 @@ void main() {
   if (uReflect > 0.5) vP.y = 2.0 * uPlane - vP.y;
   vec4 v = viewMatrix * w;
   float dist = max(-v.z, 1.0);
-  float px = uSize / dist * uPxPerRad;
+  float px = uSize * (1.0 + uGrow * smoothstep(60.0, 300.0, dist)) / dist * uPxPerRad;
   float shown = max(px, 2.5);
   vPower = lit * (px * px) / (shown * shown);
   gl_PointSize = shown;
@@ -415,7 +416,7 @@ void main() {
   vec2 c = gl_PointCoord * 2.0 - 1.0;
   float r2 = dot(c, c);
   if (r2 > 1.0) discard;
-  vec3 col = uLamp * vPower * exp(-r2 * 3.0) * 1.9;
+  vec3 col = uLamp * vPower * (exp(-r2 * 3.0) - 0.05) * 2.0;  // nothing left at the rim, or it shows as a disc
   vec3 T, I;
   vec3 from = cameraPosition;
   if (uReflect > 0.5) {
@@ -429,7 +430,8 @@ void main() {
 }
 `;
 
-/** Points of lamp light at `at`, each `size` metres across, each as lit as `lit` says (1 when it is left out). */
+/** Points of lamp light at `at`, each `size` metres across, each as lit as `lit` says (1 when it is left out). From 60 m
+ * off to 300 they grow by the uniform uGrow, for those that must carry far. */
 export function lampPoints(shared: Shared, at: readonly number[], size: number, lamp: Color, lit?: readonly number[]): Points {
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(at, 3));
@@ -437,7 +439,7 @@ export function lampPoints(shared: Shared, at: readonly number[], size: number, 
   const points = new Points(
     g,
     new ShaderMaterial({
-      uniforms: { ...shared, uSize: { value: size }, uLamp: { value: lamp } },
+      uniforms: { ...shared, uSize: { value: size }, uGrow: { value: 0 }, uLamp: { value: lamp } },
       vertexShader: LAMP_VERT,
       fragmentShader: LAMP_FRAG,
       transparent: true,

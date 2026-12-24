@@ -39,6 +39,7 @@ import { Curtain } from './curtain';
 import { Bays } from './bays';
 import { Lakes } from './lakes';
 import { Life } from './life';
+import { PeoplePicture } from './people';
 import { rowAt } from './ring';
 import { shards } from './shards';
 import { lensGlass, type Places } from './starglass';
@@ -74,6 +75,8 @@ export interface StageState {
   voyager: { x: number; y: number; z: number; heading: number; pitch: number; bank: number; pose: VoyagerPose };
   /** Each ear's place (in the ring's own frame when `ring`), and how lit it is, 0 to 1. */
   ears: readonly { at: readonly [number, number, number]; ring: boolean; lit: number }[];
+  /** How brightly the quay's lamps burn that the people tend, by their number in the harbour's list. */
+  lamps?: readonly { id: number; lit: number }[];
   /** Seconds since the leaning glass let its water go, once it has. */
   curtain?: number | undefined;
 }
@@ -284,6 +287,8 @@ export class MeridianStage {
   private constructor(
     group: Group,
     readonly voyager: Voyager,
+    /** Those who live along the harbour; give it their state and the eye each frame. */
+    readonly people: PeoplePicture,
     private readonly ring: Group,
     private readonly ringInv: Matrix3,
     private readonly glow: { value: number },
@@ -380,8 +385,9 @@ export class MeridianStage {
     ring.add(harbour.rods);
     group.add(harbour.group, shards(shared, places));
 
-    group.add(voyager.object, shellSea(shared));
-    return new MeridianStage(group, voyager, ring, ringInv, glow, shared, harbour, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean, risen: info.leanRestart }, places, lakes, bays, info.deep);
+    const people = new PeoplePicture(shared, harbour.lamps, 32);
+    group.add(voyager.object, people.group, shellSea(shared));
+    return new MeridianStage(group, voyager, people, ring, ringInv, glow, shared, harbour, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean, risen: info.leanRestart }, places, lakes, bays, info.deep);
   }
 
   setHour(air: AirSettings) {
@@ -399,7 +405,7 @@ export class MeridianStage {
     o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');
     this.voyager.apply(v.pose);
     this.life.update(state.time);
-    this.harbour.setTime(state.time);
+    this.harbour.setTime(state.time, state.lamps);
     this.scenery.floor = this.lakes.floorUnder(o.position) ?? QUAY;
     const moved = state.lean !== this.lean;
     if (moved) {

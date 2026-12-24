@@ -10,6 +10,7 @@ import {
   InstancedMesh,
   LinearMipmapLinearFilter,
   type Material,
+  MathUtils,
   Matrix4,
   Mesh,
   type Points,
@@ -24,6 +25,7 @@ import {
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { type AirSettings } from './hours';
+import { type Lamp, LampField, LAMPLIGHT } from './lamplight';
 import { lampPoints, PATH, type Shared, SURFACE_VERT, WET_FLOOR } from './matter';
 import { AIR } from './optics';
 
@@ -77,6 +79,10 @@ const PARTS: Record<string, Part> = {
 const FLAME = new Color(75, 40, 13);
 /** Height people set their lamps to once the ring has risen, metres. */
 const RAISED = 4;
+/** What is left of a lamp's light then: those who live here carry their own, and theirs is the line one sees. */
+const LOWERED = 0.012;
+/** What a lamp throws on a body a metre off; the stone has it baked in. */
+const LIGHT = new Color(5.2, 2.9, 1.05);
 
 /** What makes the bay's stone and iron hold at arm's length, for every place that is built of them. */
 export const CLOSE = /* glsl */ `
@@ -102,6 +108,7 @@ void iron(vec3 alb, out vec3 f0, out vec3 diffuse) { f0 = mix(vec3(0.03), alb * 
 const BAY_FRAG = /* glsl */ `
 ${AIR}
 ${PATH}
+${LAMPLIGHT}
 #ifdef WET
 ${WET_FLOOR}
 #endif
@@ -111,6 +118,7 @@ uniform float uRange;
 uniform float uRisen;
 uniform vec2 uTraced;   // 1 under the sun the bake was made by; the sky's light as a share of the bake's
 uniform vec3 uBakeSun;
+uniform float uPosts;   // how much of the lamps' own light is left
 uniform vec3 uEmit;
 uniform vec3 uFill;
 uniform vec3 uAbsorb;
@@ -132,6 +140,8 @@ void main() {
   vec4 l = texture(uLm0, vUv);
   if (uRisen > 0.0) l = mix(l, texture(uLm1, vUv), uRisen);  // most of the time the ring is down
   l *= l * uRange;
+  // The lamps are in the sky's share. Their light is far redder than the sky's, so it can be told apart and taken down.
+  l.rgb = max(l.rgb - (1.0 - uPosts) * clamp((0.72 * l.r - l.b) / 0.55, 0.0, l.r) * vec3(1.0, 0.53, 0.17), 0.0);
   vec4 a = texture(uColour, vUv);
   vec3 alb = a.rgb;
   float rough = a.a;
@@ -271,6 +281,17 @@ void main() {
   float drowned = exp(-(uAbsorb.g * 4.0 + 0.8) * max(-p.y, 0.0));
   sky *= drowned;
   sun *= drowned;
+  // Those who live here: their shade, and the light they carry. It reaches no higher than the ledges, and is lost far off.
+  float away = distance(p, cameraPosition);
+  if (p.y < 28.0 && uReflect < 0.5 && away < 260.0) {
+    if (away < 90.0) {
+      vec2 through = bodyShade(p, uSunDir);
+      sun *= through.x;
+      sky *= through.y;
+    }
+    vec3 none;
+    sky += lampLight(p, n, v, 0.0, uLampOwn, none);
+  }
 
   float c = clamp(dot(n, v), 0.0, 1.0);
 #ifdef METAL
@@ -445,14 +466,17 @@ export interface Harbour {
   rods: Group;
   /** The scanned grain, which `CLOSE` reads. */
   grain: Texture;
+  /** Its lamps, as light on whoever passes. */
+  lamps: LampField;
   /** How far the ring has risen, 0 at its first lean of 50 degrees, 1 at 10. */
   setRisen(r: number): void;
-  setTime(seconds: number): void;
+  /** `tended`: how brightly the lamps burn that someone looks after, by their number in the harbour's list. */
+  setTime(seconds: number, tended?: readonly { id: number; lit: number }[]): void;
   /** `sameSun`: whether this hour's sun is the one the bake was lit by. */
   setHour(air: AirSettings, sameSun: boolean): void;
 }
 
-/** Now and then a lamp goes out, seconds apart; someone comes and lights it again. */
+/** Now and then a lamp goes out, seconds apart; someone comes and lights it again. So with those no one is seen to tend. */
 const OUT_EVERY = 6;
 const OUT_FOR = 26;
 function litAt(time: number, lit: Float32Array) {
@@ -488,7 +512,10 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
   ]);
   grain.anisotropy = 2;  // read many times over; the maps read once keep their sharpness
   grain.wrapS = grain.wrapT = RepeatWrapping;
-  const own: Record<string, IUniform> = { uRisen: { value: 0 }, uTraced: { value: [1, 1] }, uBakeSun: { value: new Color(...meta.sunTint['50']!) } };
+  const cast = meta.lamps.map(([x, y, z, h]): Lamp => ({ at: new Vector3(x, y + h, z), color: LIGHT, lit: 1, reach: 13 }));
+  const field = new LampField(cast);
+  const flame = FLAME.clone();
+  const own: Record<string, IUniform> = { uRisen: { value: 0 }, uPosts: { value: 1 }, uTraced: { value: [1, 1] }, uBakeSun: { value: new Color(...meta.sunTint['50']!) } };
   const material = (part: Part): ShaderMaterial =>
     new ShaderMaterial({
       side: DoubleSide,
@@ -496,6 +523,7 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
       uniforms: {
         ...shared,
         ...own,
+        ...field.uniforms,
         uGrid: { value: 1 },
         uInset: { value: 0 },
         uRange: { value: meta.range },
@@ -530,7 +558,7 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
   const lit = new Float32Array(lamps.length);
   const ofPosts = new InstancedBufferAttribute(lit, 1);
   shape.setAttribute('aLit', ofPosts);
-  const posts = new InstancedMesh(shape, new ShaderMaterial({ side: DoubleSide, uniforms: { ...shared, ...own, uFlame: { value: FLAME } }, vertexShader: LAMP_VERT, fragmentShader: LAMP_FRAG }), lamps.length);
+  const posts = new InstancedMesh(shape, new ShaderMaterial({ side: DoubleSide, uniforms: { ...shared, ...own, uFlame: { value: flame } }, vertexShader: LAMP_VERT, fragmentShader: LAMP_FRAG }), lamps.length);
   const m = new Matrix4();
   // Each leans along the bay, one way or the other, and turns its open side to the sea.
   const way = new Matrix4();
@@ -540,7 +568,7 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
   });
   posts.frustumCulled = false;
   const glassAt = (r: number) => lamps.flatMap(([x, y, z, h]) => [x, y + h + (Math.max(h, RAISED) - h) * r, z]);
-  const glow: Points = lampPoints(shared, glassAt(0), 0.8, FLAME);
+  const glow: Points = lampPoints(shared, glassAt(0), 0.8, flame);
   const ofGlow = new BufferAttribute(lit, 1);
   glow.geometry.setAttribute('lit', ofGlow);
   group.add(posts, glow);
@@ -549,12 +577,19 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
     group,
     rods,
     grain,
+    lamps: field,
     setRisen(r) {
-      own.uRisen!.value = Math.min(Math.max(r, 0), 1);
-      glow.geometry.setAttribute('position', new Float32BufferAttribute(glassAt(own.uRisen!.value), 3));
+      const up = (own.uRisen!.value = Math.min(Math.max(r, 0), 1));
+      const glass = glassAt(up);
+      glow.geometry.setAttribute('position', new Float32BufferAttribute(glass, 3));
+      own.uPosts!.value = 1 - (1 - LOWERED) * MathUtils.smoothstep(up, 0, 0.8);
+      flame.copy(FLAME).multiplyScalar(own.uPosts!.value);
+      cast.forEach((l, i) => (l.at.y = glass[i * 3 + 1]!));
     },
-    setTime(seconds) {
+    setTime(seconds, tended = []) {
       litAt(seconds, lit);
+      for (const l of tended) lit[l.id] = l.lit;
+      cast.forEach((l, i) => (l.lit = lit[i]! * own.uPosts!.value));
       ofPosts.needsUpdate = ofGlow.needsUpdate = true;
     },
     setHour(air, sameSun) {

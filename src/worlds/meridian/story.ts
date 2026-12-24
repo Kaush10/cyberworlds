@@ -6,7 +6,8 @@ import { pathOf } from '../../sim/world/path';
 import { track } from '../../sim/track';
 import type { Shot, Story, WorldEvent, WorldPlan, WorldState } from '../../sim/world/types';
 import type { Hands } from '../../sim/world/voyager';
-import { bayPoint, LANDING_X, QUAY, RIB_NOTES, ribHead, RIBS, ROUTE_RIB, TIERS, uOfX } from './bay';
+import { bayPoint, LANDING_X, QUAY, RIB_NOTES, ribHead, RIBS, uOfX } from './bay';
+import { type Descendants, haveTurned, meeting, newDescendants, stepDescendants } from './descendants';
 import { guide, type Guide, newGuide } from './guide';
 import { CROWN_LAMP, inHouse } from './house';
 import { LAKES } from './panes';
@@ -20,19 +21,6 @@ const DETENT = 8 * DEG;
  * What happens at the Meridian. Pure: it reads the step's events and writes the world's angles, lamps, people and words.
  * Every beat happens once, acts only move forward, and every line is set off by a place or an event.
  */
-
-export type Pose = 'stand' | 'walk' | 'lie';
-export interface Person {
-  id: number;
-  at: Vec3;
-  home: Vec3;
-  /** Heading, radians; 0 faces north. */
-  yaw: number;
-  pose: Pose;
-  /** How far it leans toward what it looks at, 0..1. */
-  lean?: number;
-  seat?: Vec3;
-}
 
 export interface MeridianScene {
   /** Lamps lit, counted from the east end of the count. */
@@ -55,7 +43,8 @@ export interface MeridianScene {
   ribs: number[];
   /** The rib it is on now, once it has rung, so it rings once a ride. */
   ringing?: string | undefined;
-  people: Person[];
+  /** Those who live along the harbour. */
+  descendants: Descendants;
   keeper: { theta: number; dir: 1 | -1; paused: number; blink: number; passed: number };
   /** The ring's tilt before wobbles, and the wobble from the drive. */
   tilt: number;
@@ -94,16 +83,10 @@ export const ACTS = ['arrival', 'shards', 'foot', 'climb', 'bays', 'crown', 'res
 export type Act = (typeof ACTS)[number];
 
 const SWELL_LONG = pathOf(SWELL.points).total;
-/** The foot of the one rib that leads up, which the people know. */
 /** Down the length of the first lake, over the street of glass and the stair, a little toward the sun. */
 const STILL_LOOK = Math.atan2(1, 0.22);
-const RIB_FOOT = bayPoint(RIBS[ROUTE_RIB]!, 0, 20);
-const toward = (from: Vec3, to: Vec3): number => Math.atan2(-(to.x - from.x), -(to.z - from.z));
 
-/** The observing seats lie on the quay by the landing; the people live on the ledges behind it. */
 const UC = uOfX(LANDING_X);
-const OBSERVING_SEATS = Array.from({ length: 12 }, (_, i) => bayPoint(UC - 70 + i * 10, 28, QUAY + 1));
-const PEOPLE_HOMES = [0, 1, 2, 0, 1, 2, 1, 0].map((tier, i) => bayPoint(UC - 150 + i * 31, TIERS[tier]![0] + 2.5, TIERS[tier]![2]));
 /** The slat the drive tears out, and the eight the restart shakes loose, in the order they go. */
 export const TORN = 'hanging-0';
 export function restartFalls(slats: SlatInfo[]): string[] {
@@ -203,7 +186,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       lensSet: 0,
       rimFlash: -Infinity,
       ribs: RIBS.map(() => -Infinity),
-      people: PEOPLE_HOMES.map((home, id) => ({ id, at: { ...home }, home, yaw: (id * 1.7) % (2 * Math.PI), pose: 'stand' as Pose })),
+      descendants: newDescendants(),
       keeper: { theta: 101 * DEG, dir: 1, paused: 0, blink: -Infinity, passed: 0 },
       tilt: TILT_NOW,
       shudder: -Infinity,
@@ -292,11 +275,18 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
 
       ribs(state);
       keeper(plan, state, dt);
-      people(state, dt);
+      s.descendants = stepDescendants(s.descendants, state, dt);
+      if (s.watching && !state.free.has(s.watching)) s.watching = undefined;
+      if (!s.returned && haveTurned(s.descendants)) say(plan, state, 'descendants');
       restart(state, dt);
       state.swells = state.swells.filter((w) => (now - w.born) * w.speed < SWELL_LONG);
       s.splashes = s.splashes.filter((p) => now - p.born < 14);
-      if (!s.returned) guide(plan, state, s.guide, dt);
+      // While they stand up for the Voyager it is they who are to be looked at, and the way on can wait.
+      const met = s.returned || s.driveLocked ? undefined : meeting(s.descendants, state.voyager);
+      if (met) {
+        Object.assign(s.guide, { lost: 0, pull: 0 });
+        state.heed = met;
+      } else if (!s.returned) guide(plan, state, s.guide, dt);
       // While something great falls, that is what there is to look at.
       const falling = s.watching && state.free.get(s.watching);
       if (falling) {
@@ -368,7 +358,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
         if (e.place === 'harbour') {
           if (s.returned) {
             if (beat(state, 'return-seats')) say(plan, state, 'return-seats');
-          } else if (beat(state, 'descendants')) say(plan, state, 'descendants');
+          } else beat(state, 'descendants');
           setAct(state, 'foot');
         }
         if (e.place === 'hulls' && !s.returned && beat(state, 'hulls')) say(plan, state, 'hulls');
@@ -443,46 +433,6 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
     if (k.theta > hi) k.dir = -1;
     if (k.theta < lo) k.dir = 1;
     k.theta = clamp(k.theta, lo, hi);
-  }
-
-  function people(state: WorldState<MeridianScene>, dt: number): void {
-    const s = state.scene;
-    const near = state.inside.has('harbour');
-    const rc = s.restartClock;
-    const falling = s.watching ? state.free.get(s.watching) : undefined;
-    s.people.forEach((p, i) => {
-      if (s.returned) return;
-      const goSeat = s.restart !== undefined && rc > 92 + i * 3;
-      if (goSeat) {
-        p.seat ??= OBSERVING_SEATS[(i * 5) % 12]!;
-        const d = dist(p.at, p.seat);
-        if (d > 0.5) {
-          p.pose = 'walk';
-          p.at = lerpV(p.at, p.seat, Math.min(1, (1.6 * dt) / d));
-          p.yaw = toward(p.at, p.seat);
-        } else {
-          p.pose = 'lie';
-          p.yaw = Math.PI; // lying back, looking up through the lens to the south
-        }
-        return;
-      }
-      let target: number | undefined;
-      if (falling) target = toward(p.at, middleOf(falling));
-      else if (s.driveLocked && !state.story.beats.has('wound') && s.restart === undefined) target = toward(p.at, RIB_FOOT);
-      else if (near) target = -Math.PI / 2; // face east, away from the lens
-      // After the swell they all lean one way: to the one rib that leads up.
-      p.lean = clamp((p.lean ?? 0) + (s.driveLocked && !falling && target !== undefined && !state.story.beats.has('wound') ? dt : -dt) / 2, 0, 1);
-      if (target !== undefined) {
-        const diff = Math.atan2(Math.sin(target - p.yaw), Math.cos(target - p.yaw));
-        p.yaw += clamp(diff, -0.6 * dt, 0.6 * dt);
-        p.pose = 'stand';
-      } else {
-        // Small errands at their doors.
-        p.pose = Math.sin(state.time * 0.1 + i) > 0.6 ? 'walk' : 'stand';
-        if (p.pose === 'walk') p.at.x = p.home.x + Math.sin(state.time * 0.05 + i) * 8;
-      }
-    });
-    if (s.watching && !falling) s.watching = undefined;
   }
 
   function restart(state: WorldState<MeridianScene>, dt: number): void {
@@ -673,16 +623,7 @@ export function returnTo(plan: WorldPlan & { slats: SlatInfo[] }, state: WorldSt
   s.departed = undefined;
   s.lampsLit = years >= 1 ? LIT_NOW - 1 : LIT_NOW;
   s.planked = true;
-  s.people.forEach((p, i) => {
-    if (i < 3) {
-      p.at = { ...OBSERVING_SEATS[i * 4]! };
-      p.pose = 'lie';
-      p.yaw = Math.PI;
-    } else {
-      p.at = { ...p.home };
-      p.pose = 'stand';
-    }
-  });
+  s.descendants = newDescendants('returned');
   state.story.act = 'return';
   state.story.since = 0;
   state.story.beats.add('returned');
@@ -718,12 +659,5 @@ export function afterRestart(plan: WorldPlan & { slats: SlatInfo[] }, state: Wor
   s.sent ??= -1000;
   s.restartClock = 200;
   for (const b of ['shards', 'descendants', 'drive-broke', 'wound', 'bays', 'seat', 'latched', 'lens-set', 'twenty-three', 'risen', 'beam', 'crown']) state.story.beats.add(b);
-  s.people.forEach((p, i) => {
-    if (i < 6) {
-      p.seat = OBSERVING_SEATS[(i * 5) % 12]!;
-      p.at = { ...p.seat };
-      p.pose = 'lie';
-      p.yaw = Math.PI;
-    }
-  });
+  s.descendants = newDescendants('risen');
 }

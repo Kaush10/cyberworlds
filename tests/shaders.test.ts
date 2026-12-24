@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
+import { LAMPLIGHT } from '../src/render/lamplight';
+import { PATH, WET_FLOOR } from '../src/render/matter';
+import { AIR } from '../src/render/optics';
 
-const sources = import.meta.glob<string>(['../src/render/**/*.ts', '../src/voyager/*.ts'], { query: '?raw', import: 'default', eager: true });
+const sources = import.meta.glob<string>(['../src/render/**/*.ts', '../src/voyager/*.ts', '../src/worlds/meridian/people-matter.ts'], { query: '?raw', import: 'default', eager: true });
 
 const NAME = /(?<![\w.])[A-Za-z_][\w.]*(\[[^\]]*\])?!?/g;
 const names = (edge: string): string[] => edge.match(NAME) ?? [];
@@ -28,4 +31,10 @@ it('never declares again, in a shader that takes the shared air, a uniform the a
   const again = Object.entries(all).flatMap(([file, source]) => shaders(source).flatMap((text) => uniforms(text).filter((name) => air.has(name)).map((name) => `${file}: ${name}`)));
   expect(air.size).toBeGreaterThan(20);
   expect(again).toEqual([]);
+});
+
+it('the pieces that shaders are put together from never declare the same name twice', () => {
+  const declared = [AIR, PATH, LAMPLIGHT, WET_FLOOR].flatMap((piece) => [...piece.matchAll(/^(?:uniform|varying)\s+\w+\s+([^;]+);/gm)].flatMap(([, list]) => list!.split(',').map((name) => name.trim().replace(/\[.*/, ''))));
+  expect(declared.length).toBeGreaterThan(30);
+  expect(declared.filter((name, i) => declared.indexOf(name) !== i)).toEqual([]);
 });
