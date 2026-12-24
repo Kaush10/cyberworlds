@@ -1,6 +1,7 @@
 import { add, DEG, rng, scale, v3, type Vec3 } from '../../sim/world/space';
 import type { Ear, Link, Part, Place, RunLine, Solid, WorldPlan } from '../../sim/world/types';
 import { BAY, bayPoint, baySolids, beamEnd, LANDING_X, QUAY, ribLines, ROUTE_RIB, uOfX, type Way } from './bay';
+import { DeepDive } from './dive';
 import { EAR, FOLD, HOUSE, houseSolids, inHouse, poolSolid, SEAT, wayIn, wayToSeat } from './house';
 import { innerHalf, MULLIONS, onRing, RING, ringOf, rowAt, TEAR, tearEnd, TILT_NOW } from './ring';
 
@@ -303,6 +304,7 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
     seats: [{ id: 'lean-board', part: 'governor', at: SEAT_AT, yaw: Math.PI }],
     words: WORDS,
     bound: { at: v3(0, 0, -300), radius: 4000 },
+    dive: new DeepDive(),
     start: { at: v3(-300, 4000, -2900), yaw: Math.atan2(-(260 + 300), -(-360 + 2900)), mode: 'seed', wings: v3(250, 260, -1050) },
     // North-west, 46 degrees north of west, 7 up.
     sun: norm3(v3(-Math.cos(46 * DEG) * Math.cos(7 * DEG), Math.sin(7 * DEG), -Math.sin(46 * DEG) * Math.cos(7 * DEG))),

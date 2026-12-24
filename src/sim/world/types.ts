@@ -109,6 +109,14 @@ export interface Seat {
   yaw: number;
 }
 
+/** Water a world lets the Voyager down into: folded over it, the world moves it until it comes up again. */
+export interface Dive {
+  /** Whether going under at a point is going down. */
+  takes(at: Vec3): boolean;
+  enter(state: WorldState): void;
+  step(state: WorldState, hands: Hands, dt: number): void;
+}
+
 export interface WorldPlan {
   id: WorldId;
   parts: Part[];
@@ -122,6 +130,7 @@ export interface WorldPlan {
   start: { at: Vec3; yaw: number; mode: 'seed' | 'air' | 'skim'; wings?: Vec3 };
   /** The world's edge: past this far from `at`, across the ground, a steady push turns the Voyager back. */
   bound?: { at: Vec3; radius: number };
+  dive?: Dive;
   /** Unit vector toward the sun. */
   sun: Vec3;
 }
