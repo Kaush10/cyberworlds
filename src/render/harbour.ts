@@ -78,6 +78,22 @@ const FLAME = new Color(75, 40, 13);
 /** Height people set their lamps to once the ring has risen, metres. */
 const RAISED = 4;
 
+/** What makes the bay's stone and iron hold at arm's length, for every place that is built of them. */
+export const CLOSE = /* glsl */ `
+uniform sampler2D uGrain;
+const mat2 ASKEW = mat2(0.8, 0.6, -0.6, 0.8);
+/** The grain at two scales, turned against each other so the tile never shows: colour detail, slope. */
+vec3 grainAt(vec2 p, vec2 px, vec2 py) {
+  vec3 a = textureGrad(uGrain, p / 2.4, px / 2.4, py / 2.4).rgb - 0.5;
+  vec3 b = textureGrad(uGrain, ASKEW * p / 11.0, ASKEW * px / 11.0, ASKEW * py / 11.0).rgb - 0.5;
+  b.yz = vec2(b.y * 0.8 + b.z * 0.6, -b.y * 0.6 + b.z * 0.8);
+  return a + b * 0.8;
+}
+float line(float d, float w) { float f = fwidth(d) * 0.75 + 1e-4; return (1.0 - smoothstep(w, w + f, abs(d))) * min(1.0, w * 2.0 / f); }
+/** Iron: its colour is its shine. */
+void iron(vec3 alb, out vec3 f0, out vec3 diffuse) { f0 = mix(vec3(0.03), alb * 1.6, 0.6); diffuse = alb * 0.45; }
+`;
+
 /**
  * Stone, iron and the rest, one shader. From far off the bake speaks: stain, tide, salt and green in the parts' own
  * colour, under the traced light. Nearer, joints and the runs below them are drawn sharp along the bay's own directions,
@@ -89,7 +105,8 @@ ${PATH}
 #ifdef WET
 ${WET_FLOOR}
 #endif
-uniform sampler2D uLm0, uLm1, uColour, uGrain;
+${CLOSE}
+uniform sampler2D uLm0, uLm1, uColour;
 uniform float uRange;
 uniform float uRisen;
 uniform vec2 uTraced;   // 1 under the sun the bake was made by; the sky's light as a share of the bake's
@@ -104,16 +121,7 @@ uniform float uWay;        // where along the bay the one worn way goes up
 #ifdef WORN
 varying vec2 vWear;
 #endif
-const mat2 ASKEW = mat2(0.8, 0.6, -0.6, 0.8);
-/** The grain at two scales, turned against each other so the tile never shows: colour detail, slope. */
-vec3 grainAt(vec2 p, vec2 px, vec2 py) {
-  vec3 a = textureGrad(uGrain, p / 2.4, px / 2.4, py / 2.4).rgb - 0.5;
-  vec3 b = textureGrad(uGrain, ASKEW * p / 11.0, ASKEW * px / 11.0, ASKEW * py / 11.0).rgb - 0.5;
-  b.yz = vec2(b.y * 0.8 + b.z * 0.6, -b.y * 0.6 + b.z * 0.8);
-  return a + b * 0.8;
-}
 float dither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-float line(float d, float w) { float f = fwidth(d) * 0.75 + 1e-4; return (1.0 - smoothstep(w, w + f, abs(d))) * min(1.0, w * 2.0 / f); }
 void main() {
   vec3 p = vP;
   if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
@@ -266,7 +274,8 @@ void main() {
 
   float c = clamp(dot(n, v), 0.0, 1.0);
 #ifdef METAL
-  vec3 f0 = mix(vec3(0.03), alb * 1.6, 0.6), diffuse = alb * 0.45;
+  vec3 f0, diffuse;
+  iron(alb, f0, diffuse);
 #else
   vec3 f0 = vec3(0.026), diffuse = alb;
 #endif
@@ -434,6 +443,8 @@ export interface Harbour {
   group: Group;
   /** The roof beams that run up under the lens, placed for the ring at its first lean: they belong to the ring. */
   rods: Group;
+  /** The scanned grain, which `CLOSE` reads. */
+  grain: Texture;
   /** How far the ring has risen, 0 at its first lean of 50 degrees, 1 at 10. */
   setRisen(r: number): void;
   setTime(seconds: number): void;
@@ -537,6 +548,7 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
   return {
     group,
     rods,
+    grain,
     setRisen(r) {
       own.uRisen!.value = Math.min(Math.max(r, 0), 1);
       glow.geometry.setAttribute('position', new Float32BufferAttribute(glassAt(own.uRisen!.value), 3));

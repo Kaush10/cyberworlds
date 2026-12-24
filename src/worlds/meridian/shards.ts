@@ -21,7 +21,7 @@ varying vec3 vL;
 varying float vNear;
 attribute vec3 aAlong;
 attribute vec3 aUp;
-attribute vec4 aSky;   // which sky, how high its river runs, 1 on the cut edge, a number of its own
+attribute vec4 aSky;   // which sky, how high its river runs, on the cut edge 1 to 2 across it, a number of its own
 varying vec3 vAlong;
 varying vec3 vUp;
 varying vec4 vSky;
@@ -53,14 +53,15 @@ void main() {
   if (cutAway()) discard;
   vec3 v = eyeTo(), n = normalize(vN);
   if (vSky.z > 0.5) {
-    gl_FragColor = vec4(airPath(vec3(0.1, 0.4, 0.28) * skyAt(vP, n) * 0.5 + vec3(0.16, 0.75, 0.52) * 0.5, vP), 1.0);
+    vec2 way = vec2(-dot(n, vUp), dot(n, vAlong));
+    gl_FragColor = vec4(airPath(cutEdge(vec2(dot(vL.xy, way), vSky.z - 1.0), ${THICK.toFixed(1)}, v, n, cross(vAlong, vUp), skyAt(vP, n) * 0.6 + 1.3, vSky.w), vP), 1.0);
     return;
   }
   float c = abs(dot(v, n));
   vec2 par = vec2(dot(v, vAlong), dot(v, vUp)) / max(c, 0.1);
   vec2 own = vec2(vSky.w * 700.0, vSky.w * 300.0);
   vec2 q = vL.xy;
-  vec3 col = starfield(q + own, par, vec2(2.3, 0.75), vec3(-40.0 * vSky.y + dot(own, vec2(sin(0.6), -cos(0.6))), 20.0, 0.6), 1.0) * hue(vSky.x);
+  vec3 col = starfield(q + own, par, vec2(2.3, 0.75), vec3(-40.0 * vSky.y + dot(own, vec2(sin(0.6), -cos(0.6))), 20.0, 0.6), 1.0, dFdx(q), dFdy(q)) * hue(vSky.x);
   // What it gives back of the evening, a little uneven, as old glass is.
   vec2 wave = (vec2(noise2(q * 0.25 + own), noise2(q.yx * 0.25 + own + 7.0)) - 0.5) * 0.02;
   vec3 face = normalize(n * sign(-dot(n, v)) + vAlong * wave.x + vUp * wave.y);
@@ -112,7 +113,7 @@ export function shards(shared: Shared, places: Places, list: readonly Shard[] = 
     flat.forEach((p, k) => {
       const q = flat[(k + 1) % flat.length]!;
       const n = a.clone().multiplyScalar(q.y - p.y).addScaledVector(u, p.x - q.x).normalize();
-      const [b0, b1, b2, b3] = [point(p.x, p.y, THICK / 2, n, 1), point(q.x, q.y, THICK / 2, n, 1), point(q.x, q.y, -THICK / 2, n, 1), point(p.x, p.y, -THICK / 2, n, 1)];
+      const [b0, b1, b2, b3] = [point(p.x, p.y, THICK / 2, n, 2), point(q.x, q.y, THICK / 2, n, 2), point(q.x, q.y, -THICK / 2, n, 1), point(p.x, p.y, -THICK / 2, n, 1)];
       index.push(b0, b1, b2, b0, b2, b3);
     });
     if (s.shod) {
