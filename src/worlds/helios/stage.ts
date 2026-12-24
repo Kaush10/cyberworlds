@@ -74,7 +74,7 @@ function sled(): BufferGeometry {
 
 /** A wagon in metres on its rail: a lit coach, or a flat with a billet on it. */
 function wagon(hot: boolean): BufferGeometry {
-  return mergeGeometries(hot ? [box('iron', [17, 2.5, 5.5], [0, 1.25, 0]), box('hot', [13, 2.6, 3.2], [0, 3.5, 0])] : [box('city', [17, 6.5, 5.5], [0, 3.25, 0]), box('lamp', [14, 0.7, 0.4], [0, 4.6, -2.9]), box('lamp', [14, 0.7, 0.4], [0, 4.6, 2.9])]);
+  return mergeGeometries(hot ? [box('iron', [17, 2.5, 5.5], [0, 1.25, 0]), box('hot', [13, 2.6, 3.2], [0, 3.5, 0])] : [box('city', [17, 6.5, 5.5], [0, 3.25, 0]), box('lamp', [14, 0.7, 5.8], [0, 4.6, 0])]);
 }
 
 /**
@@ -113,7 +113,7 @@ export class HeliosStage {
     this.pall.layers.set(CASTS);
     this.pall.frustumCulled = false;
     group.add(this.pall);
-    this.scenery = { group, shell: [group], bounds: new Sphere(new Vector3(0, 500, 0), 3700), basin: [0, 1500, 0, 30], opens: () => this.pupil, unmetered: true };
+    this.scenery = { group, shell: [group], bounds: new Sphere(new Vector3(0, 500, 0), 3700), basin: [0, 1500, 0, 30], opens: () => this.pupil, unmetered: true, singlePass: true };
   }
 
   get info() {
@@ -163,11 +163,11 @@ export class HeliosStage {
     const sets = new Set<SetName>([...shape.info.sets.map((s) => s.set), ...shape.info.meshes.map((m) => m.set), ...shape.info.rings.map((r) => r.set)]);
     for (const set of sets) {
       for (const { geometry, falls } of shape.boxes(set)) stage.put(set, thinned(drawn(geometry, boxes, shades.boxes), falls, shared));
-      for (const geometry of shape.meshes(set)) stage.put(set, drawn(geometry, meshed, shades.meshed));
+      for (const geometry of shape.meshes(set)) stage.put(set, unseenBy(drawn(geometry, meshed, shades.meshed), shared, 'shell'));
     }
     const tied = casts(drawn(ties, boxes, shades.boxes));
     tied.frustumCulled = false;
-    group.add(tied);
+    group.add(unseenBy(tied, shared, 'floor', 'shell'));
     for (const l of shape.info.lamps) stage.put(l.set, unseenBy(lamps(shared, forge, shape.floats(l.at), shape.floats(l.look)), shared, 'floor', 'shell'), false);
     const part = forgeMaterial(shared, forge, 'PART', DoubleSide);
     const partShade = forgeShadow(shared, forge, 'PART');
@@ -189,9 +189,9 @@ export class HeliosStage {
       stage.placed.set(name, c);
       const { center, radius } = kit.part(name).boundingSphere!;
       stage.sizes.set(name, { ball: center.length() + radius, reach: radius * 160 });
-      if (radius < 12) unseenBy(c.mesh, shared, 'water', 'shell');
-      else unseenBy(c.mesh, shared, 'shell');
-      group.add(casts(c.mesh));
+      if (radius < 75) unseenBy(c.mesh, shared, 'water', 'floor', 'shell');
+      else unseenBy(c.mesh, shared, 'floor', 'shell');
+      group.add(radius >= 75 ? casts(c.mesh) : c.mesh);
     }
     group.add(flares(shared, forge, shape.info.hammers), sparks(shared, forge, shape.info.hammers), wash(shared, forge, shape.info.hammers), ringOfLight(shared, forge), sunItself(shared, forge), steam(shared, forge, shape.info.steam));
     voyager.detail = 'near';
@@ -458,7 +458,7 @@ export class HeliosStage {
 }
 
 /** The least a box may show, in pixels, to each who looks. A deck's mirror is small, and what matters in it is large or near. */
-const COARSE = { eye: 0.55, water: 3.5, floor: 9, shell: 2 };
+const COARSE = { eye: 0.7, water: 5, floor: 10, shell: 2 };
 
 /** Draws only as many of a sector's boxes as are big enough to see from here; they lie the biggest first. */
 function thinned(m: Mesh, falls: readonly number[], shared: Shared): Mesh {
@@ -470,7 +470,10 @@ function thinned(m: Mesh, falls: readonly number[], shared: Shared): Mesh {
     const ball = g.boundingSphere!;
     c.copy(ball.center).applyMatrix4(m.matrixWorld);
     const d = Math.max(0, c.distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)) - ball.radius);
-    const least = (d / (shared.uPxPerRad!.value as number)) * COARSE[looker(shared)];
+    // A sector can span the eye. Even there, keep only the large masses in the blurred mirrors.
+    const pass = looker(shared);
+    const minimum = camera.type === 'OrthographicCamera' ? 17 : pass === 'eye' ? 0 : pass === 'water' ? 10 : 18;
+    const least = Math.max(minimum, (d / shared.uPxPerRad!.value) * COARSE[pass]);
     let n = all;
     FALLS.forEach((size, i) => {
       if (least > size) n = falls[i]!;
@@ -488,7 +491,7 @@ function thinned(m: Mesh, falls: readonly number[], shared: Shared): Mesh {
 const UP = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
 
-const CABLE = 18;
+const CABLE = 10;
 const MARK = 'hammer_mark_';
 
 /** What stretches when the jaws pull: the slings from the lesser arms to the ball. */

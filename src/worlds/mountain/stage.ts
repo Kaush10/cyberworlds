@@ -21,6 +21,10 @@ export interface StageState {
   drop: number;
   /** How far round the people have walked the drums, radians. */
   turn: number;
+  flow: readonly number[];
+  after: number;
+  pull: number;
+  answers: readonly { at: { x: number; z: number }; born: number }[];
   voyager: { x: number; y: number; z: number; heading: number; pitch: number; bank: number; pose: VoyagerPose };
 }
 
@@ -61,6 +65,9 @@ export class MountainStage {
       uLampsAt: { value: field.at },
       uLampPower: { value: 60 },
       uTurn: { value: 0 },
+      uFlow: { value: [] },
+      uAnswer: { value: new Vector3(0, 0, -100) },
+      uDawn: { value: 0 },
     });
     const group = new Group();
     const u = skins.uniforms;
@@ -77,7 +84,13 @@ export class MountainStage {
     const level = west > this.rock.info.west ? levels - 1 + (west - this.rock.info.west) / 30 : (levels - 1) * Math.sqrt(Math.max(west, 0) / this.rock.info.west);
     camera.updateMatrixWorld();
     this.skins.update(camera, drop, level);
-    this.skins.uniforms.uTurn!.value = state.turn;
+    const u = this.skins.uniforms;
+    u.uTurn!.value = state.turn;
+    u.uFlow!.value = state.flow;
+    u.uLampPower!.value = 60 + 32 * state.pull;
+    u.uDawn!.value = state.after;
+    const answer = state.answers.at(-1);
+    if (answer) (u.uAnswer!.value as Vector3).set(answer.at.x, answer.at.z, answer.born);
     // The lake goes with the eye, so its edge is always past the horizon.
     this.lake.position.set(camera.position.x, 0, camera.position.z);
     const o = this.voyager.object;

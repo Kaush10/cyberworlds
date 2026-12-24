@@ -801,6 +801,8 @@ export interface Scenery {
   cover?: Cover;
   /** The world opens and narrows the eye by itself: no frame is stopped down for being bright. */
   unmetered?: boolean;
+  /** A scene sorted front to back can let the depth buffer reject hidden fragments in one pass. */
+  singlePass?: boolean;
 }
 
 /**
@@ -1500,7 +1502,8 @@ export class Pipeline {
     r.setRenderTarget(this.main);
     r.clear(true, true, false);
     this.samples.begin();
-    this.samples.depthFirst((first) => {
+    if (this.scenery?.singlePass) r.render(this.scene, camera);
+    else this.samples.depthFirst((first) => {
       r.setRenderTarget(this.main);
       if (first) this.main.samples = 0;  // no picture is made from the samples of the depth alone
       r.render(this.scene, camera);

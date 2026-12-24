@@ -44,7 +44,7 @@ export class Mountain implements Realm {
     const { stage, pipeline } = this;
     const { voyager: v, scene, time } = this.state;
     see(camera, eye);
-    stage.update({ time, drop: scene.drop, turn: scene.turn, voyager: { ...v.at, ...turnOf(v.lie), pose } }, camera);
+    stage.update({ time, ...scene, voyager: { ...v.at, ...turnOf(v.lie), pose } }, camera);
     stage.voyager.light(pipeline.renderer, pipeline.scene);
     pipeline.render(camera, time, dt, { x: v.at.x, z: v.at.z, heading: Math.atan2(v.lie.fwd.z, v.lie.fwd.x), onWater: v.body.touching === 'water', halfLength: 2.5 });
   }

@@ -88,6 +88,8 @@ uniform float uPlane;
 uniform float uPxPerRad;
 uniform float uDrop;
 uniform float uTurn;
+uniform vec3 uAnswer;
+uniform float uLampPower;
 attribute vec4 aLamp;      // x, z, height, what; or for a hand: drum x, z, angle, 3
 varying vec3 vCol;
 varying vec3 vP;
@@ -99,6 +101,9 @@ void main() {
     float a = aLamp.z + uTurn;
     l = vec3(aLamp.x + cos(a) * ${WALK.toFixed(1)}, ${FLOOR.toFixed(1)} + 1.7, aLamp.y - sin(a) * ${WALK.toFixed(1)});
   }
+  float age = uTime - uAnswer.z - distance(l.xz, uAnswer.xy) / 90.0;
+  float lifted = smoothstep(0.0, 0.7, age) * (1.0 - smoothstep(1.5, 4.5, age));
+  l.y += lifted * 1.5;
   vec4 w = modelMatrix * vec4(l, 1.0);
   vP = w.xyz;
   if (uReflect > 0.5) vP.y = 2.0 * uPlane - vP.y;
@@ -111,7 +116,7 @@ void main() {
   float flicker = 0.85 + 0.15 * sin(uTime * (5.0 + 4.0 * hash12(vec2(id, 7.0))) + id);
   vCol = mix(vec3(1.0, 0.66, 0.4), vec3(1.0, 0.86, 0.7), hash12(vec2(id, 9.0))) * 40.0 * power * own * flicker;
   // Under a gap too low to stand in, nobody is; the lamps there go out.
-  vCol *= smoothstep(1.5, 4.0, gap);
+  vCol *= (uLampPower / 60.0 + lifted * 4.0) * smoothstep(1.5, 4.0, gap);
   gl_PointSize = shown;
   gl_Position = projectionMatrix * v;
   if (uReflect > 0.5 && vP.y < uPlane) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);

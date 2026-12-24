@@ -118,7 +118,7 @@ export class Shape {
       const info: number[] = [];
       const index: number[] = [];
       for (const ring of rings) {
-        const n = Math.ceil(ring.n / 2 / sectors);   // under a hand's breadth off the true round even at the lip
+        const n = Math.ceil(ring.n / 4 / sectors);
         const mat = matter(ring.mat);
         const from = ring.a0 + ((ring.a1 - ring.a0) * s) / sectors;
         const span = (ring.a1 - ring.a0) / sectors;

@@ -21,6 +21,7 @@ import {
   Vector4,
 } from 'three';
 import type { Shared } from '../../render/matter';
+import { LANE } from './plan';
 import { AIR } from '../../render/optics';
 import { CASTS } from '../../render/pipeline';
 import { FLOOR, type Rock, SLOPE, TOUCH } from './rock';
@@ -178,6 +179,7 @@ export const SLIT = /* glsl */ `
 uniform sampler2D uSlit;
 uniform vec4 uSlitAt;       // west, south, width, height
 uniform vec2 uSlitLevel;    // which of the ten heights the gap is at now, and how many there are
+uniform float uDawn;
 uniform vec3 uWindow;       // what the sky through the slit gives, low on the side where the sun went down
 vec4 slitTab(vec2 xy, float k) {
   vec2 uv = clamp((xy - uSlitAt.xy) / uSlitAt.zw, vec2(0.004), vec2(0.996));
@@ -191,7 +193,9 @@ vec3 slitLight(vec3 p, vec3 n) {
   float side = 3.0 * t.b * t.b, flat_ = 2.0 * t.a * t.a;
   float more = max(uSlitLevel.x - (uSlitLevel.y - 1.0), 0.0);
   float e = side * (0.25 + 0.75 * max(dot(n, way), 0.0)) * max(1.0 - n.y * 0.6, 0.0) + flat_ * max(n.y, 0.0) * 3.0 + flat_ * 0.5 * max(-n.y, 0.0);
-  return uWindow * e * (1.0 + more * 0.25);
+  float lane = exp(-pow(abs(p.z - ${LANE.z.toFixed(1)}) / 36.0, 2.0));
+  vec3 beam = vec3(2.7, 1.8, 1.25) * lane * smoothstep(0.55, 1.0, uDawn);
+  return mix(uWindow, vec3(0.52, 0.34, 0.27), uDawn) * e * (1.0 + more * 0.25) + beam;
 }
 `;
 

@@ -103,7 +103,7 @@ const HIDDEN = { x: 0, y: -50, z: 0, heading: 0, pitch: 0, bank: 0, pose: pose({
 function frame(dt: number) {
   time += dt;
   if (auto) walk(dt);
-  stage.update({ time, drop, turn: time * 0.02, voyager: HIDDEN }, camera);
+  stage.update({ time, drop, turn: time * 0.02, flow: stage.rock.info.falls.map(() => 1), after: 0, pull: 0, answers: [], voyager: HIDDEN }, camera);
   stage.voyager.light(renderer, pipeline.scene);
   pipeline.render(camera, time, dt, { x: HIDDEN.x, z: HIDDEN.z, heading: 0, onWater: false, halfLength: 2.5 });
 }

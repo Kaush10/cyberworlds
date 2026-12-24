@@ -191,6 +191,7 @@ export class Viewer {
     const self = this;
     const rest = () => new Promise((r) => requestAnimationFrame(r));
     return {
+      pipeline,
       get ready() {
         return pipeline.ready && (self.exhibit.ready?.() ?? true);
       },
