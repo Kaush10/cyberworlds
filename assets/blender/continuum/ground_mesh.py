@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image
 
 from ground import FAR, FINE, N, NEAR, WIDE, grid
-from land import PLACES
+from land import BASIN, PLACES
 from noise import sstep
 from rtin import mesh
 from store import ROOT, WORK, part, steps, tight
@@ -60,7 +60,7 @@ def main():
     w = sstep(0, 24, d)
     h = (h * w + wide * (1 - w)).astype(np.float32)
     far = np.minimum.reduce([np.hypot(X - x, Y - y) for x, y in PLACES])
-    slack = np.clip(2.6 + .0042 * (far - 700), 2.6, 19.0)
+    slack = np.clip(2.9 + .0048 * (far - 700), 2.9, 21.0)
     slack[i0 - 1:i0 + m + 2, j0 - 1:j0 + m + 2] = np.minimum(slack[i0 - 1:i0 + m + 2, j0 - 1:j0 + m + 2], 1.2)
     for s in (np.s_[i0, j0:j0 + m + 1], np.s_[i0 + m, j0:j0 + m + 1], np.s_[i0:i0 + m + 1, j0], np.s_[i0:i0 + m + 1, j0 + m]):
         slack[s] = 1e-4
@@ -69,7 +69,9 @@ def main():
     print("island", len(P), len(T))
     x, y = grid(NEAR, FINE)
     close = np.minimum.reduce([np.hypot(x - a, y - b) for a, b in PLACES])
-    sl = np.clip(.07 + .0020 * (close - 40), .07, 1.1).astype(np.float32)
+    sl = np.clip(.07 + .0025 * (close - 40), .07, 1.3).astype(np.float32)
+    # Flats that lie near the water's own level: the least error there moves the shore by many metres, and cuts it straight.
+    sl = np.where(np.abs(h - BASIN) < .7, np.minimum(sl, .08), sl)
     sl[[0, -1]] = 1e-4
     sl[:, [0, -1]] = 1e-4
     p, t = mesh(h, sl, lambda i, j: h[np.int32(i), np.int32(j)] > -26)

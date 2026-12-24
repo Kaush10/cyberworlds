@@ -82,7 +82,7 @@ void main() {
   float course = (vHeel.y * float(LAST) - 18.0) / 81.0 * 9.0, vault = step(0.0, course) * step(course, 9.0);
   col = mix(col, vec3(0.120, 0.108, 0.096) * (0.75 + 0.5 * a.r), 0.6 * vault);
   float worn = fract(course + (b.a - 0.5) * 0.12);
-  col *= 1.0 - vault * 0.62 * smoothstep(0.42, 0.72, worn) * (1.0 - smoothstep(0.86, 1.0, worn));
+  col *= 1.0 - vault * 0.52 * smoothstep(0.42, 0.72, worn) * (1.0 - smoothstep(0.86, 1.0, worn));
   col = mix(col, vec3(0.022, 0.021, 0.021), part(c.r, 0.54, 0.72) * mix(0.5, 0.12, vault));
   col = mix(col, vec3(0.30, 0.27, 0.22), part(b.b * 0.6 + a.b * 0.4, 0.60, 0.72) * 0.35);
   // Over the vault it is a hill like any other: thin soil, bare rock where it breaks.
@@ -108,7 +108,7 @@ void main() {
   light += softSky(vec2(bearing(vec3(n0.x, 0.0, n0.z)).x, 0.05)) * under * 0.20;
   float town = 0.55 + 0.9 * texture(uHeights, vec2(u / 1500.0, 0.37)).r * texture(uHeights, vec2(u / 420.0, 0.71)).r * 2.0;
   town *= smoothstep(0.0, 260.0, u) * (0.30 + 0.70 * exp(-high / 105.0));
-  light += vec3(1.0, 0.44, 0.15) * town * 0.30 * (0.35 + 0.65 * clamp(0.45 - 0.55 * n.y, 0.0, 1.0)) * (1.0 + 0.04 * sin(uTime * 2.1 + u * 0.02));
+  light += vec3(1.0, 0.46, 0.18) * town * 0.42 * (0.35 + 0.65 * clamp(0.45 - 0.55 * n.y, 0.0, 1.0)) * (1.0 + 0.04 * sin(uTime * 2.1 + u * 0.02));
   if (uSunCol.r > 0.0) light += uSunCol * max(dot(n, uSunDir), 0.0) / PI;
   gl_FragColor = vec4(airPath(col * light * (1.0 - 0.94 * vent)), 1.0);
 }

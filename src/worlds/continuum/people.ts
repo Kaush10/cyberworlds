@@ -259,7 +259,8 @@ export class People {
       if (Math.abs(e[0]! * x + e[4]! * y + e[8]! * z + e[12]!) > w + reach * sx * Math.abs(camera.projectionMatrix.elements[0]!)) continue;
       const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
       if (p.who & CARRIES && d > 160) this.sparks.put(x, y, z, 1.1 * p.size, p.seed);
-      if (row[1]! < waterline + 4 && d < 1500) this.mirrored.put(row);
+      // The sea's mirror shows nobody who stands far below it, down in the basin.
+      if (Math.abs(row[1]! - waterline) < 4 && d < 1500) this.mirrored.put(row);
       if (Math.abs(e[1]! * x + e[5]! * y + e[9]! * z + e[13]!) > w + reach * sy * Math.abs(camera.projectionMatrix.elements[5]!)) continue;
       const k = FAR.findIndex((f) => d < f * (0.6 + 0.4 * p.size));
       if (k >= 0) this.bodies[k]!.put(row);

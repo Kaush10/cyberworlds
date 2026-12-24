@@ -89,7 +89,9 @@ void main() {
   vec4 bed = bedAt(p.xz);
   float lip = bed.y * ${REACH.toFixed(1)};
   float basin = step(p.y, -8.0);
-  float depth = max(p.y - bed.x, 0.0);
+  // Sand lies in ripples and hollows finer than the ground is drawn: no shore runs straight.
+  float sand = (texture(uHeights, p.xz / 61.0).r - 0.5) * 0.5 + (texture(uHeights, p.xz / 13.0).b - 0.5) * 0.2;
+  float depth = max(p.y - bed.x + sand * (1.0 - smoothstep(0.2, 1.6, p.y - bed.x)) * smoothstep(-0.05, 0.12, p.y - bed.x), 0.0);
   vec2 inward = length(bed.zw) > 0.1 ? normalize(bed.zw) : vec2(0.0);
   float near_ = 1.0 - smoothstep(0.0, 1.0, abs(bed.y));
   // The current: out from under the fall, slowing, and turning along the shore.
