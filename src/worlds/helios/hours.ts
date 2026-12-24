@@ -29,7 +29,7 @@ export const HELIOS_AIR: AirSettings = {
   ambient: [0.058, 0.061, 0.066],
   ground: [0.034, 0.034, 0.034],
   haze: { extinction: [1.9e-4, 1.92e-4, 1.96e-4], height: 900, albedo: [1, 1, 1], g: 0.6 },
-  sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.4 },
+  sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.29 },
   water: {
     absorb: [0.5, 0.4, 0.36],
     scatter: [0.0002, 0.0003, 0.0004],

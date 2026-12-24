@@ -32,6 +32,7 @@ const BALL = new Vector3(0, 820, 0);
 const LOCAL: Partial<Record<SetName, number>> = { landing: 2600, skin: 500, tally: 1500, rim: 1600, rest: 700, beat: 2600, hammers: 9000 };
 const FALLS = [0.25, 0.5, 1, 2, 4, 8, 16];
 const JAW = 1150;
+const WHITE = new Color(1, 1, 1);
 
 const casts = <T extends Object3D>(o: T): T => {
   o.layers.enable(CASTS);
@@ -271,14 +272,15 @@ export class HeliosStage {
     const side = new Vector3().crossVectors(way, new Vector3(0, 1, 0)).normalize();
     (f.uRake!.value as Vector3).copy(BALL).addScaledVector(side, 430).add(new Vector3(0, -560, 0));
     f.uRakeK!.value = this.light.rake * clear;
-    (s.uGlowDir!.value as Vector3).copy(eclipse > 0 ? way : sunWay);
-    const glow = [0.125, 0.134, 0.146].map((c) => c * (1 + 1.2 * Math.max(lit, between)));
+    (s.uGlowDir!.value as Vector3).copy(eclipse > 0 && lit < 0.5 ? way : sunWay);
+    const glow = [0.125, 0.134, 0.146].map((c) => c * (1 + 0.6 * lit + 1.2 * between));
     (s.uGlint!.value as Color).setRGB(1, 0.98, 0.95).multiplyScalar(this.light.seam > 0 ? 0.35 * (1 - clear) : 0);
-    if (this.light.seam > 0) (s.uSunCol!.value as Color).setRGB(...air.sun.color).multiplyScalar(lit);
+    if (this.light.seam > 0) (s.uSunCol!.value as Color).setRGB(...air.sun.color).multiplyScalar(1.7 * lit);
     if (eclipse > 0) (s.uGlow!.value as Color).setRGB(glow[0]!, glow[1]!, glow[2]!);
     const dark = 1 + 0.75 * clear * eclipse;
     (s.uAmb!.value as Color).setRGB(air.ambient[0] * dark, air.ambient[1] * dark, air.ambient[2] * dark);
-    this.adapt = 1 + 0.16 * clear * eclipse - 0.35 * lit * eclipse;
+    const lamp = this.shape.info.lights.reduce((e, l) => e + (l.set === 'hammers' ? 0 : l.watts / ((l.at[0] - eye.x) ** 2 + (l.at[1] - eye.y) ** 2 + (l.at[2] - eye.z) ** 2 + 20)), 0);
+    this.adapt = (1 + 0.16 * clear * eclipse - 0.45 * lit * eclipse) / (1 + 0.012 * lamp * this.light.windows);
   }
 
   /** Every ram falls on the beat and is up again before the next: driven down in half a second, let back up in more. */
@@ -314,7 +316,7 @@ export class HeliosStage {
       const b = blow[i];
       if (!b) return void v.set(0, 0, 0, 0);
       v.set(b.l.at[0], b.l.at[1], b.l.at[2], 1);
-      col[i]!.setRGB(...b.l.color).multiplyScalar(b.power);
+      col[i]!.setRGB(...b.l.color).lerp(WHITE, 0.45).multiplyScalar(b.power);
     });
   }
 
@@ -328,14 +330,25 @@ export class HeliosStage {
     const lit = within && Math.abs(off.x) > 75 && off.dot(f.uSunWay!.value as Vector3) > -40;
     this.sun.position.copy(p).addScaledVector(day || within ? (f.uSunWay!.value as Vector3) : to.clone().normalize(), 100);
     this.sun.target.position.copy(p);
-    const k = f.uRakeK!.value / Math.max(to.lengthSq(), 4e5) + 0.1;
+    const roofed = Math.hypot(p.x, p.z) > 2131 && Math.hypot(p.x, p.z) < 2152 && p.y > 371 && p.y < 400;
+    const k = roofed ? 0.22 : (0.45 * f.uRakeK!.value) / Math.max(to.lengthSq(), 4e5) + 0.12;
     if (day) this.sun.color.setRGB(...this.air!.sun.color);
     else if (within) this.sun.color.setRGB(1, 0.97, 0.92);
     else this.sun.color.setRGB(0.93 * k, 0.96 * k, k);
+    // A lamp that outshines the ring takes its place.
+    let best = this.sun.color.g;
+    for (const [i, at] of (this.forge.uLampAt!.value as Vector4[]).entries()) {
+      const c = (this.forge.uLampCol!.value as Color[])[i]!;
+      const e = at.w > 0 ? c.g / (Math.hypot(at.x - p.x, at.y - p.y, at.z - p.z) ** 2 + 6) : 0;
+      if (day || within || e <= best) continue;
+      best = e;
+      this.sun.color.copy(c).multiplyScalar(Math.min(1, 1.1 / e) * (e / c.g));
+      this.sun.position.set(at.x, at.y, at.z);
+    }
     this.sun.intensity = day ? 2.2 : within ? (lit ? 6 : 1.5) : Math.PI;
     this.sky.color.copy(this.shared.uAmb!.value as Color).lerp(f.uSkyLit!.value as Color, 0.25);
     this.sky.groundColor.copy(this.shared.uGround!.value as Color);
-    this.sky.intensity = Math.PI * 1.6;
+    this.sky.intensity = Math.PI * (roofed ? 0.7 : 1.6);
   }
 
   /** The jaws pull: each half goes out by `open`; the housings give way and their arms sink into the rim. */

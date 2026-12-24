@@ -65,7 +65,7 @@ float seamAt(vec3 p) {
   return clamp((min(uGapHalf.x, edge) + uGapHalf.x) / (2.0 * uGapHalf.x), 0.0, 1.0);
 }
 
-struct Lit { vec3 e; vec3 s; };
+struct Lit { vec3 e; vec3 s; vec3 g; };
 
 void addLight(inout Lit o, vec3 n, vec3 v, float a2, vec3 L, vec3 c) {
   float nl = dot(n, L);
@@ -77,14 +77,23 @@ void addLight(inout Lit o, vec3 n, vec3 v, float a2, vec3 L, vec3 c) {
   o.s += c * nl * a2 / (4.0 * d * d * max(max(dot(n, v), nl), 0.12));
 }
 
+/** How much of the bowl's sky a place under the tally's gallery sees. */
+float sheltered(vec3 p) {
+  float r = length(p.xz);
+  float in_ = smoothstep(2131.0, 2140.0, r) * step(r, 2152.0) * step(371.0, p.y) * step(p.y, 400.0);
+  float a = atan(p.x, -p.z);
+  return 1.0 - 0.7 * in_ * step(-2.60, a) * step(a, -2.04);
+}
+
 /** All the light at a place, in radiance a white face would give back, and its gleam for one roughness. */
 Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
   Lit o;
+  open *= sheltered(p);
   float up = dot(n, uSunWay) * 0.5 + 0.5;
   o.e = mix(uGround, mix(uAmb, uSkyLit, up * up * up), n.y * 0.5 + 0.5) * open;
   // Ten million lamps light the smoke, and the smoke what faces it: a little from everywhere, most from below.
   o.e += vec3(0.075, 0.076, 0.079) * (0.62 - 0.38 * n.y) * uWindows * open;
-  o.s = vec3(0.0);
+  o.s = o.g = vec3(0.0);
   float a2 = max(rough * rough, 0.02); a2 *= a2;
   vec3 b = uBall - p;
   float d2 = dot(b, b);
@@ -101,7 +110,8 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
     addLight(o, n, v, a2, L, vec3(1.0, 0.98, 0.95) * (uSeamK * seamAt(p) * face + uRingK) / max(d2, 9e4));
     vec3 r = uRake - p;
     float r2 = dot(r, r);
-    addLight(o, n, v, a2, r * inversesqrt(r2), vec3(0.93, 0.96, 1.0) * uRakeK * clearOfBall(p) / max(r2, 4e5) * mix(0.35, 1.0, open));
+    // The glow is wide and soft, and the bowl is full of things to stand behind: what it only grazes it leaves dark.
+    addLight(o, n, v, a2, r * inversesqrt(r2), smoothstep(0.12, 0.65, dot(n, r) * inversesqrt(r2)) * vec3(0.93, 0.96, 1.0) * uRakeK * clearOfBall(p) / max(r2, 4e5) * mix(0.35, 1.0, open));
   }
   for (int i = 0; i < ${NEAR_LAMPS}; i++) {
     if (uLampAt[i].w <= 0.0) continue;
@@ -110,8 +120,16 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
     addLight(o, n, v, a2, l * inversesqrt(l2), uLampCol[i] / max(l2, 0.4));
   }
   if (uSunCol.g > 0.0) {
-    vec3 ps = p + n * 2.5;
-    addLight(o, n, v, a2, uSunDir, uSunCol * shadowVis(ps));
+    // On the ball itself the shadow is the ball's own turning away, finer than any map of it.
+    float ballward = smoothstep(604.0, 625.0, sqrt(d2));
+    float own = smoothstep(-0.01, 0.02, dot(-L, uSunDir));
+    vec3 sun = uSunCol * mix(own, shadowVis(p + n * 2.5), ballward);
+    addLight(o, n, v, a2, uSunDir, sun);
+    vec3 h = normalize(uSunDir + v);
+    float ndh = max(dot(n, h), 0.0);
+    float den = ndh * ndh * (a2 - 1.0) + 1.0;
+    // Low light skids: at a graze even rough iron is a mirror.
+    o.g = 0.3 * sun * smoothstep(0.0, 0.14, dot(n, uSunDir)) * pow(1.0 - max(dot(v, h), 0.0), 5.0) * a2 / (4.0 * den * den * max(dot(n, v), 0.12));
   }
   return o;
 }
@@ -275,7 +293,7 @@ const LOOKS = [
   ['rib', [0.03, 0.031, 0.033], [0.12, 0.12, 0.122], [18, 9, 0.2], [0.35, 1, 0]],
   ['under', [0.003, 0.003, 0.003], [0.01, 0.01, 0.011], [40, 40, 0.4], [0.35, 1, 0]],
   ['steel', [0.32, 0.33, 0.35], [0.6, 0.61, 0.63], [60, 60, 0.4], [0.9, 0.5, 0.3]],
-  ['chestwall', [0.02, 0.02, 0.022], [0.07, 0.07, 0.074], [6, 4, 0.05], [0.35, 1, 0]],
+  ['chestwall', [0.008, 0.008, 0.009], [0.03, 0.03, 0.032], [6, 4, 0.05], [0.35, 1, 0]],
   ['slab', [0.018, 0.019, 0.021], [0.085, 0.088, 0.094], [46, 31, 0.4], [0.3, 1.5, 0]],
   ['block', [0.016, 0.017, 0.019], [0.075, 0.076, 0.08], [17, 11, 0.14], [0.3, 1.2, 0]],
   ['city', [0.016, 0.017, 0.019], [0.075, 0.076, 0.08], [15, 12, 0.12], [0.3, 1, 0]],
@@ -453,6 +471,16 @@ void main() {
     float mottle = noise2(q.xy * 2.9 + q.z + vRnd * 9.0) * 0.55 + noise2(q.zy * 6.1 + q.x + vRnd * 5.0) * 0.45;
     albedo = vTint * (0.55 + 0.9 * mottle) * mix(0.7, 1.25, fract(vRnd * 7.0));
     rough = mix(0.78, 0.55, smoothstep(0.02, 0.09, vTint.g));
+    // Pitted like old castings, near enough to see it.
+    float near = 1.0 - smoothstep(0.004, 0.05, far);
+    if (near > 0.0) {
+      vec3 e = vec3(0.05, 0.0, 0.0);
+      vec3 b = vOwnP * 1.0 + vRnd * 7.0;
+#define PIT(o) (noise2((b + o).xy * 3.1 + (b + o).z * 2.3) + 0.6 * noise2((b + o).zy * 8.0 + (b + o).x * 5.0))
+      float h0 = PIT(vec3(0.0));
+      vec3 slope = vec3(PIT(e.xyy), PIT(e.yxy), PIT(e.yyx)) - h0;
+      n = normalize(n - (slope - n * dot(slope, n)) * 1.1 * near);
+    }
 #endif
   } else {
     albedo = mix(vec3(0.6, 0.575, 0.52), vec3(0.26, 0.245, 0.22), smoothstep(0.35, 0.75, noise2(uv * 2.0 + vRnd * 50.0) * 0.6 + noise2(p.xy * 5.0) * 0.4));
@@ -473,7 +501,7 @@ void main() {
   float ru = dot(r, uSunWay) * 0.5 + 0.5;
   vec3 back = mix(uGround, mix(uAmb, uSkyLit, ru * ru * ru), smoothstep(-0.2, 0.4, r.y)) * open;
   back += vec3(0.075, 0.076, 0.079) * (0.62 - 0.38 * r.y) * uWindows * open;
-  vec3 col = albedo * (1.0 - metal) * o.e + f0 * o.s + (f0 + (max(vec3(1.0 - rough), f0) - f0) * fres) * back;
+  vec3 col = albedo * (1.0 - metal) * o.e + f0 * o.s + o.g + (f0 + (max(vec3(1.0 - rough), f0) - f0) * fres) * back;
   gl_FragColor = vec4(sight(col + glow, p), 1.0);
 }
 `;
