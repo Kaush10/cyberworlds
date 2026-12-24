@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Float32BufferAttribute, Group, type IUniform, Mesh, Vector4 } from 'three';
+import { type BufferAttribute, BufferGeometry, Color, Euler, Float32BufferAttribute, Group, InstancedMesh, type IUniform, Matrix4, Mesh, type Points, Quaternion, Vector3, Vector4 } from 'three';
 import { lampPoints, type Shared, stoneMaterial } from '../../render/matter';
 
 /** Metres a second: a hull crosses the harbour in some four minutes. */
@@ -6,15 +6,25 @@ const SPEED = 4.5;
 const LENGTH = 22;
 const LAMP = new Color(34, 18, 6);
 const LAMP_UP = 3.4;
-/** Closed ways over open water: middle x and z, half widths, and where on it a hull starts, radians. One in the harbour, one south of the ring, one north-east. */
+/**
+ * Closed ways over open water: middle x and z, half widths, where on it a hull starts, radians, how much larger than a
+ * harbour boat it is, and how many lighters it tows. One in the harbour; one south of the ring, across the sun's path as
+ * seen from the open sea; one north-east.
+ */
 const WAYS = [
-  [760, -640, 520, 130, 1.6],
-  [1000, 900, 850, 250, -0.2],
-  [1500, -1950, 800, 320, 4.5],
+  { x: 760, z: -640, rx: 520, rz: 130, start: 1.6, size: 1, tow: 0 },
+  { x: 1000, z: 900, rx: 850, rz: 250, start: -0.12, size: 2.2, tow: 12 },
+  { x: 1500, z: -1950, rx: 800, rz: 320, start: 4.5, size: 2.2, tow: 12 },
 ] as const;
+/** From lamp to lamp along a tow, and from the hull that draws it to the first; metres. */
+const GAP = 24;
+const LINE = 46;
+/** A lighter's length as a share of a harbour boat's. */
+const LIGHTER = 0.42;
 
-/** A long low hull drawn to a raked point at both ends, like those moored at the landing, with a post for its lamp. */
-function hull(): BufferGeometry {
+/** A long low hull drawn to a raked point at both ends, like those moored at the landing, with a post for its lamp and,
+ * where `house` metres are given, a roof over its waist. */
+function hull(house = 0): BufferGeometry {
   const half = LENGTH / 2;
   const ends = 24;
   const at: number[] = [];
@@ -23,7 +33,7 @@ function hull(): BufferGeometry {
     const w = 0.115 * LENGTH * Math.max(1 - Math.abs(t) ** 2.3, 0) ** 0.95 + 0.03;
     const deck = 0.034 * LENGTH * (Math.max(1 - t * t, 0) ** 0.7 + Math.abs(t) ** 3);
     const keel = 0.05 * LENGTH * Math.max(1 - t * t, 0) ** 0.6 + 0.02;
-    return [[0, deck + 0.15], [w * 0.95, deck + 0.05], [w, deck - 0.1], [w * 0.58, -keel * 0.5], [0, -keel], [-w * 0.58, -keel * 0.5], [-w, deck - 0.1], [-w * 0.95, deck + 0.05]];
+    return [[0, deck + 0.15 + house * Math.exp(-(((t - 0.1) / 0.22) ** 4))], [w * 0.95, deck + 0.05], [w, deck - 0.1], [w * 0.58, -keel * 0.5], [0, -keel], [-w * 0.58, -keel * 0.5], [-w, deck - 0.1], [-w * 0.95, deck + 0.05]];
   };
   for (let j = 0; j <= ends; j++) {
     const t = Math.sin((j / ends - 0.5) * Math.PI);
@@ -49,32 +59,57 @@ function hull(): BufferGeometry {
 }
 
 /**
- * What still moves here when nobody plays: three hulls under one lamp each, crossing slowly for as long as anyone looks.
+ * What still moves here when nobody plays: a boat in the harbour, and two long tows outside it, each a line of lamps
+ * 300 m long that can be told for what it is from 3 km. They cross slowly for as long as anyone looks.
  * Where a hull is follows from the time alone, and the sea reads the same places to draw the wakes.
  */
 export class Life {
   readonly group = new Group();
   private readonly hulls: Group[];
   private readonly wakes: Vector4[];
+  private readonly lighters: InstancedMesh;
+  private readonly lamps: Points;
 
   constructor(shared: Shared) {
     this.wakes = (shared.uHulls as IUniform<Vector4[]>).value;
-    const shape = hull();
+    const [boat, tug] = [hull(), hull(2.6)];
     const stuff = stoneMaterial(shared, { albedo: [0.09, 0.08, 0.07], sheen: 0.2 });
-    this.hulls = WAYS.map(() => new Group().add(new Mesh(shape, stuff), lampPoints(shared, [-3, LAMP_UP + 0.3, 0], 1.6, LAMP)));
-    this.group.add(...this.hulls);
+    this.hulls = WAYS.map(({ size, tow }) => {
+      const h = new Group().add(new Mesh(tow ? tug : boat, stuff), lampPoints(shared, [-3, LAMP_UP + 0.3, 0], 1.6, LAMP));
+      h.scale.setScalar(size);
+      return h;
+    });
+    const towed = WAYS.reduce((n, w) => n + w.tow, 0);
+    this.lighters = new InstancedMesh(boat, stuff, towed);
+    this.lighters.frustumCulled = false;
+    this.lamps = lampPoints(shared, new Array<number>(towed * 3).fill(0), 1.6, LAMP.clone().multiplyScalar(2));
+    this.group.add(...this.hulls, this.lighters, this.lamps);
     this.group.name = 'life';
   }
 
   update(time: number) {
-    this.hulls.forEach((h, i) => {
-      const [x, z, rx, rz, start] = WAYS[i]!;
-      const a = start + (time * SPEED) / rx;
-      const [dx, dz] = [-rx * Math.sin(a), rz * Math.cos(a)];
-      const l = Math.hypot(dx, dz);
-      h.position.set(x + rx * Math.cos(a), 0.06 * Math.sin(time * 0.9 + i), z + rz * Math.sin(a));
-      h.rotation.set(0.02 * Math.sin(time * 0.7 + i * 2), Math.atan2(-dz, dx), 0.008 * Math.sin(time * 0.9 + i), 'YXZ');
-      this.wakes[i]!.set(h.position.x, h.position.z, dx / l, dz / l);
+    const lamps = this.lamps.geometry.getAttribute('position') as BufferAttribute;
+    let n = 0;
+    WAYS.forEach((w, i) => {
+      /** Where on its way something is, and its heading, `back` metres behind the hull. */
+      const lie = (back: number) => {
+        let a = w.start + (time * SPEED) / w.rx;
+        a -= back / Math.hypot(w.rx * Math.sin(a), w.rz * Math.cos(a));
+        const way = new Vector3(-w.rx * Math.sin(a), 0, w.rz * Math.cos(a)).normalize();
+        return { at: new Vector3(w.x + w.rx * Math.cos(a), 0, w.z + w.rz * Math.sin(a)), way, heading: Math.atan2(-way.z, way.x) };
+      };
+      const { at, way, heading } = lie(0);
+      const h = this.hulls[i]!;
+      h.position.copy(at).setY(0.06 * Math.sin(time * 0.9 + i));
+      h.rotation.set(0.02 * Math.sin(time * 0.7 + i * 2), heading, 0.008 * Math.sin(time * 0.9 + i), 'YXZ');
+      this.wakes[i]!.set(at.x, at.z, way.x, way.z);
+      for (let k = 0; k < w.tow; k++, n++) {
+        const one = lie(LINE + k * GAP);
+        const roll = 0.05 * Math.sin(time * 1.1 + k * 1.7);
+        this.lighters.setMatrixAt(n, new Matrix4().compose(one.at, new Quaternion().setFromEuler(new Euler(roll, one.heading, 0, 'YXZ')), new Vector3().setScalar(LIGHTER)));
+        lamps.setXYZ(n, one.at.x, (LAMP_UP + 0.3) * LIGHTER + 0.6, one.at.z);
+      }
     });
+    this.lighters.instanceMatrix.needsUpdate = lamps.needsUpdate = true;
   }
 }
