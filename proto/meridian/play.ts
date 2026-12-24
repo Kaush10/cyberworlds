@@ -178,6 +178,7 @@ function draw(dt: number) {
   camera.updateProjectionMatrix();
   stage.voyager.light(renderer, pipeline.scene);
   const onWater = p.voyager.touching === 'water';
+  stage.voyager.light(renderer, pipeline.scene);
   pipeline.render(camera, p.time, dt, { x: at.x, z: at.z, heading: Math.atan2(lie.fwd.z, lie.fwd.x), onWater, halfLength: 2.5 });
   // The words come and go by the world's clock, so a film shows them as a player sees them.
   if (p.words && p.words !== words.textContent && shown.words < 0.02) words.textContent = p.words;
