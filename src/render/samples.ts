@@ -24,18 +24,36 @@ const materialsOf = (o: Object3D): Material[] => {
   return !m ? [] : Array.isArray(m) ? m : [m];
 };
 
-/** Teaches every material it meets, three's own or a world's, to store toned light while `begin` holds. */
+/**
+ * A shader cut short where it knows that a point is there: before anything, or after the last of its discards. Null for
+ * one that decides elsewhere.
+ */
+export function endsEarly(shade: string): string | null {
+  const last = shade.lastIndexOf('discard;');
+  if (last < shade.indexOf('void shade()')) return last < 0 ? shade.replace(/void shade\(\)\s*\{/, '$& if (uFirst > 0.5) return;') : null;
+  return `${shade.slice(0, last)}discard; if (uFirst > 0.5) return;${shade.slice(last + 8)}`;
+}
+
+/**
+ * Teaches every material it meets, three's own or a world's, to store toned light while `begin` holds, and to lay down
+ * its depth alone, so that the frame then works out only the stone that shows.
+ */
 export class Samples {
   private toned: IUniform<number> = { value: 0 };
+  private first: IUniform<number> = { value: 0 };
   private known = new WeakSet<Material>();
+  private solid = new WeakSet<Material>();
+  private materials = new Set<Material>();
   private added = new Set<Material>();
 
   /** Call before anything of the frame is drawn, so that no material is built twice. */
   adopt(scene: Object3D) {
     this.added.clear();
+    this.materials.clear();
     scene.traverse((o) => {
       for (const m of materialsOf(o)) {
         if (!this.known.has(m)) this.teach(m);
+        this.materials.add(m);
         if (m.blending === AdditiveBlending) this.added.add(m);
       }
     });
@@ -48,10 +66,16 @@ export class Samples {
     m.onBeforeCompile = (shader, renderer) => {
       build.call(m, shader, renderer);
       shader.uniforms.uToned = this.toned;
-      shader.fragmentShader = `${shader.fragmentShader.replace(/void\s+main\s*\(\s*(void)?\s*\)/, 'void shade()')}
+      shader.uniforms.uFirst = this.first;
+      const shade = shader.fragmentShader.replace(/void\s+main\s*\(\s*(void)?\s*\)/, 'void shade()');
+      const early = m.transparent || !m.depthWrite || !m.depthTest || m.alphaTest > 0 ? null : endsEarly(shade);
+      if (early) this.solid.add(m);
+      shader.fragmentShader = `uniform float uFirst;
+${early ?? shade}
 uniform float uToned;
 ${TONED}
 void main() {
+  gl_FragColor = vec4(0.0);
   shade();
   vec4 c = max(gl_FragColor, 0.0);
   if (uToned > 0.5) gl_FragColor.rgb = ${LIGHT[kind]};
@@ -61,6 +85,21 @@ void main() {
     m.customProgramCacheKey = () => `${key} toned ${kind}`;
     m.needsUpdate = true;
     this.known.add(m);
+  }
+
+  /** Draws the depth of all that is solid, and then with `draw` again only what lies on it. */
+  depthFirst(draw: () => void) {
+    const set = (m: Material, first: boolean, on: boolean) => {
+      if (this.solid.has(m)) Object.assign(m, first ? { colorWrite: !on } : { depthWrite: !on });
+      else if (first) m.visible = !on;
+    };
+    const shown = [...this.materials].filter((m) => m.visible);
+    for (const first of [true, false]) {
+      this.first.value = first ? 1 : 0;
+      for (const m of shown) set(m, first, true);
+      draw();
+      for (const m of shown) set(m, first, false);
+    }
   }
 
   /** Added light is laid on as a screen, which keeps the sum below one, and covers nothing. */

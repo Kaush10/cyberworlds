@@ -887,7 +887,7 @@ export class Pipeline {
 
   /**
    * What a frame costs, drawn `frames` times by `draw`: the median GPU time of each pass, and the time from one frame to
-   * the next, which with the browser's frame limit off is all of it: the page, the card and showing the picture. As in
+   * the next, which with the browser's frame limit off is all of it: the page (`page` is its share), the card and showing the picture. As in
    * play, the page may be one frame ahead of the card and no more.
    */
   async profile(draw: () => void, frames = 60) {
@@ -897,11 +897,14 @@ export class Pipeline {
     this.timers.reset();
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     const between: number[] = [];
+    const page: number[] = [];
     let fence: WebGLSync | null = null;
     await next();
     let last = performance.now();
     for (let i = 0; i < frames; i++) {
+      const start = performance.now();
       draw();
+      page.push(performance.now() - start);
       const drawn = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
       gl.flush();
       await next();
@@ -924,7 +927,7 @@ export class Pipeline {
     info.reset();
     draw();
     info.autoReset = true;
-    return { available: this.timers.available, ms: { ...ms, total }, frame: +median(between).toFixed(2), calls: info.render.calls, triangles: info.render.triangles };
+    return { available: this.timers.available, ms: { ...ms, total }, frame: +median(between).toFixed(2), page: +median(page).toFixed(2), calls: info.render.calls, triangles: info.render.triangles };
   }
 
   /** Turns the world over in a level mirror at height y, or sets it upright again. */
@@ -996,7 +999,7 @@ export class Pipeline {
     r.setRenderTarget(this.main);
     r.clear(true, true, false);
     this.samples.begin();
-    r.render(this.scene, camera);
+    this.samples.depthFirst(() => r.render(this.scene, camera));
     this.samples.end();
     this.timers.end();
 
