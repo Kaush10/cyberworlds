@@ -1,7 +1,7 @@
 import { AdditiveBlending, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Points, ShaderMaterial } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
-import { SEEN_BY_SHELL } from '../../voyager/light';
+import { onlyForShell } from '../../voyager/light';
 import { BEAT } from './beat';
 import { type Forge, FORGE, NEAR_LAMPS, SIGHT } from './matter';
 import type { WorldInfo } from './shape';
@@ -377,8 +377,7 @@ void main() {
     ...add,
     depthTest: false,
   }));
-  m.layers.set(SEEN_BY_SHELL);
-  return always(m, 40);
+  return onlyForShell(always(m, 40));
 }
 
 export function steam(shared: Shared, forge: Forge, cards: WorldInfo['steam']): Mesh {

@@ -1,4 +1,4 @@
-import { DataTexture, FloatType, type IUniform, type Matrix3, NearestFilter, RGBAFormat, type ShaderMaterial, type Side, ShaderMaterial as Shader, FrontSide } from 'three';
+import { DataTexture, FloatType, type IUniform, type Matrix3, NearestFilter, RGBAFormat, type ShaderMaterial, type Side, ShaderMaterial as Shader, FrontSide, type Vector3 } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { BAYS, LAKES } from './panes';
@@ -18,6 +18,10 @@ export interface Places {
   uStill: IUniform<number>;
 }
 
+/** How far off a place on the lens is still shown, metres. */
+const REACH = 790;
+/** The part of the lens that holds them all, across and up, with room for the rain that hangs below. */
+const SPAN = { x: [Math.min(...LAKES.map((l) => l.x0)), Math.max(...LAKES.map((l) => l.x1))], s: [LAKES[0]!.s - 60, Math.max(...LAKES.map((l) => l.s)) + 20] } as const;
 /** How near the eye is, 0 to 1, to a place on the lens whose middle is `c` in the world. */
 export const NEARBY = /* glsl */ `
 uniform mat3 uRingInv;
@@ -27,9 +31,16 @@ float nearby(vec3 c) {
   float over = smoothstep(-3.0, 5.0, e.z);
   vec3 q = max(abs(e - vec3(1050.0, 546.0, 0.0)) - vec3(150.0, 64.0, 15.0), 0.0);
   float street = 1.0 - smoothstep(14.0, 30.0, length(q));
-  return max(over, street) * (1.0 - smoothstep(775.0, 790.0, distance(cameraPosition, c))) * uStill;
+  return max(over, street) * (1.0 - smoothstep(775.0, ${REACH.toFixed(1)}, distance(cameraPosition, c))) * uStill;
 }
 `;
+/** Whether `nearby` is more than nothing for any place on the lens, or may be: what is only drawn near can be left out when not. */
+export function anyNear(eye: Vector3, places: Places): boolean {
+  const e = eye.clone().applyMatrix3(places.uRingInv.value);
+  const street = Math.hypot(Math.max(Math.abs(e.x - 1050) - 150, 0), Math.max(Math.abs(e.y - 546) - 64, 0), Math.max(Math.abs(e.z) - 15, 0));
+  const off = Math.hypot(Math.max(SPAN.x[0] - e.x, e.x - SPAN.x[1], 0), Math.max(SPAN.s[0] - e.y, e.y - SPAN.s[1], 0), e.z);
+  return places.uStill.value > 0 && ((e.z > -3 && off < REACH) || street < 30);
+}
 const DITHER = /* glsl */ `
 float dither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
 `;
@@ -42,7 +53,7 @@ export const STARS = /* glsl */ `
 float cloudy(vec2 p, float px) {
   float s = 0.0, a = 0.5, sum = 0.0;
   for (int i = 0; i < 6; i++) {
-    s += a * mix(noise2(p), 0.5, smoothstep(0.35, 0.9, px));
+    s += a * (px < 0.9 ? mix(noiseAt(p, px), 0.5, smoothstep(0.35, 0.9, px)) : 0.5);
     sum += a;
     p = mat2(1.62, 1.2, -1.2, 1.62) * p + 3.7;
     px *= 2.02;
@@ -87,10 +98,10 @@ vec3 starfield(vec2 uv, vec2 par, vec2 k, vec3 river, float cell, vec2 dx, vec2 
   vec2 deep = uv + par * 3.0;
   float across = dot(deep, vec2(sin(river.z), -cos(river.z))) + (cloudy(deep * 0.06 / cell, foot * 0.06 / cell) - 0.5) * 3.2 * river.y;
   float run = pow(max(1.0 - abs(across - river.x) / river.y, 0.0), 1.6);
-  float dust = smoothstep(0.4, 0.74, cloudy(deep * 0.16 / cell + 21.0, foot * 0.16 / cell));
+  float dust = run <= 0.0 ? 0.0 : smoothstep(0.4, 0.74, cloudy(deep * 0.16 / cell + 21.0, foot * 0.16 / cell));
   vec3 st = starsOf(uv + par * 1.0, toPx, area, foot, 3.0 * cell, 0.009, 0.5, 3.0)
     + starsOf(uv + par * 2.2, toPx, area, foot, 1.1 * cell, 0.0031, 0.15, 9.0)
-    + run * starsOf(uv + par * 4.0, toPx, area, foot, 0.42 * cell, 0.0172, 0.1, 5.0);
+    + (run <= 0.0 ? vec3(0.0) : run * starsOf(uv + par * 4.0, toPx, area, foot, 0.42 * cell, 0.0172, 0.1, 5.0));
   // The faintest are without number: from nearer by there are always finer ones between.
   float fine = log2(foot * 22.0), at = floor(fine), in_ = fine - at;
   st += (0.4 + run) * ((1.0 - in_) * starsOf(uv + par * 2.8, toPx, area, foot, exp2(at), 1.0, 0.08, mod(at, 7.0) + 11.0)
@@ -245,20 +256,23 @@ export function lensGlass(m: ShaderMaterial, places: Places): ShaderMaterial {
   vAway = gone.z > 0.5 && abs(own.z) < 9.0 && own.x > gone.x && own.x < gone.y ? 1.0 - nearby(mid) : 1.0;
   gl_Position = vAway > 0.0 ? projectionMatrix * viewMatrix * w : vec4(2.0, 2.0, 2.0, 1.0);`,
     );
-  // From above the lens its far stars are points too; from the harbour they stay as they were.
+  // From above the lens its far stars are points too; from the harbour they stay as they were. What is cut away is cut
+  // in main: a shader that cuts in a helper cannot lay its depth down first.
   const far = m.fragmentShader.replace('float own = i == 0 ? 0.24 : 0.18;', 'float own = i == 0 ? mix(0.24, 0.085, smoothstep(0.0, 8.0, (uRingInv * cameraPosition).z)) : 0.18;');
   if (far === m.fragmentShader) throw new Error('the far glass has changed: its stars');
-  m.fragmentShader = far.replace('void main() {', 'void farGlass() {') + /* glsl */ `
+  m.fragmentShader = far.replace(/\n *if \(uReflect[^\n]*discard;/, '').replace('void main() {', 'void farGlass() {') + /* glsl */ `
 varying float vAway;
 ${DITHER}
 ${STARS}
 void main() {
+  if (uReflect > 0.5 && vP.y < uPlane - 0.05) discard;
   if (vAway < 1.0 && 1.0 - dither() > vAway) discard;
-  farGlass();
   vec3 v = normalize(vP - vec3(cameraPosition.x, uReflect > 0.5 ? 2.0 * uPlane - cameraPosition.y : cameraPosition.y, cameraPosition.z));
   vec3 vr = uRingInv * v;
   float close = (1.0 - smoothstep(320.0, 640.0, distance(cameraPosition, vP))) * smoothstep(0.0, 8.0, (uRingInv * cameraPosition).z);
-  if (close <= 0.0 || (vr.z >= 0.0 && abs(vFace.z) > 0.5)) return;
+  if (vr.z >= 0.0 && abs(vFace.z) > 0.5) close = 0.0;
+  if (close < 1.0) farGlass();
+  if (close <= 0.0) return;
   float on = min(vUv.y, 1.0 - vUv.y) * 32.0;
   vec3 col = abs(vFace.z) > 0.5 ? lensSky(uRingInv * vP, vr.xy / max(-vr.z, 0.12)) : vec3(0.0);
   vec3 n = normalize(vN);
@@ -271,7 +285,8 @@ void main() {
   vec3 r = reflect(v, n * sign(-dot(n, v)));
   col = mix(col, vec3(0.55, 0.8, 0.7) * evening(r, 4.0), 0.02 + 0.22 * schlick(c, 0.02));
   col = mix(vec3(0.02) * uAmb, col, abs(vFace.z) > 0.5 ? smoothstep(0.2, 0.2 + fwidth(on), on) : 1.0);
-  gl_FragColor = mix(gl_FragColor, vec4(airPath(col, vP), 1.0), close);
+  vec4 near = vec4(airPath(col, vP), 1.0);
+  gl_FragColor = close < 1.0 ? mix(gl_FragColor, near, close) : near;
 }
 `;
   return m;

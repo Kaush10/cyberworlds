@@ -8,22 +8,21 @@ import {
   type IUniform,
   InstancedBufferAttribute,
   InstancedMesh,
-  LinearMipmapLinearFilter,
   type Material,
   MathUtils,
   Matrix4,
   Mesh,
+  type Object3D,
   type Points,
   RepeatWrapping,
   ShaderMaterial,
   type Texture,
-  SRGBColorSpace,
-  TextureLoader,
   Vector2,
   Vector3,
 } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { type Arrival, arrive } from './arrivals';
 import { type AirSettings } from './hours';
 import { type Lamp, LampField, LAMPLIGHT } from './lamplight';
 import { lampPoints, PATH, type Shared, SURFACE_VERT, WET_FLOOR } from './matter';
@@ -468,6 +467,8 @@ export interface Harbour {
   grain: Texture;
   /** Its lamps, as light on whoever passes. */
   lamps: LampField;
+  /** Its great shapes and its lamps: all of it that a small picture of the bay can show. */
+  great: Object3D[];
   /** How far the ring has risen, 0 at its first lean of 50 degrees, 1 at 10. */
   setRisen(r: number): void;
   /** `tended`: how brightly the lamps burn that someone looks after, by their number in the harbour's list. */
@@ -493,21 +494,14 @@ const BAKE_SKY = 0.467;
 
 /** Loads the bay from `base` (public/harbour/) and builds it with its materials. `worn`: where along it, in metres, the one worn way up is. */
 export async function loadHarbour(base: string, shared: Shared, worn: number): Promise<Harbour> {
-  const tex = (name: string, srgb = false) =>
-    new TextureLoader().loadAsync(base + name).then((t) => {
-      t.flipY = false;
-      t.minFilter = LinearMipmapLinearFilter;
-      t.anisotropy = 4;
-      if (srgb) t.colorSpace = SRGBColorSpace;
-      return t;
-    });
+  const tex = (name: string, srgb = false, late: Arrival = {}) => arrive(base + name, { anisotropy: 4, srgb, ...late }).texture;
   const [gltf, meta, lm0, lm1, colour, grain, tracks] = await Promise.all([
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(base + 'bay.glb'),
     fetch(base + 'harbour.json').then((r) => r.json() as Promise<Meta>),
     tex('lm-50.webp'),
-    tex('lm-10.webp'),
+    tex('lm-10.webp', false, { late: true }),
     tex('albedo.webp', true),
-    tex('grain.webp'),
+    tex('grain.webp', false, { late: true, blank: 128 }),
     tex('tracks.webp'),
   ]);
   grain.anisotropy = 2;  // read many times over; the maps read once keep their sharpness
@@ -545,11 +539,13 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
   group.updateMatrixWorld(true);
   const rods = new Group();
   const parts: Mesh[] = [];
+  const great: Object3D[] = [];
   gltf.scene.traverse((o) => o instanceof Mesh && parts.push(o));
   for (const mesh of parts) {
     const name = (mesh.material as Material).name;
     mesh.material = material(PARTS[name] ?? {});
     if (name === 'rod') rods.attach(mesh);
+    if (name === 'wall' || name === 'paving') great.push(mesh);
   }
 
   const lamps = meta.lamps;
@@ -572,12 +568,14 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
   const ofGlow = new BufferAttribute(lit, 1);
   glow.geometry.setAttribute('lit', ofGlow);
   group.add(posts, glow);
+  great.push(glow);
 
   return {
     group,
     rods,
     grain,
     lamps: field,
+    great,
     setRisen(r) {
       const up = (own.uRisen!.value = Math.min(Math.max(r, 0), 1));
       const glass = glassAt(up);

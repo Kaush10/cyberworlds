@@ -169,6 +169,7 @@ export class MeridianThings {
       const mesh = new InstancedMesh(geo, mat, list.length);
       mesh.renderOrder = 5;
       this.blades.push({ mesh, list, slat });
+      stage.scenery.shell.push(mesh);
       this.add(mesh, true);
     }
     // Iron here is the lens's own, bevelled and worn as its shoes are.

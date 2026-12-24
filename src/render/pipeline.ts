@@ -5,6 +5,7 @@ import {
   FloatType,
   Group,
   HalfFloatType,
+  InstancedMesh,
   LinearFilter,
   LinearMipmapLinearFilter,
   MathUtils,
@@ -18,7 +19,6 @@ import {
   RGBAFormat,
   Scene,
   ShaderMaterial,
-  TextureLoader,
   Vector2,
   Vector3,
   Vector4,
@@ -30,13 +30,16 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
+import { seenByShell } from '../voyager/light';
+import { arrive, greatView, onArrival, plainThings, theRest } from './arrivals';
 import { chopTexture } from './chop';
 import { type AirSettings, BRIGHT, type Quality, sunVector } from './hours';
-import type { Shared } from './matter';
+import { DUST, type Shared } from './matter';
 import { noise2D } from './noise';
 import { AIR, GRADE } from './optics';
 import { Wake } from './ripples';
-import { Samples, TONED } from './samples';
+import { NEARNESS, Samples, TONED } from './samples';
+import { UPSCALE } from './upscale';
 import { WeatherLayer } from './weather';
 
 /** Metered once a frame, at the corners: how bright the whole frame is. */
@@ -166,7 +169,6 @@ void main() {
  * the shallows. Wind lays rough patches and calm slicks across it; the structure's shadow darkens body and glitter.
  */
 const COMPOSITE = /* glsl */ `
-#define TAPS 13
 ${AIR}
 ${TONED}
 uniform sampler2D uScene;    // toned light, and how much of the pixel it covers of the sea
@@ -284,10 +286,20 @@ vec2 chop(vec2 x, vec2 dx, vec2 dy, float tile, float turn, float speed, inout f
 }
 
 /** The mirror at uv, smeared up and down over span of its own rows. */
-vec3 mirrorAt(vec2 uv, float span) {
+vec4 mirrorAt(vec2 uv, float span) {
   float l = clamp(log2(max(span, 1.0)) * 0.5, 0.0, 2.0);
-  vec3 tall = textureLod(uTall, uv, 0.0).rgb;
-  return l < 1.0 ? mix(textureLod(uRefl, uv, 0.0).rgb, tall, l) : mix(tall, textureLod(uTaller, uv, 0.0).rgb, l - 1.0);
+  vec4 tall = textureLod(uTall, uv, 0.0);
+  return l < 1.0 ? mix(textureLod(uRefl, uv, 0.0), tall, l) : mix(tall, textureLod(uTaller, uv, 0.0), l - 1.0);
+}
+
+/** The darker of what is mirrored to the left and to the right. */
+vec3 beside(vec2 uv) {
+  return min(textureLod(uTaller, uv + vec2(0.1, 0.0), 0.0).rgb, textureLod(uTaller, uv - vec2(0.1, 0.0), 0.0).rgb);
+}
+
+/** How much of the mirrored light m water at that depth can catch: none of a lamp that floats nearer than the water. */
+float beyondWater(vec4 m, float depth) {
+  return smoothstep(0.7, 0.95, dot(m.rgb, vec3(0.3333)) * ${NEARNESS}.0 / (max(m.a - 1.0, 1e-6) * depth));
 }
 
 /** Slope of the surface: five octaves of chop, the long swell, rain rings. The slope a pixel cannot see is lost. */
@@ -417,6 +429,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   vec3 far = vec3(dl.x, abs(dl.y) + 2.0 * sig, dl.z);
   float roof = roofCover(W, far);
   vec3 beyond = panoAt(normalize(far), 4.0) * mix(vec3(1.0), vec3(0.02, 0.05, 0.035), roof);
+  float depth = tW * (uVPDir * vec4(dir, 0.0)).w;
   if (uSkyRim > 0.0) beyond = skyThrough(beyond, W, normalize(far));
   beyond = mix(beyond, uShelter.rgb, uShelter.a);
   vec3 refl = vec3(0.0);
@@ -431,7 +444,11 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
     vec4 clip = uVPDir * vec4(dl.x, -abs(-dl.y + 2.0 * s), dl.z, 0.0);
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
     float inside = clip.w > 0.0 ? smoothstep(0.0, 0.06, min(uv.y, 1.0 - uv.y)) : 0.0;
-    refl += mix(beyond, mirrorAt(clamp(uv, 0.001, 0.999), span), inside) * f * w;
+    uv = clamp(uv, 0.001, 0.999);
+    vec4 m = mirrorAt(uv, span);
+    float past = beyondWater(m, depth);
+    if (past < 1.0) m.rgb = mix(beside(uv), m.rgb, past);
+    refl += mix(beyond, m.rgb, inside) * f * w;
     F += f * w;
     wsum += w;
   }
@@ -446,10 +463,10 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
     for (int k = 0; k < 4; k++) {
       vec4 clip = uVPDir * vec4(normalize(vec3(dl.x, 0.0, dl.z)) - vec3(0.0, 0.006 + 0.012 * (float(k) + jit), 0.0), 0.0);
       vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-      vec3 dark = min(textureLod(uTaller, uv + vec2(0.1, 0.0), 0.0).rgb, textureLod(uTaller, uv - vec2(0.1, 0.0), 0.0).rgb);
-      vec3 seen = textureLod(uTall, uv, 0.0).rgb;
-      float l = dot(seen, vec3(0.3333));
-      lit += seen / max(l, 1e-3) * clamp(l - dot(max(dark, behind), vec3(0.3333)), 0.0, 0.4) * 0.25;
+      vec3 dark = beside(uv);
+      vec4 seen = textureLod(uTall, uv, 0.0);
+      float l = dot(seen.rgb, vec3(0.3333));
+      lit += beyondWater(seen, depth) * seen.rgb / max(l, 1e-3) * clamp(l - dot(max(dark, behind), vec3(0.3333)), 0.0, 0.4) * 0.25;
     }
     refl += lit * uFar * 2.3 * exp(-fall / 0.17) * smoothstep(0.0, 0.03, fall) * (0.35 + 1.3 * smoothstep(-1.0, 1.0, dot(normalize(dir.xz), g) / uRipple));
   }
@@ -458,9 +475,9 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   // The sun's own width softens the edge of a shadow this long; close by, what throws it stands near.
   vec3 reach = normalize(vec3(L.x, 1e-5, L.z)) * min(tW * 0.12, 130.0);
   float vis = 0.0;
-  if (max(uSunCol.r, max(uSunCol.g, uSunCol.b)) > 0.0) for (int k = -4; k <= 4; k++) {
-    float t = float(k) / 5.0;
-    vis += (1.0 - t * t) * (1.0 - t * t) * 0.1875 * shadowVis(W + reach * t);
+  if (max(uSunCol.r, max(uSunCol.g, uSunCol.b)) > 0.0) for (int k = -SHADES; k <= SHADES; k++) {
+    float t = float(k) / float(SHADES + 1);
+    vis += (1.0 - t * t) * (1.0 - t * t) * 0.9375 / float(SHADES + 1) * shadowVis(W + reach * t);
   }
   vec3 sky = skyAt(W, vec3(0.0, 1.0, 0.0));
   vec3 spec = vec3(0.0);
@@ -500,9 +517,9 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   float cosE = sqrt(max(1.0 - dir.y * dir.y, 0.0));
   float cosT = sqrt(max(1.0 - (cosE / 1.333) * (cosE / 1.333), 0.05));
   float bed = bedDepth(W.xz + dir.xz / max(cosT, 0.2) * 2.0, foot);
-  float depth = min(max(tR - tW, 0.0) * max(-dir.y, 0.1), bed);
-  vec3 floorCol = depth < bed - 0.01 ? untoned(textureLod(uScene, uvR, 0.0).rgb) : bedLight(W.xz, foot, bed, vis, sky);
-  vec3 Tw = exp(-uAbsorb * min(depth / cosT, 1e4));
+  float down = min(max(tR - tW, 0.0) * max(-dir.y, 0.1), bed);
+  vec3 floorCol = down < bed - 0.01 ? untoned(textureLod(uScene, uvR, 0.0).rgb) : bedLight(W.xz, foot, bed, vis, sky);
+  vec3 Tw = exp(-uAbsorb * min(down / cosT, 1e4));
   // Under the glass the low sky still comes in from the sides.
   vec3 body = uScatter * (sky + 0.35 * uAmb * roofCover(W, vec3(0.0, 1.0, 0.0)) + uSunCol * max(L.y, 0.0) * vis) / max(uAbsorb, vec3(0.01));
   vec3 under = mix(floorCol * Tw + body * (1.0 - Tw), 0.55 * (sky + 0.5 * uAmb + uSunCol * 0.3 * vis), hulls.y * 0.6);
@@ -591,7 +608,8 @@ void main() {
       col += toned(sea * (1.0 - all.a) + all.rgb) * (1.0 - cover);
     }
 #else
-    if (cover < 0.998) col += toned(water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015))) * (1.0 - cover);
+    // What the scene holds past its cover is added light, and the sea goes under that as a screen.
+    if (cover < 0.998) col += toned(water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015))) * (1.0 - cover) * (1.0 - clamp(col - cover, 0.0, 1.0));
 #endif
   }
   col = untoned(col);
@@ -756,6 +774,8 @@ void main() {
 /** What a world hands the pipeline: everything drawn and mirrored, and where its structure stands. */
 export interface Scenery {
   group: Object3D;
+  /** What the Voyager's shell mirrors and is lit by, in its own small picture of the world: the few great shapes, the sea's stand-in and the lamps. The sky is there already. */
+  shell: Object3D[];
   /** Holds every mesh that throws a shadow; it is drawn on layer CASTS. */
   bounds: Sphere;
   /** Height of the eye above which nobody can read the mirror in the water, and it is not drawn; never when left out. */
@@ -770,6 +790,8 @@ export interface Scenery {
   rough?: boolean;
   /** Water that something standing in it keeps from the wind: middle, half its size, and the share of the chop it loses. */
   calm?: { x: number; z: number; half: readonly [number, number]; share: number };
+  /** Told where the eye is before a frame is drawn, to leave out what only an eye elsewhere can see. */
+  meet?: (eye: Vector3) => void;
   /** How far the eye opens where it stands, 1 for the hour's own exposure. */
   opens?: (eye: Vector3) => number;
   cover?: Cover;
@@ -784,6 +806,8 @@ export interface Scenery {
  */
 export interface Place {
   root: Object3D;
+  /** What the Voyager's shell mirrors here; all of it when left out. */
+  shell?: readonly Object3D[];
   /** Height of a level mirror in it: its surfaces find their upside-down picture in uFloor, pixel for pixel. */
   mirror?: number | undefined;
   /** A window on the world it is closed off from: the world is drawn into `to`, as light, from `camera`, whenever that is stale. */
@@ -810,12 +834,12 @@ const NO_SUN = new Color(0, 0, 0);
 /** Meshes on this layer throw the sun's shadow. */
 export const CASTS = 1;
 
-/** Whether the eye is still about where it was, so that a mirror drawn then still serves. */
-function near(then: Matrix4 | null, camera: PerspectiveCamera): boolean {
+/** Whether the eye is still so nearly where it was that a mirror drawn then serves. The higher it is, or the rougher the water, the less a step shows. */
+function near(then: Matrix4 | null, camera: PerspectiveCamera, rough = false): boolean {
   if (!then) return false;
   const a = then.elements;
   const b = camera.matrixWorld.elements;
-  return Math.hypot(a[12]! - b[12]!, a[13]! - b[13]!, a[14]! - b[14]!) < 20 && a[8]! * b[8]! + a[9]! * b[9]! + a[10]! * b[10]! > 0.99;
+  return Math.hypot(a[12]! - b[12]!, a[13]! - b[13]!, a[14]! - b[14]!) < (rough ? 20 : 0.02 * Math.max(b[13]!, 25)) && a[8]! * b[8]! + a[9]! * b[9]! + a[10]! * b[10]! > 0.99;
 }
 
 export class Pipeline {
@@ -844,12 +868,20 @@ export class Pipeline {
   private down: Pass;
   private up: Pass;
   private final: Pass;
+  private upscale: Pass;
+  /** The finished picture, where it is drawn smaller than the screen. */
+  private picture: WebGLRenderTarget | null = null;
   private scenery: Scenery | null = null;
   private grade: AirSettings['grade'] | null = null;
   private readonly placeScene = new Scene();
   private readonly placeMirror = new Group();
   private weather: WeatherLayer | null = null;
   private loading = 0;
+  private beginning: Promise<void> | null = null;
+  private begun = false;
+  private after: Promise<unknown> | null = null;
+  private plain: (wear: boolean) => void = () => {};
+  private shadowStale = false;
   private generation = 0;
   /** The hour's own sky, and the one it is run into while an hour turns. */
   private pano: { texture: Texture; gain: number } | null = null;
@@ -861,17 +893,25 @@ export class Pipeline {
   private shadowDepth = new MeshDepthMaterial();
   private invVP = new Matrix4();
   private vpDir = new Matrix4();
-  /** Where the eye was when each mirror was last drawn, and which was drawn last. */
+  /** Where the eye was when each mirror was last drawn, and whose turn it is. */
   private seaEye: Matrix4 | null = null;
   private floorEye: Matrix4 | null = null;
-  private floorLast = false;
-  private seaLast = false;
+  private odd = false;
+  /** Set when the first whole picture is with the card, null once it is marked as shown. */
+  private shown: WebGLSync | null | undefined;
 
   constructor(
     readonly renderer: WebGLRenderer,
     readonly quality: Quality,
   ) {
     renderer.autoClear = false;
+    onArrival((t) => {
+      t.anisotropy = Math.min(t.anisotropy, quality.surface);
+      renderer.initTexture(t);
+      const { width, height } = t.image as ImageBitmap;
+      (t.image as ImageBitmap).close();
+      t.image = { width, height };
+    });
     this.timers = new Timers(renderer.getContext() as WebGL2RenderingContext);
     this.shadow = new WebGLRenderTarget(quality.shadowMap, quality.shadowMap, { depthBuffer: true });
     this.shadow.depthTexture = new DepthTexture(quality.shadowMap, quality.shadowMap, FloatType);
@@ -921,6 +961,7 @@ export class Pipeline {
       uBaked: { value: 0 },
       uRise: { value: 0 },
       uRoof: { value: new Vector4(1, 0, 0, 0) },
+      uDust: { value: null },
       uWave: { value: new Vector4(0, 0, 1, 0) },
       uWaveSize: { value: new Vector3() },
       uHulls: { value: [new Vector4(), new Vector4(), new Vector4()] },
@@ -930,6 +971,11 @@ export class Pipeline {
       uBody: { value: new Vector4(0, -1e4, 0, 1) },
     };
     (this.shared.uPano!.value as DataTexture).needsUpdate = true;
+    const dust = new WebGLRenderTarget(2048, 2048, { depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
+    const lay = new Pass(DUST, {});
+    lay.render(renderer, dust);
+    lay.material.dispose();
+    this.shared.uDust!.value = dust.texture;
     this.sky = new Mesh(
       new PlaneGeometry(2, 2),
       new ShaderMaterial({ uniforms: { ...this.shared, uPx: { value: 0.001 } }, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, depthWrite: false }),
@@ -945,7 +991,7 @@ export class Pipeline {
       uCam: { value: new Vector3() },
       uShaftSteps: { value: quality.shaftSteps },
     });
-    this.composite = new Pass(COMPOSITE, {
+    this.composite = new Pass(`#define TAPS ${quality.sea.mirror}\n#define SHADES ${quality.sea.shade}\n${COMPOSITE}`, {
       ...this.shared,
       uScene: { value: null },
       uDepth: { value: null },
@@ -994,6 +1040,7 @@ export class Pipeline {
       uFilm: { value: 0 },
       uRes: { value: new Vector2() },
     }, METER_VERT);
+    this.upscale = new Pass(UPSCALE, { uPicture: { value: null } });
     this.wake = new Wake(quality.wakeCells, quality.wakeCells === 512 ? 384 : 256);
   }
 
@@ -1001,28 +1048,69 @@ export class Pipeline {
   private texture(file: string): Promise<Texture> {
     let p = this.textures.get(file);
     if (!p) {
-      p = new TextureLoader().loadAsync(import.meta.env.BASE_URL + file).then((t) => {
-        t.wrapS = RepeatWrapping;
-        t.minFilter = LinearMipmapLinearFilter;
-        t.generateMipmaps = true;
-        t.needsUpdate = true;
-        return t;
-      });
+      p = arrive(import.meta.env.BASE_URL + file, { flipY: true, repeat: 'across' }).come;
       this.textures.set(file, p);
     }
     return p;
   }
 
-  /** True once the stored sky of the current hour is on the GPU. */
+  /** True once the great view can be drawn whole and the stored sky of the current hour is there. */
   get ready() {
-    return this.loading === 0;
+    return this.begun && this.loading === 0;
+  }
+
+  /** Fetches the near things too, for a camera that takes one picture and must not miss them. */
+  async whole() {
+    await this.beginning;
+    await this.afterFirst();
+  }
+
+  /** After the first view: builds what the world keeps hidden, puts the full materials on, and fetches the near things. */
+  private afterFirst() {
+    return (this.after ??= (() => {
+      this.plain(false);
+      const built = this.build(this.scene);
+      this.plain(true);
+      return Promise.all([built.then(() => this.plain(false)), theRest()]);
+    })());
+  }
+
+  /** Builds the shaders of all that hangs from these, side by side. */
+  private build(...things: Object3D[]): Promise<unknown> {
+    const r = this.renderer;
+    const eye = new PerspectiveCamera();
+    const target = r.getRenderTarget();
+    r.setRenderTarget(this.shadow);  // any but the screen, whose shaders differ
+    const built = things.map((o) => r.compileAsync(o, eye));
+    r.setRenderTarget(target);
+    return Promise.all(built);
+  }
+
+  /**
+   * Builds the shaders of the first view at once, while its pictures are still on their way: the card's driver does many
+   * side by side, and one after another only when each is first drawn with. Nothing is drawn before. What the world
+   * keeps hidden is built after that view.
+   */
+  private async begin() {
+    this.samples.adopt(this.scene);
+    this.plain = plainThings();
+    this.plain(true);
+    const shown: Object3D[] = [];
+    this.scene.traverseVisible((o) => 'material' in o && shown.push(o));
+    const shadows = new Scene().add(new Mesh(new PlaneGeometry(), this.shadowDepth), new InstancedMesh(new PlaneGeometry(), this.shadowDepth, 1));
+    const passes = [this.volume, this.composite, this.tall, this.down, this.up, ...(this.quality.scale < 1 ? [this.final] : [])];
+    const built = this.build(...shown, shadows, this.wake.scene, ...(this.weather?.scenes ?? []), ...passes.map((p) => p.scene));
+    this.renderer.setRenderTarget(null);
+    const last = this.renderer.compileAsync((this.quality.scale < 1 ? this.upscale : this.final).scene, new PerspectiveCamera());
+    await Promise.all([built, last, greatView()]);
+    this.begun = true;
   }
 
   setSize(width: number, height: number) {
     this.width = Math.max(1, Math.round(width * this.quality.scale));
     this.height = Math.max(1, Math.round(height * this.quality.scale));
     this.seaEye = this.floorEye = null;
-    for (const t of [this.main, this.refl, this.floor, this.vol, this.hdr, ...this.floorTalls, ...this.talls, ...this.downs, ...this.ups]) t?.dispose();
+    for (const t of [this.main, this.refl, this.floor, this.vol, this.hdr, this.picture, ...this.floorTalls, ...this.talls, ...this.downs, ...this.ups]) t?.dispose();
     const hf = { type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false } as const;
     this.main = new WebGLRenderTarget(this.width, this.height, { ...hf, samples: this.quality.msaa, depthBuffer: true });
     this.main.depthTexture = new DepthTexture(this.width, this.height, FloatType);
@@ -1036,6 +1124,7 @@ export class Pipeline {
     this.floorTalls = [4, 16].map((k) => new WebGLRenderTarget(fw, Math.ceil(fh / k), { ...hf, depthBuffer: false }));
     this.vol = new WebGLRenderTarget(Math.round(this.width * this.quality.volume), Math.round(this.height * this.quality.volume), { ...hf, depthBuffer: false });
     this.hdr = new WebGLRenderTarget(this.width, this.height, { ...hf, depthBuffer: false });
+    this.picture = this.quality.scale < 1 ? new WebGLRenderTarget(this.width, this.height, { ...hf, depthBuffer: false }) : null;
     this.downs = [];
     this.ups = [];
     let w = this.width;
@@ -1066,6 +1155,7 @@ export class Pipeline {
     if (this.scenery?.cover !== scenery.cover) this.coverWith(scenery.cover);
     this.scenery = scenery;
     this.mirror.add(scenery.group);
+    seenByShell(this.sky, ...scenery.shell);
     scenery.group.traverse((o) => {
       for (const u of Object.values((o as Mesh<any, any>).material?.uniforms ?? {}) as Shared[string][]) if (u.value?.isTexture) u.value.anisotropy = Math.min(u.value.anisotropy, this.quality.surface);
     });
@@ -1095,6 +1185,7 @@ export class Pipeline {
     c.uCalmBy!.value = calm?.share ?? 0;
     if (calm) c.uCalm!.value.set(calm.x, calm.z, ...calm.half);
     this.reshadow();
+    this.beginning ??= this.begin();
   }
 
   /** Lays a sheet's sun, light, haze, water and grade on, and leaves its sky, weather and shadows as they are. */
@@ -1174,8 +1265,13 @@ export class Pipeline {
     });
   }
 
-  /** Draws the sun's shadow of every caster again: once per world and hour, and whenever the structure moves. */
+  /** Has the sun's shadow of every caster drawn again: once per world and hour, and whenever the structure moves. */
   reshadow() {
+    this.shadowStale = true;
+  }
+
+  private drawShadow() {
+    this.shadowStale = false;
     const b = this.scenery!.bounds;
     const dir = (this.shared.uSunDir!.value as Vector3).clone();
     const cam = this.shadowCam;
@@ -1212,7 +1308,7 @@ export class Pipeline {
   /**
    * What a frame costs, drawn `frames` times by `draw`: the usual GPU time of each pass, the page's own time, and the
    * time from one frame to the next, which with the browser's frame limit off is all of it: the page, the card and
-   * showing the picture. As in play, the page may be one frame ahead of the card and no more.
+   * showing the picture. One frame in twenty costs the card `late` or more. As in play, the page may be one frame ahead of the card and no more.
    */
   async profile(draw: () => void, frames = 60) {
     /** The mean without the lowest and highest tenth: two mirrors that take turns each count by half. */
@@ -1256,13 +1352,25 @@ export class Pipeline {
     this.timers.enabled = false;
     port1.close();
     const ms = Object.fromEntries(PASSES.map((p) => [p, +usual(this.timers.samples[p]).toFixed(3)])) as Record<PassName, number>;
+    const each = this.timers.samples.main.map((_, i) => PASSES.reduce((sum, p) => sum + (this.timers.samples[p][i] ?? 0), 0));
     const total = +Object.values(ms).reduce((a, b) => a + b, 0).toFixed(3);
     const { info } = this.renderer;
     info.autoReset = false;
     info.reset();
     draw();
     info.autoReset = true;
-    return { available: this.timers.available, ms: { ...ms, total }, frame: +usual(between).toFixed(2), page: +usual(page).toFixed(2), calls: info.render.calls, triangles: info.render.triangles };
+    return { available: this.timers.available, ms: { ...ms, total }, frame: +usual(between).toFixed(2), late: +(each.sort((a, b) => a - b)[Math.floor(each.length * 0.95)] ?? 0).toFixed(2), page: +usual(page).toFixed(2), calls: info.render.calls, triangles: info.render.triangles };
+  }
+
+  /** Leaves the mark `first view` in the page's timeline when the card has finished the first picture with its sky. */
+  private markFirst() {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (this.shown && gl.getSyncParameter(this.shown, gl.SYNC_STATUS) === gl.SIGNALED) {
+      gl.deleteSync(this.shown);
+      this.shown = null;
+      performance.mark('first view');
+      void this.afterFirst();
+    }
   }
 
   /** Turns the world over in a level mirror at height y, or sets it upright again. */
@@ -1288,7 +1396,9 @@ export class Pipeline {
   }
 
   render(camera: PerspectiveCamera, time: number, dt: number, craft: { x: number; z: number; heading: number; onWater: boolean; halfLength: number }) {
+    if (!this.begun) return;
     this.timers.poll();
+    this.markFirst();
     this.timers.begin('wake');
     this.wake.update(this.renderer, dt, craft.x, craft.z, craft.heading, craft.halfLength, craft.onWater);
     this.timers.end();
@@ -1299,6 +1409,8 @@ export class Pipeline {
   /** The world as light, before the eye has made a picture of it: into `hdr`. */
   private expose(camera: PerspectiveCamera, time: number) {
     const s = this.shared as Record<string, { value: any }>;
+    this.scenery?.meet?.(camera.position);
+    if (this.shadowStale) this.drawShadow();
     const r = this.renderer;
     s.uTime!.value = time;
     camera.updateMatrixWorld();
@@ -1318,12 +1430,9 @@ export class Pipeline {
     const floor = this.scenery?.floor;
     s.uFloorOn!.value = floor && camera.position.y > floor.y ? 1 - MathUtils.smoothstep(floor.over.distanceToPoint(camera.position), floor.near, floor.near * 1.5) : 0;
     const floorOn = floor && s.uFloorOn!.value > 0;
-    const turns = this.quality.turns && floorOn;
-    const rests = turns ? !this.floorLast : this.quality.turns && this.scenery?.rough && this.seaLast;
-    const drawSea = !rests || !near(this.seaEye, camera);
-    const drawFloor = floorOn && (!turns || !this.floorLast || !near(this.floorEye, camera));
-    this.floorLast = !!drawFloor;
-    this.seaLast = drawSea;
+    this.odd = !this.odd;
+    const drawSea = !this.quality.turns || this.odd || !near(this.seaEye, camera, this.scenery?.rough);
+    const drawFloor = floorOn && (!this.quality.turns || !this.odd || !near(this.floorEye, camera));
 
     this.timers.begin('reflection');
     if (drawSea) {
@@ -1414,7 +1523,10 @@ export class Pipeline {
 
   /** The scene that holds a place alone. */
   sceneOf(place: Place): Scene {
-    if (place.root.parent !== this.placeMirror) this.placeMirror.clear().add(place.root);
+    if (place.root.parent !== this.placeMirror) {
+      this.placeMirror.clear().add(place.root);
+      seenByShell(...(place.shell ?? [place.root]));
+    }
     return this.placeScene;
   }
 
@@ -1506,7 +1618,13 @@ export class Pipeline {
       f.uGlare!.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5, camera.aspect, ahead * 0.1);
     }
     f.uMeter!.value = this.downs[this.downs.length - 1]!.texture;
-    this.final.render(r, null);
+    this.final.render(r, this.picture);
+    if (this.picture) {
+      this.upscale.u.uPicture!.value = this.picture.texture;
+      this.upscale.render(r, null);
+    }
     this.timers.end();
+    const gl = r.getContext() as WebGL2RenderingContext;
+    if (this.shown === undefined && this.ready) this.shown = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   }
 }

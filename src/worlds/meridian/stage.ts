@@ -3,7 +3,6 @@ import {
   BoxGeometry,
   BufferGeometry,
   CircleGeometry,
-  ClampToEdgeWrapping,
   Color,
   CylinderGeometry,
   DoubleSide,
@@ -11,7 +10,6 @@ import {
   Group,
   InstancedBufferAttribute,
   InstancedMesh,
-  LinearMipmapLinearFilter,
   type Material,
   MathUtils,
   Matrix3,
@@ -22,11 +20,12 @@ import {
   Quaternion,
   Sphere,
   type Texture,
-  TextureLoader,
   Vector3,
   Vector4,
 } from 'three';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { arrive } from '../../render/arrivals';
 import { type AirSettings, sunVector } from '../../render/hours';
 import { type Harbour, loadHarbour } from '../../render/harbour';
 import { discMaterial, glassMaterial, lampPoints, type Shared, type Stone, stoneMaterial } from '../../render/matter';
@@ -42,7 +41,7 @@ import { Life } from './life';
 import { PeoplePicture } from './people';
 import { rowAt } from './ring';
 import { shards } from './shards';
-import { lensGlass, type Places } from './starglass';
+import { anyNear, lensGlass, type Places } from './starglass';
 import { bar, wornIron, wornStone } from './worn';
 
 /** What ring.py writes beside the bake: the plan's numbers, the module copies and their atlas tiles. */
@@ -114,16 +113,8 @@ const rand = (seed: number) => {
   return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
 };
 
-function loadLightmap(name: string): Promise<Texture> {
-  return new TextureLoader().loadAsync(BASE + name).then((t) => {
-    t.flipY = false;
-    t.wrapS = t.wrapT = ClampToEdgeWrapping;
-    t.minFilter = LinearMipmapLinearFilter;
-    t.anisotropy = 8;
-    t.needsUpdate = true;
-    return t;
-  });
-}
+/** The light traced with the ring risen is `late`: nobody sees it before the restart. */
+const lightmap = (name: string, late = false): Texture => arrive(BASE + name, { anisotropy: 8, late }).texture;
 
 /** The harbour owns the bay, x 440 to 1,390 north of the axle; the ring's saddles stand outside it. */
 const HARBOUR_SPAN = (x: number, z: number) => x > 430 && x < 1400 && z < -60;
@@ -286,6 +277,7 @@ export class MeridianStage {
 
   private constructor(
     group: Group,
+    shell: Object3D[],
     readonly voyager: Voyager,
     /** Those who live along the harbour; give it their state and the eye each frame. */
     readonly people: PeoplePicture,
@@ -306,11 +298,15 @@ export class MeridianStage {
     group.add(this.ears, this.life.group);
     this.scenery = {
       group,
+      shell,
       bounds: new Sphere(new Vector3(0, 600, -400), 2300),
       basin: [deep.x - (deep.south + deep.north) / 2, (deep.south + deep.north) / 2, (deep.south - deep.north) / 2, SHALLOWS],
       floor: QUAY,
       // Among the fallen panes the sea lies nearly still.
       calm: { x: 700, z: -780, half: [620, 320], share: 0.72 },
+      meet: (eye) => {
+        this.lakes.group.visible = this.bays.group.visible = anyNear(eye, this.places);
+      },
       // Up on the lens, away from the sunset and the lamps, the eye opens to the stars in the glass.
       opens: (eye) => 1 + 0.85 * this.lakes.nearness(eye),
     };
@@ -318,18 +314,18 @@ export class MeridianStage {
 
   /** Loads the bake, the harbour and the Voyager, and builds the set. */
   static async load(shared: Shared): Promise<MeridianStage> {
-    const loader = new GLTFLoader();
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const [moduleGltf, feetGltf, crownGltf, harbour, info, lmRing, lmRing10, lmFeet, lmFeet10, lmCrown, voyager] = await Promise.all([
       loader.loadAsync(BASE + 'module.glb'),
       loader.loadAsync(BASE + 'feet.glb'),
       loader.loadAsync(BASE + 'crown.glb'),
       loadHarbour(HARBOUR, shared, RIBS[ROUTE_RIB]!),
       fetch(BASE + 'ring.json').then((r) => r.json() as Promise<RingInfo>),
-      loadLightmap('lm-ring.webp'),
-      loadLightmap('lm-ring-10.webp'),
-      loadLightmap('lm-feet.webp'),
-      loadLightmap('lm-feet-10.webp'),
-      loadLightmap('lm-crown.webp'),
+      lightmap('lm-ring.webp'),
+      lightmap('lm-ring-10.webp', true),
+      lightmap('lm-feet.webp'),
+      lightmap('lm-feet-10.webp', true),
+      lightmap('lm-crown.webp'),
       Voyager.load(shared),
     ]);
     const look = (name: string, bake: NonNullable<Stone['bake']>) =>
@@ -360,7 +356,11 @@ export class MeridianStage {
     const blackMetal = () => stoneMaterial(shared, { albedo: [0.035, 0.035, 0.04], sheen: 0.15 });
     const lakes = new Lakes(shared, places, harbour.grain);
     const bays = new Bays(shared, places, voyager, harbour.grain);
-    ring.add(lens(info, lensGlass(glassMaterial(shared, info.cz, info.rIn, ringInv, glow), places), wornIron(blackMetal(), places, harbour.grain)), rimLamps(info, shared, blackMetal()), lakes.group, bays.group);
+    const glass = lens(info, lensGlass(glassMaterial(shared, info.cz, info.rIn, ringInv, glow), places), wornIron(blackMetal(), places, harbour.grain));
+    const [whole, broken, mullions] = glass.children as [Object3D, Object3D, Object3D];
+    const shell = [...ring.children, whole, broken, mullions, feetGltf.scene, crownGltf.scene, ...harbour.great, ...lakes.great];
+    lakes.group.visible = bays.group.visible = false;  // until `meet` finds the eye near them
+    ring.add(glass, rimLamps(info, shared, blackMetal()), lakes.group, bays.group);
     crownGltf.scene.traverse((o) => {
       if (!(o instanceof Mesh)) return;
       o.material = look(nameOf(o), { map: lmCrown, risen: lmCrown });
@@ -386,8 +386,10 @@ export class MeridianStage {
     group.add(harbour.group, shards(shared, places));
 
     const people = new PeoplePicture(shared, harbour.lamps, 32);
-    group.add(voyager.object, people.group, shellSea(shared));
-    return new MeridianStage(group, voyager, people, ring, ringInv, glow, shared, harbour, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean, risen: info.leanRestart }, places, lakes, bays, info.deep);
+    const sea = shellSea(shared);
+    shell.push(sea);
+    group.add(voyager.object, people.group, sea);
+    return new MeridianStage(group, shell, voyager, people, ring, ringInv, glow, shared, harbour, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean, risen: info.leanRestart }, places, lakes, bays, info.deep);
   }
 
   setHour(air: AirSettings) {

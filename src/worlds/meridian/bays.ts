@@ -210,6 +210,7 @@ export class Bays {
         this.images.add(mesh);
         this.echoes.push({ mesh, first, mirrors, shows, silver, unfold });
       }
+    this.images.visible = false;
     voyager.object.add(this.images);
   }
 

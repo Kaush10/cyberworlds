@@ -238,13 +238,15 @@ export interface Quality {
   bloomLevels: number;
   /** Of the sea's chop, which is seen at a grazing look. */
   anisotropy: number;
+  /** Looks into the mirror for each point of the sea, and on each side of it for the edge of a shadow. */
+  sea: { mirror: number; shade: number };
   /** The most that any texture on stone may have. */
   surface: number;
-  /** A frame draws one mirror: where the sea's and a floor's are both in view, they take turns. */
+  /** The sea's mirror and a floor's are drawn in turn, each in every second frame, while the eye moves little. */
   turns: boolean;
 }
 
 export const QUALITY: Record<Quality['name'], Quality> = {
-  high: { name: 'high', scale: 1, msaa: 4, reflection: 0.5, floor: 0.4, volume: 0.25, shaftSteps: 24, wakeCells: 512, shadowMap: 4096, bloomLevels: 6, anisotropy: 16, surface: 8, turns: false },
-  medium: { name: 'medium', scale: 0.5, msaa: 4, reflection: 0.5, floor: 0.4, volume: 0.25, shaftSteps: 12, wakeCells: 256, shadowMap: 2048, bloomLevels: 5, anisotropy: 4, surface: 2, turns: true },
+  high: { name: 'high', scale: 1, msaa: 4, reflection: 0.5, floor: 0.4, volume: 0.25, shaftSteps: 24, wakeCells: 512, shadowMap: 4096, bloomLevels: 6, anisotropy: 16, sea: { mirror: 13, shade: 4 }, surface: 8, turns: false },
+  medium: { name: 'medium', scale: 0.5, msaa: 4, reflection: 0.5, floor: 0.4, volume: 0.25, shaftSteps: 12, wakeCells: 256, shadowMap: 2048, bloomLevels: 5, anisotropy: 4, sea: { mirror: 9, shade: 3 }, surface: 2, turns: true },
 };

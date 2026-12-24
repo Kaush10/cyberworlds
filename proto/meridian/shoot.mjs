@@ -3,7 +3,7 @@
 //   node proto/meridian/shoot.mjs <out folder> [--views harbour,ledge,...] [--unplanned 3] [--every 4] [--q high|medium]
 //                                 [--size 1440x900] [--dpr 2] [--film 15] [--over] [--fps 30] [--profile] [--hour overcast]
 //                                 [--weather rain] [--lean 50] [--run visit|end] [--day 17] [--at 0,6,12] [--people]
-//                                 [--scatter 3 --seed 1] [--slide 12] [--places file.json]
+//                                 [--scatter 3 --seed 1] [--slide 12] [--places file.json] [--chip strong|weak]
 //
 // --film films the climb up the first rib, or with --over the way over the torn edge into the lakes; --from starts it so
 // many seconds in.
@@ -20,7 +20,8 @@ import { mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createServer } from 'vite';
-import { launch, shut, watch } from '../../scripts/browser.mjs';
+import { shut, watch } from '../../scripts/browser.mjs';
+import { chipNamed, on } from '../../scripts/chips.mjs';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -49,6 +50,7 @@ const { values, positionals } = parseArgs({
     slide: { type: 'string', default: '0' },
     places: { type: 'string', default: '' },
     see: { type: 'string', default: '' },
+    chip: { type: 'string', default: 'strong' },
   },
 });
 const out = path.resolve(positionals[0] ?? 'tmp/meridian');
@@ -56,11 +58,10 @@ await mkdir(out, { recursive: true });
 const [width, height] = values.size.split('x').map(Number);
 const server = await (await createServer({ logLevel: 'error', server: { port: 0, hmr: false, watch: null } })).listen();
 const { port } = server.httpServer.address();
-const browser = await launch();
+const { browser, page } = await on(chipNamed(values.chip), { width, height, dpr: Number(values.dpr) });
 const problems = [];
 const tag = [values.q, values.hour, values.weather, values.lean !== '50' ? `lean${values.lean}` : ''].filter(Boolean).join('-');
 try {
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: Number(values.dpr) });
   await watch(page, problems);
   page.on('console', (m) => m.type() === 'error' && console.log(`[page] ${m.text().slice(0, 1500)}`));
   const query = `q=${values.q}&script&lean=${values.lean}${values.hour ? `&hour=${values.hour}` : ''}${values.weather ? `&weather=${values.weather}` : ''}${values.run ? `&run=${values.run}` : ''}`;

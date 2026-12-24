@@ -1,4 +1,4 @@
-import { AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, type IUniform, type Matrix3, Points, ShaderMaterial, type Texture, Vector2, Vector3 } from 'three';
+import { AdditiveBlending, BufferGeometry, Color, Float32BufferAttribute, type IUniform, type Matrix3, Points, ShaderMaterial, type Texture, Vector2, Vector3 } from 'three';
 import type { RGB } from './hours';
 import { AIR } from './optics';
 
@@ -151,10 +151,16 @@ void main() {
   vec3 n = normalize(vN);
   if (!gl_FrontFacing) n = -n;
   vec3 v = -eyeTo();
-  vec3 s1 = cross(uSunDir, vec3(0.0, 1.0, 0.0)) * 0.8;
-  vec3 s2 = cross(uSunDir, s1);
-  vec3 ps = p + n * 2.0;
-  float vis = 0.25 * (shadowVis(ps + s1 + s2) + shadowVis(ps + s1 - s2) + shadowVis(ps - s1 + s2) + shadowVis(ps - s1 - s2));
+  float vis = 1.0;
+#ifdef BAKED
+  if (uBaked < 1.0 || uSheen > 0.0)
+#endif
+  {
+    vec3 s1 = cross(uSunDir, vec3(0.0, 1.0, 0.0)) * 0.8;
+    vec3 s2 = cross(uSunDir, s1);
+    vec3 ps = p + n * 2.0;
+    vis = 0.25 * (shadowVis(ps + s1 + s2) + shadowVis(ps + s1 - s2) + shadowVis(ps - s1 + s2) + shadowVis(ps - s1 - s2));
+  }
   vec3 sky = mix(uGround, skyAt(p, normalize(vec3(n.x, max(n.y, 0.0) + 0.5, n.z))), n.y * 0.5 + 0.5) * (0.55 + 0.45 * smoothstep(-2.0, 40.0, p.y));
   // Weathered stone: blotches, and stains run down by the rain.
   vec3 an = abs(cross(dFdx(vOwn), dFdy(vOwn)));
@@ -190,10 +196,12 @@ void main() {
   // Under the sea the light has come down through the water.
   e *= exp(-(uAbsorb * 4.0 + 0.8) * max(-p.y, 0.0));
   vec3 col = albedo * e;
-  col += uSunCol * pow(max(dot(n, normalize(v + uSunDir)), 0.0), 60.0) * uSheen * vis;
-  vec3 r = reflect(-v, n);
-  float F = (0.03 + 0.97 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * uSheen;
-  col += F * panoAt(vec3(r.x, abs(r.y), r.z), 3.0) * (1.0 - 0.92 * roofCover(p, r));
+  if (uSheen > 0.0) {
+    col += uSunCol * pow(max(dot(n, normalize(v + uSunDir)), 0.0), 60.0) * uSheen * vis;
+    vec3 r = reflect(-v, n);
+    float F = (0.03 + 0.97 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * uSheen;
+    col += F * panoAt(vec3(r.x, abs(r.y), r.z), 3.0) * (1.0 - 0.92 * roofCover(p, r));
+  }
   col += uAmb * pow(1.0 - max(dot(n, v), 0.0), 4.0) * 0.04 + uEmit;
   gl_FragColor = vec4(airPath(col, p), 1.0);
 }
@@ -231,6 +239,36 @@ export function stoneMaterial(shared: Shared, o: Stone): ShaderMaterial {
   });
 }
 
+/** How far the stored dust reaches across the lens, in the units the glass lays it out in. */
+const DUST_SPAN = 5;
+/**
+ * The river of dust across the lens, worked out once and kept as square roots: its pale light, its golden light, how
+ * many more stars stand in it, and the river itself.
+ */
+export const DUST = /* glsl */ `
+varying vec2 vUv;
+float hashS(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noiseS(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hashS(i), hashS(i + vec2(1, 0)), f.x), mix(hashS(i + vec2(0, 1)), hashS(i + vec2(1, 1)), f.x), f.y); }
+float fbmS(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * noiseS(p); p *= 2.03; a *= 0.5; } return s; }
+void main() {
+  vec2 sq = (vUv - 0.5) * float(${DUST_SPAN});
+  // The river runs over the quay, with a fainter arm across the middle of the lens.
+  float bend = dot(sq, vec2(0.62, 0.78));
+  float across = bend < 0.17 ? bend + 0.03 : bend - 0.35;
+  float alongR = dot(sq, vec2(0.78, -0.62));
+  float river = exp(-across * across / 0.008) * (bend < 0.17 ? 0.75 : 1.0);
+  float dust = fbmS(sq * 5.0 + 11.0);
+  float lanes = smoothstep(0.48, 0.72, fbmS(vec2(alongR * 5.0, across * 26.0) + 4.0));
+  // Its golden heart stands over the harbour, aslant to the river: stars packed too close to tell apart.
+  float aslant = across + 0.3 * (alongR - 0.06);
+  float core = bend < 0.17 ? exp(-aslant * aslant / 0.0011 - (alongR - 0.06) * (alongR - 0.06) / 0.045) : 0.35 * pow(river, 5.0);
+  float heart = core * smoothstep(0.2, 0.75, dust) * (0.25 + smoothstep(0.35, 0.7, fbmS(sq * 26.0 + 3.0)));
+  float open = 1.0 - 0.8 * lanes;
+  gl_FragColor = sqrt(vec4(river * (0.06 + smoothstep(0.36, 0.72, dust)) * open, heart * open, 0.2 * river + 0.9 * heart + 0.35 * river * river * dust * (1.0 - 0.7 * lanes), river));
+}
+`;
+
 /**
  * Glass of the lens: a blade 28.8 m deep in a 1.6 m black frame, 32 m in all. Through it the far sky stands enlarged:
  * a dying field of stars and one warm river of dust across the whole lens. Each blade sits at its own wrong angle,
@@ -244,12 +282,13 @@ uniform float uCy;
 uniform float uRin;
 uniform float uGlow;
 uniform mat3 uRingInv;
+uniform sampler2D uDust;
 varying vec3 vSlat;
 varying vec3 vFace;
 float hashS(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noiseS(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hashS(i), hashS(i + vec2(1, 0)), f.x), mix(hashS(i + vec2(0, 1)), hashS(i + vec2(1, 1)), f.x), f.y); }
-float fbmS(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * noiseS(p); p *= 2.03; a *= 0.5; } return s; }
+/** Share of a pixel, weighed as a tent and w wide, that a line from a to b fills when the pixel stands at d. */
+float under(float x) { x = clamp(x, -1.0, 1.0); return x < 0.0 ? 0.5 * (1.0 + x) * (1.0 + x) : 1.0 - 0.5 * (1.0 - x) * (1.0 - x); }
+float covered(float a, float b, float d, float w) { return under((b - d) / w) - under((a - d) / w); }
 void main() {
   vec3 p = vP;
   if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
@@ -266,32 +305,32 @@ void main() {
   vec2 jog = vec2((seed - 0.5) * 0.03, ang * 2.6);
   vec2 lp = vec2(pr.x, pr.y - uCy) / uRin;
   vec2 sq = lp * 0.55 + sd0 * 0.2 + jog * 0.25;
-  // The river runs over the quay, with a fainter arm across the middle of the lens.
-  float bend = dot(sq, vec2(0.62, 0.78));
-  float across = bend < 0.17 ? bend + 0.03 : bend - 0.35;
-  float alongR = dot(sq, vec2(0.78, -0.62));
-  float river = exp(-across * across / 0.008) * (bend < 0.17 ? 0.75 : 1.0);
-  float dust = fbmS(sq * 5.0 + 11.0);
-  float lanes = smoothstep(0.48, 0.72, fbmS(vec2(alongR * 5.0, across * 26.0) + 4.0));
   vec3 field = vec3(0.004, 0.009, 0.0075);
-  // Its golden heart stands over the harbour, aslant to the river: stars packed too close to tell apart.
-  float aslant = across + 0.3 * (alongR - 0.06);
-  float core = bend < 0.17 ? exp(-aslant * aslant / 0.0011 - (alongR - 0.06) * (alongR - 0.06) / 0.045) : 0.35 * pow(river, 5.0);
-  float heart = core * smoothstep(0.2, 0.75, dust) * (0.25 + smoothstep(0.35, 0.7, fbmS(sq * 26.0 + 3.0)));
-  field += (vec3(0.02, 0.02, 0.015) * river * (0.06 + smoothstep(0.36, 0.72, dust)) + vec3(0.13, 0.076, 0.03) * heart) * (1.0 - 0.8 * lanes);
-  for (int i = 0; i < 4; i++) {
+  vec4 dust = texture(uDust, sq / float(${DUST_SPAN}) + 0.5);
+  dust *= dust;
+  field += vec3(0.02, 0.02, 0.015) * dust.x + vec3(0.13, 0.076, 0.03) * dust.y;
+  float through = smoothstep(0.04, 0.3, abs(vr.z));  // at a slant the glass shows more of the sky than of the stars
+  for (int i = 0; i < (uReflect > 0.5 ? 1 : 4); i++) {  // the sea gives back only the brightest
     float fi = float(i);
     float sc = 80.0 * pow(2.15, fi);
     vec2 g = (sd0 + jog * (1.0 + 0.35 * (3.0 - fi))) * sc;
-    vec2 c = floor(g);
-    float dens = (0.024 + 0.2 * river + 0.9 * heart + 0.35 * river * river * dust * (1.0 - 0.7 * lanes)) * (i == 0 ? 0.25 : 0.8);
-    float star = step(1.0 - dens, hashS(c + fi * 17.0)) * pow(hashS(c + 7.0 + fi), i == 0 ? 2.0 : 5.0);
-    vec2 o = vec2(hashS(c + 3.1), hashS(c + 5.7)) - 0.5;
     float px = max(length(fwidth(g)), 1e-4);
     float own = i == 0 ? 0.24 : 0.18;
-    float rad = max(own, px * 0.7);
-    star *= (1.0 - smoothstep(0.0, rad, length(fract(g) - 0.5 - o * 0.6))) * min(1.0, (own * own) / (rad * rad));
-    field += mix(vec3(1.0, 0.80, 0.55), vec3(0.8, 0.92, 1.0), hashS(c + 9.3) * (1.0 - 0.7 * river)) * star * (i == 0 ? 14.0 : i == 1 ? 3.6 : i == 2 ? 2.0 : 1.2);
+    float rad = max(own, px * 1.15);
+    float dens = (0.024 + dust.z) * (i == 0 ? 0.25 : 0.8);
+    float bright = i == 0 ? 14.0 : i == 1 ? 3.6 : i == 2 ? 2.0 : 1.2;
+    // A star is never finer than a pixel, and where that is as wide as their spacing they are one even light.
+    float apart = 1.0 - smoothstep(0.6, 0.85, rad);
+    field += vec3(0.9, 0.86, 0.78) * dens * bright * own * own * (i == 0 ? 0.5 : 0.25) * (1.0 - apart);
+    if (apart <= 0.0) continue;
+    for (int k = 0; k < 4; k++) {
+      vec2 c = floor(g - 0.5) + vec2(k & 1, k >> 1);
+      float there = hashS(c + fi * 17.0);
+      if (there < 1.0 - dens) continue;
+      vec2 o = vec2(hashS(c + 3.1), hashS(c + 5.7)) - 0.5;
+      float star = pow(hashS(c + 7.0 + fi), i == 0 ? 2.0 : 5.0) * (1.0 - smoothstep(0.0, rad, length(g - c - 0.5 - o * 0.5))) * pow(own / rad, 1.4);
+      field += mix(vec3(1.0, 0.80, 0.55), vec3(0.8, 0.92, 1.0), hashS(c + 9.3) * (1.0 - 0.7 * dust.w)) * star * bright * apart * through;
+    }
   }
   vec3 sunC = uSunCol * 0.18;
   // The sun behind the glass: a deep green, brightest toward the sun, a little more or less per blade.
@@ -302,13 +341,21 @@ void main() {
   // The sun on the near side of the glass lights its underside: a green sheen from the blade's body.
   float under = max(dot(n * sign(dot(n, -v)), uSunDir), 0.0);
   glow += vec3(0.003, 0.008, 0.006) * under * (0.6 + 0.4 * seed);
-  // The lit lip of the frame along each blade's lower edge: a thin green line on its face, its light spread over the
-  // pixel when it is thinner, and the whole of the edge itself, which at a slant is what draws the plane.
+  // The lit lip of the frame along each blade's lower edge: a thin green line on its face, and the whole of the edge
+  // itself, 0.4 m deep, which at a slant is what draws the plane. Where the edge is finer than a pixel the card would
+  // catch it here and there, a row of dashes: there the face draws it, as wide as it looks, and its neighbour above
+  // the half of it that falls on that side.
   float d0 = vUv.y * 32.0;
-  float pw = max(fwidth(d0), 1e-3);
+  float pw = max(fwidth(d0), 1e-3) * 0.8;
   // Face or edge is the blade's own, however far it is turned.
   float side = step(abs(vFace.z), 0.5);
-  float lip = side > 0.5 ? step(vFace.y, -0.5) : clamp((min(d0 + pw * 0.5, 0.5) - max(d0 - pw * 0.5, 0.0)) / pw, 0.0, 1.0);
+  float deep = 0.4 * max(dot(vr, vec3(0.0, cos(ang), sin(ang))), 0.0) / max(abs(dot(vr, vec3(0.0, -sin(ang), cos(ang)))), 0.04);
+  float edgeW = max(fwidth(vUv.y), 1e-4);
+  float drawn = smoothstep(0.8, 1.6, side > 0.5 ? 1.0 / edgeW : deep / pw);
+  float wide = deep * (1.0 - drawn);
+  float lip = side > 0.5
+    ? mix(covered(-1.0, 1.0, 0.0, max(1.0 / 0.6, edgeW)), 1.0, drawn) * step(vFace.y, -0.5)
+    : covered(-wide, 0.5, d0, pw) + covered(32.0 - wide, 32.5, d0, pw);
   // A blade at a wrong angle throws the sun back as one glint: a spot as tall as the blade, dying away along it.
   float ca = cos(ang * 9.0), sa = sin(ang * 9.0);
   vec3 s1 = vec3(sr.x, sr.y * ca - sr.z * sa, sr.y * sa + sr.z * ca);
@@ -329,10 +376,9 @@ void main() {
   col = mix(col, mix(back, vec3(dot(back, vec3(0.2126, 0.7152, 0.0722))), 0.65) * vec3(0.78, 0.76, 0.5), min(F, 1.0));
   col = mix(col, vec3(0.004) * uAmb, side > 0.5 ? 1.0 : frame);
   // In the sea the chop scatters lines this thin.
-  lip *= mix(1.0, 0.15, uReflect) * (side > 0.5 ? 1.0 : sqrt(max(pw / 0.5, 1.0)));
+  lip *= mix(1.0, 0.15, uReflect);
   col += vec3(0.06, 0.27, 0.15) * uGlow * lip * (1.0 + pow(c, 8.0));
-  // From above and behind, nothing of the shore shows through.
-  gl_FragColor = vec4(airPath(col, p), vr.z < 0.0 ? 1.0 : mix(0.96, 1.0, frame));
+  gl_FragColor = vec4(airPath(col, p), 1.0);
 }
 `;
 
@@ -340,9 +386,6 @@ void main() {
 export function glassMaterial(shared: Shared, cy: number, rIn: number, ringInv: Matrix3, glow: IUniform<number>): ShaderMaterial {
   return new ShaderMaterial({
     defines: { SLAT: 1 },
-    side: DoubleSide,
-    transparent: true,
-    depthWrite: true,
     uniforms: { ...shared, uCy: { value: cy }, uRin: { value: rIn }, uRingInv: { value: ringInv }, uGlow: glow, uGrid: { value: 1 }, uInset: { value: 0 } },
     vertexShader: SURFACE_VERT,
     fragmentShader: GLASS_FRAG,

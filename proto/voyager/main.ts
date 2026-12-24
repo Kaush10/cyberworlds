@@ -78,7 +78,7 @@ function forge(): { air: AirSettings; scenery: Scenery } {
     weather: { falls: [], plumes: [] },
     grade: { exposure: 1.1, contrast: 0.4, saturation: 0.85, shadows: [1, 1, 1.02], highlights: [1, 1, 1], bloom: 0.08, vignette: 0.3 },
   };
-  return { air, scenery: { group, bounds: new Sphere(new Vector3(0, 600, -1000), 3000), basin: [9000, 9000, 0, 60] } };
+  return { air, scenery: { group, shell: [group], bounds: new Sphere(new Vector3(0, 600, -1000), 3000), basin: [9000, 9000, 0, 60] } };
 }
 
 /** Dusk over a floor of cloud, among hanging things full of lit windows. The cloud lies over the renderer's sea. */
@@ -116,7 +116,7 @@ function zenith(): { air: AirSettings; scenery: Scenery } {
     sky: { ...MERIDIAN_AIR.sky, gain: 1.5, tint: [1.05, 0.95, 0.98] },
     weather: { falls: [], plumes: [] },
   };
-  return { air, scenery: { group, bounds: new Sphere(new Vector3(0, 300, -600), 1400), basin: [9000, 9000, 0, 60] } };
+  return { air, scenery: { group, shell: [group], bounds: new Sphere(new Vector3(0, 300, -600), 1400), basin: [9000, 9000, 0, 60] } };
 }
 
 /** The bay's foot line: `v` metres out to sea from it. */
@@ -153,6 +153,8 @@ if (world === '1') {
   scenery.group.add(voyager.object);
   pipeline.setWorld(air, scenery);
 }
+let whole = false;
+void pipeline.whole().then(() => (whole = true));
 
 const FORMS: Record<string, VoyagerPose> = {
   water: pose({ water: 1 }),
@@ -241,7 +243,7 @@ const median = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length
 const api = {
   moments: MOMENTS,
   get ready() {
-    return pipeline.ready;
+    return whole && pipeline.ready;
   },
   /** Draws a still until its light, its wake and the water have settled. */
   shot(s: Shot, frames = 14) {

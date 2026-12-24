@@ -292,6 +292,8 @@ function live(t: number) {
   }
 }
 let auto = !params.has('script');
+let whole = auto;
+if (!auto) void pipeline.whole().then(() => (whole = true));
 
 function frame(dt: number) {
   time += dt;
@@ -314,13 +316,17 @@ function frame(dt: number) {
   const { at, heading } = placed;
   const v = { x: at.x, y: at.y, z: at.z, heading, pitch: placed.pitch ?? 0, bank: placed.bank ?? 0, pose: placed.pose };
   if (stage.update({ time, lean, voyager: v, ears: [], lamps: LAMPS.map((l, i) => ({ id: l.id, lit: tended.lit[i]! })) })) pipeline.reshadow();
-  stage.voyager.light(renderer, pipeline.scene);
+  if (pipeline.ready) {
+    pipeline.timers.begin('shell');
+    stage.voyager.light(renderer, pipeline.scene);
+    pipeline.timers.end();
+  }
   pipeline.render(camera, time, dt, { x: at.x, z: at.z, heading: Math.atan2(-Math.cos(heading), -Math.sin(heading)), onWater: at.y < 1.6, halfLength: 2.5 });
 }
 
 let last = performance.now();
 function loop(now: number) {
-  const dt = Math.min((now - last) / 1000, 0.05);
+  const dt = Math.min(Math.max(now - last, 0) / 1000, 0.05);  // the first frame may be stamped before the page was ready
   last = now;
   if (auto) frame(dt);
   requestAnimationFrame(loop);
@@ -335,7 +341,7 @@ declare global {
 
 window.meridian = {
   get ready() {
-    return pipeline.ready;
+    return whole && pipeline.ready;
   },
   views: Object.keys(VIEWS),
   pipeline,
@@ -345,10 +351,10 @@ window.meridian = {
     view = name;
     if (name) frameView(name);
   },
-  /** Puts the eye anywhere: a place, what it looks at, and the horizontal field of view. */
+  /** Puts the eye anywhere: a place, what it looks at, and the horizontal field of view. The Voyager stays where the view before had it. */
   place(eye: [number, number, number], at: [number, number, number], fov: number) {
     const e = new Vector3(...eye);
-    VIEWS.placed = { eye: e, look: new Vector3(...at).sub(e), fov };
+    VIEWS.placed = { eye: e, look: new Vector3(...at).sub(e), fov, ...(view && { craft: VIEWS[view]!.craft! }) };
     view = 'placed';
     frameView(view);
   },

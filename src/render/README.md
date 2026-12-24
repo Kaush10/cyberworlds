@@ -20,6 +20,35 @@ Make the `WebGLRenderer` with `reversedDepthBuffer: true`: without it, walls a m
    pass `uReflect` is 1: discard below `uPlane`, and haze only from the surface to the water (`airPath`).
 5. Set `uRoof` (sine and cosine of the lean, centre height in the ring's plane, radius) to give the light under a
    roof. It shades the sky for every surface and for the sea.
+6. Name what the Voyager's shell mirrors in `scenery.shell`. Before each frame call `stage.voyager.light(renderer, pipeline.scene)`:
+   it draws one side of a cube, 64 pixels wide, of the named things and the sky, and nothing else. Name the few great
+   shapes, the ground it stands on, the nearest lamps as `lampPoints`, and `shellSea(shared)`, because the real sea is not in the
+   scene. Leave out people, ropes, boats and all small parts: a curved white shell cannot show them. World I names 16
+   meshes, 72,000 triangles. A `Place` names its own in `shell`, or shows all of its `root`.
+7. Hide in `scenery.meet(eye)` what only an eye elsewhere can see. A shader that folds its triangles away still pays
+   for them in every pass.
+
+6. Load pictures with `arrive(url, options).texture` (`arrivals.ts`). It gives the texture at once and fills it later, so
+   build your materials without waiting. Mark `late: true` what the great view does not show. Name the shapes and the sky
+   in `<link rel="preload" as="fetch" crossorigin>` in the page's head, as `proto/meridian/index.html` does.
+
+## Keeping it fast
+
+Medium must run at 60 frames a second on the weakest chip here, the processor's own graphics. Two scripts tell:
+
+- `node scripts/speed.mjs <world> --views a,b [--chip weak,strong] [--q medium]` gives the time of each frame and pass on either
+  chip. The page puts an object on `window`, named like the world, with `ready`, `view(name)`, `step(seconds)` and
+  `profile(frames)`, which is `pipeline.profile`.
+- `node scripts/first-view.mjs <world> [--files]` builds the page and times a cold visit at 50 Mbit/s. Keep it under 3 s.
+
+What costs most, and what to do about it:
+
+- In a branch that should be skipped, read textures with `textureLod`, never `texture`. The compiler works out both sides of
+  a branch that holds a read without a stated level. `noiseAt` in `optics.ts` is `noise2` for such places.
+- Put every `discard` near the top of `main`. The depth of all that is solid is drawn first, with each shader cut off after its last
+  `discard`. A shader that discards inside a helper function is left out of that and pays for every hidden layer.
+- Do not make a closed solid `transparent` or `DoubleSide`. Either one draws it twice and keeps it out of the depth.
+- A pattern that depends only on a place belongs in a texture worked out once (`DUST` in `matter.ts`).
 
 6. A mesh with vertices of its own (instances, bodies) throws its own shadow through `customDepthMaterial`.
 7. Near things first: set a negative `renderOrder` above -1000, where the sky is painted. Nothing sorts instances for you.
@@ -50,6 +79,9 @@ If the sun is hidden, or lights only some of the air, set these in `pipeline.sha
 | Part | Method |
 | --- | --- |
 | Edges | `samples.ts` teaches every material it meets to store its light toned (`c / (1 + max c)`) while the frame is drawn, so the card averages a pixel's samples as the eye would. The composite undoes it. Alpha says how much of a pixel the scene covers; the sea fills the rest. A material needs nothing for this, but it must write `gl_FragColor` in `main`. A painted shadow (blended with `DstColorFactor`) is a share of the light behind it and stays as it is. |
+| Depth first | `samples.ts` draws the depth of all that is solid, then shades only what shows. |
+| Medium | Drawn at half size, graded, then drawn larger along its edges (`upscale.ts`). The sea's mirror and a floor's take turns, each every second frame, unless the eye has moved by more than a mirror can hide. |
+| Start | `pipeline.ts` builds the shaders of all that is visible side by side while pictures are still coming, so hide what the first view does not show; it puts each picture on the card as it lands, and draws nothing until the great view is whole. It then leaves the mark `first view`, builds what was hidden, and fetches the late files. A thing whose own shader takes long to build names a plainer one with `plainFirst` (`arrivals.ts`) and wears it until then. |
 | Reflection | Planar, half resolution, then smeared up and down into two smaller copies. Chop bends the lookup through twice its slope along the view. Chop too small to see spreads it into a vertical streak, so every lamp throws a long broken line of gold. |
 | Far columns | From kilometres off, whatever stands lit at the waterline against the dark is carried down the water in a long broken column. |
 | Cover | `Scenery.cover` lets a world draw a body of cloud or fog of its own before the frame is put together. It gives GLSL for `coverAt(uv, t)`, what hides the first t metres of a pixel, and the frame lays it before or behind each thing and over the sea. |
@@ -73,4 +105,4 @@ If the sun is hidden, or lights only some of the air, set these in `pipeline.sha
 
 `node proto/meridian/shoot.mjs <out> --views harbour,ledge --unplanned 3 --film 15 --profile [--q medium] [--lean 10]`
 takes frames, films and GPU time per pass. `--slide 1.2` films each view from an eye that drifts sideways, and
-`python scripts/shimmer.py <slide.mp4>` counts the pixels that jump: near views want a drift of a metre a second, far ones ten. `python scripts/side-by-side.py` sets targets beside frames at one size.
+`python scripts/shimmer.py <slide.mp4>` counts the pixels that jump: near views want a drift of a metre a second, far ones ten. `--chip weak` leaves the strong card free. `python scripts/side-by-side.py` sets targets beside frames at one size.

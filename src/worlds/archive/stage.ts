@@ -102,7 +102,7 @@ export class ArchiveStage {
     private readonly kit: Kit,
   ) {
     // One canal and one flood: no basin, and nobody up on the wall can read the mirror in the water.
-    this.scenery = { group, bounds: new Sphere(new Vector3(0, 400, 0), 7000), basin: [0, 1e9, 0, 26], mirrorBelow: MIRRORED, mirrors: (on) => kit.mirrored(on), rough: true };
+    this.scenery = { group, shell: [group], bounds: new Sphere(new Vector3(0, 400, 0), 7000), basin: [0, 1e9, 0, 26], mirrorBelow: MIRRORED, mirrors: (on) => kit.mirrored(on), rough: true };
   }
 
   static async load(shared: Shared, plain: boolean): Promise<ArchiveStage> {

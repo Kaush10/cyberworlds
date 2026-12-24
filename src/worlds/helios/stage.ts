@@ -113,7 +113,7 @@ export class HeliosStage {
     this.pall.layers.set(CASTS);
     this.pall.frustumCulled = false;
     group.add(this.pall);
-    this.scenery = { group, bounds: new Sphere(new Vector3(0, 500, 0), 3700), basin: [0, 1500, 0, 30], opens: () => this.pupil, unmetered: true };
+    this.scenery = { group, shell: [group], bounds: new Sphere(new Vector3(0, 500, 0), 3700), basin: [0, 1500, 0, 30], opens: () => this.pupil, unmetered: true };
   }
 
   get info() {

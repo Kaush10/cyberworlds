@@ -1,4 +1,4 @@
-import { Box3, BoxGeometry, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, MathUtils, Matrix4, Mesh, PlaneGeometry, Quaternion, type ShaderMaterial, type Texture, Vector3 } from 'three';
+import { Box3, BoxGeometry, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, MathUtils, Matrix4, Mesh, type Object3D, PlaneGeometry, Quaternion, type ShaderMaterial, type Texture, Vector3 } from 'three';
 import { type Shared, stoneMaterial } from '../../render/matter';
 import type { Scenery } from '../../render/pipeline';
 import { CURB, HALF, type Lake, LAKES, LEVEL, RAINS, waterOf } from './panes';
@@ -380,6 +380,8 @@ const EDGES: readonly [number, number, number][] = [
 
 export class Lakes {
   readonly group = new Group();
+  /** The panes and the water on them, without what grows and hangs there. */
+  readonly great: Object3D[];
   /** The still water the eye is over, as a floor with a mirror of its own. */
   private readonly floors: { lake: Lake; floor: NonNullable<Scenery['floor']> }[];
   private readonly lakeY: IUniform<number> = { value: -1 };
@@ -412,7 +414,7 @@ export class Lakes {
       return mesh;
     };
     const onGlass = (i: number) => frames[i]!.clone().multiply(slopes[i]!);
-    instanced(paneBox(), paneMaterial(shared, { ...places }, /* glsl */ `${LAKE_VERT}
+    const panes = instanced(paneBox(), paneMaterial(shared, { ...places }, /* glsl */ `${LAKE_VERT}
       void main() {
         vec3 q = vec3(position.x * aLake.x, position.y - 0.25, position.z);
         // Glass breaks straight, in a few long cracks.
@@ -426,10 +428,11 @@ export class Lakes {
     instanced(strip, paneMaterial(shared, { ...places }, SKIN_VERT, SKIN, DoubleSide), onGlass).renderOrder = 1;
     const water = new PlaneGeometry(1, 2 * HALF - 0.8, 1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0);
     water.setAttribute('aFalls', new InstancedBufferAttribute(falls, 4));
-    instanced(water, paneMaterial(shared, { ...places, uLakeY: this.lakeY }, `${LAKE_VERT}\nattribute vec4 aFalls;\nvarying vec4 vFalls;\nvoid main() { vFalls = aFalls; lake(vec3(position.x * aLake.x, 0.0, position.z), normal); }`, WATER), (i) =>
+    const still = instanced(water, paneMaterial(shared, { ...places, uLakeY: this.lakeY }, `${LAKE_VERT}\nattribute vec4 aFalls;\nvarying vec4 vFalls;\nvoid main() { vFalls = aFalls; lake(vec3(position.x * aLake.x, 0.0, position.z), normal); }`, WATER), (i) =>
       frames[i]!.clone().multiply(new Matrix4().makeTranslation(0, -HALF * Math.sin(LAKES[i]!.slope) + 1.025, 0)),
     );
 
+    this.great = [panes, still];
     this.iron(shared, places, grain, frames, slopes);
     this.threads(shared, places);
     this.floors = LAKES.map((l) => {

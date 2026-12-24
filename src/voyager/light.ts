@@ -1,16 +1,26 @@
-import { type Camera, CubeCamera, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, NearestFilter, OrthographicCamera, PlaneGeometry, RedFormat, Scene, ShaderMaterial, type Vector3, WebGLCubeRenderTarget, type WebGLRenderer, WebGLRenderTarget } from 'three';
+import { type Camera, CubeCamera, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, NearestFilter, type Object3D, OrthographicCamera, PlaneGeometry, RedFormat, Scene, ShaderMaterial, type Vector3, WebGLCubeRenderTarget, type WebGLRenderer, WebGLRenderTarget } from 'three';
 import type { Shared } from '../render/matter';
 import { AIR } from '../render/optics';
 
-/** What only the shell's picture of the world shows: stand-ins for things a world draws some other way, such as its sea. */
-export const SEEN_BY_SHELL = 2;
+/** The shell's picture of the world shows this layer and nothing else. */
+const SEEN_BY_SHELL = 2;
+/** Names what the shell shows, each with all that hangs from it. A few large shapes do: the picture is 64 pixels a side. */
+export function seenByShell(...things: readonly Object3D[]): void {
+  // What the eye itself cannot see, such as a mesh that only throws a shadow, the shell does not mirror either.
+  for (const thing of things) thing.traverse((o) => o.layers.isEnabled(0) && o.layers.enable(SEEN_BY_SHELL));
+}
+/** A stand-in for something the frame lays in by itself, such as the sea or a floor of cloud: the shell sees it and the eye does not. */
+export function onlyForShell<T extends Object3D>(o: T): T {
+  o.layers.set(SEEN_BY_SHELL);
+  return o;
+}
 const SIZE = 64;
 const SHADOW = 512;
 /** Half the width of the shell's own shadow map, metres: its widest form is 9 m across. */
 export const REACH = 5.2;
 
 /**
- * The light round the Voyager, taken from the world itself: a small picture of all that stands round it, one side of
+ * The light round the Voyager, taken from the world itself: a small picture of what the world names for it, one side of
  * it drawn again each frame, and the shadow its plates throw on one another. The shell reads the picture sharp as what
  * it mirrors and blurred as what lights it, so it picks up the sky on one side, lamps on the other and the water from
  * below in any world, with nothing set by hand.
@@ -26,7 +36,7 @@ export class ShellLight {
   readonly shadeMatrix = new Matrix4();
 
   constructor(caster: Mesh) {
-    this.eye.layers.enable(SEEN_BY_SHELL);
+    this.eye.layers.set(SEEN_BY_SHELL);
     this.shadeScene.add(caster);
     this.shadeScene.matrixWorldAutoUpdate = false;
   }
@@ -98,7 +108,7 @@ export function shellSea(shared: Shared): Mesh {
         }`,
     }),
   );
-  sea.layers.set(SEEN_BY_SHELL);
+  onlyForShell(sea);
   sea.frustumCulled = false;
   return sea;
 }

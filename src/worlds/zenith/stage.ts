@@ -2,7 +2,7 @@ import { Color, type Group, Mesh, PlaneGeometry, ShaderMaterial, Sphere, Vector3
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import type { Scenery } from '../../render/pipeline';
-import { SEEN_BY_SHELL } from '../../voyager/light';
+import { onlyForShell } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
 import { City, type Lot, TOUCH } from './city';
@@ -44,6 +44,7 @@ export class ZenithStage {
   ) {
     this.scenery = {
       group,
+      shell: [group],
       bounds: new Sphere(new Vector3(0, LEVEL + 3000, 0), 6000),
       basin: [0, 1e9, 0, 30],
       mirrorBelow: 0,
@@ -111,7 +112,6 @@ function shellCloud(shared: Shared): Mesh {
     }),
   );
   cloud.position.y = LEVEL;
-  cloud.layers.set(SEEN_BY_SHELL);
   cloud.frustumCulled = false;
-  return cloud;
+  return onlyForShell(cloud);
 }
