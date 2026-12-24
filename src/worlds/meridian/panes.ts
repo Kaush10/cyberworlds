@@ -70,6 +70,21 @@ export const waterOf = (l: Lake): number => onLake(l, 0, -HALF).y + FILL;
 /** How far north of the middle its water reaches: past this the glass is dry. */
 export const shoreOf = (l: Lake): number => Math.min(-HALF + FILL / Math.sin(l.slope), BRIM);
 
+/** A thread of rain off a lake's low curb at x, `wide` metres across, down 20.6 m onto the next. */
+export interface Rain {
+  from: Lake;
+  x: number;
+  wide: number;
+}
+/** The two the way up the stair goes by: from row to the row under it. They are wide, and hang against the sunset. */
+export const CLIMBS = [{ row: 562, x: 738, wide: 4.2 }, { row: 594, x: 700, wide: 4.2 }] as const;
+export const RAINS: readonly Rain[] = (() => {
+  const r = rng(77);
+  const out: Rain[] = LAKES.flatMap((from) => Array.from({ length: Math.floor(r() * 3.4) }, () => ({ from, x: from.x0 + 12 + r() * (from.x1 - from.x0 - 40), wide: 0.7 + 2.6 * r() })));
+  for (const { row, x, wide } of CLIMBS) out.push({ from: LAKES.find((l) => l.s === row && l.x0 < x && l.x1 > x)!, x, wide });
+  return out;
+})();
+
 /** A flat surface to stand on or strike: a box in the world, turned about x, then z, then y, as the plan's solids are. */
 export interface Surface {
   id: string;

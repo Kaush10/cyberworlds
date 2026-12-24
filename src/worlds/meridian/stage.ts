@@ -33,6 +33,8 @@ import { CASTS, type Scenery } from '../../render/pipeline';
 import { shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
+import { RIBS, ROUTE_RIB } from './bay';
+import { Curtain } from './curtain';
 import { Bays } from './bays';
 import { Lakes } from './lakes';
 import { Life } from './life';
@@ -70,6 +72,8 @@ export interface StageState {
   voyager: { x: number; y: number; z: number; heading: number; pitch: number; bank: number; pose: VoyagerPose };
   /** Each ear's place (in the ring's own frame when `ring`), and how lit it is, 0 to 1. */
   ears: readonly { at: readonly [number, number, number]; ring: boolean; lit: number }[];
+  /** Seconds since the leaning glass let its water go, once it has. */
+  curtain?: number | undefined;
 }
 
 const BASE = `${import.meta.env.BASE_URL}traced/`;
@@ -266,6 +270,7 @@ function rimLamps(info: RingInfo, shared: Shared, metal: Material): Group {
 export class MeridianStage {
   readonly scenery: Scenery;
   private ears: Points;
+  private readonly curtain: Curtain;
   private readonly life: Life;
   private lean = NaN;
 
@@ -278,12 +283,13 @@ export class MeridianStage {
     private readonly shared: Shared,
     private readonly harbour: Harbour,
     private readonly bake: { sun: Vector3; lean: number; risen: number },
-    private readonly places: Places,
+    readonly places: Places,
     private readonly lakes: Lakes,
     readonly bays: Bays,
     deep: RingInfo['deep'],
   ) {
     this.ears = lampPoints(shared, [], 3, EAR);
+    group.add((this.curtain = new Curtain(shared)).object);
     this.life = new Life(shared);
     group.add(this.ears, this.life.group);
     this.scenery = {
@@ -305,7 +311,7 @@ export class MeridianStage {
       loader.loadAsync(BASE + 'module.glb'),
       loader.loadAsync(BASE + 'feet.glb'),
       loader.loadAsync(BASE + 'crown.glb'),
-      loadHarbour(HARBOUR, shared),
+      loadHarbour(HARBOUR, shared, RIBS[ROUTE_RIB]!),
       fetch(BASE + 'ring.json').then((r) => r.json() as Promise<RingInfo>),
       loadLightmap('lm-ring.webp'),
       loadLightmap('lm-ring-10.webp'),
@@ -399,6 +405,7 @@ export class MeridianStage {
       this.ringInv.setFromMatrix4(this.ring.matrixWorld).transpose();
       (this.shared.uRoof!.value as Vector4).setX(Math.sin(state.lean * DEG)).setY(Math.cos(state.lean * DEG));
     }
+    this.curtain.update(state.lean, state.curtain);
     o.updateMatrixWorld(true);
     this.bays.meet(this.voyager, this.ring.matrixWorld);
     const at: number[] = [];

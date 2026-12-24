@@ -1,4 +1,5 @@
-import type { Pose, Vec3 } from './space';
+import type { Swell, Wind } from './airs';
+import type { Pose, Quat, Vec3 } from './space';
 import type { Hands, VoyagerState } from './voyager';
 
 /**
@@ -53,6 +54,8 @@ export interface RunLine {
   part: PartId;
   points: Vec3[];
   width: number;
+  /** It takes a body at a walk that goes its way, and carries it up at an easy pace. */
+  gentle?: boolean;
   /** At its end the Voyager steps off onto the surface there and stops, instead of flying on. */
   stop?: boolean;
   /** At each point, the way out from the stone the line is laid on. A line that has it is a ride: the hands carve it. */
@@ -109,6 +112,14 @@ export interface Seat {
   yaw: number;
 }
 
+/** Water a world lets the Voyager down into: folded over it, the world moves it until it comes up again. */
+export interface Dive {
+  /** Whether going under at a point is going down. */
+  takes(at: Vec3): boolean;
+  enter(state: WorldState): void;
+  step(state: WorldState, hands: Hands, dt: number): void;
+}
+
 export interface WorldPlan {
   id: WorldId;
   parts: Part[];
@@ -118,10 +129,13 @@ export interface WorldPlan {
   places: Place[];
   seats: Seat[];
   words: Line[];
-  /** Where it starts; a seed falls in a straight line to `wings`, where its plates open. */
-  start: { at: Vec3; yaw: number; mode: 'seed' | 'air' | 'skim'; wings?: Vec3 };
+  /** Where the Voyager wakes, and the pace it is going at. */
+  start: { at: Vec3; yaw: number; mode: 'air' | 'skim'; pace?: number };
+  /** The winds that blow there. */
+  winds?: Wind[];
   /** The world's edge: past this far from `at`, across the ground, a steady push turns the Voyager back. */
   bound?: { at: Vec3; radius: number };
+  dive?: Dive;
   /** Unit vector toward the sun. */
   sun: Vec3;
 }
@@ -167,8 +181,13 @@ export interface FreeBody {
   pose: Pose;
   vel: Vec3;
   spin: Vec3;
-  /** It lies in the shallows now. */
-  rest?: boolean;
+  /** Its own middle, in the part's space: it falls and turns about this. */
+  middle: Vec3;
+  /** Half its size along each of its own ways, and how they lie in the part's space. */
+  half: Vec3;
+  lies: Quat;
+  /** It has struck the sea, and is going under. */
+  sinks?: boolean;
 }
 
 export type WorldEvent =
@@ -205,6 +224,12 @@ export interface WorldState<Scene = unknown> {
   waves: Wave[];
   ears: Map<string, EarState>;
   story: StoryState;
+  /** Winds that do not blow now. */
+  lulled: Set<string>;
+  /** The waves running over the sea. */
+  swells: Swell[];
+  /** What the Voyager would do well to notice, and how much it wants to, 0..1: it turns its light there, and the eye follows. */
+  heed?: { at: Vec3; pull: number } | undefined;
   /** The line on screen, with the time it appeared. */
   words?: { line: Line; at: number };
   queue: Line[];
@@ -223,6 +248,8 @@ export interface WorldState<Scene = unknown> {
 
 /** A view the story holds while something greater than the Voyager happens. */
 export interface Shot {
+  /** Which stretch of the telling it belongs to: from one to another the eye cuts; within one, and from the player's own, it glides. */
+  cut?: number;
   position: Vec3;
   gaze: Vec3;
   fov: number;
@@ -233,8 +260,6 @@ export interface Story<Scene> {
   scene(plan: WorldPlan): Scene;
   /** Runs after the Voyager and the signal moved, once per step. */
   step(plan: WorldPlan, state: WorldState<Scene>, hands: Hands, dt: number): void;
-  /** Something across a line at this point: the shove that knocks the Voyager off it, or undefined to run on. */
-  blocks?(plan: WorldPlan, state: WorldState<Scene>, line: string, at: Vec3): Vec3 | undefined;
   /** May this ear be driven by a carrier now? */
   deaf?(state: WorldState<Scene>, ear: string): boolean;
 }

@@ -2,7 +2,7 @@
 //
 //   node proto/meridian/play-shoot.mjs <out> --at 5,20,60            stills at those seconds of the play
 //   node proto/meridian/play-shoot.mjs <out.mp4> --film 100-130 [--speed 8] [--fps 30]
-//        [--from harbour|station|crown] [--ride 7] [--size 1280x720] [--q high|medium]
+//        [--from harbour|station|crown] [--ride 7] [--dive 40] [--size 1280x720] [--q high|medium]
 //
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -20,6 +20,7 @@ const { values, positionals } = parseArgs({
     fps: { type: 'string', default: '30' },
     from: { type: 'string', default: '' },
     ride: { type: 'string', default: '' },
+    dive: { type: 'string', default: '' },
     size: { type: 'string', default: '1280x720' },
     q: { type: 'string', default: 'high' },
   },
@@ -33,7 +34,7 @@ const problems = [];
 try {
   const page = await browser.newPage({ viewport: { width, height } });
   await watch(page, problems);
-  const query = `script&q=${values.q}${values.ride ? `&ride=${values.ride}` : '&pilot'}${values.from ? `&from=${values.from}` : ''}`;
+  const query = `script&q=${values.q}${values.ride ? `&ride=${values.ride}` : values.dive ? `&dive=${values.dive}` : '&pilot'}${values.from ? `&from=${values.from}` : ''}`;
   await page.goto(`http://localhost:${server.httpServer.address().port}/cyberworlds/proto/meridian/play.html?${query}`, { waitUntil: 'commit' });
   await page.waitForFunction(() => window.play?.ready, null, { timeout: 90000 });
   const read = () => page.evaluate(() => window.play.read());

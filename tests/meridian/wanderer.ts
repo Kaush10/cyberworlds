@@ -1,6 +1,7 @@
 import { rng, v3 } from '../../src/sim/world/space';
 import { step, STEP } from '../../src/sim/world/step';
 import type { Hands } from '../../src/sim/world/voyager';
+import { under } from './played';
 import { createMeridian, meridianState, restoreMeridian } from '../../src/worlds/meridian/world';
 
 /**
@@ -28,7 +29,7 @@ export function wander(seed: number, minutes: number, from?: string[]) {
     step(world, state, now, STEP);
     const v = state.voyager;
     if (!Number.isFinite(v.at.x + v.at.y + v.at.z)) throw new Error(`seed ${seed}: lost at ${state.time.toFixed(1)}s`);
-    if (v.at.y < -15) throw new Error(`seed ${seed}: under the world at ${state.time.toFixed(1)}s (${v.at.x.toFixed(0)}, ${v.at.z.toFixed(0)})`);
+    if (under(v)) throw new Error(`seed ${seed}: under the world at ${state.time.toFixed(1)}s (${v.at.x.toFixed(0)}, ${v.at.z.toFixed(0)})`);
     far.most = Math.max(far.most, Math.hypot(v.at.x, v.at.z + 300));
     if (acts[acts.length - 1] !== state.story.act) acts.push(state.story.act);
     if (Math.round(state.time * 120) % 60 === 0) track.push({ t: state.time, x: v.at.x, y: v.at.y, z: v.at.z, pushing: now.throttle > 0.3 });

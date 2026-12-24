@@ -1,32 +1,33 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, DoubleSide, Euler, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry,
-  Matrix3, Matrix4, Mesh, type Object3D, type Points, Quaternion, RingGeometry, type ShaderMaterial, ShaderMaterial as Shader, SphereGeometry, Vector2, Vector3,
+  AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, DoubleSide, Euler, ExtrudeGeometry, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry,
+  Matrix4, Mesh, Path, type Points, Quaternion, RingGeometry, type ShaderMaterial, ShaderMaterial as Shader, Shape, SphereGeometry, Vector2, Vector3,
 } from 'three';
-import { lampPoints, glassMaterial, type Shared, stoneMaterial } from '../../render/matter';
+import { lampPoints, type Shared, stoneMaterial } from '../../render/matter';
 import { CASTS } from '../../render/pipeline';
 import { DEG, POSE0, type Pose, type Vec3 } from '../../sim/world/space';
 import type { Solid } from '../../sim/world/types';
 import type { MeridianPicture } from './picture';
-import { BAYS } from './panes';
-import { GIMBAL, LIT_NOW, SLAT } from './plan';
+import { CROWN_LAMP } from './house';
+import { LAKES } from './panes';
+import { DRIVE_AT, LIT_NOW, PINION_EYE, RAMP_PIVOT, SLAT } from './plan';
 import { MULLIONS, tearEnd } from './ring';
+import { shards } from './shards';
 import { brokenBlade, type MeridianStage } from './stage';
+import { Stirred } from './stirred';
 import type { MeridianPlan } from './world';
 
 /**
- * What the play moves and the stage does not draw: every blade of the lens where the world has it, the house on its
- * gimbal, the shards, the people, the signal, the crown's lamp. All of it is read from the picture of one
+ * What the play moves and the stage does not draw: every blade of the lens where the world has it, the shard that tilts,
+ * the people, the signal, the crown's lamp, and the air and water that something has stirred. All of it is read from the picture of one
  * instant; it decides nothing.
  */
 
 /** Boxes of the plan the stage has no shape for, and the matter each is of. The rest is the stage's own stone. */
-const MATTER: Record<string, 'iron' | 'stone'> = { 'gimbal-arm': 'stone', walkway: 'iron', shoe: 'iron', 'fallen-lamp': 'iron', 'pinion-house': 'stone' };
+const MATTER: Record<string, 'iron' | 'stone'> = { walkway: 'iron', shoe: 'iron', 'fallen-lamp': 'iron' };
 /** The drawn blade is this deep where the solid one is 28: its frame closes the gaps the light would come through. */
 const DRAWN_DEPTH = 32;
 /** How wrong a blade lies until the restart sets it, radians either way. */
 const WRONG = 0.08;
-/** The crown house was modelled standing in the ring's plane, its floor at this height there. */
-const HOUSE_BASE = 1996;
 const SIGNAL = new Color(0.55, 0.9, 1.1);
 const LAMPLIGHT = new Color(9, 4.6, 1.5);
 
@@ -60,11 +61,57 @@ function rippleMaterial(): ShaderMaterial {
   return m;
 }
 
+/** Radius over the teeth of the drive's wheel, metres, and how many it has. */
+const WHEEL = { r: 12, teeth: 54, thick: 5 };
+/**
+ * The drive as the sea has left it: the pinion that turned the ring, half drowned on the stump of its pier, its hub to
+ * the sunset, where its ear is. A stand-in for the built one. Its first child is the wheel, which turns about z.
+ */
+function pinion(shared: Shared): Group {
+  const iron = stoneMaterial(shared, { albedo: [0.075, 0.062, 0.05], sheen: 0.22, grain: 0.5 });
+  const stone = stoneMaterial(shared, { albedo: [0.3, 0.285, 0.25], grain: 0.9 });
+  iron.side = stone.side = DoubleSide;
+  const face = new Shape();
+  const n = WHEEL.teeth * 4;
+  for (let i = 0; i <= n; i++) {
+    const a = ((i + 0.5) / n) * 2 * Math.PI;
+    const r = i % 4 < 2 && ![7, 8, 31, 40].includes(i >> 2) ? WHEEL.r : WHEEL.r - 0.8;
+    if (i === 0) face.moveTo(r * Math.cos(a), r * Math.sin(a));
+    else face.lineTo(r * Math.cos(a), r * Math.sin(a));
+  }
+  // Narrow openings near its rim, where the weight was taken out of it.
+  for (let k = 0; k < 9; k++) {
+    const hole = new Path();
+    const [a0, a1] = [(k / 9) * 2 * Math.PI + 0.13, ((k + 1) / 9) * 2 * Math.PI - 0.13];
+    hole.absarc(0, 0, 9.3, a0, a1, false);
+    hole.absarc(0, 0, 7, a1, a0, true);
+    face.holes.push(hole);
+  }
+  const wheel = new Mesh(new ExtrudeGeometry(face, { depth: WHEEL.thick, bevelEnabled: true, bevelSize: 0.25, bevelThickness: 0.3, bevelSegments: 1, curveSegments: 10 }).translate(0, 0, -WHEEL.thick / 2), iron);
+  const hub = new Mesh(new CylinderGeometry(2.2, 2.9, 9, 20).rotateX(Math.PI / 2), iron);
+  // The pier: worn and broken, wider at the water.
+  const pier = new CylinderGeometry(5.2, 8.6, 27, 7, 6).rotateY(0.3);
+  const at = pier.getAttribute('position');
+  for (let i = 0; i < at.count; i++) {
+    const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
+    const rough = 1 + 0.16 * Math.sin(y * 0.9 + x * 0.7) * Math.sin(z * 0.8 + y * 0.3);
+    at.setXYZ(i, x * rough, y > 13 ? y - 3.2 + 2.6 * Math.sin(x * 1.3 + z) : y, z * rough);
+  }
+  pier.computeVertexNormals();
+  const block = new Mesh(pier, stone);
+  block.position.set(0, 0, 9.5);
+  const group = new Group().add(wheel, hub, block);
+  // Its hub stands where the ear is, looking north-west, and it has sunk over a little.
+  const out = new Vector3(PINION_EYE.x - DRIVE_AT.x, 0, PINION_EYE.z - DRIVE_AT.z).normalize();
+  group.position.set(PINION_EYE.x - out.x * 4.4, PINION_EYE.y, PINION_EYE.z - out.z * 4.4);
+  group.rotation.set(0.05, Math.atan2(-out.x, -out.z), 0.04, 'YXZ');
+  return group;
+}
+
 export class MeridianThings {
   private readonly group = new Group();
   private readonly blades: { mesh: InstancedMesh; list: readonly Blade[]; slat: InstancedBufferAttribute }[] = [];
   private readonly boxes: { mesh: InstancedMesh; list: { part: string; local: Matrix4 }[] }[] = [];
-  private readonly house: Object3D | undefined;
   private readonly people: InstancedMesh;
   private readonly keeper: Mesh;
   private readonly keeperLight: Points;
@@ -74,13 +121,15 @@ export class MeridianThings {
   private readonly shells: Mesh<BufferGeometry, ShaderMaterial>[];
   private readonly ripples: Mesh<BufferGeometry, ShaderMaterial>[];
   private readonly lamps: { discs: InstancedBufferAttribute; halo: Points } | undefined;
+  private readonly ramp: Group;
+  private readonly pinion: Group;
+  private readonly ray: Mesh<BufferGeometry, ShaderMaterial>;
+  private readonly stirred: Stirred;
   private readonly poses = new Map<string, number>();
   private lampsLit = LIT_NOW;
   private set = -1;
-  /** The story's eye has come clear of the house. */
-  private out = false;
 
-  constructor(private readonly stage: MeridianStage, shared: Shared, plan: MeridianPlan) {
+  constructor(stage: MeridianStage, shared: Shared, plan: MeridianPlan) {
     const root = stage.scenery.group;
     root.add(this.group);
 
@@ -90,25 +139,32 @@ export class MeridianThings {
     const glass = whole!.material as ShaderMaterial;
     for (const o of [whole!, broken!, shoes!]) o.visible = false;
     const flat = new Matrix4().makeRotationX(-Math.PI / 2);
-    const lists: Record<'whole' | 'broken' | 'shard', Blade[]> = { whole: [], broken: [], shard: [] };
+    const lists: Record<'whole' | 'broken', Blade[]> = { whole: [], broken: [] };
     const blade = (part: string, s: Solid, to: Blade[]) =>
-      to.push({ part, seed: Math.abs(seedOf(to.length + (to === lists.whole ? 0 : 500))), length: s.size.x, local: localOf(s).multiply(flat).scale(new Vector3(s.size.x, (s.size.z / SLAT.depth) * (to === lists.shard ? 0.9 : DRAWN_DEPTH / 32), 1)) });
+      to.push({ part, seed: Math.abs(seedOf(to.length + (to === lists.whole ? 0 : 500))), length: s.size.x, local: localOf(s).multiply(flat).scale(new Vector3(s.size.x, ((s.size.z / SLAT.depth) * DRAWN_DEPTH) / 32, 1)) });
     const torn = new Set(plan.slats.filter((s) => tearEnd(s.row) !== null && !MULLIONS.some((m) => Math.abs(m - s.x1) < 9) && s.x1 < 1290).map((s) => s.id));
+    // The panes that hang level and those that stand on edge are the stage's to draw, to an eye that is up there. From
+    // anywhere else the lens is one closed sheet, so here they lie in it as if they had never moved.
+    const lying = new Set<string>(LAKES.flatMap((l) => l.slat ?? []));
+    for (const s of plan.slats) if (plan.ears.find((e) => e.id === `${s.id}-e`)?.job === 'still') lying.add(s.id);
+    for (const s of plan.slats)
+      if (lying.has(s.id)) {
+        const to = torn.has(s.id) ? lists.broken : lists.whole;
+        to.push({ part: 'ring', seed: Math.abs(seedOf(to.length + (to === lists.whole ? 0 : 500))), length: s.x1 - s.x0, local: new Matrix4().makeTranslation((s.x0 + s.x1) / 2, s.row, 0).scale(new Vector3(s.x1 - s.x0, DRAWN_DEPTH / 32, 1)) });
+      }
     const iron: { part: string; local: Matrix4 }[] = [];
     const stone: typeof iron = [];
     for (const part of plan.parts)
       for (const s of part.solids) {
         if (s.is === 'slat') {
-          blade(part.id, s, torn.has(part.id) || part.id.startsWith('hanging') ? lists.broken : lists.whole);
-        } else if (s.is === 'shard') blade(part.id, s, lists.shard);
+          if (!lying.has(part.id)) blade(part.id, s, torn.has(part.id) || part.id.startsWith('hanging') ? lists.broken : lists.whole);
+        }
         const matter = MATTER[s.is ?? ''];
         if (matter) (matter === 'iron' ? iron : stone).push({ part: part.id, local: localOf(s).scale(new Vector3(s.size.x, s.size.y, s.size.z)) });
       }
     for (const s of plan.slats)
       for (const x of torn.has(s.id) ? [s.x0 + 2] : [s.x0 + 2, s.x1 - 2]) iron.push({ part: 'ring', local: new Matrix4().makeTranslation(x, s.row, 0).scale(new Vector3(4, 5, 6)) });
-    // A shard lies apart from the lens: it shows its strip of the field as if the sea were the ring's plane.
-    const shardGlass = glassMaterial(shared, 0, 1410, new Matrix3().set(1, 0, 0, 0, 0, -1, 0, 1, 0), { value: 2.2 });
-    for (const [geo, mat, list] of [[new BoxGeometry(1, 32, 0.4), glass, lists.whole], [brokenBlade(), glass, lists.broken], [brokenBlade(), shardGlass, lists.shard]] as const) {
+    for (const [geo, mat, list] of [[new BoxGeometry(1, 32, 0.4), glass, lists.whole], [brokenBlade(), glass, lists.broken]] as const) {
       const slat = new InstancedBufferAttribute(new Float32Array(list.flatMap((b) => [(b.seed - 0.5) * 2 * WRONG, b.seed, b.length])), 3);
       geo.setAttribute('aSlat', slat);
       const mesh = new InstancedMesh(geo, mat, list.length);
@@ -121,17 +177,6 @@ export class MeridianThings {
       const mesh = new InstancedMesh(unit, mat, list.length);
       this.boxes.push({ mesh, list });
       this.add(mesh, true);
-    }
-
-    // The house at the crown hangs level: taken off the ring it was modelled on and hung from the gimbal.
-    this.house = root.getObjectByName('crown');
-    if (this.house) {
-      this.group.add(this.house);
-      this.house.matrixAutoUpdate = false;
-      // The light baked for its old place is wrong here, and its walls are single sheets that the player goes inside.
-      const wall = stoneMaterial(shared, { albedo: [0.42, 0.4, 0.36], grain: 0.8 });
-      wall.side = DoubleSide;
-      this.house.traverse((o) => o instanceof Mesh && (o.material = wall));
     }
 
     // The rim's lamps, which the stage lights once: here they go out and come back one by one.
@@ -148,12 +193,27 @@ export class MeridianThings {
     this.crownLight = lampPoints(shared, [0, 0, 0], 22, LAMPLIGHT, [0]);
     this.group.add(this.keeperLight, this.crownLight);
 
+    // The one shard that tilts in its shoe, of the same glass as those that lie about it.
+    const [c, k] = [Math.cos(40 * DEG), Math.sin(40 * DEG)];
+    this.ramp = shards(shared, stage.places, [{
+      foot: { x: RAMP_PIVOT.x, y: -0.7, z: RAMP_PIVOT.z }, along: { x: -k, y: 0, z: c }, up: { x: c, y: 0, z: k }, face: { x: 0, y: 1, z: 0 },
+      outline: [[-30, 0], [30, 0], [28.5, 19], [17, 24.5], [9, 28], [-6, 23.5], [-14, 27], [-29, 21]], shod: true, sky: [0.08, 0.4],
+    }]);
+    this.ramp.matrixAutoUpdate = false;
+    this.stirred = new Stirred(shared, plan);
+    this.group.add(this.ramp, this.stirred.group);
+
+    this.pinion = pinion(shared);
+    this.pinion.traverse((o) => o instanceof Mesh && o.layers.enable(CASTS));
+    this.group.add(this.pinion);
+
     const ray = new CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0);
     this.beam = new Mesh<BufferGeometry, ShaderMaterial>(ray, glowMaterial(false, new Color(3.2, 2.2, 1.1)));
     this.carrier = new Mesh<BufferGeometry, ShaderMaterial>(ray, glowMaterial(false, SIGNAL));
+    this.ray = new Mesh<BufferGeometry, ShaderMaterial>(ray, glowMaterial(false, new Color(2.6, 1.5, 0.7)));
     this.shells = Array.from({ length: 5 }, () => new Mesh<BufferGeometry, ShaderMaterial>(new SphereGeometry(1, 40, 20), glowMaterial(true, SIGNAL)));
     this.ripples = Array.from({ length: 5 }, () => new Mesh<BufferGeometry, ShaderMaterial>(new RingGeometry(0.8, 1, 96).rotateX(-Math.PI / 2), rippleMaterial()));
-    for (const o of [this.beam, this.carrier, ...this.shells, ...this.ripples]) {
+    for (const o of [this.beam, this.carrier, this.ray, ...this.shells, ...this.ripples]) {
       o.frustumCulled = false;
       o.renderOrder = 20;
       this.group.add(o);
@@ -167,7 +227,7 @@ export class MeridianThings {
   }
 
   /** Puts everything where the picture says. `aim` is where a held signal goes. Returns true when something that throws a shadow moved. */
-  update(p: MeridianPicture, aim: Vec3, eye: Vec3, staged: boolean): boolean {
+  update(p: MeridianPicture, aim: Vec3, dt: number): boolean {
     const m = new Matrix4();
     const t = new Matrix4();
     // A part that stands as it stood needs nothing: only the ones that moved are laid again.
@@ -183,25 +243,18 @@ export class MeridianThings {
         this.poses.delete(part);
         moved.add(part);
       }
-    // The sheets of the bays stand as the world has turned them.
-    const lens = p.parts.get('ring');
-    BAYS.rows.forEach((row, i) => {
-      const sheet = p.parts.get(`slat-${row}-c900`);
-      if (lens && sheet) this.stage.bays.turn(i, 2 * (Math.atan2(sheet.q.x, sheet.q.w) - Math.atan2(lens.q.x, lens.q.w)));
-    });
     const setting = p.lensSet !== this.set;
     this.set = p.lensSet;
     const wrong = WRONG * 2 * (1 - p.lensSet);
     for (const b of this.blades) {
-      const lens = b !== this.blades[2];
       let any = false;
       b.list.forEach(({ part, local, seed }, i) => {
         if (!setting && !moved.has(part)) return;
         any = true;
         const pose = p.parts.get(part);
-        const off = lens ? (seed - 0.5) * wrong : 0;
+        const off = (seed - 0.5) * wrong;
         b.mesh.setMatrixAt(i, pose ? place(m, pose).multiply(local).multiply(t.makeRotationX(off)) : NOWHERE);
-        if (lens) b.slat.setX(i, off);
+        b.slat.setX(i, off);
       });
       if (!any) continue;
       b.mesh.instanceMatrix.needsUpdate = true;
@@ -217,11 +270,6 @@ export class MeridianThings {
       });
       if (any) b.mesh.instanceMatrix.needsUpdate = true;
     }
-    // While the story takes the eye up out of the house, the house is not in its way.
-    this.out = staged && (this.out || Math.hypot(eye.x - p.voyager.at.x, eye.y - p.voyager.at.y, eye.z - p.voyager.at.z) > 75);
-    if (this.house) this.house.visible = !staged || this.out;
-    this.house?.matrix.copy(place(m, p.parts.get('governor') ?? POSE0).multiply(t.makeTranslation(0, GIMBAL.y - 3.6 - HOUSE_BASE, GIMBAL.z)));
-
     const lit = p.lamps.filter((l) => l.lit).length;
     if (this.lamps && lit !== this.lampsLit) {
       this.lampsLit = lit;
@@ -234,6 +282,7 @@ export class MeridianThings {
 
     p.people.forEach((one, i) => {
       m.makeTranslation(one.at.x, one.at.y, one.at.z).multiply(t.makeRotationY(one.yaw));
+      m.multiply(t.makeRotationX(-0.16 * (one.lean ?? 0)));
       if (one.pose === 'lie') m.multiply(t.makeRotationX(-80 * DEG));
       this.people.setMatrixAt(i, m);
     });
@@ -248,11 +297,22 @@ export class MeridianThings {
     this.keeperLight.geometry.getAttribute('lit').needsUpdate = true;
 
     // The crown's lamp stands on the house, and sends along the line the lens sees.
-    const crown = new Vector3(0, GIMBAL.y + 56, GIMBAL.z).applyQuaternion(q).add(new Vector3(ring.p.x, ring.p.y, ring.p.z));
+    const crown = new Vector3(CROWN_LAMP.x, CROWN_LAMP.y, CROWN_LAMP.z).applyQuaternion(q).add(new Vector3(ring.p.x, ring.p.y, ring.p.z));
     this.crownLight.position.copy(crown);
     this.crownLight.geometry.getAttribute('lit').setX(0, p.crown.lamp);
     this.crownLight.geometry.getAttribute('lit').needsUpdate = true;
     this.shine(this.beam, crown, new Vector3(0, 0, 1).applyQuaternion(q), 5, 9000, p.crown.beam);
+
+    const tilted = p.parts.get('ramp');
+    if (tilted) {
+      place(this.ramp.matrix, tilted);
+      this.ramp.matrixWorldNeedsUpdate = true;
+    }
+    this.pinion.children[0]!.rotation.z = p.pinion;
+    // It throws the low sun across the water onto the drive's ear.
+    const [from, to] = [new Vector3(RAMP_PIVOT.x + 8, 9, RAMP_PIVOT.z + 7), new Vector3(PINION_EYE.x, PINION_EYE.y, PINION_EYE.z)];
+    this.shine(this.ray, from, to.clone().sub(from), 1.6, from.distanceTo(to), 0.5 * p.ray);
+    this.stirred.update({ blows: (id) => !p.lulled.has(id), splashes: p.splashes, leap: p.leap }, dt);
 
     const v = p.voyager;
     this.shine(this.carrier, new Vector3(v.at.x, v.at.y, v.at.z), new Vector3(aim.x, aim.y, aim.z), 0.22, 90, v.carrier ? 0.5 + 0.2 * Math.sin(p.time * 9) : 0);
