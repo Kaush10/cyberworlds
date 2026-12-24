@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 
 REC = SimpleNamespace(boxes=[], meshes=[], houses=[], lamps=[], lights=[], people=[], loads=[], steam=[], trains=[], shuttles=[], struts=[], cables=[], files=[], rings=[], parts=[])
-STATE = SimpleNamespace(set="bowl", keep=None)          # which set is being built, and which box centres it keeps
+STATE = SimpleNamespace(set="bowl", keep=None)          # which set is being built, and which boxes it keeps, by centre and half height
 rs = np.random.default_rng(6)
 
 BF = np.array([(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7), (3, 2, 1, 0)])
@@ -25,7 +25,7 @@ def frames(mat, C, X, Y, Z, S):
         return
     X, Y, Z, S = (np.broadcast_to(a, (n, 3)) for a in (X, Y, Z, S))
     if STATE.keep is not None:
-        q = STATE.keep(C)
+        q = STATE.keep(C, S[:, 2] / 2)
         C, X, Y, Z, S = C[q], X[q], Y[q], Z[q], S[q]
         n = len(C)
         if not n:

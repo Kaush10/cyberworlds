@@ -25,7 +25,7 @@ MATS = ["iron", "wall", "tread", "plate", "rib", "under", "steel", "chestwall", 
 SECTORS = 16
 
 
-def clear(C):
+def clear(C, tall=0):
     """Two places stay open: the tally's gallery, and what would stand between the north lip and the bowl after."""
     r, a = np.hypot(C[:, 0], C[:, 1]), np.arctan2(C[:, 0], C[:, 1]) % math.tau
     q = ~((r > 2110) & (r < 2215) & (a > math.radians(214) - .09) & (a < math.radians(214) + .5) & (C[:, 2] > 360) & (C[:, 2] < 470))
@@ -34,7 +34,7 @@ def clear(C):
     rest = polar(2750.5, math.radians(168), 0)[:2]
     q &= ~((np.linalg.norm(C[:, :2] - rest, axis=1) < 230) & (r > 2640) & (r < 2782) & (C[:, 2] > 744))
     q &= ~((np.linalg.norm(C[:, :2] - rest, axis=1) < 70) & (r >= 2782) & (r < 2830) & (C[:, 2] > 744))
-    q &= ~((r > 2200) & (r < 2995) & (np.linalg.norm(C[:, :2] - lip, axis=1) < 900) & (C[:, 2] > 942 - .4 * (3037 - r)))      # only what would rise over the parapet there
+    q &= ~((r > 2200) & (r < 2995) & (np.linalg.norm(C[:, :2] - lip, axis=1) < 900) & (C[:, 2] + tall > 917 - .39 * (3037 - r)))      # whose tops would stand between that eye and the water
     return q
 
 

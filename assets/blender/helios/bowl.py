@@ -24,7 +24,7 @@ def house(r, a, z0, S):
     q = np.clip(w / b, 0.7, 1.45)
     q = q * 0.5 + q.mean(1, keepdims=True) * 0.5
     yaw = -a + turned * math.pi / 2 + math.pi * rng.integers(2, size=n)
-    keep = STATE.keep(polar(r, a, z0 + b[:, 2] * q[:, 2] / 2)) if STATE.keep is not None else np.ones(n, bool)
+    keep = STATE.keep(polar(r, a, z0 + b[:, 2] * q[:, 2] / 2), b[:, 2] * q[:, 2] / 2) if STATE.keep is not None else np.ones(n, bool)
     REC.houses.append((polar(r, a, z0)[keep], yaw[keep], q[keep], (pick % 5)[keep]))
 
 
