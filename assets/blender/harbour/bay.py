@@ -556,7 +556,7 @@ class Bay:
             self.coil(UC + du, v, QUAY + .1, tail=(self.rng.uniform(-2.4, 2.4), self.rng.uniform(-1.6, .3)))
         self.stores(UC - 9.5, 40.5, -1.75, (3, 0, 2, 3))
         self.stores(UC - 324, 36, -1.2, (1, 2))
-        for du, v, yaw in ((-14, 19.5, .12), (-97, 27, 1.35)):
+        for du, v, yaw in ((-14, 19.5, .8), (-97, 27, 1.35)):
             self.net(UC + du, v, QUAY + .1, yaw)
         self.slats(UC + 44, 11.8, QUAY + .05, 5)
         for du, v in ((-95, 37), (-186, 33)):  # at the heads of the next two piers
