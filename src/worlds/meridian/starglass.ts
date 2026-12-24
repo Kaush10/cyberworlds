@@ -48,7 +48,7 @@ export const STARS = /* glsl */ `
 float cloudy(vec2 p, float px) {
   float s = 0.0, a = 0.5, sum = 0.0;
   for (int i = 0; i < 6; i++) {
-    s += a * mix(noise2(p), 0.5, smoothstep(0.35, 0.9, px));
+    s += a * (px < 0.9 ? mix(noiseAt(p, px), 0.5, smoothstep(0.35, 0.9, px)) : 0.5);
     sum += a;
     p = mat2(1.62, 1.2, -1.2, 1.62) * p + 3.7;
     px *= 2.02;
@@ -78,10 +78,10 @@ vec3 starfield(vec2 uv, vec2 par, vec2 k, vec3 river, float cell) {
   vec2 deep = uv + par * 3.0;
   float across = dot(deep, vec2(sin(river.z), -cos(river.z))) + (cloudy(deep * 0.06 / cell, foot * 0.06 / cell) - 0.5) * 3.2 * river.y;
   float run = pow(max(1.0 - abs(across - river.x) / river.y, 0.0), 1.6);
-  float dust = smoothstep(0.4, 0.74, cloudy(deep * 0.16 / cell + 21.0, foot * 0.16 / cell));
+  float dust = run <= 0.0 ? 0.0 : smoothstep(0.4, 0.74, cloudy(deep * 0.16 / cell + 21.0, foot * 0.16 / cell));
   float st = 48.0 * starsOf(uv + par * 1.0, toPx, area, foot, 0.33 / cell, 0.055, 3.0)
     + 5.0 * starsOf(uv + par * 2.2, toPx, area, foot, 0.9 / cell, 0.1, 9.0)
-    + run * 7.0 * starsOf(uv + par * 4.0, toPx, area, foot, 2.4 / cell, 0.2, 5.0);
+    + (run <= 0.0 ? 0.0 : run * 7.0 * starsOf(uv + par * 4.0, toPx, area, foot, 2.4 / cell, 0.2, 5.0));
   float body = mix(0.006, 0.022, smoothstep(0.3, 0.7, cloudy(uv * 0.06 / cell + 40.0, foot * 0.06 / cell)));
   return mix(vec3(0.75, 0.95, 0.85), vec3(1.0, 0.72, 0.42), run) * (st * k.x + run * dust * k.y) + vec3(0.45, 1.0, 0.92) * body;
 }
@@ -197,17 +197,20 @@ export function lensGlass(m: ShaderMaterial, places: Places): ShaderMaterial {
   vAway = gone.z > 0.5 && abs(own.z) < 9.0 && own.x > gone.x && own.x < gone.y ? 1.0 - nearby(mid) : 1.0;
   gl_Position = vAway > 0.0 ? projectionMatrix * viewMatrix * w : vec4(2.0, 2.0, 2.0, 1.0);`,
     );
-  m.fragmentShader = m.fragmentShader.replace('void main() {', 'void farGlass() {') + /* glsl */ `
+  // What is cut away is cut in main: a shader that cuts in a helper cannot lay its depth down first.
+  m.fragmentShader = m.fragmentShader.replace(/\n *if \(uReflect[^\n]*discard;/, '').replace('void main() {', 'void farGlass() {') + /* glsl */ `
 varying float vAway;
 ${DITHER}
 ${STARS}
 void main() {
+  if (uReflect > 0.5 && vP.y < uPlane - 0.05) discard;
   if (vAway < 1.0 && 1.0 - dither() > vAway) discard;
-  farGlass();
   vec3 v = normalize(vP - vec3(cameraPosition.x, uReflect > 0.5 ? 2.0 * uPlane - cameraPosition.y : cameraPosition.y, cameraPosition.z));
   vec3 vr = uRingInv * v;
   float close = (1.0 - smoothstep(320.0, 640.0, distance(cameraPosition, vP))) * smoothstep(0.0, 8.0, (uRingInv * cameraPosition).z);
-  if (close <= 0.0 || (vr.z >= 0.0 && abs(vFace.z) > 0.5)) return;
+  if (vr.z >= 0.0 && abs(vFace.z) > 0.5) close = 0.0;
+  if (close < 1.0) farGlass();
+  if (close <= 0.0) return;
   float on = min(vUv.y, 1.0 - vUv.y) * 32.0;
   vec3 col = abs(vFace.z) > 0.5 ? lensSky(uRingInv * vP, vr.xy / max(-vr.z, 0.12)) : vec3(0.1, 0.3, 0.24) * skyAt(vP, vec3(0.0, 1.0, 0.0));
   vec3 n = normalize(vN);
@@ -215,7 +218,8 @@ void main() {
   vec3 r = reflect(v, n * sign(-dot(n, v)));
   col = mix(col, vec3(0.55, 0.8, 0.7) * evening(r, 4.0), 0.02 + 0.22 * schlick(c, 0.02));
   col = mix(vec3(0.02) * uAmb, col, abs(vFace.z) > 0.5 ? smoothstep(0.2, 0.2 + fwidth(on), on) : 1.0);
-  gl_FragColor = mix(gl_FragColor, vec4(airPath(col, vP), 1.0), close);
+  vec4 near = vec4(airPath(col, vP), 1.0);
+  gl_FragColor = close < 1.0 ? mix(gl_FragColor, near, close) : near;
 }
 `;
   return m;

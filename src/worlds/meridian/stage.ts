@@ -343,7 +343,8 @@ export class MeridianStage {
     const lakes = new Lakes(shared, places);
     const bays = new Bays(shared, places, voyager);
     const glass = lens(info, lensGlass(glassMaterial(shared, info.cz, info.rIn, ringInv, glow), places), blackMetal);
-    const shell: Object3D[] = [...ring.children, glass, feetGltf.scene, crownGltf.scene, ...harbour.great, ...lakes.great];
+    const [whole, broken, mullions] = glass.children as [Object3D, Object3D, Object3D];
+    const shell = [...ring.children, whole, broken, mullions, feetGltf.scene, crownGltf.scene, ...harbour.great, ...lakes.great];
     ring.add(glass, rimLamps(info, shared, blackMetal), lakes.group, bays.group);
     crownGltf.scene.traverse((o) => {
       if (!(o instanceof Mesh)) return;

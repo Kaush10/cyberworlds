@@ -261,7 +261,11 @@ function frame(dt: number) {
   const { at, heading } = placed;
   const v = { x: at.x, y: at.y, z: at.z, heading, pitch: placed.pitch ?? 0, bank: placed.bank ?? 0, pose: placed.pose };
   if (stage.update({ time, lean, voyager: v, ears: [] })) pipeline.reshadow();
-  if (pipeline.ready) stage.voyager.light(renderer, pipeline.scene);
+  if (pipeline.ready) {
+    pipeline.timers.begin('shell');
+    stage.voyager.light(renderer, pipeline.scene);
+    pipeline.timers.end();
+  }
   pipeline.render(camera, time, dt, { x: at.x, z: at.z, heading: Math.atan2(-Math.cos(heading), -Math.sin(heading)), onWater: at.y < 1.6, halfLength: 2.5 });
 }
 
