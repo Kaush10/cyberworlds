@@ -39,6 +39,8 @@ export interface RailHit {
   y: number;
   /** Share of the tuning's run speed the line allows here, 0..1. */
   pace: number;
+  /** m/s: how slow a body the line takes; not given, it wants one near its cruise. */
+  takes?: number | undefined;
   /** Distance within which it carries fully, and beyond which not at all. */
   inner: number;
   outer: number;
@@ -65,6 +67,12 @@ export interface World {
   /** Rising air at a point, m/s. */
   lift(x: number, y: number, z: number): number;
   rail(x: number, y: number, z: number, out: RailHit): RailHit;
+  /** The wind at a point, m/s, where one blows: it carries a glide with it, and what skims under it less. */
+  wind?(x: number, y: number, z: number): { x: number; z: number } | undefined;
+  /** A swell under (x, z): how high the sea stands there, the velocity it carries what rides it at, and how hard, 0..1. */
+  swell?(x: number, z: number): { height: number; vx: number; vz: number; hold: number } | undefined;
+  /** How deep a fold may dive at (x, z), metres; where it is not given, no deeper than a plunge. */
+  depth?(x: number, z: number): number;
 }
 
 /** A tuning: everything that makes calm, lively and daring different. Speeds in m/s, rates in 1/s, angles in radians. */
@@ -165,6 +173,15 @@ export const GRAVITY = 15;
 const CUSHION = { k: 90, most: 2.6 * GRAVITY };
 /** Under water a fold is pushed up this hard, net of its weight, and slowed at this rate, 1/s. */
 const WATER = { buoyancy: 1.6 * GRAVITY, drag: 2.6 };
+/** A dive goes no deeper than this where the world says nothing. */
+const PLUNGE = 12;
+/** Folded and driven under water, it goes down and on at this pace, m/s, and comes up this slowly from the deep: 1/s of drag. */
+const DIVE = { down: 7.5, on: 6.5, drag: 6 };
+/** Share of a wind's pace that reaches what skims the water under it. */
+const LEE = 0.7;
+/** 1/s: how firmly a swell takes up what it lifts, and how firmly wind or swell turns a body that nobody steers. */
+const SURF = 3;
+const SWINGS = 1.2;
 /** 1/s: how briskly it may close on stone. */
 const SHY = 3;
 
@@ -203,8 +220,12 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   // What is near: the surface below and what it is, a wall beside, a run line.
   const floor = w.floor(v.x, v.z, v.y);
   const overWater = floor < 0.01;
-  const h = v.y - floor;
-  const submerged = overWater && v.y < 0.3;
+  const swell = overWater ? w.swell?.(v.x, v.z) : undefined;
+  const sea = swell?.height ?? 0;
+  const h = v.y - floor - sea;
+  const submerged = overWater && h < 0.3;
+  const wind = w.wind?.(v.x, v.y, v.z);
+  const diving = v.mode === 'fold' && submerged && hands.throttle > 0.1;
   v.support = submerged ? 1 : 1 - smoothstep(RIDE + 0.6, RIDE + 3.5, h);
   w.solid(v.x, v.y, v.z, hit);
   const wallLike = Math.abs(hit.ny) < 0.6;
@@ -229,7 +250,9 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   // The four ways it moves, and what moves it from one to the next.
   const was = v.mode;
   const flying = v.support < 0.5 && !submerged;
-  const meets = line > 0.6 && speed > t.cruise * 0.85 && (onRail < 0.6 || railAlong > 0.75) && v.freed > 0.8 && v.dip === 0;
+  // A gentle line takes a body at a walk, and lets it be as slow.
+  const takes = onRail > 0.3 ? (rail.takes ?? t.cruise * 0.85) : t.cruise * 0.85;
+  const meets = line > 0.6 && speed > takes && (onRail < 0.6 || railAlong > 0.75) && v.freed > 0.8 && v.dip === 0;
   switch (v.mode) {
     case 'skim':
       if (meets) v.mode = 'run';
@@ -246,6 +269,7 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
       break;
     case 'fold':
       if (pressLeap && flying) v.mode = 'lift';
+      else if (pressLeap && submerged) v.mode = 'skim';
       else if (submerged ? false : v.support > 0.7 && (v.vy >= -0.5 || !overWater)) v.mode = 'skim';
       break;
     case 'run':
@@ -259,7 +283,7 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
         v.mode = 'lift';
         v.vy = Math.max(v.vy, 6);
         v.freed = 0;
-      } else if (line < 0.15 || (steep ? Math.hypot(v.vx, v.vy, v.vz) : speed) < t.cruise * 0.55) {
+      } else if (line < 0.15 || (steep ? Math.hypot(v.vx, v.vy, v.vz) : speed) < Math.min(t.cruise * 0.55, takes * 0.6)) {
         v.mode = flying ? 'lift' : 'skim';
         v.freed = 0;
       }
@@ -278,19 +302,24 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   const drive = Math.max(surface, engage * Math.max(carry, onRail));
   // A run holds its own speed; it gains going down a line and bleeds going up one.
   const runTo = t.run * (onRail > 0.3 ? lerp(1, rail.pace, onRail) : 1) - rail.ty * 60 * onRail;
-  const skimTo = t.cruise * Math.max(hands.throttle, 0);
+  // What the wind blows along the heading, and what a swell carries it at, are paces it keeps without trying.
+  const tail = wind && v.mode !== 'run' ? Math.max(wind.x * fx + wind.z * fz, 0) * (v.mode === 'skim' ? LEE * v.support : 1) : 0;
+  const carried = swell ? Math.max(swell.vx * fx + swell.vz * fz, 0) * swell.hold : 0;
+  const free = Math.max(tail, carried);
+  const skimTo = Math.max(t.cruise * Math.max(hands.throttle, 0) + tail, carried);
   const target = lerp(skimTo, clamp(runTo, t.cruise, t.run * 1.15), engage);
   let push = 0;
-  if (going || engage > 0.05) push = clamp((target - u) * 2.4, -22, lerp(t.accel, 30, engage)) * drive;
+  if (going || engage > 0.05 || (free > u && v.mode === 'skim')) push = clamp((target - u) * 2.4, -22, lerp(t.accel, 30, engage)) * drive;
   if (hands.throttle < -0.3) push += (u > 0.5 ? -16 : u > -3 ? -3 : 0) * Math.max(surface, engage, 0.3);
   // Let go on the water it slows and settles; in the air it hardly slows at all; under water, hard.
-  const coast = going || engage > 0.05 ? 0 : surface * (t.coast * u + Math.sign(u) * 0.5 * smoothstep(0, 0.8, Math.abs(u)));
-  const airDrag = (1 - drive) * (folded ? 0.002 : 0.004) * u * Math.abs(u);
+  const coast = going || engage > 0.05 ? 0 : surface * (t.coast * Math.max(u - free, Math.min(u, 0)) + (u > free ? Math.sign(u) * 0.5 * smoothstep(0, 0.8, Math.abs(u)) : 0));
+  const through = u > 0 ? Math.max(u - tail, 0) : u;
+  const airDrag = (1 - drive) * (folded ? 0.002 : 0.004) * through * Math.abs(through);
   u += (push - coast - airDrag) * dt;
-  if (submerged) u = damp(u, 0, 1.4, dt);
+  if (submerged) u = damp(u, diving ? DIVE.on : 0, 1.4, dt);
   const g = clamp(v.glide.value, 0, 1);
-  if (v.mode === 'lift' && u < t.glideFloor) u += (t.glideFloor - u) * 4 * g * dt;
-  if (v.mode === 'lift' && u > t.cruise + 10) u = damp(u, t.cruise + 10, 0.5, dt);
+  if (v.mode === 'lift' && u < t.glideFloor + tail) u += Math.min((t.glideFloor + tail - u) * 4, 40) * g * dt;
+  if (v.mode === 'lift' && u > t.cruise + 10 + tail) u = damp(u, t.cruise + 10 + tail, 0.5, dt);
 
   // Sideways slip dies by grip; most of what it carried comes back along the heading, so a carve keeps its way.
   const grip = lerp(2.5, t.grip, Math.max(surface, engage));
@@ -299,6 +328,14 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   side = kept;
   v.vx = fx * u + sx * side;
   v.vz = fz * u + sz * side;
+  if (swell && v.support > 0.3 && !submerged && !folded) {
+    // The face of a swell pushes the way it runs, up to its own pace, whichever way the hull points.
+    const pace = Math.hypot(swell.vx, swell.vz) || 1;
+    const lag = pace - (v.vx * swell.vx + v.vz * swell.vz) / pace;
+    const shove = Math.max(lag, 0) * SURF * swell.hold * dt;
+    v.vx += (swell.vx / pace) * shove;
+    v.vz += (swell.vz / pace) * shove;
+  }
 
   // Heading. The first touch bites at once; it turns wider the faster it goes, but always turns.
   const want = clamp(hands.steer, -1, 1);
@@ -310,6 +347,9 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
     const along = Math.atan2(-rail.tx * sense, -rail.tz * sense);
     rate += wrapAngle(along - v.yaw) * 1.6 * onRail * engage * (1 - Math.abs(want));
   }
+  // Carried, and nobody steering, it swings round to go with what carries it.
+  const [cx, cz, by] = swell && swell.hold > 0.1 && v.support > 0.3 ? [swell.vx, swell.vz, swell.hold * 1.8] : wind && v.mode === 'lift' ? [wind.x, wind.z, 1] : [0, 0, 0];
+  if (by > 0 && Math.hypot(cx, cz) > 6) rate += clamp(wrapAngle(Math.atan2(-cx, -cz) - v.yaw) * SWINGS * by, -1, 1) * (1 - Math.abs(want));
   const unwinding = Math.abs(rate) < Math.abs(v.yawRate) && rate * v.yawRate >= 0;
   v.yawRate = damp(v.yawRate, rate, unwinding ? t.bite * 0.6 : t.bite, dt);
   v.yaw = wrapAngle(v.yaw + v.yawRate * dt);
@@ -317,9 +357,13 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
   // Up and down. Gravity always. Near a surface, a cushion that only ever pushes, so a leap leaves it and a fall lands
   // in it, except a fold over water, which goes in clean and comes up on its own. Spread, it glides and climbs.
   let ay = -GRAVITY;
-  const cushion = clamp(GRAVITY + CUSHION.k * (RIDE - h) - 2 * Math.sqrt(CUSHION.k) * v.vy, 0, CUSHION.most);
+  const cushion = clamp(GRAVITY + CUSHION.k * (RIDE - h) - 2 * Math.sqrt(CUSHION.k) * v.vy, 0, CUSHION.most * (swell ? 2 : 1));
   if (!(folded && overWater) && !submerged) ay += cushion * v.support;
-  if (submerged) ay += WATER.buoyancy + GRAVITY - WATER.drag * v.vy - (v.y > -0.6 && v.vy > 0 ? GRAVITY * 0.8 : 0);
+  if (submerged) {
+    // From the deep it rises as slowly as it went down; near the top the sea throws it out.
+    const drag = lerp(WATER.drag, DIVE.drag, smoothstep(5, 16, -v.y));
+    ay += diving ? GRAVITY - (DIVE.down + v.vy) * 1.6 : WATER.buoyancy + GRAVITY - drag * v.vy - (v.y > -0.6 && v.vy > 0 ? GRAVITY * 0.8 : 0);
+  }
   if (pressLeap && v.mode === 'skim' && v.support > 0.4 && v.dip <= 0) v.dip = DIP;
   if (v.dip > 0) {
     v.dip -= dt;
@@ -333,14 +377,14 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
     }
   }
   const lift = w.lift(v.x, v.y, v.z);
-  // Climbing: rising air, and a wall it rides with its hull, as it rides water.
+  // Climbing: rising air, or sinking with falling air, and a wall it rides with its hull, as it rides water.
   const climb = lift + t.climb * v.wall.near * smoothstep(6, 16, speed);
   stepSpring(v.glide, v.mode === 'lift' ? 1 : 0, v.mode === 'fold' ? 12 : 8, dt);
   const gl = clamp(v.glide.value, 0, 1);
   if (!submerged) {
     const air = 1 - v.support;
     // The spread plates hold it toward a gentle sink, or a climb.
-    const holdTo = climb > 0.5 ? climb - t.sink * 0.5 : -t.sink;
+    const holdTo = climb > 0.5 ? climb - t.sink * 0.5 : Math.min(climb, 0) - t.sink;
     ay = lerp(ay, (holdTo - v.vy) * 2.6, gl * air);
     // Running a cable through the air, it keeps to the line's slope and height.
     if (engage > 0.2 && onRail > 0.2 && v.support < 0.6) {
@@ -377,21 +421,22 @@ export function stepVoyager(v: Voyager, hands: Hands, w: World, t: Tuning, dt: n
     emit({ kind: 'graze', amount: clamp(grazed / 12, 0.1, 1) });
     v.scare = 0;
   }
-  const top = w.floor(v.x, v.z, v.y);
-  if (top > 0.01 && v.y < top + 0.35) {
+  const ground = w.floor(v.x, v.z, v.y);
+  const top = ground + sea;
+  if (ground > 0.01 && v.y < top + 0.35) {
     v.y = top + 0.35;
     v.vy = Math.max(v.vy, 0);
   }
-  v.y = Math.max(v.y, -12);
+  v.y = Math.max(v.y, -(w.depth?.(v.x, v.z) ?? PLUNGE));
   const riding = v.y - top < RIDE + 1.2;
   v.air = riding ? 0 : v.air + dt;
-  if (!wasUnder && overWater && v.y < 0.3 && folded) emit({ kind: 'plunge', amount: clamp(-before.y / 30, 0.2, 1) });
+  if (!wasUnder && overWater && v.y < sea + 0.3 && folded) emit({ kind: 'plunge', amount: clamp(-before.y / 30, 0.2, 1) });
   else if (riding && wasAir > 0.35) emit({ kind: 'touch', amount: clamp(-before.y / 8 + speed / 60, 0.1, 1) });
   w.solid(v.x, v.y, v.z, hit);
   if (hit.distance < 3.5 && speed > 22) v.scare = Math.min(v.scare, 0.2);
 
   // What it touches now, and the signal that runs through it. Leaving a medium breaks a carrier.
-  v.touching = v.mode === 'run' || touchingWall ? 'structure' : v.y < 0.3 && overWater ? 'water' : v.support > 0.5 ? (overWater ? 'water' : 'structure') : 'air';
+  v.touching = v.mode === 'run' || touchingWall ? 'structure' : v.y < sea + 0.3 && overWater ? 'water' : v.support > 0.5 ? (overWater ? 'water' : 'structure') : 'air';
   signal(v, hands.signal, pressSignal, dt, emit);
 
   // Banking: into the turn it is asked for before the one it makes, and onto a wall it climbs, hull to the stone.

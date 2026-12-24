@@ -27,6 +27,10 @@ attribute vec3 aSlat;
 varying vec3 vSlat;
 varying vec3 vFace;
 #endif
+#ifdef WORN
+attribute vec2 uv1;
+varying vec2 vWear;
+#endif
 void main() {
   mat4 m = modelMatrix;
   vOwn = position;
@@ -47,6 +51,9 @@ void main() {
 #ifdef SLAT
   vSlat = aSlat;
   vFace = normal;
+#endif
+#ifdef WORN
+  vWear = vec2(uv1.x, 1.0 - uv1.y);  // glTF counts v from the top
 #endif
   gl_Position = projectionMatrix * viewMatrix * w;
 }
@@ -83,13 +90,14 @@ vec3 floorMirror(vec3 p, vec3 r, float soft) {
   vec2 uv = clamp(c.xy / max(c.w, 1e-3) * 0.5 + 0.5, 0.002, 0.998);
   return mix(textureLod(uFloor, uv, 0.0).rgb, textureLod(uFloorTall, uv, 0.0).rgb, soft);
 }
-vec3 wetFloor(vec3 col, vec3 p, vec3 v) {
+/** held: 1 where the stone is worn hollow and always holds water. */
+vec3 wetFloor(vec3 col, vec3 p, vec3 v, float held) {
   // Each slab has settled its own way, and the film on it lies in slow swells; the low places hold clear water.
   float own = fract(sin(floor(p.y * 64.0) * 12.9898) * 43758.5453);
   float px = length(fwidth(p.xz));
   float pool = noise2(p.xz * 0.11 + own * 0.6) * 0.7 + noise2(p.zx * 0.43) * 0.3;
   float edge = 0.012 + fwidth(pool);
-  pool = smoothstep(0.55 - edge, 0.55 + edge, pool);
+  pool = max(smoothstep(0.55 - edge, 0.55 + edge, pool), held);
   vec2 lap = (vec2(noise2(p.xz * 0.9), noise2(p.zx * 0.9 + 5.3)) - 0.5) * 0.05 + (vec2(noise2(p.xz * 3.7), noise2(p.zx * 3.7 + 2.7)) - 0.5) * 0.04 * (1.0 - smoothstep(0.1, 0.4, px));
   vec2 tilt = (vec2(own, fract(own * 7.3)) - 0.5) * 0.022;
   vec3 w = normalize(vec3(0.0, 1.0, 0.0) + vec3(tilt.x, 0.0, tilt.y) + vec3(lap.x, 0.0, lap.y) * (1.0 - 0.9 * pool));
@@ -263,8 +271,11 @@ void main() {
   float dust = fbmS(sq * 5.0 + 11.0);
   float lanes = smoothstep(0.48, 0.72, fbmS(vec2(alongR * 5.0, across * 26.0) + 4.0));
   vec3 field = vec3(0.0025, 0.0045, 0.0025);
-  float heart = pow(river, 5.0) * smoothstep(0.42, 0.8, dust) * smoothstep(0.38, 0.72, fbmS(sq * 26.0 + 3.0));
-  field += (vec3(0.02, 0.02, 0.015) * river * (0.06 + smoothstep(0.36, 0.72, dust)) + vec3(0.05, 0.034, 0.017) * heart) * (1.0 - 0.8 * lanes);
+  // Its golden heart stands over the harbour, aslant to the river: stars packed too close to tell apart.
+  float aslant = across + 0.3 * (alongR - 0.06);
+  float core = bend < 0.17 ? exp(-aslant * aslant / 0.0011 - (alongR - 0.06) * (alongR - 0.06) / 0.045) : 0.35 * pow(river, 5.0);
+  float heart = core * smoothstep(0.2, 0.75, dust) * (0.25 + smoothstep(0.35, 0.7, fbmS(sq * 26.0 + 3.0)));
+  field += (vec3(0.02, 0.02, 0.015) * river * (0.06 + smoothstep(0.36, 0.72, dust)) + vec3(0.13, 0.076, 0.03) * heart) * (1.0 - 0.8 * lanes);
   for (int i = 0; i < 4; i++) {
     float fi = float(i);
     float sc = 80.0 * pow(2.15, fi);
@@ -317,7 +328,8 @@ void main() {
   // In the sea the chop scatters lines this thin.
   lip *= mix(1.0, 0.15, uReflect) * (side > 0.5 ? 1.0 : sqrt(max(pw / 0.5, 1.0)));
   col += vec3(0.06, 0.27, 0.15) * uGlow * lip * (1.0 + pow(c, 8.0));
-  gl_FragColor = vec4(airPath(col, p), mix(0.96, 1.0, frame));
+  // From above and behind, nothing of the shore shows through.
+  gl_FragColor = vec4(airPath(col, p), vr.z < 0.0 ? 1.0 : mix(0.96, 1.0, frame));
 }
 `;
 

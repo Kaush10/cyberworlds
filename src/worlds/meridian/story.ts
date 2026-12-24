@@ -1,12 +1,17 @@
-import { apply, clamp, DEG, dist, lerpV, norm, POSE0, qRot, smooth, unapply, v3, type Vec3 } from '../../sim/world/space';
-import { loosen, say, sound } from '../../sim/world/step';
+import { apply, clamp, DEG, dist, lerpV, norm, POSE0, smooth, unapply, v3, type Vec3 } from '../../sim/world/space';
+import { loosen, middleOf, say, sound } from '../../sim/world/step';
+import { newVoyager } from '../../sim/world/body';
+import { earAt } from '../../sim/signal/reach';
+import { pathOf } from '../../sim/world/path';
 import { track } from '../../sim/track';
 import type { Shot, Story, WorldEvent, WorldPlan, WorldState } from '../../sim/world/types';
 import type { Hands } from '../../sim/world/voyager';
-import { bayPoint, LANDING_X, QUAY, RIB_NOTES, ribHead, RIBS, TIERS, uOfX } from './bay';
-import { CROWN_LAMP } from './house';
+import { bayPoint, LANDING_X, QUAY, RIB_NOTES, ribHead, RIBS, ROUTE_RIB, TIERS, uOfX } from './bay';
+import { guide, type Guide, newGuide } from './guide';
+import { CROWN_LAMP, inHouse } from './house';
+import { LAKES } from './panes';
 import { onRing as ringAt } from './ring';
-import { BAY_ROWS, GIMBAL, JAM, lampAt, LAMP_COUNT, LEAN_AFTER, LIT_NOW, SET_ANGLE, TILT_AFTER, TILT_NOW, type SlatInfo } from './plan';
+import { JAM, lampAt, LAMP_COUNT, LEAN_AFTER, LIT_NOW, SET_ANGLE, SWELL, TILT_AFTER, TILT_NOW, type SlatInfo } from './plan';
 
 /** How near upright a let-go blade must be to drop into its detent. */
 const DETENT = 8 * DEG;
@@ -24,6 +29,8 @@ export interface Person {
   /** Heading, radians; 0 faces north. */
   yaw: number;
   pose: Pose;
+  /** How far it leans toward what it looks at, 0..1. */
+  lean?: number;
   seat?: Vec3;
 }
 
@@ -42,7 +49,6 @@ export interface MeridianScene {
   lensSet: number;
   /** When the light ran down both sides of the rim to the feet. */
   rimFlash: number;
-  swell?: { born: number; height: number; speed: number };
   /** When the ages of rain in the leaning glass came down at once, as it passed 40 degrees. */
   curtain?: number;
   /** When each rib last rang under the Voyager, or never. The beats keep which have. */
@@ -60,6 +66,15 @@ export interface MeridianScene {
   restart?: number;
   restartClock: number;
   before: Record<string, number>;
+  /** Where the sea was struck, when, and how hard: 1 is the great blade the drive tears loose. */
+  splashes: { at: Vec3; born: number; size: number }[];
+  /** When the Voyager last ran into the jammed blade. */
+  struck: number;
+  /** Organs the Voyager has touched, which answer from then on until they have what they want. */
+  woken: Set<string>;
+  guide: Guide;
+  /** When the last call went out by the crown's lamp. */
+  sent?: number;
   /** Parts knocked loose so far, in order. */
   fallen: string[];
   /** Where the slat torn out by the drive is falling, for the descendants to watch. */
@@ -76,52 +91,64 @@ export interface MeridianScene {
 export const ACTS = ['arrival', 'shards', 'foot', 'climb', 'bays', 'crown', 'restart', 'after', 'departed', 'return'] as const;
 export type Act = (typeof ACTS)[number];
 
+const SWELL_LONG = pathOf(SWELL.points).total;
+/** The foot of the one rib that leads up, which the people know. */
+const RIB_FOOT = bayPoint(RIBS[ROUTE_RIB]!, 0, 20);
+const toward = (from: Vec3, to: Vec3): number => Math.atan2(-(to.x - from.x), -(to.z - from.z));
+
 /** The observing seats lie on the quay by the landing; the people live on the ledges behind it. */
 const UC = uOfX(LANDING_X);
 const OBSERVING_SEATS = Array.from({ length: 12 }, (_, i) => bayPoint(UC - 70 + i * 10, 28, QUAY + 1));
 const PEOPLE_HOMES = [0, 1, 2, 0, 1, 2, 1, 0].map((tier, i) => bayPoint(UC - 150 + i * 31, TIERS[tier]![0] + 2.5, TIERS[tier]![2]));
 /** The slat the drive tears out, and the eight the restart shakes loose, in the order they go. */
-export const TORN = 'hanging-2';
+export const TORN = 'hanging-0';
 export function restartFalls(slats: SlatInfo[]): string[] {
-  const pool = slats.filter((s) => s.row > 300 && s.row < 1600 && Math.abs((s.x0 + s.x1) / 2) < 1100 && !BAY_ROWS.includes(s.row) && s.row !== JAM.row);
+  const still = new Set(LAKES.map((l) => l.slat));
+  const pool = slats.filter((s) => s.row > 300 && s.row < 1600 && Math.abs((s.x0 + s.x1) / 2) < 1100 && !still.has(s.id) && s.row !== JAM.row);
   const out: string[] = [];
   for (let i = 0; i < 8; i++) out.push(pool[Math.floor(((i * 0.618 + 0.13) % 1) * pool.length)]!.id);
   return out;
 }
 const FALL_TIMES = [38, 46, 53, 61, 70, 79, 88, 97];
-const GOVERNOR = GIMBAL;
+const GOVERNOR = inHouse(0, 13, 0);
 /** The crown lamp sends along the lens axis: as the ring stands after the restart, 10 degrees up to the south. */
 const BEAM_DIR = v3(0, Math.sin(LEAN_AFTER), Math.cos(LEAN_AFTER));
 /** How far the keeper's carriage lets the Voyager come before it stops its polishing, and how far it must go after. */
 const KEEPER_NEAR = 170;
 const KEEPER_PAST = 230;
 
-/** A place by the rim once the ring has stood up, seen from the crown: degrees round from it, metres out from the lamps, metres off the ring's plane. */
-function byRim(deg: number, out: number, off: number): [number, number, number] {
+type Key = [number, number, number, number, number, number, number, number];
+/** A key of a shot: its second, where the eye is, and a place it looks at. */
+const key = (t: number, at: Vec3, to: Vec3, fov: number): Key => [t, at.x, at.y, at.z, to.x, to.y, to.z, fov];
+/** A place by the rim once the ring has stood up: degrees round from the crown, metres out from the lamps, metres off the ring's plane. */
+function byRim(deg: number, out: number, off: number): Vec3 {
   const r = 1490 + out;
-  const p = ringAt(r * Math.sin(deg * DEG), 500 + r * Math.cos(deg * DEG), off, TILT_AFTER);
-  const crown = ringAt(GIMBAL.x, GIMBAL.y, GIMBAL.z, TILT_AFTER);
-  return [p.x - crown.x, p.y - crown.y, p.z - crown.z];
+  return ringAt(r * Math.sin(deg * DEG), 500 + r * Math.cos(deg * DEG), off, TILT_AFTER);
 }
-/** Seconds of the restart; where the eye is and what it looks at, in metres east, up and south of the crown; its lens. */
-const WATCHED = track([
-  [0, 0, 60, -60, 0, -1035, 1109, 62],
-  [8, -120, 200, -20, 100, -900, 900, 64],
-  [26, -160, 230, 20, 200, -1000, 1050, 64],
-  [48, 120, 120, -60, -1100, -250, 250, 62],
-  [68, 130, 70, 110, -1000, -150, -1000, 60],
-  [88, 30, 130, 190, 500, -900, -500, 62],
-  [98, ...byRim(14, 150, -60), ...byRim(55, 0, -80), 64],
-  [103, ...byRim(42, 60, -190), ...byRim(84, 0, -70), 64],
-  [108, ...byRim(74, 40, -220), ...byRim(103, 0, -61), 60],
-  [113, ...byRim(89, 20, -210), ...byRim(103, 0, -61), 56],
-  [126, ...byRim(93, 20, -190), ...byRim(102, 0, -61), 54],
-  [134, ...byRim(92, 330, -170), -60, 60, 150, 64],
-  [142, ...byRim(86, 420, -120), 0, 60, 420, 64],
-  [154, -60, 120, -220, 480, -1700, -500, 60],
-  [161, -60, 120, -220, 480, -1700, -500, 60],
-  [174, 36, 92, -170, 0, 0, 1600, 62],
-]);
+/**
+ * The restart, by its own seconds, each stretch cut to the next. The blades come true, seen from the crown down the
+ * glass. Then from the quay among the people, as the roof of the bay lifts and the first light comes in under it. Then
+ * from the sea where the Voyager woke: the whole ring standing up against the sunset. The bay again, open. The ring come
+ * to rest. The lamps, counted. Then the eye is back in the seat, for the last call.
+ */
+const QUAY_EYE = bayPoint(UC + 22, 40, QUAY + 3.2);
+const TELLING: { from: number; keys: Key[] }[] = [
+  { from: 9.5, keys: [key(9, v3(60, 1346, -1592), v3(120, 380, -420), 64), key(25, v3(-60, 1352, -1560), v3(260, 330, -380), 66)] },
+  { from: 24, keys: [key(24, QUAY_EYE, v3(QUAY_EYE.x - 100, 34, QUAY_EYE.z - 34), 86), key(46, v3(QUAY_EYE.x - 4, QUAY_EYE.y + 1, QUAY_EYE.z), v3(QUAY_EYE.x - 100, 46, QUAY_EYE.z - 44), 88)] },
+  { from: 45, keys: [key(45, v3(2360, 34, 1700), v3(-60, 640, -900), 62), key(75, v3(2180, 46, 1540), v3(40, 760, -700), 68)] },
+  { from: 74, keys: [key(74, v3(QUAY_EYE.x - 6, QUAY_EYE.y, QUAY_EYE.z + 2), v3(QUAY_EYE.x - 100, 56, QUAY_EYE.z - 52), 88), key(90, v3(QUAY_EYE.x - 12, QUAY_EYE.y + 2, QUAY_EYE.z), v3(QUAY_EYE.x - 100, 66, QUAY_EYE.z - 60), 88)] },
+  { from: 89, keys: [key(89, v3(1720, 60, -1500), v3(0, 760, -40), 74), key(109, v3(1560, 74, -1560), v3(0, 860, -40), 74)] },
+  { from: 108, keys: [key(108, byRim(76, 40, -220), byRim(103, 0, -61), 60), key(113, byRim(89, 20, -210), byRim(103, 0, -61), 56), key(127, byRim(94, 20, -190), byRim(102, 0, -61), 54)] },
+];
+const TELLS = TELLING.map(({ from, keys }) => ({ from, track: track(keys) }));
+/** Seconds of the restart at which the telling is over and the eye is the player's again. */
+const TOLD = 126;
+/** After the last call the beam is watched from behind the crown, and then the way it will leave by. */
+const SENT = track([key(0, v3(60, 2080, -640), v3(0, 2010, 200), 62), key(8, v3(-46, 2092, -600), v3(0, 2140, 1600), 62), key(26, v3(-20, 2076, -540), v3(0, 2200, 1600), 62)]);
+/** Seconds from the end of the telling after which the last call goes by itself, and from the call until it may leave, and must. */
+const CALLS_ITSELF = 24;
+const MAY_LEAVE = 7;
+const MUST_LEAVE = 26;
 
 /** Where the eye rides when the Voyager leaves along the beam, metres from it. */
 const LEAVES = { back: 30, over: 6, side: 11 };
@@ -152,9 +179,9 @@ const onRing = (state: WorldState, local: Vec3): Vec3 => apply(ringPose(state), 
 export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<MeridianScene> {
   const slats = plan.slats;
   const falls = restartFalls(plan.slats);
+  const sender = plan.ears.find((e) => e.id === 'sender')!;
   const slatIds = plan.slats.map((s) => s.id);
   const jamIds = plan.slats.filter((s) => s.row === JAM.row && s.x0 > 900 && s.x0 < 1000).map((s) => s.id);
-  const jam = jamIds[0]!;
   const earJob = new Map(plan.ears.map((e) => [e.id, e]));
 
   return {
@@ -177,6 +204,10 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       driveLocked: false,
       restartClock: 0,
       before: {},
+      splashes: [],
+      struck: -Infinity,
+      woken: new Set(),
+      guide: newGuide(),
       fallen: [],
       walkway: true,
       planked: false,
@@ -190,17 +221,9 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       const job = earJob.get(ear)?.job;
       if (job === 'drive') return s.driveLocked;
       if (job === 'slat' || job === 'jam') return s.restart !== undefined;
-      if (job === 'restart') return state.story.beats.has('beam');
-      return false;
-    },
-
-    blocks(_plan, state, line, at) {
-      if (line !== 'm900') return undefined;
-      const y = unapply(ringPose(state), at).y;
-      const angle = state.angles.get(jam) ?? JAM.rest;
-      // The blade strikes the Voyager off the mullion's sky face, back down over the tear.
-      if (Math.abs(y - JAM.row) < 12 && Math.abs(angle - JAM.open) > 20 * DEG) return qRot(ringPose(state).q, v3(0, -24, 9));
-      return undefined;
+      if (job === 'restart') return s.restart !== undefined;
+      if (job === 'send') return !state.story.beats.has('risen') || s.sent !== undefined;
+      return job === 'still';
     },
 
     step(plan, state, hands, dt) {
@@ -222,22 +245,33 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
         if (next === SET_ANGLE) sound(state, 'click', apply(state.poses.get(slat.id) ?? POSE0, v3(slat.x1 - 3, slat.row, 0)), 40, 0.6);
       }
 
-      // The opening.
-      if (now > 6 && act(state) === 'arrival') say(plan, state, 'instructions');
-      if (v.mode === 'seed' && v.at.y < 3300 && s.departed === undefined && !s.returned) say(plan, state, 'first-sight');
+      // The opening: the picture first, and the words well after it.
+      if (now > 9 && act(state) === 'arrival') say(plan, state, 'instructions');
+      if (now > 22 && !s.returned) say(plan, state, 'first-sight');
       if (v.touch.medium === 'water' && state.inside.has('shards') && beat(state, 'shards')) {
         say(plan, state, 'shards');
         setAct(state, 'shards');
       }
 
-      // The fall from orbit passes the crown; only standing on it, or running onto it, arrives there.
+      // The wind that brought it in from the sea has done its work once it is down.
+      if (v.touch.medium !== 'air') for (const id of ['sunward', 'round']) state.lulled.add(id);
+
+      // The way in from the sea may pass near the crown; only standing on it, or running onto it, arrives there.
       if (v.touch.medium === 'structure' && state.inside.has('crown') && beat(state, 'crown')) setAct(state, 'crown');
 
       // The jammed slat swings back unless a carrier holds it open; the hanging ones dangle and turn in the wind.
       for (const id of jamIds) {
         const held = state.ears.get(`${id}-w`)?.hearing || state.ears.get(`${id}-e`)?.hearing;
         const a = state.angles.get(id) ?? JAM.rest;
-        state.angles.set(id, held ? Math.min(JAM.open, a + 30 * DEG * dt) : Math.max(JAM.rest, a - 12 * DEG * dt));
+        // Nobody called to it: it is struck, and gives, and takes most of the Voyager's way for it.
+        const up = v.run?.line === 'm900' ? JAM.row - unapply(ringPose(state), v.at).y : Infinity;
+        if (!held && up > 0 && up < 34 && a < JAM.open - 20 * DEG && now - s.struck > 3) {
+          s.struck = now;
+          sound(state, 'clunk', v.at, 90, 1);
+          for (const k of ['vx', 'vy', 'vz'] as const) v.body[k] *= 0.4;
+        }
+        if (now - s.struck < 3) state.angles.set(id, Math.min(JAM.open, a + 220 * DEG * dt));
+        else state.angles.set(id, held ? Math.min(JAM.open, a + 30 * DEG * dt) : Math.max(JAM.rest, a - 12 * DEG * dt));
       }
       for (let i = 0; i < 3; i++) if (!state.free.has(`hanging-${i}`)) state.angles.set(`hanging-${i}`, 90 * DEG + Math.sin(now * 0.15 + i * 2) * 4 * DEG);
 
@@ -245,6 +279,12 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       keeper(plan, state, dt);
       people(state, dt);
       restart(state, dt);
+      state.swells = state.swells.filter((w) => (now - w.born) * w.speed < SWELL_LONG);
+      s.splashes = s.splashes.filter((p) => now - p.born < 14);
+      if (!s.returned) guide(plan, state, s.guide, dt);
+      // While something great falls, that is what there is to look at.
+      const falling = s.watching && state.free.get(s.watching);
+      if (falling) state.heed = { at: middleOf(falling), pull: 1 };
       state.shot = watched(state);
 
       // The ring: the drive's lean settles back; the restart sets the tilt itself.
@@ -263,6 +303,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
     switch (e.kind) {
       case 'tap': {
         const job = earJob.get(e.ear)?.job;
+        s.woken.add(e.ear);
         if (job === 'drive' && !s.driveLocked) {
           s.pinion += Math.PI / 12;
           s.shudder = state.time;
@@ -274,7 +315,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       case 'heard': {
         const ear = earJob.get(e.ear);
         if (!ear) break;
-        if (ear.job === 'ramp') state.angles.set('ramp', Math.min(60 * DEG, (state.angles.get('ramp') ?? 0) + 10 * DEG * dt));
+        if (ear.job === 'ramp') state.angles.set('ramp', Math.min(60 * DEG, (state.angles.get('ramp') ?? 0) + 14 * DEG * dt));
         if (ear.job === 'slat') state.angles.set(ear.part, ((state.angles.get(ear.part) ?? 0) + 30 * DEG * dt) % Math.PI);
         if (ear.job === 'drive' && !s.driveLocked) {
           s.driveHeld += dt;
@@ -288,10 +329,10 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
           if (s.driveHeld >= 3 && beat(state, 'drive-broke')) {
             s.driveLocked = true;
             s.watching = TORN;
-            loosen(state, TORN, v3(0.02, 0, 0.3));
+            loosen(plan, state, TORN, v3(0.01, 0, 0.05));
             s.fallen.push(TORN);
-            sound(state, 'tear', apply(state.poses.get(TORN) ?? POSE0, v3(900, 612, 0)), 300, 1);
-            sound(state, 'clunk', v3(1600, 16, -255), 60, 1);
+            sound(state, 'tear', apply(state.poses.get(TORN) ?? POSE0, v3(96, 702, 0)), 300, 1);
+            sound(state, 'clunk', state.voyager.at, 60, 1);
           }
         }
         break;
@@ -303,6 +344,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
           setAct(state, 'restart');
           sound(state, 'clack', state.voyager.at, 90, 1);
         }
+        if (e.ear === 'sender') send(state);
         break;
       case 'enter':
         if (e.place === 'harbour') {
@@ -313,8 +355,11 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
         }
         if (e.place === 'hulls' && !s.returned && beat(state, 'hulls')) say(plan, state, 'hulls');
         if (e.place === 'lamps') say(plan, state, s.returned && s.years >= 1 ? 'return-year' : 'lit-lamps');
-        if (e.place === 'wound' && beat(state, 'wound')) setAct(state, 'bays');
-        if (e.place === 'bays' && beat(state, 'bays') && !s.returned) say(plan, state, 'bays');
+        if (e.place === 'wound' && beat(state, 'wound')) {
+          setAct(state, 'bays');
+          if (!s.returned) say(plan, state, 'lakes');
+        }
+        if (e.place === 'street' && beat(state, 'bays') && !s.returned) say(plan, state, 'bays');
         break;
       case 'seat':
         if (beat(state, 'seat')) say(plan, state, 'seat');
@@ -328,14 +373,11 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       case 'splash': {
         const body = state.free.get(e.part);
         if (!body) break;
-        sound(state, 'splash', body.pose.p, 50, 1);
-        const p = body.pose.p;
-        // Into the deep under the ring it is gone; in the shallows it lies, new glass among the shards.
-        const inBasin = Math.abs(p.x) < 1500 && p.z > 0 && p.z < 860;
-        if (inBasin) {
-          state.gone.add(e.part);
-          state.free.delete(e.part);
-        } else body.pose = { p: v3(p.x, -0.8, p.z), q: body.pose.q };
+        const at = middleOf(body);
+        at.y = 0;
+        sound(state, 'splash', at, 50, 1);
+        s.splashes.push({ at, born: state.time, size: e.part === TORN ? 1 : 0.6 });
+        if (e.part === TORN) state.swells.push({ ...SWELL, born: state.time });
         if (e.part === TORN) say(plan, state, 'slat-falls');
         break;
       }
@@ -387,20 +429,19 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
 
   function people(state: WorldState<MeridianScene>, dt: number): void {
     const s = state.scene;
-    const v = state.voyager;
     const near = state.inside.has('harbour');
     const rc = s.restartClock;
     const falling = s.watching ? state.free.get(s.watching) : undefined;
     s.people.forEach((p, i) => {
       if (s.returned) return;
-      const goSeat = s.restart !== undefined && rc > 60 + i * 4;
+      const goSeat = s.restart !== undefined && rc > 92 + i * 3;
       if (goSeat) {
         p.seat ??= OBSERVING_SEATS[(i * 5) % 12]!;
         const d = dist(p.at, p.seat);
         if (d > 0.5) {
           p.pose = 'walk';
           p.at = lerpV(p.at, p.seat, Math.min(1, (1.6 * dt) / d));
-          p.yaw = Math.atan2(-(p.seat.x - p.at.x), -(p.seat.z - p.at.z));
+          p.yaw = toward(p.at, p.seat);
         } else {
           p.pose = 'lie';
           p.yaw = Math.PI; // lying back, looking up through the lens to the south
@@ -408,9 +449,11 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
         return;
       }
       let target: number | undefined;
-      if (falling && !falling.rest) target = Math.atan2(-(falling.pose.p.x - p.at.x), -(falling.pose.p.z - p.at.z));
-      else if (s.driveLocked && near) target = Math.atan2(-(v.at.x - p.at.x), -(v.at.z - p.at.z));
+      if (falling) target = toward(p.at, middleOf(falling));
+      else if (s.driveLocked && !state.story.beats.has('wound') && s.restart === undefined) target = toward(p.at, RIB_FOOT);
       else if (near) target = -Math.PI / 2; // face east, away from the lens
+      // After the swell they all lean one way: to the one rib that leads up.
+      p.lean = clamp((p.lean ?? 0) + (s.driveLocked && !falling && target !== undefined && !state.story.beats.has('wound') ? dt : -dt) / 2, 0, 1);
       if (target !== undefined) {
         const diff = Math.atan2(Math.sin(target - p.yaw), Math.cos(target - p.yaw));
         p.yaw += clamp(diff, -0.6 * dt, 0.6 * dt);
@@ -421,7 +464,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
         if (p.pose === 'walk') p.at.x = p.home.x + Math.sin(state.time * 0.05 + i) * 8;
       }
     });
-    if (falling?.rest) s.watching = undefined;
+    if (s.watching && !falling) s.watching = undefined;
   }
 
   function restart(state: WorldState<MeridianScene>, dt: number): void {
@@ -477,7 +520,6 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
     RIBS.forEach((_, i) => {
       if (rc >= 33 + (RIBS.length - 1 - i) * 0.7 && state.story.beats.has(`rib-${i}`) && once(`rib-${i}-freed`)) ring(state, i);
     });
-    if (rc >= 35 && !s.swell) s.swell = { born: state.time, height: 1.5, speed: 12 };
     if (s.tilt > -40 * DEG && once('curtain')) {
       s.curtain = state.time;
       sound(state, 'curtain', v3(700, 120, -450), 30, 1);
@@ -485,7 +527,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
     FALL_TIMES.forEach((t, i) => {
       const id = falls[i]!;
       if (rc >= t && once(`fall-${i}`) && !state.gone.has(id)) {
-        loosen(state, id, v3(0.03 * (i % 3), 0, 0.12));
+        loosen(plan, state, id, v3(0.03 * (i % 3), 0, 0.12));
         s.fallen.push(id);
         sound(state, 'crack', state.poses.get(id)?.p ?? GOVERNOR, 500, 0.6);
       }
@@ -497,32 +539,41 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       s.lampsLit = lit;
     }
     if (rc >= 111 + LIT_NOW * 0.6 + 0.5 && once('twenty-three')) say(plan, state, 'twenty-three');
-    if (rc >= 128) {
-      s.crownLamp = Math.min(1, s.crownLamp + dt * 0.5);
+    if (rc >= TOLD) beat(state, 'risen');
+    if (rc >= TOLD + CALLS_ITSELF && s.sent === undefined) send(state);
+    if (s.sent !== undefined) {
+      s.crownLamp = Math.min(1, s.crownLamp + dt * 0.7);
       s.beam = s.crownLamp;
-      if (once('beam')) {
+      if (state.time - s.sent > 1.5 && once('beam')) {
         say(plan, state, 'beam');
         setAct(state, 'after');
       }
     }
   }
 
+  /** The last call goes up through the house to the lamp on it, and out. */
+  function send(state: WorldState<MeridianScene>): void {
+    state.scene.sent = state.time;
+    sound(state, 'clack', earAt(state, sender), 180, 0.8);
+  }
+
   /**
-   * The restart is watched from the crown as the ring stands up under it: south down the glass while the blades set, west
-   * and into the sun as it lifts, then down the rim to the lamps while they are counted, out to see the beam go, back up
-   * for a last look at where it began, and round to the way it will leave. When it leaves, the eye goes with it, and
-   * comes round before it to look back at the whole ring.
+   * The eye of the story: the telling of the restart, the call going out, and, when the Voyager leaves along the beam,
+   * beside it, coming round before it to look back at the whole ring.
    */
   function watched(state: WorldState<MeridianScene>): Shot | undefined {
     const s = state.scene;
-    if (s.returned || s.restartClock < 0.6 || !state.ears.get('governor')?.held && s.restart === undefined) return undefined;
-    if (s.restart !== undefined && s.restart < 0) return undefined;
-    const rc = s.restart === undefined ? s.restartClock : 8 + (state.time - s.restart);
-    const [x, y, z, tx, ty, tz, fov] = WATCHED.at(rc) as [number, number, number, number, number, number, number];
-    const crown = onRing(state, GIMBAL);
-    const position = v3(crown.x + x, crown.y + y, crown.z + z);
-    const gaze = norm(v3(tx - x, ty - y, tz - z));
-    if (s.departed === undefined) return { position, gaze, fov };
+    if (s.returned || s.restart === undefined || s.restart < 0) return undefined;
+    const shown = (at: number[], cut: number): Shot => ({ position: v3(at[0], at[1], at[2]), gaze: norm(v3(at[3]! - at[0]!, at[4]! - at[1]!, at[5]! - at[2]!)), fov: at[6]!, cut });
+    if (s.sent === undefined || state.time - s.sent < 1.2) {
+      const rc = 8 + (state.time - s.restart);
+      if (rc < TELLS[0]!.from || rc >= TOLD) return undefined;
+      let k = 0;
+      while (k < TELLS.length - 1 && rc >= TELLS[k + 1]!.from) k++;
+      return shown(TELLS[k]!.track.at(rc) as number[], k);
+    }
+    const shot = shown(SENT.at(state.time - s.sent) as number[], TELLS.length);
+    if (s.departed === undefined) return shot;
     const { at } = state.voyager;
     const t = state.time - s.departed;
     const gone = smooth(t / 5);
@@ -533,17 +584,19 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
     const way = v3(-Math.sin(yaw) * Math.cos(down), -Math.sin(down), Math.cos(yaw) * Math.cos(down));
     const beside = { x: Math.cos(yaw), z: Math.sin(yaw) };
     const beyond = v3(at.x - way.x * LEAVES.back - beside.x * LEAVES.side, at.y - way.y * LEAVES.back + LEAVES.over, at.z - way.z * LEAVES.back - beside.z * LEAVES.side);
-    return { position: lerpV(position, beyond, gone), gaze: norm(lerpV(gaze, way, gone)), fov };
+    return { ...shot, position: lerpV(shot.position, beyond, gone), gaze: norm(lerpV(shot.gaze, way, gone)) };
   }
 
   function depart(plan: WorldPlan, state: WorldState<MeridianScene>, hands: Hands, _dt: number): void {
     const s = state.scene;
     const v = state.voyager;
     if (state.story.beats.has('beam') && !s.returned) {
-      if (state.time - (s.restart ?? 0) > 6 + 128 - 8) say(plan, state, 'view-back');
-      const ready = state.said.has('view-back');
+      const sent = state.time - (s.sent ?? state.time);
+      if (sent > MAY_LEAVE) say(plan, state, 'view-back');
       const atCrown = v.mode === 'seat' || state.inside.has('crown') || state.inside.has('house');
-      if (s.departed === undefined && ready && hands.leap && atCrown) {
+      // Any push sends it off along the light. The light takes it in the end by itself.
+      const goes = hands.leap || hands.throttle > 0.1;
+      if (s.departed === undefined && atCrown && (goes ? sent > MAY_LEAVE + 2 : sent > MUST_LEAVE)) {
         s.departed = state.time;
         s.departFrom = { ...v.at };
         say(plan, state, 'departing');
@@ -551,7 +604,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
     }
     if (s.departed !== undefined && !s.returned) {
       const t = state.time - s.departed;
-      v.mode = 'seed';
+      v.mode = 'adrift';
       delete v.on;
       delete v.seat;
       // Up into the lamp, and out along its beam.
@@ -592,14 +645,9 @@ export function returnTo(plan: WorldPlan & { slats: SlatInfo[] }, state: WorldSt
   state.queue = [];
   delete state.words;
   const v = state.voyager;
-  v.at = { ...plan.start.at };
-  v.yaw = plan.start.yaw;
-  v.mode = 'seed';
-  v.vel = v3();
-  delete v.on;
-  delete v.run;
-  delete v.seat;
+  state.voyager = { ...newVoyager(plan), signal: v.signal };
   state.inside.clear();
+  state.lulled.clear();
   state.story.beats.delete('departed');
 }
 
@@ -622,8 +670,9 @@ export function afterRestart(plan: WorldPlan & { slats: SlatInfo[] }, state: Wor
   s.crownLamp = 1;
   s.beam = 1;
   s.restart ??= -1000;
+  s.sent ??= -1000;
   s.restartClock = 200;
-  for (const b of ['shards', 'descendants', 'drive-broke', 'wound', 'bays', 'seat', 'latched', 'lens-set', 'twenty-three', 'beam', 'crown']) state.story.beats.add(b);
+  for (const b of ['shards', 'descendants', 'drive-broke', 'wound', 'bays', 'seat', 'latched', 'lens-set', 'twenty-three', 'risen', 'beam', 'crown']) state.story.beats.add(b);
   s.people.forEach((p, i) => {
     if (i < 6) {
       p.seat = OBSERVING_SEATS[(i * 5) % 12]!;

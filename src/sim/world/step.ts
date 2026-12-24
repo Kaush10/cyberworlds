@@ -2,15 +2,15 @@ import { earState, signalMemory, stepSignal, type SignalMemory } from '../signal
 import { SOUND } from '../signal/reach';
 import { Frame } from './frame';
 import { newVoyager, stepBody, type BodyCtx } from './body';
-import { add, apply, dist, POSE0, qAxis, qMul, scale, unapply, v3, type Vec3 } from './space';
-import type { Line, RunLine, Story, WorldPlan, WorldState } from './types';
+import { add, apply, dist, POSE0, qAxis, qEuler, qMul, qRot, scale, sub, unapply, v3, type Vec3 } from './space';
+import type { FreeBody, Line, RunLine, Story, WorldPlan, WorldState } from './types';
 import type { Hands } from './voyager';
 
 /** Past the world's edge, a push back toward its middle that grows the further out it goes: no wall, no way out. */
 function edge(plan: WorldPlan, state: WorldState, dt: number): void {
   const b = plan.bound;
   const v = state.voyager;
-  if (!b || v.mode === 'seed' || v.mode === 'seat') return;
+  if (!b || v.mode === 'adrift' || v.mode === 'seat') return;
   const dx = v.at.x - b.at.x;
   const dz = v.at.z - b.at.z;
   const d = Math.hypot(dx, dz);
@@ -57,6 +57,8 @@ export function newState<S>(world: World<S>): WorldState<S> {
     story: { act: 'start', since: 0, beats: new Set() },
     queue: [],
     said: new Set(),
+    swells: [],
+    lulled: new Set(),
     travelling: [],
     heard: [],
     inside: new Set(),
@@ -84,11 +86,23 @@ export function sound(state: WorldState, kind: string, at: Vec3, pitch?: number,
   state.travelling.push(s);
 }
 
-/** Lets a part go: it falls from where it is now, turning slowly. */
-export function loosen(state: WorldState, part: string, spin: Vec3 = v3(0.05, 0, 0.08)): void {
+/** Lets a part go: it falls from where it is now, turning slowly about its own middle. */
+export function loosen(plan: WorldPlan, state: WorldState, part: string, spin: Vec3 = v3(0.05, 0, 0.08), vel: Vec3 = v3()): void {
   const pose = state.poses.get(part) ?? POSE0;
-  state.free.set(part, { part, pose, vel: v3(), spin });
+  const solids = plan.parts.find((p) => p.id === part)?.solids ?? [];
+  const middle = scale(solids.reduce((sum, s) => add(sum, s.at), v3()), 1 / Math.max(solids.length, 1));
+  const [first] = solids;
+  state.free.set(part, { part, pose, vel, spin, middle, half: scale(first?.size ?? v3(), 0.5), lies: first?.rot ? qEuler(first.rot) : POSE0.q });
 }
+/** How far under its middle a falling body reaches now. */
+export function hangs({ pose, half, lies }: FreeBody): number {
+  const q = qMul(pose.q, lies);
+  return Math.abs(qRot(q, v3(half.x, 0, 0)).y) + Math.abs(qRot(q, v3(0, half.y, 0)).y) + Math.abs(qRot(q, v3(0, 0, half.z)).y);
+}
+/** How fast what has struck the sea goes under, m/s, and how firmly the sea takes its speed, 1/s. */
+const SINKS = { at: 26, drag: 3 };
+/** Where a falling body's middle is now. */
+export const middleOf = (body: FreeBody): Vec3 => apply(body.pose, body.middle);
 
 export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt = STEP): WorldState<S> {
   const { plan, frame, story } = world;
@@ -99,7 +113,6 @@ export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt 
 
   stepBody(world.body, state as WorldState, hands, dt);
   edge(plan, state as WorldState, dt);
-  blocked(world, state as WorldState);
   stepSignal(plan, frame, state as WorldState, world.signal, hands, story as Story<unknown>, dt);
 
   // Places.
@@ -110,16 +123,21 @@ export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt 
     else if (!inside && state.inside.has(place.id)) state.inside.delete(place.id), state.events.push({ kind: 'leave', place: place.id });
   }
 
-  // Loose parts fall at their true speed until they meet the sea.
-  for (const body of state.free.values()) {
-    if (body.rest) continue;
-    body.vel = add(body.vel, v3(0, -9.81 * dt, 0));
-    const spin = Math.hypot(body.spin.x, body.spin.y, body.spin.z);
+  // Loose parts fall at their true speed until they strike the sea, and go under it.
+  for (const body of [...state.free.values()]) {
+    body.vel = body.sinks ? add(body.vel, scale(sub(v3(0, -SINKS.at, 0), body.vel), SINKS.drag * dt)) : add(body.vel, v3(0, -9.81 * dt, 0));
+    const spin = body.sinks ? 0 : Math.hypot(body.spin.x, body.spin.y, body.spin.z);
     const q = spin > 0 ? qMul(qAxis(body.spin, spin * dt), body.pose.q) : body.pose.q;
-    body.pose = { p: add(body.pose.p, scale(body.vel, dt)), q };
-    if (body.pose.p.y <= 0) {
-      body.rest = true;
+    const at = add(middleOf(body), scale(body.vel, dt));
+    body.pose = { p: sub(at, qRot(q, body.middle)), q };
+    const reach = hangs(body);
+    if (!body.sinks && at.y <= reach) {
+      body.sinks = true;
       state.events.push({ kind: 'splash', part: body.part });
+    }
+    if (at.y < -reach) {
+      state.gone.add(body.part);
+      state.free.delete(body.part);
     }
   }
 
@@ -143,22 +161,6 @@ export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt 
   state.story.since += dt;
   state.time += dt;
   return state;
-}
-
-/** Something across the line it runs: the story's shove knocks it off into the air. */
-function blocked<S>(world: World<S>, state: WorldState): void {
-  const v = state.voyager;
-  if (!v.run) return;
-  const shove = world.story.blocks?.(world.plan, state as WorldState<S>, v.run.line, v.at);
-  if (!shove) return;
-  const b = v.body;
-  Object.assign(b, { vx: shove.x, vy: shove.y, vz: shove.z, mode: 'lift', freed: 0 });
-  b.x += shove.x * 0.2;
-  b.z += shove.z * 0.2;
-  b.engage.value = 0;
-  v.mode = 'lift';
-  delete v.run;
-  delete v.ride;
 }
 
 /** Where a point of a part stands in the world now. */

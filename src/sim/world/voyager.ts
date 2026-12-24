@@ -8,8 +8,8 @@ import type { Medium, PartId } from './types';
  * where it is, how it moves, what it touches and what its signal did this step.
  */
 
-/** The body's four ways of moving, and three the world adds: falling in as a seed, lying in a seat made for it, and going down into its water. */
-export type Mode = 'seed' | 'skim' | 'lift' | 'fold' | 'run' | 'seat' | 'dive';
+/** The body's four ways of moving, and three the world adds: carried by the story as it leaves, lying in a seat made for it, and going down into its water. */
+export type Mode = 'adrift' | 'skim' | 'lift' | 'fold' | 'run' | 'seat' | 'dive';
 
 export interface Touch {
   medium: Medium;
