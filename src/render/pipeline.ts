@@ -373,7 +373,8 @@ uniform sampler2D uSrc;
 uniform vec2 uTexel;
 uniform float uKaris;
 varying vec2 vUv;
-vec3 tap(vec2 o) { vec3 c = texture(uSrc, vUv + o * uTexel).rgb; return c; }
+// One bad pixel must not spread through the bloom, nor through the rain that is lit by it, into every later frame.
+vec3 tap(vec2 o) { return clamp(texture(uSrc, vUv + o * uTexel).rgb, 0.0, 6e4); }
 float w(vec3 c) { return uKaris > 0.5 ? 1.0 / (1.0 + dot(c, vec3(0.2126, 0.7152, 0.0722))) : 1.0; }
 void main() {
   vec3 a = tap(vec2(-1.0, -1.0)), b = tap(vec2(1.0, -1.0)), c = tap(vec2(-1.0, 1.0)), d = tap(vec2(1.0, 1.0));
