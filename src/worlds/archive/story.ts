@@ -1,5 +1,6 @@
-import { add, approach, clamp, cross, len, lerpV, norm, POSE0, qAxis, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
+import { add, approach, clamp, cross, dist, dot, len, lerpV, norm, POSE0, qAxis, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
 import { say } from '../../sim/world/step';
+import { type Guide, lead, newGuide, type Next } from '../../sim/world/guide';
 import type { Shot, Story, WorldState } from '../../sim/world/types';
 import type { Hands } from '../../sim/world/voyager';
 import { bargeAt } from './barges';
@@ -28,6 +29,11 @@ export interface ArchiveScene {
   after: number;
   /** Metres the city stands higher in the rules than it did: the flood's fall, once it has fallen. */
   risen: number;
+  guide: Guide;
+  /** Seconds the Voyager has been by the lamp over the sea. */
+  stood: number;
+  /** When the lamp took the Voyager into its light, and from where. */
+  left?: { when: number; from: Vec3 };
 }
 
 /** Seconds from the first frame until idle hands are over the crest: a great wave has just struck the machine behind them. */
@@ -149,12 +155,17 @@ function flown(plan: ArchivePlan, state: WorldState<ArchiveScene>, dt: number): 
     return true;
   }
   state.story.beats.add('opens');
+  opens(state);
+  return false;
+}
+
+/** The Voyager's plates spread where it is, on its way over the crest, and the hands have it. */
+export function opens({ voyager: v }: WorldState): void {
   const b = v.body;
   Object.assign(b, { x: v.at.x, y: v.at.y, z: v.at.z, vx: -Math.sin(v.yaw) * 24, vy: -4, vz: -Math.cos(v.yaw) * 24, yaw: v.yaw, mode: 'lift', touching: 'air', support: 0, air: 5 });
   b.glide.value = 1;
   v.mode = 'lift';
   v.since = 0;
-  return false;
 }
 
 /** The red sea bears a body: its face goes up and down under it with the swell, eased over the short waves. */
@@ -227,9 +238,68 @@ function ending(plan: ArchivePlan, state: WorldState<ArchiveScene>): void {
   if (s.after > 0.75 && once(state, 'after')) (say(plan, state, 'after'), say(plan, state, 'chose'));
 }
 
+/** The one next thing: the first pump, the lamp from anywhere, the breaker, and at the end the lamp over the sea. */
+function next(plan: ArchivePlan, state: WorldState<ArchiveScene>): Next | undefined {
+  const { act, beats } = state.story;
+  if (state.voyager.mode === 'adrift' || state.shot) return undefined;
+  if (act === 'after') return beats.has('free') && state.scene.after >= 1 ? { id: 'out', at: overSea(plan, state) } : undefined;
+  if (act !== 'visit') return undefined;
+  const id = beats.has('pump') ? (beats.has('lamp') ? 'breaker' : 'lamp') : 'pump';
+  return { id, ear: id, at: plan.ears.find((e) => e.id === id)!.at };
+}
+
+/** Where the lamp hangs once it watches the sea. */
+const overSea = ({ info }: ArchivePlan, state: WorldState<ArchiveScene>): Vec3 => {
+  const [x, y, z] = info.lamp.after.at;
+  return v3(x, y + state.scene.risen, z);
+};
+/** How near the lamp its light takes hold, seconds it holds the Voyager before it takes it by itself, and until it is gone. */
+const TAKES = { near: 95, waits: 6, gone: 12 };
+
+/** The way out: whoever stands by the lamp over the sea is taken along its light, at a push of the hands or in the end by itself. */
+function leaves(plan: ArchivePlan, state: WorldState<ArchiveScene>, hands: Hands, dt: number): void {
+  const s = state.scene;
+  const v = state.voyager;
+  const lamp = overSea(plan, state);
+  if (!s.left) {
+    if (s.after < 1 || dist(v.at, lamp) > TAKES.near) return void (s.stood = 0);
+    s.stood += dt;
+    const goes = !v.run && s.stood > 1 && (hands.leap || hands.throttle > 0.1);
+    if (!goes && s.stood < TAKES.waits) return;
+    s.left = { when: state.time, from: { ...v.at } };
+  }
+  const t = state.time - s.left.when;
+  v.mode = 'adrift';
+  delete v.on;
+  delete v.run;
+  delete v.ride;
+  const [x, y, z] = plan.info.lamp.after.to;
+  const way = norm(v3(x, y, z));
+  // Off the arm over the lamp's head, down into its light, and out along it, faster and faster, over the red sea.
+  const out = Math.max(0, t - 0.4);
+  const gone = 5 * out * out;
+  const off = sub(s.left.from, lamp);
+  const along = dot(off, way);
+  const over = scale(sub(off, scale(way, along)), 1 - smooth((along + gone - 25) / 200));
+  v.at = add(lamp, add(scale(way, along + gone), over));
+  v.vel = scale(way, 10 * out);
+  v.yaw = Math.atan2(-way.x, -way.z);
+  if (t > TAKES.gone && once(state, 'departed')) state.story = { ...state.story, act: 'departed', since: 0 };
+}
+
+/** Out ahead of the Voyager, looking back past it at the lamp that lights it, and the machine and the wall under that. */
+function leaving(state: WorldState<ArchiveScene>): Shot {
+  const { at, vel } = state.voyager;
+  const t = state.time - state.scene.left!.when;
+  const back = norm(v3(-vel.x, 0, -vel.z));
+  const side = cross(back, v3(0, 1, 0));
+  const position = add(at, add(scale(back, -26), add(scale(side, 9), v3(0, 5 + Math.min(t, 12) * 0.4, 0))));
+  return { position, gaze: norm(add(back, add(scale(side, -0.3), v3(0, -0.12, 0)))), fov: 58 };
+}
+
 export function archiveStory(plan: ArchivePlan): Story<ArchiveScene> {
   return {
-    scene: () => ({ clock: nextStrike(plan.wings.x, GREAT) - (CROSSES - BURST), red: SEA, pump: 0, wheel: 0, gaze: 0, looks: -LEAVES, top: -LEAVES, rings: [], after: 0, risen: 0 }),
+    scene: () => ({ clock: nextStrike(plan.wings.x, GREAT) - (CROSSES - BURST), red: SEA, pump: 0, wheel: 0, gaze: 0, looks: -LEAVES, top: -LEAVES, rings: [], after: 0, risen: 0, guide: newGuide(), stood: 0 }),
     step(_p, state, hands, dt) {
       const s = state.scene;
       if (!state.free.has(RED)) hold(state, RED, v3(0, s.red, 0));
@@ -252,8 +322,9 @@ export function archiveStory(plan: ArchivePlan): Story<ArchiveScene> {
       if (v.mode !== 'adrift') tame(state);
       organs(plan, state, dt);
       ending(plan, state);
+      leaves(plan, state, hands, dt);
       if (state.story.act !== 'start') {
-        const shot = watched(state, hands);
+        const shot = s.left ? leaving(state) : watched(state, hands);
         if (shot?.cut) (state.shot = shot), delete s.shots;
         else if (shot) state.shot = eased(s, shot, dt);
         else {
@@ -261,6 +332,7 @@ export function archiveStory(plan: ArchivePlan): Story<ArchiveScene> {
           delete s.shots;
         }
       }
+      lead(plan, state, s.guide, next(plan, state), dt);
     },
   };
 }

@@ -10,19 +10,8 @@
     <link rel="preload" as="fetch" crossorigin href="/harbour/bay.glb" />
     <link rel="preload" as="fetch" crossorigin href="/traced/feet.glb" />
     <link rel="preload" as="fetch" crossorigin href="/sky/w1-dusk.jpg" />
-    <style>
-      html, body { margin: 0; height: 100%; background: #0b0d10; overflow: hidden; user-select: none; }
-      canvas { display: block; width: 100vw; height: 100vh; }
-      #words { position: fixed; left: 6vw; bottom: 9vh; max-width: 44vw; font: 400 25px/1.4 Forum, Georgia, serif; color: #f4efe4;
-               text-shadow: 0 0 14px #000b, 0 1px 3px #000c; opacity: 0; pointer-events: none; }
-      #keys { position: fixed; right: 3vw; bottom: 4vh; font: 400 14px/1.7 Jost, system-ui, sans-serif; color: #f4efe4; text-align: right;
-              text-shadow: 0 0 8px #000c, 0 1px 2px #000c; pointer-events: none; }
-    </style>
   </head>
   <body>
-    <canvas></canvas>
-    <div id="words" role="status"></div>
-    <div id="keys">W / S go and slow &nbsp; A / D turn<br />Space leap; in the air, fold and spread<br />Shift or mouse button speak; hold to call<br />Mouse look &nbsp; H these keys</div>
     <script type="module" src="./play.ts"></script>
   </body>
 </html>

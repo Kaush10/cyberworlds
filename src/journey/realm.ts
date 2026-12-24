@@ -8,6 +8,7 @@ import type { World } from '../sim/world/step';
 import type { WorldState } from '../sim/world/types';
 import type { Hands } from '../sim/world/voyager';
 import type { VoyagerPose } from '../voyager/pose';
+import type { Felt } from './feels';
 
 /**
  * One world as the journey plays it: its rules, its picture and its voice, behind one face, so the journey can hold any
@@ -22,11 +23,15 @@ export interface Realm {
   readonly sights: readonly Vec3[];
   /** All that its first sight is drawn with has come and is built. */
   readonly ready: boolean;
+  /** False while something is still to come that is shown only later, for a world that has such places. */
+  readonly whole?: boolean;
   /**
    * After each step of the rules and of the eye. What this world keeps beside its rules goes on by as much; the eye it
    * gives back is the one to see through, for a world that has rooms the eye must stay in.
    */
   stepped?(eye: Eye, hands: Hands, glance: Glance, dt: number): Eye;
+  /** What this world gives the Voyager to feel now, before anything it feels of itself. */
+  feels?(): Felt | undefined;
   /** Counts up each time the rules have moved the world under everyone at once: the eye is then set down anew. */
   readonly moved?: number;
   /** Draws the world as its rules now stand. */
@@ -34,8 +39,6 @@ export interface Realm {
   save(journey: number): WorldSave;
   /** Its own sounds, from the player's first press on. */
   voice?(context: AudioContext, out: AudioNode): Voice;
-  /** Gives back all it holds on the card. */
-  dispose(): void;
 }
 
 /** What one drawing of a world is made with. */
@@ -61,12 +64,12 @@ export interface Voice {
 export type Fineness = 'high' | 'medium';
 
 /**
- * How a world is made: from where a save left it, or from its beginning. Every world begins with the Voyager in open air
+ * How a world is made, on a card of its own that is thrown away with it: from where a save left it, or from its beginning. Every world begins with the Voyager in open air
  * or on open water, going the way of its first sight, with nothing near the eye: the crossing's cloud thins into it.
  * Its story is over when its act is `departed`: from then on it carries the Voyager up and out, for as long as the next
  * world takes to come.
  */
-export type OpenRealm = (renderer: WebGLRenderer, fineness: Fineness, saved?: WorldSave) => Promise<Realm>;
+export type OpenRealm<R extends Realm = Realm> = (renderer: WebGLRenderer, fineness: Fineness, saved?: WorldSave) => Promise<R>;
 
 /** Puts the camera at the eye. `lift` is how far the picture stands above the rules. */
 export function see(camera: PerspectiveCamera, { position, look, up, fov }: Eye, lift = 0): void {

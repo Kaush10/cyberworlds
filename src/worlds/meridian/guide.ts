@@ -1,41 +1,12 @@
 import { earAt } from '../../sim/signal/reach';
-import { apply, clamp, DEG, dist, POSE0, v3, type Vec3 } from '../../sim/world/space';
-import { sound } from '../../sim/world/step';
+import { apply, DEG, dist, POSE0, v3 } from '../../sim/world/space';
+import type { Next } from '../../sim/world/guide';
 import type { WorldPlan, WorldState } from '../../sim/world/types';
 import { bayPoint, RIBS, ribHead, ROUTE_RIB } from './bay';
 import { onRing } from './ring';
 import { LAKES, onLake, waterOf } from './panes';
 import { lakeOf, LEAP, overLake, RAINS_UP, TEAR_MIDDLE } from './plan';
 
-/**
- * How the world shows the way without a word or a marker. There is always one next thing. While the player gets nearer
- * to it nothing happens; after a while of getting no nearer the Voyager turns its light to it, the eye goes round to see
- * it, and it calls, softly, with a light and a note of its own.
- */
-
-/** What is worth going to next: where to look, and where to go if that is somewhere else; the organ there, if it has one. */
-export interface Next {
-  id: string;
-  at: Vec3;
-  ear?: string;
-}
-
-export interface Guide {
-  id: string;
-  /** The nearest the Voyager has come to it, and seconds since it last came nearer. */
-  best: number;
-  lost: number;
-  pull: number;
-  called: number;
-}
-export const newGuide = (): Guide => ({ id: '', best: Infinity, lost: 0, pull: 0, called: -Infinity });
-
-/** Seconds without coming nearer before the Voyager looks; seconds between calls; metres that count as nearer. */
-const PATIENCE = 8;
-const CALLS = 4;
-const NEARER = 4;
-/** Metres off its nearest from which coming back counts as coming nearer. */
-const AWAY = 30;
 /** Metres from which the next organ glows at the Voyager, and from which it breathes. */
 const GLOWS = 170;
 const CLOSE = 50;
@@ -55,7 +26,7 @@ export function next(plan: WorldPlan, state: WorldState): Next | undefined {
   if (beats.has('beam')) return undefined;
   if (state.ears.get('governor')?.latched) return beats.has('risen') ? ear('sender') : undefined;
   if (v.seat) return ear('governor');
-  if (state.inside.has('house')) return { id: 'seat', at: apply(state.poses.get('governor') ?? POSE0, plan.seats[0]!.at) };
+  if (state.inside.has('house')) return { id: 'seat', at: apply(state.poses.get('governor') ?? POSE0, plan.seats[0]!.at), plain: true };
   if (!beats.has('shards') && !beats.has('descendants')) {
     // Through the tear, or round by the rim, to the light on the water.
     const through = v.at.z < TEAR_MIDDLE.z + 40 || v.at.x < 200 || (v.at.y < 100 && v.at.z < -200);
@@ -107,34 +78,4 @@ export function asks(plan: WorldPlan, state: WorldState, touched: ReadonlySet<st
   const near = dist(state.voyager.at, earAt(state, ear));
   if (here && (touched.has(ear.id) || state.heed !== undefined || ear.seat !== undefined || near < CLOSE)) return 1;
   return touched.has(ear.id) || ear.job === 'restart' || (here && near < GLOWS) ? 0.45 : 0;
-}
-
-/** One step of it: counts how long the player has come no nearer, and lets the Voyager say so. */
-export function guide(plan: WorldPlan, state: WorldState, g: Guide, dt: number): void {
-  const to = next(plan, state);
-  if (to?.id !== g.id) Object.assign(g, { id: to?.id ?? '', best: Infinity, lost: 0, called: -Infinity });
-  if (!to) {
-    g.pull = Math.max(0, g.pull - dt);
-    if (g.pull <= 0) state.heed = undefined;
-    return;
-  }
-  const d = dist(state.voyager.at, to.at);
-  const heard = to.ear !== undefined && state.ears.get(to.ear)?.hearing;
-  // On a run or in a wind that carries it there is no being lost.
-  if (d < g.best - NEARER || heard || state.voyager.run) {
-    g.best = Math.min(g.best, d);
-    g.lost = 0;
-  } else g.lost += dt;
-  // Gone far off, it may be come back to: that is getting nearer too.
-  if (d > g.best + AWAY) g.best = d;
-  const calls = g.lost > PATIENCE;
-  // Within the house there is one thing to look at, and it is looked at from the door.
-  g.pull = clamp(g.pull + (calls || to.id === 'seat' ? dt / 1.5 : -dt / 2.5), 0, 1);
-  state.heed = g.pull > 0 ? { at: to.at, pull: g.pull } : undefined;
-  if (calls && state.time - g.called > CALLS) {
-    g.called = state.time;
-    const tone = to.ear ? plan.ears.find((e) => e.id === to.ear)?.tone : undefined;
-    sound(state, 'answer', to.at, tone ?? 392, 0.5);
-    if (to.ear) state.ears.get(to.ear)!.lit = state.time;
-  }
 }

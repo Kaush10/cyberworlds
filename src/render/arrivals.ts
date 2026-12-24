@@ -23,7 +23,7 @@ let take: Take = () => {};
 let first: Promise<unknown>[] = [];
 let late: (() => Promise<unknown>)[] | null = [];
 
-async function fill(texture: Texture, url: string, flipY: boolean): Promise<Texture> {
+async function fill(texture: Texture, url: string, flipY: boolean, to: Take): Promise<Texture> {
   const answer = await fetch(url);
   if (!answer.ok) throw new Error(`${answer.status} for ${url}`);
   // Decoded off the page's own thread, and as stored.
@@ -31,12 +31,12 @@ async function fill(texture: Texture, url: string, flipY: boolean): Promise<Text
   texture.dispose();
   texture.image = image;
   texture.needsUpdate = true;
-  take(texture);
+  to(texture);
   return texture;
 }
 
-/** A texture that fills when its file has come, and the moment it has. */
-export function arrive(url: string, o: Arrival = {}): { texture: Texture; come: Promise<Texture> } {
+/** A texture that fills when its file has come, and the moment it has. It goes to whoever takes them as it is asked for, or `to` another. */
+export function arrive(url: string, o: Arrival = {}, to = take): { texture: Texture; come: Promise<Texture> } {
   const texture = new Texture();
   texture.flipY = false;
   texture.minFilter = LinearMipmapLinearFilter;
@@ -52,16 +52,16 @@ export function arrive(url: string, o: Arrival = {}): { texture: Texture; come: 
     texture.image = one;
     texture.needsUpdate = true;
   }
-  const start = () => fill(texture, url, o.flipY ?? false);
+  const start = () => fill(texture, url, o.flipY ?? false, to);
   if (o.late && late) return { texture, come: new Promise((resolve, reject) => late!.push(() => start().then(resolve, reject))) };
   const come = start();
   first.push(come);
   return { texture, come };
 }
 
-/** Who puts a texture on the card the moment it has come, rather than all of them in one frame. */
-export function onArrival(to: Take) {
-  take = to;
+/** Who puts a texture on the card the moment it has come, rather than all of them in one frame: the world being built. */
+export function onArrival(to: Take): Take {
+  return (take = to);
 }
 
 /** When all that the great view needs has come. */

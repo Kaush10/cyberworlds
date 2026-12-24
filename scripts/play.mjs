@@ -1,15 +1,15 @@
-// Stills and films of World I played by the scripted player, headless on the real GPU.
+// Stills and films of a world played by its scripted player, headless on the real GPU.
 //
-//   node proto/meridian/play-shoot.mjs <out> --at 5,20,60            stills at those seconds of the play
-//   node proto/meridian/play-shoot.mjs <out.mp4> --film 100-130 [--speed 8] [--fps 30]
-//        [--from harbour|station|crown] [--ride 7] [--dive 40] [--size 1280x720] [--q high|medium]
+//   node scripts/play.mjs <world> <out> --at 5,20,60            stills at those seconds of the play
+//   node scripts/play.mjs <world> <out.mp4> --film 100-130 [--speed 8] [--fps 30]
+//        [--from <name>] [--query ride=7] [--size 1280x720] [--dpr 1] [--q high|medium]
 //
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { createServer } from 'vite';
-import { launch, shut, watch } from '../../scripts/browser.mjs';
+import { launch, shut, watch } from './browser.mjs';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -19,23 +19,24 @@ const { values, positionals } = parseArgs({
     speed: { type: 'string', default: '1' },
     fps: { type: 'string', default: '30' },
     from: { type: 'string', default: '' },
-    ride: { type: 'string', default: '' },
-    dive: { type: 'string', default: '' },
+    query: { type: 'string', default: 'pilot' },
     size: { type: 'string', default: '1280x720' },
+    dpr: { type: 'string', default: '1' },
     q: { type: 'string', default: 'high' },
   },
 });
-const out = path.resolve(positionals[0] ?? 'tmp/play');
+const [world, where] = positionals;
+const out = path.resolve(where ?? `tmp/play/${world}`);
 await mkdir(values.film ? path.dirname(out) : out, { recursive: true });
 const [width, height] = values.size.split('x').map(Number);
 const server = await (await createServer({ logLevel: 'error', server: { port: 0, hmr: false, watch: null } })).listen();
 const browser = await launch();
 const problems = [];
 try {
-  const page = await browser.newPage({ viewport: { width, height } });
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: Number(values.dpr) });
   await watch(page, problems);
-  const query = `script&q=${values.q}${values.ride ? `&ride=${values.ride}` : values.dive ? `&dive=${values.dive}` : '&pilot'}${values.from ? `&from=${values.from}` : ''}`;
-  await page.goto(`http://localhost:${server.httpServer.address().port}/cyberworlds/proto/meridian/play.html?${query}`, { waitUntil: 'commit' });
+  const query = `script&q=${values.q}&${values.query}${values.from && `&from=${values.from}`}`;
+  await page.goto(`http://localhost:${server.httpServer.address().port}/cyberworlds/proto/${world}/play.html?${query}`, { waitUntil: 'commit' });
   await page.waitForFunction(() => window.play?.ready, null, { timeout: 90000 });
   const read = () => page.evaluate(() => window.play.read());
   /** Goes to a moment of the play, undrawn but for the last half second, so wakes and springs are as they would be. */

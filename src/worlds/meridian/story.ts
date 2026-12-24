@@ -5,11 +5,12 @@ import { earAt } from '../../sim/signal/reach';
 import { pathOf } from '../../sim/world/path';
 import { windAhead } from '../../sim/world/airs';
 import { track } from '../../sim/track';
+import { type Guide, lead, newGuide } from '../../sim/world/guide';
 import type { Shot, Story, WorldEvent, WorldPlan, WorldState } from '../../sim/world/types';
 import type { Hands } from '../../sim/world/voyager';
 import { bayPoint, LANDING_X, QUAY, RIB_NOTES, ribHead, RIBS, uOfX } from './bay';
 import { type Descendants, haveTurned, meeting, newDescendants, stepDescendants } from './descendants';
-import { asks, guide, type Guide, newGuide } from './guide';
+import { asks, next } from './guide';
 import { CROWN_LAMP, HOUSE, inHouse } from './house';
 import { LAKES } from './panes';
 import { DRIVE_AT, JAM, lampAt, LAMP_COUNT, LEAN_AFTER, LIT_NOW, SET_ANGLE, SWELL, TILT_AFTER, TILT_NOW, type SlatInfo } from './plan';
@@ -288,7 +289,7 @@ export function meridianStory(plan: WorldPlan & { slats: SlatInfo[] }): Story<Me
       if (met) {
         Object.assign(s.guide, { lost: 0, pull: 0 });
         state.heed = met;
-      } else if (!s.returned) guide(plan, state, s.guide, dt);
+      } else if (!s.returned) lead(plan, state, s.guide, next(plan, state), dt);
       // Once the Voyager has shown an organ it goes on glowing, as one that was touched does.
       if (s.guide.called === now && state.ears.has(s.guide.id)) s.woken.add(s.guide.id);
       // While something great falls, that is what there is to look at.

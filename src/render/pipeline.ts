@@ -893,6 +893,7 @@ export class Pipeline {
   private pano: { texture: Texture; gain: number } | null = null;
   private turned: { target: WebGLRenderTarget; pass: Pass; k: number } | null = null;
   private textures = new Map<string, Promise<Texture>>();
+  private readonly takes: (texture: Texture) => void;
   private width = 1;
   private height = 1;
   private shadowCam = new OrthographicCamera();
@@ -911,7 +912,7 @@ export class Pipeline {
     readonly quality: Quality,
   ) {
     renderer.autoClear = false;
-    onArrival((t) => {
+    this.takes = onArrival((t) => {
       t.anisotropy = Math.min(t.anisotropy, quality.surface);
       renderer.initTexture(t);
       const { width, height } = t.image as ImageBitmap;
@@ -1061,7 +1062,7 @@ export class Pipeline {
   private texture(file: string): Promise<Texture> {
     let p = this.textures.get(file);
     if (!p) {
-      p = arrive(import.meta.env.BASE_URL + file, { flipY: true, repeat: 'across' }).come;
+      p = arrive(import.meta.env.BASE_URL + file, { flipY: true, repeat: 'across' }, this.takes).come;
       this.textures.set(file, p);
     }
     return p;

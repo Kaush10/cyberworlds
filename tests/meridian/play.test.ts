@@ -6,7 +6,8 @@ import { v3 } from '../../src/sim/world/space';
 import { step, STEP } from '../../src/sim/world/step';
 import { type Hands, NO_HANDS } from '../../src/sim/world/voyager';
 import type { Moment } from '../../src/voyager/life';
-import { Feels } from '../../src/worlds/meridian/feels';
+import { Feels } from '../../src/journey/feels';
+import { meridianFelt } from '../../src/worlds/meridian/feels';
 import { Pilot } from '../../src/worlds/meridian/pilot';
 import { createMeridian, meridianState, restoreMeridian } from '../../src/worlds/meridian/world';
 import { play } from './played';
@@ -20,7 +21,7 @@ describe('World I, played', () => {
     const state = meridianState(world);
     const pilot = new Pilot(world);
     const shell = newShell();
-    const feels = new Feels(world);
+    const feels = new Feels(world, () => meridianFelt(state));
     const felt = new Map<Moment, string[]>();
     let last: Moment | null = null;
     const acts = play(world, state, pilot, 1300, undefined, (hands) => {
@@ -50,7 +51,7 @@ describe('World I, played', () => {
   it('gathers itself for a leap at once, and looks at an organ that answers only when the hands are still', () => {
     const world = createMeridian();
     const state = restoreMeridian(world, { act: 'shards', beats: ['shards'], latches: [], journey: 0 }, 0);
-    const feels = new Feels(world);
+    const feels = new Feels(world, () => meridianFelt(state));
     const goes = (seconds: number, hands: Partial<Hands>) => {
       const seen = new Set<Moment | null>();
       for (let t = 0; t < seconds; t += STEP) {
