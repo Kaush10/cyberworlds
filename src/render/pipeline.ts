@@ -30,7 +30,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { chopTexture } from './chop';
-import { type AirSettings, type Quality, sunVector } from './hours';
+import { type AirSettings, BRIGHT, type Quality, sunVector } from './hours';
 import type { Shared } from './matter';
 import { noise2D } from './noise';
 import { AIR, GRADE } from './optics';
@@ -713,6 +713,8 @@ export interface Place {
   root: Object3D;
   /** Height of a level mirror in it: its surfaces find their upside-down picture in uFloor, pixel for pixel. */
   mirror?: number | undefined;
+  /** A window on the world it is closed off from: the world is drawn into `to`, as light, from `camera`, whenever that is stale. */
+  window?: { camera: PerspectiveCamera; to: WebGLRenderTarget; stale: boolean };
   grade: AirSettings['grade'];
 }
 
@@ -892,7 +894,7 @@ export class Pipeline {
       uBloomMix: { value: 0.05 },
       uGlare: { value: new Vector4() },
       uExposure: { value: 1 },
-      uBright: { value: 0.28 },
+      uBright: { value: BRIGHT },
       uMeter: { value: null },
       uContrast: { value: 0.3 },
       uSat: { value: 1 },
@@ -967,23 +969,7 @@ export class Pipeline {
     });
     const s = this.shared as Record<string, { value: any }>;
     const sun = air.sun;
-    s.uSunDir!.value.set(...sunVector(sun));
-    s.uSunCol!.value.setRGB(...sun.color);
-    s.uSunSize!.value = sun.size;
-    s.uSunDisc!.value = sun.disc;
-    s.uSunDraw!.value = sun.hidden ? 0 : 1;
-    s.uAmb!.value.setRGB(...air.ambient);
-    s.uGround!.value.setRGB(...air.ground);
-    s.uB0!.value.set(...air.haze.extinction);
-    s.uH0!.value = air.haze.height;
-    s.uA0!.value.setRGB(...air.haze.albedo);
-    s.uG0!.value = air.haze.g;
-    s.uGlow0!.value.setRGB(...(air.haze.glow ?? [0, 0, 0]));
-    s.uB1!.value.set(...(air.veil?.extinction ?? [0, 0, 0]));
-    s.uGlow1!.value.setRGB(...(air.veil?.glow ?? [0, 0, 0]));
-    s.uSkyRim!.value = air.veil?.rim ?? 0;
-    s.uAbsorb!.value.set(...air.water.absorb);
-    s.uBake!.value = air.bake;
+    this.tune(air);
     // The stored sky stays up until the next hour's is loaded, so a change of hour never flashes.
     const gen = ++this.generation;
     this.weather?.dispose();
@@ -1002,19 +988,55 @@ export class Pipeline {
       s.uPanoW!.value = (t.image as HTMLImageElement).width;
     });
     const c = this.composite.u;
-    const w = air.water;
-    c.uRipple!.value = w.ripple;
-    c.uGust!.value = w.gust;
-    c.uScatter!.value.set(...w.scatter);
     c.uBasin!.value.set(...scenery.basin);
     const calm = scenery.calm;
     c.uCalmBy!.value = calm?.share ?? 0;
     if (calm) c.uCalm!.value.set(calm.x, calm.z, ...calm.half);
+    this.reshadow();
+  }
+
+  /** Lays a sheet's sun, light, haze, water and grade on, and leaves its sky, weather and shadows as they are. */
+  private tune(air: AirSettings) {
+    const s = this.shared as Record<string, { value: any }>;
+    const sun = air.sun;
+    s.uSunDir!.value.set(...sunVector(sun));
+    s.uSunCol!.value.setRGB(...sun.color);
+    s.uSunSize!.value = sun.size;
+    s.uSunDisc!.value = sun.disc;
+    s.uSunDraw!.value = sun.hidden ? 0 : 1;
+    s.uAmb!.value.setRGB(...air.ambient);
+    s.uGround!.value.setRGB(...air.ground);
+    s.uB0!.value.set(...air.haze.extinction);
+    s.uH0!.value = air.haze.height;
+    s.uA0!.value.setRGB(...air.haze.albedo);
+    s.uG0!.value = air.haze.g;
+    s.uGlow0!.value.setRGB(...(air.haze.glow ?? [0, 0, 0]));
+    s.uB1!.value.set(...(air.veil?.extinction ?? [0, 0, 0]));
+    s.uGlow1!.value.setRGB(...(air.veil?.glow ?? [0, 0, 0]));
+    s.uSkyRim!.value = air.veil?.rim ?? 0;
+    s.uAbsorb!.value.set(...air.water.absorb);
+    s.uBake!.value = air.bake;
+    const c = this.composite.u;
+    const w = air.water;
+    c.uRipple!.value = w.ripple;
+    c.uGust!.value = w.gust;
+    c.uScatter!.value.set(...w.scatter);
     c.uRain!.value = w.rain;
     c.uSwell!.value.set(w.swell.amplitude, (Math.PI * 2) / w.swell.length, w.swell.heading, 0);
     c.uWind!.value = w.wind;
     this.grade = air.grade;
-    this.reshadow();
+  }
+
+  /**
+   * An hour that turns while the player watches: the light of `air` over the sky that is up. Call it with `between` two
+   * hours of one world that share a stored sky; the sun may change colour but not its place.
+   */
+  relight(air: AirSettings) {
+    if (!this.pano) return;
+    this.tune(air);
+    const s = this.shared as Record<string, { value: any }>;
+    this.pano.gain = s.uPanoInfo!.value.w = air.sky.gain;
+    s.uPanoTint!.value.set(...(air.sky.tint ?? [1, 1, 1]), air.sky.grey ?? 0);
   }
 
   /**
@@ -1155,6 +1177,16 @@ export class Pipeline {
   }
 
   render(camera: PerspectiveCamera, time: number, dt: number, craft: { x: number; z: number; heading: number; onWater: boolean; halfLength: number }) {
+    this.timers.poll();
+    this.timers.begin('wake');
+    this.wake.update(this.renderer, dt, craft.x, craft.z, craft.heading, craft.halfLength, craft.onWater);
+    this.timers.end();
+    this.expose(camera, time);
+    this.finish(this.hdr.texture, this.grade!, camera);
+  }
+
+  /** The world as light, before the eye has made a picture of it: into `hdr`. */
+  private expose(camera: PerspectiveCamera, time: number) {
     const s = this.shared as Record<string, { value: any }>;
     const r = this.renderer;
     s.uTime!.value = time;
@@ -1162,13 +1194,8 @@ export class Pipeline {
     const pxPerRad = this.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
     s.uPxPerRad!.value = pxPerRad;
     (this.sky.material as ShaderMaterial).uniforms.uPx!.value = 1 / pxPerRad;
-    this.timers.poll();
     this.samples.adopt(this.scene);
     r.setClearColor(0x000000, 1);
-
-    this.timers.begin('wake');
-    this.wake.update(r, dt, craft.x, craft.z, craft.heading, craft.halfLength, craft.onWater);
-    this.timers.end();
 
     const floor = this.scenery?.floor;
     s.uFloorOn!.value = floor && camera.position.y > floor.y ? 1 - MathUtils.smoothstep(floor.reach.center.distanceTo(camera.position), floor.reach.radius, floor.reach.radius * 1.5) : 0;
@@ -1260,8 +1287,6 @@ export class Pipeline {
     this.timers.begin('weather');
     this.weather?.draw(r, camera, time, this.hdr, this.main.depthTexture!, this.invVP, this.ups[0]!.texture);
     this.timers.end();
-
-    this.finish(this.hdr.texture, this.grade!, camera);
   }
 
   /** The scene that holds a place alone. */
@@ -1274,13 +1299,22 @@ export class Pipeline {
   renderPlace(place: Place, camera: PerspectiveCamera, time: number) {
     const s = this.shared as Record<string, { value: any }>;
     const r = this.renderer;
+    this.timers.poll();
+    const { window } = place;
+    if (window?.stale) {
+      window.stale = false;
+      this.expose(window.camera, time);
+      this.down.u.uSrc!.value = this.hdr.texture;
+      this.down.u.uTexel!.value.set(1 / this.width, 1 / this.height);
+      this.down.u.uKaris!.value = 0;
+      this.down.render(r, window.to);
+    }
     s.uTime!.value = time;
     camera.updateMatrixWorld();
     s.uPxPerRad!.value = this.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
     const scene = this.sceneOf(place);
     const sun = s.uSunCol!.value;
     s.uSunCol!.value = NO_SUN;
-    this.timers.poll();
     r.setClearColor(0x000000, 1);
     this.timers.begin('reflection');
     s.uFloor!.value = null;
@@ -1337,6 +1371,7 @@ export class Pipeline {
     f.uHighTint!.value.setRGB(...gr.highlights);
     f.uVignette!.value = gr.vignette;
     f.uFilm!.value = gr.film ?? 0;
+    f.uBright!.value = gr.bright ?? BRIGHT;
     f.uHdr!.value = frame;
     f.uBloom!.value = small;
     f.uGlare!.value.set(0, 0, 1, 0);
