@@ -35,7 +35,7 @@ import { DUST, type Shared } from './matter';
 import { noise2D } from './noise';
 import { AIR, GRADE } from './optics';
 import { Wake } from './ripples';
-import { Samples, TONED } from './samples';
+import { NEARNESS, Samples, TONED } from './samples';
 import { UPSCALE } from './upscale';
 import { WeatherLayer } from './weather';
 
@@ -218,10 +218,20 @@ vec2 chop(vec2 x, vec2 dx, vec2 dy, float tile, float turn, float speed, inout f
 }
 
 /** The mirror at uv, smeared up and down over span of its own rows. */
-vec3 mirrorAt(vec2 uv, float span) {
+vec4 mirrorAt(vec2 uv, float span) {
   float l = clamp(log2(max(span, 1.0)) * 0.5, 0.0, 2.0);
-  vec3 tall = textureLod(uTall, uv, 0.0).rgb;
-  return l < 1.0 ? mix(textureLod(uRefl, uv, 0.0).rgb, tall, l) : mix(tall, textureLod(uTaller, uv, 0.0).rgb, l - 1.0);
+  vec4 tall = textureLod(uTall, uv, 0.0);
+  return l < 1.0 ? mix(textureLod(uRefl, uv, 0.0), tall, l) : mix(tall, textureLod(uTaller, uv, 0.0), l - 1.0);
+}
+
+/** The darker of what is mirrored to the left and to the right. */
+vec3 beside(vec2 uv) {
+  return min(textureLod(uTaller, uv + vec2(0.1, 0.0), 0.0).rgb, textureLod(uTaller, uv - vec2(0.1, 0.0), 0.0).rgb);
+}
+
+/** How much of the mirrored light m water at that depth can catch: none of a lamp that floats nearer than the water. */
+float beyondWater(vec4 m, float depth) {
+  return smoothstep(0.7, 0.95, dot(m.rgb, vec3(0.3333)) * ${NEARNESS}.0 / (max(m.a - 1.0, 1e-6) * depth));
 }
 
 /** Slope of the surface: five octaves of chop, the long swell, rain rings. The slope a pixel cannot see is lost. */
@@ -338,6 +348,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   vec3 far = vec3(dl.x, abs(dl.y) + 2.0 * sig, dl.z);
   float roof = roofCover(W, far);
   vec3 beyond = panoAt(normalize(far), 4.0) * mix(vec3(1.0), vec3(0.02, 0.05, 0.035), roof);
+  float depth = tW * (uVPDir * vec4(dir, 0.0)).w;
   vec3 refl = vec3(0.0);
   float F = 0.0;
   float wsum = 1e-4;
@@ -350,7 +361,11 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
     vec4 clip = uVPDir * vec4(dl.x, -abs(-dl.y + 2.0 * s), dl.z, 0.0);
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
     float inside = clip.w > 0.0 ? smoothstep(0.0, 0.06, min(uv.y, 1.0 - uv.y)) : 0.0;
-    refl += mix(beyond, mirrorAt(clamp(uv, 0.001, 0.999), span), inside) * f * w;
+    uv = clamp(uv, 0.001, 0.999);
+    vec4 m = mirrorAt(uv, span);
+    float past = beyondWater(m, depth);
+    if (past < 1.0) m.rgb = mix(beside(uv), m.rgb, past);
+    refl += mix(beyond, m.rgb, inside) * f * w;
     F += f * w;
     wsum += w;
   }
@@ -365,10 +380,10 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
     for (int k = 0; k < 4; k++) {
       vec4 clip = uVPDir * vec4(normalize(vec3(dl.x, 0.0, dl.z)) - vec3(0.0, 0.006 + 0.012 * (float(k) + jit), 0.0), 0.0);
       vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-      vec3 dark = min(textureLod(uTaller, uv + vec2(0.1, 0.0), 0.0).rgb, textureLod(uTaller, uv - vec2(0.1, 0.0), 0.0).rgb);
-      vec3 seen = textureLod(uTall, uv, 0.0).rgb;
-      float l = dot(seen, vec3(0.3333));
-      lit += seen / max(l, 1e-3) * clamp(l - dot(max(dark, behind), vec3(0.3333)), 0.0, 0.4) * 0.25;
+      vec3 dark = beside(uv);
+      vec4 seen = textureLod(uTall, uv, 0.0);
+      float l = dot(seen.rgb, vec3(0.3333));
+      lit += beyondWater(seen, depth) * seen.rgb / max(l, 1e-3) * clamp(l - dot(max(dark, behind), vec3(0.3333)), 0.0, 0.4) * 0.25;
     }
     refl += lit * uFar * 2.3 * exp(-fall / 0.17) * smoothstep(0.0, 0.03, fall) * (0.35 + 1.3 * smoothstep(-1.0, 1.0, dot(normalize(dir.xz), g) / uRipple));
   }
@@ -401,9 +416,9 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot) {
   float cosE = sqrt(max(1.0 - dir.y * dir.y, 0.0));
   float cosT = sqrt(max(1.0 - (cosE / 1.333) * (cosE / 1.333), 0.05));
   float bed = bedDepth(W.xz + dir.xz / max(cosT, 0.2) * 2.0, foot);
-  float depth = min(max(tR - tW, 0.0) * -dir.y, bed);
-  vec3 floorCol = depth < bed - 0.01 ? untoned(textureLod(uScene, uvR, 0.0).rgb) : bedLight(W.xz, foot, bed, vis, sky);
-  vec3 Tw = exp(-uAbsorb * min(depth / cosT, 1e4));
+  float down = min(max(tR - tW, 0.0) * -dir.y, bed);
+  vec3 floorCol = down < bed - 0.01 ? untoned(textureLod(uScene, uvR, 0.0).rgb) : bedLight(W.xz, foot, bed, vis, sky);
+  vec3 Tw = exp(-uAbsorb * min(down / cosT, 1e4));
   // Under the glass the low sky still comes in from the sides.
   vec3 body = uScatter * (sky + 0.35 * uAmb * roofCover(W, vec3(0.0, 1.0, 0.0)) + uSunCol * max(L.y, 0.0) * vis) / max(uAbsorb, vec3(0.01));
   vec3 under = mix(floorCol * Tw + body * (1.0 - Tw), 0.55 * (sky + 0.5 * uAmb + uSunCol * 0.3 * vis), hulls.y * 0.6);
@@ -441,7 +456,8 @@ void main() {
       }
       if (drowned > dry) { cover = 0.0; col = vec3(0.0); }
     }
-    if (cover < 0.998) col += toned(water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015))) * (1.0 - cover);
+    // What the scene holds past its cover is added light, and the sea goes under that as a screen.
+    if (cover < 0.998) col += toned(water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015))) * (1.0 - cover) * (1.0 - clamp(col - cover, 0.0, 1.0));
   }
   col = untoned(col);
   vec2 o = uVolTexel * 0.5;

@@ -18,6 +18,8 @@ const LIGHT: Record<Kind, string> = {
   premultiplied: 'c.a > 1e-3 ? toned(c.rgb / c.a) * c.a : toned(c.rgb)',
   added: 'toned(c.rgb * c.a)',
 };
+/** What a mirror keeps in its alpha, past one, for each unit of added light a metre off. */
+export const NEARNESS = 1024;
 
 const materialsOf = (o: Object3D): Material[] => {
   const m = (o as { material?: Material | Material[] }).material;
@@ -43,6 +45,7 @@ export class Samples {
   private first: IUniform<number> = { value: 0 };
   private known = new WeakSet<Material>();
   private solid = new WeakSet<Material>();
+  private glows = new WeakSet<Material>();
   private materials = new Set<Material>();
   private added = new Set<Material>();
 
@@ -54,13 +57,15 @@ export class Samples {
       for (const m of materialsOf(o)) {
         if (!this.known.has(m)) this.teach(m);
         this.materials.add(m);
-        if (m.blending === AdditiveBlending) this.added.add(m);
+        if (this.glows.has(m)) this.added.add(m);
       }
     });
+    this.end();
   }
 
   private teach(m: Material) {
     const kind: Kind = m.blending === AdditiveBlending ? 'added' : m.premultipliedAlpha || (m.blending === CustomBlending && m.blendSrc === OneFactor) ? 'premultiplied' : 'plain';
+    if (kind === 'added') this.glows.add(m);
     const key = m.customProgramCacheKey();
     const build = m.onBeforeCompile;
     m.onBeforeCompile = (shader, renderer) => {
@@ -79,7 +84,8 @@ void main() {
   shade();
   vec4 c = max(gl_FragColor, 0.0);
   if (uToned > 0.5) gl_FragColor.rgb = ${LIGHT[kind]};
-}
+${kind === 'added' ? `  else gl_FragColor = vec4(c.rgb * c.a, min(dot(c.rgb, vec3(0.3333)) * c.a * gl_FragCoord.w * ${NEARNESS}.0, 3e4));
+` : ''}}
 `;
     };
     m.customProgramCacheKey = () => `${key} toned ${kind}`;
@@ -108,8 +114,9 @@ void main() {
     for (const m of this.added) Object.assign(m, { blending: CustomBlending, blendSrc: OneMinusDstColorFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor });
   }
 
+  /** In a mirror it is added plainly, and tells the alpha how near it is. */
   end() {
     this.toned.value = 0;
-    for (const m of this.added) m.blending = AdditiveBlending;
+    for (const m of this.added) Object.assign(m, { blending: CustomBlending, blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneFactor });
   }
 }
