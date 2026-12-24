@@ -8,9 +8,11 @@ export const BAY = {
   x: 930,
   z: -1150,
   radius: 1000,
-  /** the top of the quay above the sea, and where it ends, v */
+  /** the top of the quay above the sea, and where it ends, v, away from the landing and the piers */
   quay: 2.2,
   edge: 15.8,
+  /** the broad landing and the piers beyond it: the middle of each along the bay, half its width, how much further out it goes */
+  out: [[386.3, 46, 46], [276.3, 15, 26], [178.3, 13, 22], [38.3, 16, 28], [-131.7, 14, 22]],
   /** ribs stand every `ribs` metres, one of them at `rib0`; their feet come out over the quay to v 7 */
   ribs: 62,
   rib0: 14,
@@ -22,21 +24,26 @@ export function onBay(u: number, v: number): V2 {
 }
 /** The heading at u that runs along the bay, turned by `turn` toward the wall (negative: toward the water). */
 export const along = (u: number, turn = 0) => -u / BAY.radius - turn
-/** The height of the ground: the quay, or the sea beyond it. */
+const dist = (a: V2, b: V2) => Math.hypot(a.x - b.x, a.z - b.z)
+const place = (x: number, z: number) => ({ u: Math.atan2(x - BAY.x, z - BAY.z) * BAY.radius, v: BAY.radius - Math.hypot(x - BAY.x, z - BAY.z) })
+/** How far out the quay goes at u. */
+export const edge = (u: number) => BAY.edge + Math.max(0, ...BAY.out.map(([at, half, out]) => out! * Math.min(1, Math.max(0, (half! - Math.abs(u - at!)) / 9))))
+/** The height of the ground: the quay, the slabs laid on the landing, or the sea beyond. */
 export function bayGround(x: number, z: number): number {
-  return Math.hypot(x - BAY.x, z - BAY.z) > BAY.radius - BAY.edge ? BAY.quay : 0
+  const { u, v } = place(x, z)
+  return v >= edge(u) ? 0 : u > 307 && v > 14.4 ? BAY.quay + 0.1 : BAY.quay
 }
 
 /** May a being stand with its middle here: all three feet on the quay, and clear of the wall and the ribs' feet. */
 export function onQuay(x: number, z: number): boolean {
-  const v = BAY.radius - Math.hypot(x - BAY.x, z - BAY.z)
-  return v > 7.5 && v < BAY.edge - 1.3
+  const { u, v } = place(x, z)
+  return v > 7.5 && v < edge(u) - 1.3
 }
 
 /** The middle of gap k between two ribs, 0 to 14 from west to east. */
 export const gapAt = (k: number) => BAY.rib0 + BAY.ribs * (k - 7.5)
-/** The gap the proof is filmed in: the fullest one. */
-export const STAGE = 7
+/** The gap with the landing in it, where the most of them are and the Voyager can come close. */
+export const STAGE = 13
 
 type Day = (at: (du: number, v: number) => V2, u: number) => Omit<BeingPlan, 'id'>[]
 const wait = (seconds: number): Task => ({ kind: 'wait', seconds })
@@ -70,20 +77,23 @@ const worker = (du: number): Day => (at, u) => [{
 }]
 
 const GROUPS: Day[][] = [
-  [friends(6)], [elder, worker(-24)], [watcher], [friends(14)], [friends(2), worker(19)], [pacer], [elder],
-  [], // the stage, below
-  [watcher], [friends(10)], [elder, worker(20)], [friends(18)], [], [friends(8), worker(-19)], [pacer],
+  [friends(6)], [elder, worker(-24)], [watcher], [friends(14)], [friends(2), worker(23)], [pacer], [elder],
+  [friends(8), worker(-19)],
+  [watcher], [friends(10, 5)], [elder, worker(20)], [friends(18)], [],
+  [], // the landing, below
+  [pacer],
 ]
 
-/** The five in the middle gap: two that greet, one walking with a small one behind it, one bent over its work. */
-function stage(u: number, at: (du: number, v: number) => V2): Omit<BeingPlan, 'id'>[] {
-  const h = along(u)
+/** The five on the landing: two that greet, one walking with a small one behind it, one at the edge with a line down
+ * into the water. */
+function landing(u: number, at: (du: number, v: number) => V2): Omit<BeingPlan, 'id'>[] {
+  const mid = 15, h = along(u + mid)
   return [
-    { start: at(1.5 - ARCH - 1.6, 11), heading: h, day: [{ kind: 'meet', at: at(1.5 - ARCH, 11), heading: h, seconds: 40, with: 1 }, { kind: 'walk', to: at(-6, 9.5) }, wait(30)] },
-    { start: at(1.5 + ARCH + 1.6, 11), heading: h + Math.PI, day: [{ kind: 'meet', at: at(1.5 + ARCH, 11), heading: h + Math.PI, seconds: 40, with: -1 }, { kind: 'walk', to: at(12, 9.5) }, wait(30)] },
-    { start: at(-19, 14), heading: h, day: [{ kind: 'walk', to: at(5.5, 14) }, wait(12), { kind: 'walk', to: at(-19, 14) }, wait(12)] },
-    { start: at(-24.4, 14), heading: h, size: 0.62, lamp: 0, day: [{ kind: 'follow', id: -1, gap: 5.4, seconds: 9999 }] },
-    { start: at(11, 12.6), heading: h - 0.35, size: 1.06, day: [wait(9999)] },
+    { start: at(mid - ARCH - 1.6, 46), heading: h, day: [{ kind: 'meet', at: at(mid - ARCH, 46), heading: h, seconds: 40, with: 1 }, { kind: 'walk', to: at(5, 43) }, wait(30)] },
+    { start: at(mid + ARCH + 1.6, 46), heading: h + Math.PI, day: [{ kind: 'meet', at: at(mid + ARCH, 46), heading: h + Math.PI, seconds: 40, with: -1 }, { kind: 'walk', to: at(27, 42) }, wait(30)] },
+    { start: at(26, 52), heading: h + Math.PI, day: [{ kind: 'walk', to: at(-2, 52) }, wait(12), { kind: 'walk', to: at(26, 52) }, wait(12)] },
+    { start: at(31.4, 52), heading: h + Math.PI, size: 0.62, lamp: 0, day: [{ kind: 'follow', id: -1, gap: 5.4, seconds: 9999 }] },
+    { start: at(9, 57.6), heading: along(u, 0.35 - Math.PI / 2), size: 1.06, day: [wait(9999)] },
   ]
 }
 
@@ -92,7 +102,7 @@ export function bayPlans(): BeingPlan[] {
   const plans: BeingPlan[] = []
   GROUPS.forEach((days, k) => {
     const u = gapAt(k), at = (du: number, v: number) => onBay(u + du / (1 - v / BAY.radius), v)
-    const group = k === STAGE ? stage(u, at) : days.flatMap((d) => d(at, u))
+    const group = k === STAGE ? landing(u, at) : days.flatMap((d) => d(at, u))
     for (const p of group) {
       const id = plans.length
       const day = p.day.map((t): Task => (t.kind === 'meet' ? { ...t, with: id + t.with } : t.kind === 'follow' ? { ...t, id: id + t.id } : t))
@@ -101,3 +111,9 @@ export function bayPlans(): BeingPlan[] {
   })
   return plans
 }
+
+/** Who carries what, by id: a coil of rope on the back, a row of hung tools, a line let down off the landing. */
+export const CARRIED = (() => {
+  const u = gapAt(STAGE), v = 57.6, first = bayPlans().findIndex((p) => dist(p.start, onBay(u + 15 / (1 - 46 / BAY.radius), 46)) < 4)
+  return { coils: [first + 2, 3, 20], tools: [first + 1, 4, 22], line: { id: first + 4, over: onBay(u + (9 + 1) / (1 - v / BAY.radius), edge(u + 9) + 1), y: BAY.quay + 0.05 } }
+})()

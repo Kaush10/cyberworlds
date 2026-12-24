@@ -114,6 +114,8 @@ export interface PeopleInput {
   rise?: number
   /** may a body stand with its middle here? Anywhere, if not given */
   ground?: (x: number, z: number) => boolean
+  /** lamp posts and the like, that they walk round */
+  posts?: readonly V2[]
 }
 
 export interface PeopleState { time: number; beings: BeingState[] }
@@ -257,8 +259,11 @@ export function gap(a: Pose, b: Pose): number {
 // length of one step and read only through `others` and `clear`.
 let crowd: BeingState[] = []
 let ground: NonNullable<PeopleInput['ground']> = () => true
+let posts: Pose[] = [], postsFrom: PeopleInput['posts']
 const other = (id: number) => crowd.find((o) => o.id === id)
 
+/** Too far apart for even two whole lengths to come near each other. */
+const apart = (a: V2, b: V2) => Math.abs(a.x - b.x) > 6 || Math.abs(a.z - b.z) > 6
 const upright = (b: BeingState) => b.tilt > UPRIGHT && b.want > UPRIGHT
 /** The ground a body may need: what it covers now if it is up and staying up, and its whole length otherwise, so that it
  * can always swing through level. */
@@ -270,15 +275,20 @@ function clear(b: BeingState, x: number, z: number, h: number, space = BODY.spac
   if (!ground(x, z) && ground(b.x, b.z)) return false
   const now = claim(b), to = { ...now, x, z, heading: h }
   for (const o of crowd) {
-    if (o.id === b.id) continue
+    if (o.id === b.id || apart(o, to)) continue
     const c = claim(o), d = gap(to, c)
     if (d < space && d < gap(now, c) - 1e-9) return false
+  }
+  for (const o of posts) {
+    if (Math.abs(o.x - x) > 4 || Math.abs(o.z - z) > 4) continue
+    const d = gap(to, o)
+    if (d < 0.1 && d < gap(now, o) - 1e-9) return false
   }
   return true
 }
 
 /** Is there one too close for b to come down from upright, where it needs its whole length? */
-const hemmed = (b: BeingState) => upright(b) && crowd.some((o) => o.id !== b.id && gap({ ...claim(b), tilt: 0 }, claim(o)) < 0.05)
+const hemmed = (b: BeingState) => upright(b) && crowd.some((o) => o.id !== b.id && !apart(o, b) && gap({ ...claim(b), tilt: 0 }, claim(o)) < 0.05)
 
 /** Sets the lean b is going to. From upright it comes down only where there is room. */
 function hold(b: BeingState, lean: Lean) {
@@ -537,7 +547,7 @@ function held(b: BeingState, stuck: boolean, t: number) {
   for (const side of sides) {
     const p = toWorld(b.x, b.z, b.heading, { x: 2.0, z: 3.0 * side })
     const h = Math.atan2(p.z - b.z, p.x - b.x)
-    if (ground(p.x, p.z) && crowd.every((o) => o.id === b.id || gap({ ...claim(b), x: p.x, z: p.z, heading: h }, claim(o)) > BODY.space)) {
+    if (ground(p.x, p.z) && posts.every((o) => gap({ ...claim(b), x: p.x, z: p.z, heading: h }, o) > 0.1) && crowd.every((o) => o.id === b.id || gap({ ...claim(b), x: p.x, z: p.z, heading: h }, claim(o)) > BODY.space)) {
       b.detour = p
       break
     }
@@ -831,6 +841,10 @@ function behave(b: BeingState, plan: BeingPlan, input: PeopleInput, alarm: boole
 export function stepPeople(state: PeopleState, plans: BeingPlan[], input: PeopleInput, dt: number): PeopleState {
   crowd = state.beings.map((b) => ({ ...b, feet: b.feet.map((f) => ({ ...f })), from: b.from.map((f) => ({ ...f })), lift: [...b.lift], look: { ...b.look }, detour: b.detour && { ...b.detour } }))
   ground = input.ground ?? (() => true)
+  if (input.posts !== postsFrom) {
+    postsFrom = input.posts
+    posts = (input.posts ?? []).map((p) => ({ x: p.x, z: p.z, heading: 0, size: 0.15, tilt: Math.PI / 2 }))
+  }
   const v = input.voyager
   // When it comes close to any one of them, they all notice it in the same moment.
   const alarm = !!v && crowd.some((b) => dist2(b, v) < NOTICE)

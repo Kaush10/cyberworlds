@@ -1,0 +1,201 @@
+/**
+ * The typed sheet of air, light, water and grade that a world gives the renderer. Every number is in metres,
+ * metres⁻¹ or linear radiance. The renderer reads nothing else, so a world's look is tuned in its sheet and only there.
+ */
+export type RGB = readonly [number, number, number];
+
+/** The haze, an exponential layer: extinction at sea level, scale height, colour of what it scatters. */
+export interface Layer {
+  extinction: RGB;
+  height: number;
+  albedo: RGB;
+  /** Henyey-Greenstein forward scattering; 0 is even all round. */
+  g: number;
+}
+
+export interface Sun {
+  /** Radians from +x toward +z, and above the horizon. */
+  azimuth: number;
+  elevation: number;
+  /** Irradiance it brings. */
+  color: RGB;
+  /** Angular radius, radians. */
+  size: number;
+  /** Radiance of the disc itself, as a multiple of `color`. */
+  disc: number;
+  /** The disc stands behind cloud in the stored sky: it lights and glints, but no disc is drawn. */
+  hidden?: boolean;
+}
+
+/** A sky baked once and stored (scripts/bake-sky.py), turned so its sun stands at the sheet's sun azimuth. */
+export interface Sky {
+  /** Under public/. */
+  file: string;
+  /** Column of the sun in the panorama, 0 to 1, and degrees kept below the horizon. */
+  sunU: number;
+  below: number;
+  /** Multiplies the stored radiance. */
+  gain: number;
+  /** Weather over a stored sky: greyed this far (0 to 1), then multiplied by tint. The haze takes its colour from it. */
+  grey?: number;
+  tint?: RGB;
+}
+
+/** What falls through the air near the eye, drawn in a box that travels with it. */
+export interface Fall {
+  kind: 'rain';
+  /** Particles a cubic metre that you would see. */
+  density: number;
+  /** Metres a second: straight down, and the wind along x and z. */
+  speed: number;
+  wind: readonly [number, number];
+  /** Seconds of motion one particle smears into a streak. */
+  streak: number;
+  /** Width of one particle, metres. */
+  size: number;
+}
+
+/** A column rising from one place: chimney smoke, steam from a vent. */
+export interface Plume {
+  at: readonly [number, number, number];
+  /** Radius at the mouth, and how fast it widens per metre risen. */
+  radius: number;
+  spread: number;
+  /** Where it thins away, and how fast it climbs, metres and metres a second. */
+  height: number;
+  rise: number;
+  /** Metres a second it is bent along x and z. */
+  wind: readonly [number, number];
+  albedo: RGB;
+  /** 0 a wisp, 1 a solid column. */
+  opacity: number;
+  /** Light from below, as radiance at the mouth. */
+  glow?: RGB;
+}
+
+export interface Weather {
+  falls: readonly Fall[];
+  plumes: readonly Plume[];
+}
+
+export interface Water {
+  /** Light lost per metre of water, per channel. Small is clear. */
+  absorb: RGB;
+  /** Colour the water body sends back up when lit. */
+  scatter: RGB;
+  /** Slope of the chop, rms, where the wind is middling; 0 is a perfect mirror. */
+  ripple: number;
+  /** Direction the ripples run, radians. */
+  wind: number;
+  /** Size of the patches the wind roughens and the slicks it leaves calm, metres. */
+  gust: number;
+  swell: { amplitude: number; length: number; heading: number };
+  /** Drops per square metre per second, roughly; 0 is dry. */
+  rain: number;
+}
+
+export interface Grade {
+  exposure: number;
+  /** 0 flat, 1 a full S. */
+  contrast: number;
+  saturation: number;
+  shadows: RGB;
+  highlights: RGB;
+  bloom: number;
+  vignette: number;
+}
+
+export interface AirSettings {
+  name: string;
+  sun: Sun;
+  /** Light from the sky above, and from what lies below, as irradiance. */
+  ambient: RGB;
+  ground: RGB;
+  haze: Layer;
+  sky: Sky;
+  water: Water;
+  /** Light the baked lightmaps were made under, as a multiple of the sun's irradiance in the bake. */
+  bake: number;
+  weather?: Weather;
+  grade: Grade;
+  /** The sheet itself is the hour named `hour`; each of `hours` changes only what differs from it (?hour=name). */
+  hour: string;
+  hours?: Readonly<Record<string, Hour>>;
+}
+
+/** Another hour, or another weather, of the same world: only what differs. Objects merge one level deep. */
+export interface Hour {
+  sun?: Partial<Sun>;
+  ambient?: RGB;
+  ground?: RGB;
+  haze?: Partial<Layer>;
+  sky?: Sky;
+  water?: Partial<Water>;
+  bake?: number;
+  weather?: Weather;
+  grade?: Partial<Grade>;
+}
+
+/** The world at one of its hours; an unknown or missing name gives the sheet as it stands. */
+export function atHour(air: AirSettings, name: string | null): AirSettings {
+  const h = name ? air.hours?.[name] : undefined;
+  if (!h) return air;
+  const { sun, haze, water, grade, ...rest } = h;
+  return { ...air, ...rest, sun: { ...air.sun, ...sun }, haze: { ...air.haze, ...haze }, water: { ...air.water, ...water }, grade: { ...air.grade, ...grade } };
+}
+
+const RAIN: Fall = { kind: 'rain', density: 0.35, speed: 9, wind: [1.5, 0.6], streak: 0.07, size: 0.012 };
+/** Smoke to place with `at`. */
+export const SMOKE: Omit<Plume, 'at'> = { radius: 4, spread: 0.16, height: 260, rise: 3.2, wind: [2.2, 0.8], albedo: [0.11, 0.105, 0.1], opacity: 0.75 };
+
+const scale = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
+
+/**
+ * Weather laid over any hour by name (?weather=rain). Rain keeps the world's own plumes, greys the stored sky,
+ * thickens the haze and rings the water. It wants an overcast hour under it.
+ */
+export const WEATHERS: Readonly<Record<string, (air: AirSettings) => Hour>> = {
+  rain: (a) => ({
+    sky: { ...a.sky, grey: 0.6, tint: [0.75, 0.77, 0.8] },
+    weather: { falls: [RAIN], plumes: a.weather?.plumes ?? [] },
+    haze: { extinction: scale(a.haze.extinction, 5), height: Math.max(a.haze.height, 400), albedo: [0.78, 0.8, 0.82], g: 0.5 },
+    water: { rain: 1.5, ripple: Math.max(a.water.ripple, 0.08) },
+    sun: { color: scale(a.sun.color, 0.35) },
+    grade: { saturation: a.grade.saturation * 0.8 },
+  }),
+};
+
+/** The world at `hour`, under `weather` if one is named. */
+export function airFor(air: AirSettings, hour: string | null, weather: string | null): AirSettings {
+  const at = atHour(air, hour);
+  const w = weather ? WEATHERS[weather] : undefined;
+  return w ? atHour({ ...at, hours: { [weather!]: w(at) } }, weather) : at;
+}
+
+/** The unit vector toward the sun, engine axes (x east, y up, z south). */
+export function sunVector(sun: Sun): [number, number, number] {
+  const c = Math.cos(sun.elevation);
+  return [c * Math.cos(sun.azimuth), Math.sin(sun.elevation), c * Math.sin(sun.azimuth)];
+}
+
+export interface Quality {
+  name: 'high' | 'medium';
+  /** Pixels rendered per CSS pixel times the device ratio. */
+  scale: number;
+  msaa: number;
+  /** Reflection at this share of the frame. */
+  reflection: number;
+  /** Light shafts at this share of the frame. */
+  volume: number;
+  shaftSteps: number;
+  wakeCells: number;
+  shadowMap: number;
+  bloomLevels: number;
+  /** Of the sea's chop, which is seen at a grazing look. */
+  anisotropy: number;
+}
+
+export const QUALITY: Record<Quality['name'], Quality> = {
+  high: { name: 'high', scale: 1, msaa: 4, reflection: 0.5, volume: 0.25, shaftSteps: 24, wakeCells: 512, shadowMap: 4096, bloomLevels: 6, anisotropy: 16 },
+  medium: { name: 'medium', scale: 0.5, msaa: 0, reflection: 0.5, volume: 0.25, shaftSteps: 12, wakeCells: 256, shadowMap: 2048, bloomLevels: 5, anisotropy: 4 },
+};
