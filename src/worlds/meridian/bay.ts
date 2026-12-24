@@ -1,4 +1,3 @@
-import harbour from '../../../public/harbour/harbour.json';
 import { add, cross, dist, dot, eulerOf, norm, scale, sub, v3, type Vec3 } from '../../sim/world/space';
 import type { RunLine, Solid } from '../../sim/world/types';
 import { LEAN_NOW, MULLIONS, onRing, ringOf } from './ring';
@@ -180,11 +179,6 @@ export function baySolids(): Solid[] {
     out.push(oriented(sub(scale(add(lo, hi), 0.5), scale(Y, 1)), X, Y, Z, v3(12.4, 2, dist(lo, hi)), 'slip'));
     for (const [v, , top] of TIERS) out.push(bayBox(um, (v - 46) / 2, top - 12, 12.4, v + 46, 12, 'ledge'));
   }
-
-  // What stands on it that a body can run into, as the harbour was built: the doors' spurs, seats, stores, nets, slats.
-  for (const [is, all] of Object.entries(harbour.stands as Record<string, number[][]>))
-    for (const [x, y, z, turn, half, deep, high] of all as [number, number, number, number, number, number, number][])
-      out.push({ at: v3(x, y + high / 2, z), size: v3(2 * half, high, deep), rot: v3(0, turn, 0), is });
 
   // The hollows: their back walls follow the glass up and over, 7 m under it.
   for (let g = 0; g < RIBS.length - 1; g++) {

@@ -435,7 +435,8 @@ export class Lakes {
     this.floors = LAKES.map((l) => {
       const y = waterOf(l);
       const mid = (l.x0 + l.x1) / 2;
-      return { lake: l, floor: { y, over: new Box3().expandByPoint(new Vector3(mid, y, -(l.s * Math.sin(LEAN_NOW) - l.n * Math.cos(LEAN_NOW)))), near: 260 } };
+      const middle = new Vector3(mid, y, -(l.s * Math.sin(LEAN_NOW) - l.n * Math.cos(LEAN_NOW)));
+      return { lake: l, floor: { y, over: new Box3(middle, middle), near: 260 } };
     });
   }
 

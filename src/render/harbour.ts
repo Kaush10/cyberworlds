@@ -43,9 +43,6 @@ interface Meta {
   leak: number;
   /** The bay's ends, metres along it. */
   span: [number, number];
-  /** What a body can run into, by kind, as boxes: the middle of the foot x, y, z; its turn about the vertical, where at 0
-   * its width runs east; half its width; its depth, out to sea; its height. The play and the people read these. */
-  stands: Record<string, [number, number, number, number, number, number, number][]>;
 }
 
 interface Part {
@@ -202,6 +199,9 @@ void main() {
   {
     // rust weeps down the plate in threads and tongues; where stilts have pushed, bare bright metal
     float thread = texture(uGrain, vec2(q.x * 0.17, q.z * 0.012)).r + 0.7 * texture(uGrain, vec2(q.x * 0.043 + 0.2, q.z * 0.02 + 0.6)).r;
+    // but only here and there: threads all over would read as the grain of wood
+    float patchy = texture(uGrain, vec2(q.x * 0.11 + 0.3, q.z * 0.09)).r + 0.5 * texture(uGrain, vec2(q.x * 0.31, q.z * 0.27 + 0.4)).r;
+    thread = mix(patchy * 1.13, thread, 0.15 + 0.85 * smoothstep(0.72, 0.95, patchy));
     float weep = smoothstep(0.72, 1.0, thread);
     alb = mix(alb * 0.5, vec3(0.05, 0.024, 0.012), 0.75 * weep);
     alb = mix(alb, vec3(0.012, 0.011, 0.01), 0.6 * (1.0 - smoothstep(0.45, 0.62, thread)));

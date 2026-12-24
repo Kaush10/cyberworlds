@@ -1,0 +1,308 @@
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh, type PerspectiveCamera, type ShaderMaterial, Vector3, Vector4 } from 'three';
+import { bargeAt, barges } from './barges';
+import type { Lanes } from './lights';
+import { LAMPS } from './matter';
+import type { KitInfo, Placed } from './places';
+import type { Bar, WorldInfo } from './world';
+
+/**
+ * The near kit: the city's houses, the wall's torn end, what hangs on the walls, the craft, the boats and the people.
+ * Every part is one shape drawn many times, near and far, from two files: kit.py packs the shapes, export.py says where
+ * each stands. The city's own surface colours them all, so a part costs one draw, whatever it is made of.
+ */
+
+/** Bytes of a corner, as kit.py packs it. */
+const CORNER = 20;
+
+/** Metres to the far shape, to nothing at all, and to the shape for a mile off where there is one, in a frame as fine as `FINE`; a coarser one changes sooner. */
+const SEEN: Record<string, readonly [far: number, gone: number, speck?: number]> = {
+  block: [420, Infinity, 1500],
+  street: [420, Infinity],
+  span: [300, Infinity],
+  tear: [1100, Infinity, 2200],
+  trim: [70, 330],
+  person: [45, 700],
+  craft: [230, 900],
+  boat: [260, Infinity],
+  ledge: [260, 260],
+};
+const FINE = 2000;
+const COARSE = 0.28;
+const SPECK = 900;
+/** Past this the sparks of the lanes stand for the craft. */
+const SPARK = 2000;
+/** Metres the eye goes, and radians it turns, before what is near, far and in sight is sorted afresh. */
+const SORTS = 4;
+const TURNS = 0.1;
+/** Below this height the water shows the city upside down, and what only the water shows is drawn too. */
+export const MIRRORED = 440;
+
+/** Numbers of one instance: place and its own dice; turn; size and how it moves; light tile, texels, and one spare. */
+const WIDE = 16;
+const STILL = 0, HANGS = 1, WALKS = 2, FLIES = 3, FLOATS = 4;
+
+interface Drawn {
+  mesh: Mesh;
+  data: InstancedInterleavedBuffer;
+  geometry: InstancedBufferGeometry;
+  count: number;
+  /** Metres from its own zero to its furthest corner. */
+  radius: number;
+  /** The same ones in their far shape, for the water. */
+  mirrored?: Mesh;
+}
+
+const dice = (n: number) => {
+  const x = Math.sin(n * 127.1 + 11.7) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+/** The shapes, each ready to be drawn as often as asked. */
+function shapes(info: KitInfo, bin: ArrayBuffer, matters: readonly string[]): Map<string, BufferGeometry> {
+  const out = new Map<string, BufferGeometry>();
+  const place = info.matter.map((m) => {
+    const k = matters.indexOf(m);
+    if (k < 0) throw new Error(`the kit names a matter the engine does not have: ${m}`);
+    return k;
+  });
+  let o = 0;
+  const v = new DataView(bin);
+  for (const p of info.parts) {
+    const pos = new Uint16Array(p.verts * 4), nrm = new Int8Array(p.verts * 4), uv = new Uint16Array(p.verts * 2), skin = new Uint8Array(p.verts * 4);
+    for (let i = 0; i < p.verts; i++, o += CORNER) {
+      for (let k = 0; k < 3; k++) pos[i * 4 + k] = v.getUint16(o + k * 2, true);
+      pos[i * 4 + 3] = place[v.getUint8(o + 6)]! + 256 * v.getUint8(o + 7);
+      for (let k = 0; k < 4; k++) (nrm[i * 4 + k] = v.getInt8(o + 8 + k)), (skin[i * 4 + k] = v.getUint8(o + 16 + k));
+      for (let k = 0; k < 2; k++) uv[i * 2 + k] = v.getUint16(o + 12 + k * 2, true);
+    }
+    const g = new BufferGeometry();
+    g.setAttribute('aPos', new BufferAttribute(pos, 4));
+    // Three counts corners by this name; the shader does not read it.
+    g.setAttribute('position', g.getAttribute('aPos'));
+    g.setAttribute('aNormal', new BufferAttribute(nrm, 4, true));
+    g.setAttribute('aUv', new BufferAttribute(uv, 2));
+    g.setAttribute('aSkin', new BufferAttribute(skin, 4, true));
+    g.setIndex(new BufferAttribute(new Uint16Array(bin.slice(o, o + p.tris * 6)), 1));
+    o += p.tris * 6;
+    o += -o & 3;
+    out.set(p.name, g);
+  }
+  if (o !== bin.byteLength) throw new Error(`kit.bin does not match kit.json: read ${o} of ${bin.byteLength} bytes`);
+  return out;
+}
+
+export interface KitFiles {
+  info: KitInfo;
+  bin: ArrayBuffer;
+  places: Placed[];
+}
+export type KitMatter = (part: KitInfo['parts'][number], within: { min: number[]; size: number[] }) => ShaderMaterial;
+
+export class Kit {
+  readonly object = new Group();
+  /** The lamps nearest to the eye, for people and what hangs where they live: place and strength, then colour. */
+  readonly lampAt = Array.from({ length: LAMPS }, () => new Vector4());
+  readonly lampHue = Array.from({ length: LAMPS }, () => new Vector3());
+  private readonly drawn = new Map<string, Drawn>();
+  private readonly still: { row: Float32Array; at: [number, number, number]; near: string; far?: string; speck?: string; reach: readonly [number, number, number?]; hour: Placed['hour'] }[] = [];
+  private readonly fleet;
+  private readonly sorted = { x: Infinity, y: 0, z: 0, after: false, way: new Vector3(), scale: 1 };
+  /** The share of the kit's distances that this frame's own fineness can show. */
+  private scale = 1;
+  /** What the eye sees: where from, which way, and half the angle of the cone round its whole frame. */
+  private readonly sight = { eye: new Vector3(), way: new Vector3(), half: 0 };
+
+  constructor(files: KitFiles, private readonly info: WorldInfo, private readonly lanes: Lanes, matters: readonly string[], matter: KitMatter, private readonly pxPerRad: { value: number }) {
+    const { places } = files;
+    this.fleet = barges(info.boats);
+    const geometry = shapes(files.info, files.bin, matters);
+    const has = (name: string) => (geometry.has(name) ? name : undefined);
+    const need = new Map<string, number>();
+    const want = (name: string | undefined, n = 1) => name && need.set(name, (need.get(name) ?? 0) + n);
+
+    const stand = (p: Placed, seed: number, moves = STILL, extra: readonly [number, number] = p.tile) => {
+      const kind = p.part.split('_')[0]!;
+      const row = new Float32Array([...p.at, seed, ...p.turn, ...p.size, moves, ...extra, p.texels, 0]);
+      // Far off, how one of them hangs can no longer be told, and one shape stands for all.
+      const far = has(`${kind === 'person' ? 'person_still' : p.part}_far`);
+      const speck = has(`${p.part}_speck`);
+      this.still.push({ row, at: p.at, near: p.part, ...(far ? { far } : {}), ...(speck ? { speck } : {}), reach: SEEN[kind] ?? [Infinity, Infinity], hour: p.hour });
+      want(p.part);
+      want(far);
+      want(speck);
+    };
+    places.forEach((p, i) => stand(p, dice(i), p.part.startsWith('person') ? HANGS : STILL));
+    // The streets the flood stood in, each round its own house's foot, and all at one depth whatever the house's size.
+    places.forEach((p, i) => {
+      const part = p.part.replace('block', 'street');
+      if (part !== p.part && has(part)) stand({ ...p, part, size: [p.size[0], 1, p.size[2]], tile: [0, 0], texels: 0, hour: 'after' }, dice(i));
+    });
+    // More of them on their way home, hand over hand, each a few reaches behind the one before.
+    info.bars.forEach((bar, b) => walkers(bar, b).forEach((p, i) => stand(p.placed, dice(b * 50 + i), WALKS, [p.length, p.start])));
+
+    for (const name of ['craft', 'craft_far', 'craft_speck']) want(has(name), lanes.craft.length / 4);
+    for (const name of ['boat', 'boat_far']) want(has(name), this.fleet.length);
+    for (const [name, n] of need) {
+      const part = files.info.parts.find((p) => p.name === name)!;
+      const g = new InstancedBufferGeometry();
+      const shape = geometry.get(name)!;
+      for (const [k, a] of Object.entries(shape.attributes)) g.setAttribute(k, a);
+      g.setIndex(shape.index);
+      const data = new InstancedInterleavedBuffer(new Float32Array(n * WIDE), WIDE).setUsage(DynamicDrawUsage);
+      ['iP', 'iQ', 'iS', 'iT'].forEach((k, i) => g.setAttribute(k, new InterleavedBufferAttribute(data, 4, i * 4)));
+      g.instanceCount = 0;
+      // The far shape is lit by the near one's box, or a house would change its light as it changed its shape.
+      const whole = files.info.parts.find((p) => p.name === name.replace(/_(far|speck)$/, '')) ?? part;
+      const mesh = new Mesh(g, matter(part, { min: whole.min, size: whole.step.map((s) => s * 65535) }));
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.object.add(mesh);
+      const radius = Math.hypot(...part.min.map((lo, k) => Math.max(Math.abs(lo), Math.abs(lo + part.step[k]! * 65535))));
+      this.drawn.set(name, { mesh, data, geometry: g, count: 0, radius });
+    }
+    for (const [name, d] of this.drawn) {
+      if (name.startsWith('craft') || name.endsWith('_speck')) continue;
+      const far = this.drawn.get(`${name.replace('_far', '')}_speck`) ?? this.drawn.get(`${name}_far`);
+      if (!far) continue;
+      const g = new InstancedBufferGeometry();
+      for (const [k, a] of Object.entries(far.geometry.attributes)) g.setAttribute(k, a instanceof InterleavedBufferAttribute ? d.geometry.getAttribute(k) : a);
+      g.setIndex(far.geometry.index);
+      d.mirrored = new Mesh(g, far.mesh.material);
+      d.mirrored.frustumCulled = d.mirrored.visible = false;
+      this.object.add(d.mirrored);
+    }
+  }
+
+  /** `eye` is where the camera stands in the city's own space. */
+  update(camera: PerspectiveCamera, eye: Vector3, time: number, after: number): void {
+    const { sight, sorted } = this;
+    sight.eye.copy(eye);
+    camera.getWorldDirection(sight.way);
+    const up = Math.tan((camera.fov * Math.PI) / 360);
+    sight.half = Math.atan(Math.hypot(up, up * camera.aspect));
+    const moved = Math.hypot(eye.x - sorted.x, eye.y - sorted.y, eye.z - sorted.z);
+    const late = after > 0.5;
+    this.scale = Math.min(1, Math.max(COARSE, this.pxPerRad.value / FINE));
+    if (moved > SORTS || late !== sorted.after || Math.abs(this.scale - sorted.scale) > 0.05 || sorted.way.angleTo(sight.way) > TURNS) {
+      Object.assign(sorted, { x: eye.x, y: eye.y, z: eye.z, after: late, scale: this.scale });
+      sorted.way.copy(sight.way);
+      this.sort(eye, late);
+      if (moved > SORTS) this.light(eye);
+    }
+    this.move(eye, time);
+  }
+
+  /** Whether something of that radius there can be in the frame, or in the water under it. */
+  private seen(x: number, y: number, z: number, radius: number, d: number, spare: number): boolean {
+    if (d < radius * 1.5) return true;
+    const { eye, way, half } = this.sight;
+    const reach = Math.cos(Math.min(half + spare + Math.asin(Math.min(1, radius / d)), Math.PI)) * d;
+    const flat = (x - eye.x) * way.x + (z - eye.z) * way.z;
+    if (flat + (y - eye.y) * way.y > reach) return true;
+    return eye.y < MIRRORED && flat + (-y - eye.y) * way.y > Math.cos(Math.min(half + spare + Math.asin(Math.min(1, radius / d)), Math.PI)) * Math.hypot(x - eye.x, y + eye.y, z - eye.z);
+  }
+
+  /** The water is too rough to show anybody, or what hangs on a wall, and shows the rest in its far shape. */
+  mirrored(on: boolean): void {
+    for (const [name, d] of this.drawn) {
+      const left = /^(person|trim)/.test(name);
+      d.mesh.visible = d.count > 0 && !(on && (left || d.mirrored));
+      if (!d.mirrored) continue;
+      d.mirrored.visible = on && !left && d.count > 0;
+      (d.mirrored.geometry as InstancedBufferGeometry).instanceCount = d.count;
+    }
+  }
+
+  private begin(names: readonly string[]) {
+    for (const n of names) {
+      const d = this.drawn.get(n);
+      if (d) d.count = 0;
+    }
+  }
+  private put(name: string, row: ArrayLike<number>) {
+    const d = this.drawn.get(name)!;
+    (d.data.array as Float32Array).set(row, d.count++ * WIDE);
+  }
+  private end(names: readonly string[]) {
+    for (const n of names) {
+      const d = this.drawn.get(n);
+      if (!d) continue;
+      d.geometry.instanceCount = d.count;
+      d.mesh.visible = d.count > 0;
+      d.data.clearUpdateRanges();
+      d.data.addUpdateRange(0, d.count * WIDE);
+      d.data.needsUpdate = true;
+    }
+  }
+
+  private sort(eye: Vector3, late: boolean) {
+    const names = [...this.drawn.keys()].filter((n) => !MOVING.includes(n));
+    this.begin(names);
+    for (const s of this.still) {
+      if (s.hour !== 'both' && (s.hour === 'after') !== late) continue;
+      const d = Math.hypot(s.at[0] - eye.x, s.at[1] - eye.y, s.at[2] - eye.z);
+      if (d > s.reach[1] * this.scale) continue;
+      const name = s.speck && d > s.reach[2]! * this.scale ? s.speck : s.far && d > s.reach[0] * this.scale ? s.far : s.near;
+      if (this.seen(...s.at, this.drawn.get(name)!.radius * Math.max(s.row[8]!, s.row[9]!, s.row[10]!) + (s.row[11] === WALKS ? s.row[12]! : 0), d, TURNS * 1.6)) this.put(name, s.row);
+    }
+    this.end(names);
+  }
+
+  private readonly row = new Float32Array(WIDE);
+  private move(eye: Vector3, time: number) {
+    this.begin(MOVING);
+    const { row, scale } = this;
+    row[11] = FLIES;
+    this.lanes.each(time, (x, y, z, fx, fy, fz, size, seed) => {
+      if (size < 0.02) return;
+      const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
+      if (d > SPARK * scale || !this.seen(x, y, z, 14, d, 0)) return;
+      const s = size / 1.25;
+      // Turned about the plumb line, then its nose up or down.
+      const yaw = Math.atan2(-fz, fx) / 2, pitch = Math.asin(Math.max(-1, Math.min(1, fy))) / 2;
+      const [cy, sy, cp, sp] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)];
+      row.set([x, y + 1.6 * size, z, seed, sy * sp, sy * cp, cy * sp, cy * cp, s, s, s], 0);
+      this.put(d > SPECK * scale ? 'craft_speck' : d > SEEN.craft![0] * scale ? 'craft_far' : 'craft', row);
+    });
+    row[11] = FLOATS;
+    this.fleet.forEach((b, i) => {
+      const now = bargeAt(b, time);
+      const s = (now.grown * b.length) / 24;
+      if (s < 0.02) return;
+      const rock = Math.sin(time * 0.8 + b.z) * 0.009;
+      const [c, d] = [Math.cos(now.yaw / 2), Math.sin(now.yaw / 2)];
+      row.set([b.x, now.y + 3.3 * s, now.z, dice(i), rock * c, d, -rock * d, c, s, s, s], 0);
+      this.put(Math.hypot(b.x - eye.x, eye.y, now.z - eye.z) > SEEN.boat![0] * scale ? 'boat_far' : 'boat', row);
+    });
+    this.end(MOVING);
+  }
+
+  private light(eye: Vector3) {
+    const near = this.info.near
+      .map((l) => ({ l, d: Math.hypot(l[0]! - eye.x, l[1]! - eye.y, l[2]! - eye.z) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, LAMPS);
+    for (let i = 0; i < LAMPS; i++) {
+      const l = near[i]?.l;
+      // Watts in, what a grey thing gives back out, on the scale of the baked light.
+      this.lampAt[i]!.set(l?.[0] ?? 0, l?.[1] ?? 0, l?.[2] ?? 0, ((l?.[3] ?? 0) / (4 * Math.PI * Math.PI)) * 0.68);
+      this.lampHue[i]!.set(l?.[5] ?? 0, l?.[6] ?? 0, l?.[7] ?? 0);
+    }
+  }
+}
+const MOVING = ['craft', 'craft_far', 'craft_speck', 'boat', 'boat_far'];
+
+/** Who goes along a straight bar: a crowd in knots, never a row. */
+function walkers(bar: Bar, b: number): { placed: Placed; length: number; start: number }[] {
+  if (bar.kind !== 'swing' || bar.at.length !== 2) return [];
+  const [p, q] = bar.at as [[number, number, number], [number, number, number]];
+  const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]] as const;
+  const length = Math.hypot(...d);
+  const yaw = Math.atan2(-d[0], -d[2]) / 2;
+  const out: { placed: Placed; length: number; start: number }[] = [];
+  for (let s = 1, i = 0; s < length - 3; s += i % 3 === 2 ? 11 + 9 * dice(b + i) : 2.7 + 1.6 * dice(b * 7 + i), i++) {
+    const size = 0.8 + 0.25 * dice(i * 5 + b);
+    out.push({ placed: { part: 'person_home', at: [...p], turn: [0, Math.sin(yaw), 0, Math.cos(yaw)], size: [size, size, size], tile: [0, 0], texels: 0, hour: 'both' }, length, start: s });
+  }
+  return out;
+}

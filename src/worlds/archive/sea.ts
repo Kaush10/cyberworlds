@@ -3,99 +3,11 @@ import { PATH, type Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { TOOLS } from './matter';
 import { SURGE } from './surge';
+import { SEA, square, SWELLS, type Swell, WIND } from './swell';
 
-/** How high the sea stands over the drowned streets, metres. */
-export const SEA = 480;
-
-/** In place, forward or back: a square of n by n complex numbers, rows then columns. */
-function fft2(re: Float64Array, im: Float64Array, n: number, sign: 1 | -1) {
-  const bits = Math.log2(n);
-  const cos = Float64Array.from({ length: n / 2 }, (_, i) => Math.cos((2 * Math.PI * i) / n));
-  const sin = Float64Array.from({ length: n / 2 }, (_, i) => sign * Math.sin((2 * Math.PI * i) / n));
-  const back = Uint32Array.from({ length: n }, (_, i) => { let r = 0; for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b); return r; });
-  const a = new Float64Array(n), b = new Float64Array(n);
-  const line = (from: number, step: number) => {
-    for (let i = 0; i < n; i++) { const j = from + back[i]! * step; a[i] = re[j]!; b[i] = im[j]!; }
-    for (let half = 1, skip = n / 2; half < n; half *= 2, skip /= 2)
-      for (let i = 0; i < n; i += half * 2)
-        for (let k = 0, w = 0; k < half; k++, w += skip) {
-          const p = i + k, q = p + half, c = cos[w]!, s = sin[w]!;
-          const x = a[q]! * c - b[q]! * s, y = a[q]! * s + b[q]! * c;
-          a[q] = a[p]! - x; b[q] = b[p]! - y; a[p]! += x; b[p]! += y;
-        }
-    for (let i = 0; i < n; i++) { re[from + i * step] = a[i]!; im[from + i * step] = b[i]!; }
-  };
-  for (let i = 0; i < n; i++) line(i * n, 1);
-  for (let i = 0; i < n; i++) line(i, n);
-}
-
-interface Swell { n: number; length: number; wind: number; height: number; seed: number; shortest: number; breaks: number; turn: number; speed: number }
-/** The design's two seas laid over each other: long storm swells, and the shorter waves the wind drives across them. */
-const SWELLS: readonly [Swell, Swell] = [
-  { n: 256, length: 1730, wind: 27, height: 27, seed: 5, shortest: 16, breaks: 0.5, turn: 0.31, speed: 21 },
-  { n: 256, length: 610, wind: 12.5, height: 8.5, seed: 8, shortest: 4.8, breaks: 0.34, turn: -0.47, speed: 10 },
-];
-/** Where the wind blows, in the design's plane. */
-const WIND = Math.atan2(-0.83, 0.55);
-
-/** One square of storm sea that repeats: height, sideways pull along and across, and foam with its trail upwind. */
-function square(s: Swell): DataTexture {
-  const { n, length } = s;
-  let seed = s.seed * 7919;
-  const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
-  const normal = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd());
-  const l = (s.wind * s.wind) / 9.81;
-  const heading = WIND - s.turn;
-  const cx = Math.cos(heading), cy = Math.sin(heading);
-  const hr = new Float64Array(n * n), hi = new Float64Array(n * n);
-  const k1 = (i: number) => ((i < n / 2 ? i : i - n) * 2 * Math.PI) / length;
-  for (let i = 0; i < n; i++)
-    for (let j = 0; j < n; j++) {
-      const kx = k1(i), ky = k1(j), k = Math.hypot(kx, ky);
-      const x = normal(), y = normal();
-      if (!k) continue;
-      const c = (kx * cx + ky * cy) / k;
-      const a = Math.sqrt((Math.exp(-1 / (k * l) ** 2) / k ** 4) * c * c * (c < 0 ? 0.04 : 1) * Math.exp(-(((k * s.shortest) / (2 * Math.PI)) ** 2)));
-      hr[i * n + j] = a * x; hi[i * n + j] = a * y;
-    }
-  /** The sum of the waves, each turned by a factor of its own: real, or a quarter turn. */
-  const field = (f: (kx: number, ky: number, k: number) => number, quarter: boolean) => {
-    const re = new Float64Array(n * n), im = new Float64Array(n * n);
-    for (let i = 0; i < n; i++)
-      for (let j = 0; j < n; j++) {
-        const kx = k1(i), ky = k1(j), o = i * n + j;
-        const m = f(kx, ky, Math.hypot(kx, ky) || 1);
-        re[o] = quarter ? -hi[o]! * m : hr[o]! * m;
-        im[o] = quarter ? hr[o]! * m : hi[o]! * m;
-      }
-    fft2(re, im, n, 1);
-    return re;
-  };
-  const h = field(() => 1, false);
-  const q = s.height / (4 * Math.sqrt(h.reduce((a, v) => a + v * v, 0) / h.length));
-  const dx = field((kx, _, k) => kx / k, true), dy = field((_, ky, k) => ky / k, true);
-  const xx = field((kx, _, k) => (-kx * kx) / k, false), yy = field((_, ky, k) => (-ky * ky) / k, false), xy = field((kx, ky, k) => (-kx * ky) / k, false);
-  const g = 1.25 * q;
-  const broken = new Float32Array(n * n);
-  for (let o = 0; o < n * n; o++) {
-    const fold = (1 + g * xx[o]!) * (1 + g * yy[o]!) - (g * xy[o]!) ** 2;
-    broken[o] = Math.min(1, Math.max(0, (s.breaks - fold) / 0.16));
-  }
-  const data = new Uint16Array(n * n * 4);
-  const wrap = (v: number) => ((v % n) + n) % n;
-  for (let i = 0; i < n; i++)
-    for (let j = 0; j < n; j++) {
-      let foam = 0;
-      for (let m = 0; m < 7; m++) {
-        const d = (m * n) / 190;
-        foam = Math.max(foam, broken[wrap(Math.round(i + cx * d)) * n + wrap(Math.round(j + cy * d))]! * (1 - m / 7) ** 1.5);
-      }
-      const o = i * n + j;
-      // Along x in the picture's rows.
-      const at = (j * n + i) * 4;
-      [h[o]! * q, dx[o]! * g, dy[o]! * g, foam].forEach((v, c) => (data[at + c] = DataUtils.toHalfFloat(v)));
-    }
-  const t = new DataTexture(data, n, n, RGBAFormat, HalfFloatType);
+/** One square of the storm as a texture. */
+function texture(s: Swell): DataTexture {
+  const t = new DataTexture(Uint16Array.from(square(s), DataUtils.toHalfFloat), s.n, s.n, RGBAFormat, HalfFloatType);
   t.wrapS = t.wrapT = RepeatWrapping;
   t.magFilter = LinearFilter;
   t.minFilter = LinearMipmapLinearFilter;
@@ -247,7 +159,7 @@ export function redSea(shared: Shared, own: Shared): RedSea {
   const run = (s: Swell) => ({ value: { x: Math.cos(s.turn), y: Math.sin(s.turn), z: 1 / s.length, w: 0 } });
   // In a square's own axes the wind stands at its heading.
   const way = (s: Swell) => ({ value: new Vector2(Math.cos(WIND - s.turn), Math.sin(WIND - s.turn)) });
-  const u = { uSwell0: { value: square(long) }, uSwell1: { value: square(short) }, uRun0: run(long), uRun1: run(short), uWay0: way(long), uWay1: way(short), uCalm: { value: 0 }, uLevel: { value: SEA } };
+  const u = { uSwell0: { value: texture(long) }, uSwell1: { value: texture(short) }, uRun0: run(long), uRun1: run(short), uWay0: way(long), uWay1: way(short), uCalm: { value: 0 }, uLevel: { value: SEA } };
   const RINGS = 214, SPOKES = 288;
   const at: number[] = [];
   const index: number[] = [];

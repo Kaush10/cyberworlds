@@ -4,6 +4,7 @@ import type { Ear, Link, Part, Place, RunLine, Solid, WorldPlan } from '../../si
 import { curved } from '../../sim/world/path';
 import { BAY, bayPoint, baySolids, beamEnd, LANDING_X, QUAY, ribLines, RIBS, ROUTE_RIB, uOfX, type Way } from './bay';
 import { DeepDive } from './dive';
+import { STANDING, standingSolids } from './harbour';
 import { EAR, FOLD, HOUSE, houseSolids, inHouse, poolSolid, SEAT, wayIn, wayToSeat } from './house';
 import { BAYS, bayAngle, HALF, type Lake, LAKES, LEVEL, onLake, RAINS, type Shard, SHARDS, shoreOf, waterOf } from './panes';
 import { innerHalf, MULLIONS, onRing, RING, ringOf, rowAt, TEAR, tearEnd, TILT_NOW } from './ring';
@@ -323,6 +324,9 @@ export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
   parts.push({ id: 'drive', solids: [box(v3(DRIVE_AT.x, 7, DRIVE_AT.z), v3(18, 22, 18), 'pinion-house', v3(0, 45 * DEG, 0))] });
   links.push({ a: 'drive', b: 'bay', metres: 40 });
   ears.push({ id: 'drive', part: 'drive', at: PINION_EYE, job: 'drive', hold: 60, wet: true, tone: 110 });
+  // What stands on the quay.
+  parts.push({ id: 'quayside', solids: standingSolids(STANDING) });
+  links.push({ a: 'quayside', b: 'bay', metres: 2 });
   // A walkway of salvaged plate laid across the bearing gap; the restart tears it.
   parts.push({ id: 'walkway', parent: 'cradle-e', solids: [box(v3(1400, 12, -30), v3(30, 1.5, 6), 'walkway')] });
 

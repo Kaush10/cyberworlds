@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Quaternion, Vector3, WebGLRenderer } from 'three';
 import { airFor, QUALITY } from '../../src/render/hours';
-import { type PassName, Pipeline } from '../../src/render/pipeline';
+import { Pipeline } from '../../src/render/pipeline';
 import { pose, type VoyagerPose } from '../../src/voyager/pose';
 import { ARCHIVE_AIR } from '../../src/worlds/archive/hours';
 import { ArchiveStage } from '../../src/worlds/archive/stage';
@@ -18,7 +18,7 @@ const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.autoClear = false;
 const pipeline = new Pipeline(renderer, quality);
-const stage = await ArchiveStage.load(pipeline.shared);
+const stage = await ArchiveStage.load(pipeline.shared, params.get('q') === 'medium');
 const camera = new PerspectiveCamera(52, innerWidth / innerHeight, 0.15, 120000);
 
 type Point = readonly [number, number, number];
@@ -112,19 +112,21 @@ interface Craft {
   bank: number;
   pose: VoyagerPose;
 }
+/** Metres over still water at which its lowest blade just clears, as in play. */
+const RIDES = 1.5;
 const HIDDEN: Craft = { x: 0, y: -50, z: 0, heading: 0, pitch: 0, bank: 0, pose: water };
 const CRAFT: Record<string, Craft> = {
-  canal: { ...HIDDEN, x: 32, y: 0.62, z: 3221, heading: 0.13 },
+  canal: { ...HIDDEN, x: 32, y: RIDES, z: 3221, heading: 0.13 },
   far: { ...HIDDEN, x: -969.8, y: 756.5, z: -2522.2, heading: -2.784, pitch: -0.056, bank: -0.42, pose: flight },
   ribs: { ...HIDDEN, x: -94, y: 421.9, z: 428.7, heading: 0, pitch: 0.993, pose: flight },
-  cost: { ...HIDDEN, x: 1048, y: 0.62, z: 437.5, heading: -Math.PI / 2 },
+  cost: { ...HIDDEN, x: 1048, y: RIDES, z: 437.5, heading: -Math.PI / 2 },
 };
 let craft = HIDDEN;
 
 function frame(dt: number) {
   time += dt;
   if (auto) walk(dt);
-  stage.update({ time, after, voyager: craft }, camera.position);
+  stage.update({ time, after, voyager: craft }, camera);
   pipeline.turn(CALM.sky, stage.city, 1 - 0.7 * stage.city);
   look();
   stage.voyager.light(renderer, pipeline.scene);
@@ -153,7 +155,7 @@ function film(t: number, dt: number) {
   auto = false;
   if (t < CUT_AT) {
     const z = 3204 - 8 * t;
-    craft = { ...HIDDEN, x: 41.5 - 0.35 * t, y: 0.62 + 0.05 * Math.sin(t * 2.1), z, heading: 0.03 + 0.05 * Math.sin(t * 0.9), bank: 0.05 * Math.sin(t * 1.3) };
+    craft = { ...HIDDEN, x: 41.5 - 0.35 * t, y: RIDES + 0.05 * Math.sin(t * 2.1), z, heading: 0.03 + 0.05 * Math.sin(t * 0.9), bank: 0.05 * Math.sin(t * 1.3) };
     frameView({ eye: [48.2 - 0.3 * t, 5.9 + 0.1 * t, 3224 - 1.35 * t], look: [57 - 0.9 * t, 6.7 + 0.35 * t, 3209 - 1.6 * t], fov: 74 });
   } else {
     const s = 56 + 75 * (t - CUT_AT);
@@ -177,9 +179,11 @@ function loop(now: number) {
 }
 requestAnimationFrame(loop);
 
-const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]! : 0);
 
 const api = {
+  pipeline,
+  stage,
+  renderer,
   get ready() {
     return pipeline.ready;
   },
@@ -207,33 +211,7 @@ const api = {
   step(seconds: number, dt = 1 / 60) {
     for (let t = 0; t < seconds - 1e-6; t += dt) frame(dt);
   },
-  /** Renders `frames` frames back to back and returns the median GPU time of each pass in ms. */
-  async profile(frames = 60) {
-    pipeline.timers.enabled = true;
-    pipeline.timers.reset();
-    for (let i = 0; i < frames; i++) {
-      frame(1 / 60);
-      await new Promise((r) => requestAnimationFrame(r));
-    }
-    for (let i = 0; i < 10; i++) {
-      await new Promise((r) => requestAnimationFrame(r));
-      pipeline.timers.poll();
-    }
-    pipeline.timers.enabled = false;
-    const ms: Partial<Record<PassName | 'total', number>> = {};
-    let total = 0;
-    for (const [k, v] of Object.entries(pipeline.timers.samples)) {
-      const m = median(v);
-      ms[k as PassName] = +m.toFixed(2);
-      total += m;
-    }
-    ms.total = +total.toFixed(2);
-    renderer.info.autoReset = false;
-    renderer.info.reset();
-    frame(1 / 60);
-    renderer.info.autoReset = true;
-    return { available: pipeline.timers.available, ms, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
-  },
+  profile: (frames?: number) => pipeline.profile(() => frame(1 / 60), frames),
 };
 
 declare global {

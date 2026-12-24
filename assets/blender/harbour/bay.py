@@ -73,7 +73,7 @@ class Bay:
         self.rods = []
         self.wear = {}  # group: {vertex: (x, y)}, read by the engine's shaders; what x and y mean is the group's own
         self.tracks = []  # where people walk: lines of (u, v) on the quay
-        self.stands = {}  # what a body can run into, by kind: boxes (u, v, z of the middle of the foot, yaw, half width, depth, height)
+        self.standing = []  # what a body can run into
         self.rng = random.Random(5)
 
     def emit(self, name, V, F, wear=None):
@@ -101,8 +101,11 @@ class Bay:
                 c.append(P(ang(u + du), v + dv, z + dz))
         self.emit(name, c, [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
 
-    def stand(self, kind, u, v, z, yaw, half, depth, high):
-        self.stands.setdefault(kind, []).append((u, v, z, yaw, half, depth, high))
+    def stand(self, kind, u, v, z, yaw, half, depth, high, climbs=0):
+        """What a body can run into, for the play and the people (src/worlds/meridian/harbour.ts says what each part means)."""
+        x, y, h = P(ang(u), v, z)
+        self.standing.append({"is": kind, "at": [round(x, 2), round(h, 2), round(-y, 2)], "yaw": round(float(ang(u) + yaw), 3),
+                              "size": [round(float(q), 2) for q in (2 * half, high, depth)], **({"climbs": climbs} if climbs else {})})
 
     # ------------------------------------------------ ribs
     def rib(self, u0):
@@ -269,7 +272,7 @@ class Bay:
         top, metres wider, metres higher) where the spur runs into the wall."""
         lean, top = hh * .4, w * .43
         lo, hi = sorted((side * (-w / 2 - 1.5), side * (lean + top + 1.7)))
-        self.stand("door", u + (lo + hi) / 2, v + .5 - (deep + 5) / 2, z - .3, 0, (hi - lo) / 2, deep + 5, hh + 1.1)
+        self.stand("spur", u + (lo + hi) / 2, v + .5 + (back[1] - .5) / 2, z - .3, 0, (hi - lo) / 2, .5 - back[1], hh + 1.1 + back[3], back[3])
 
         def put(x, y, d):
             return P(ang(u + side * x), v + d, z + y)
@@ -553,7 +556,7 @@ class Bay:
             self.coil(UC + du, v, QUAY + .1, tail=(self.rng.uniform(-2.4, 2.4), self.rng.uniform(-1.6, .3)))
         self.stores(UC - 9.5, 40.5, -1.75, (3, 0, 2, 3))
         self.stores(UC - 324, 36, -1.2, (1, 2))
-        for du, v, yaw in ((-14, 19.5, .12), (-97, 27, 1.35)):
+        for du, v, yaw in ((-14, 19.5, .8), (-97, 27, 1.35)):
             self.net(UC + du, v, QUAY + .1, yaw)
         self.slats(UC + 44, 11.8, QUAY + .05, 5)
         for du, v in ((-95, 37), (-186, 33)):  # at the heads of the next two piers
