@@ -69,6 +69,10 @@ interface Placed {
   bank?: number;
   pose: VoyagerPose;
 }
+/** East, north and up as the drawings have them; and a heading they give clockwise from north. */
+const at = (x: number, north: number, up: number) => new Vector3(x, up, -north);
+const DEG = Math.PI / 180;
+const east = (degrees: number) => -degrees * DEG;
 const WATER = pose({ water: 1 });
 const FLIGHT = pose({ flight: 1 });
 const REST = pose({ rest: 1 }, { slit: { pitch: -0.42, light: 0.6 } });
@@ -94,7 +98,31 @@ const VIEWS: Record<string, View> = {
   line: { eye: out(330, 300, 5), look: toward(out(330, 300, 5), out(70, 10, 78)), fov: 78 },
   river: { eye: bay(1290, 40, 6), look: new Vector3(-1, 0.55, 0.05), fov: 84 },
   water: { eye: bay(1000, 120, 1.6), look: new Vector3(-0.9, -0.08, 0.3), fov: 70, craft: { at: bay(984, 113, 1.45), heading: 0.9, pose: WATER } },
+  shards: { eye: at(1004, 782, 3), look: at(1, 0.02, -0.2).negate(), fov: 74, craft: { at: at(962, 779, 1.45), heading: east(276), pitch: 0.05, bank: -0.07, pose: WATER } },
+  'shards-in': { eye: at(909, 968, 4.2), look: at(-0.12, -1, 0.13), fov: 70 },
+  'shards-sw': { eye: at(1000, 830, 3), look: at(-1, -0.55, 0.2), fov: 78 },
+  'shards-over': { eye: at(1080, 1000, 46), look: at(-1, -0.55, -0.08), fov: 66 },
+  'shards-down': { eye: at(985, 790, 7), look: at(-0.5, -0.25, -1), fov: 74, craft: { at: at(978, 786, 1.45), heading: east(276), pose: WATER } },
+  // The lens's own places, each beside its locked picture (scene_*.py: east, north, up).
+  lakes: { eye: at(352, 447, 390), look: at(1, 0.14, -0.24), fov: 82, craft: { at: at(377, 449, 383.6), heading: east(80), pose: REST } },
+  stair: { eye: at(330, 425, 408), look: at(1, 0.16, -0.4), fov: 84, craft: { at: at(377, 449, 383.6), heading: east(80), pose: REST } },
+  'lakes-low': { eye: at(345, 441.5, 384.4), look: at(1, 0.22, 0.06), fov: 84, craft: { at: at(377, 449, 383.6), heading: east(80), pose: REST } },
+  'lakes-steps': { eye: at(300, 330, 372), look: at(1, 0.55, -0.12), fov: 80 },
+  'lakes-over': { eye: at(250, 470, 455), look: at(1, 0.02, -0.34), fov: 78 },
+  'lakes-back': { eye: at(985, 400, 440), look: at(-1, 0.3, -0.2), fov: 78 },
 };
+/** In the street of glass: `along` x, `up` the plane from its middle, `off` toward the sky. */
+const UP = new Vector3(0, Math.cos(50 * DEG), -Math.sin(50 * DEG));
+const OFF = new Vector3(0, Math.sin(50 * DEG), Math.cos(50 * DEG));
+const street = (x: number, up: number, off: number) => new Vector3(x, 0, 0).addScaledVector(UP, 546 + up).addScaledVector(OFF, off);
+const ahead = (x: number, up: number, off: number) => new Vector3(x, 0, 0).addScaledVector(UP, up).addScaledVector(OFF, off);
+const BAY_VIEWS: Record<string, View> = {
+  bays: { eye: street(1100, 5, 7), look: at(-1, 0.28, -0.52), fov: 86, craft: { at: street(1085, 0, -1), heading: east(270), pitch: 2 * DEG, bank: 14 * DEG, pose: FLIGHT } },
+  mirror: { eye: street(999, -3, 1), look: ahead(-0.42, 1, 0.02), fov: 66, craft: { at: street(990, 10, -1), heading: east(270), pitch: 2 * DEG, bank: -8 * DEG, pose: FLIGHT } },
+  'bays-street': { eye: street(1102, -3, 2.5), look: at(-1, 0.1, -0.03), fov: 86, craft: { at: street(1085, 0, -1), heading: east(270), pose: FLIGHT } },
+  'bays-back': { eye: street(925, 4, -3), look: at(1, 0.1, -0.1), fov: 80 },
+};
+Object.assign(VIEWS, BAY_VIEWS);
 let view = params.get('view');
 
 /** The Voyager's run across the harbour, under the glass: out of the west shallows, along the quays, past the landing. */
@@ -115,9 +143,15 @@ function onRib(y: number, off: number, beside = 0): Vector3 {
   return bay(RIB.x + beside, v * RIB.head + 7 * Math.max(0, 1 - t / 0.08) ** 2 + off, y);
 }
 
-/** The film, second by second: low over the water, past the quay, and up the first rib. The eye, what it looks at, and
- * the Voyager it follows. */
-const FILM: { t: number; eye: Vector3; look: Vector3; craft: Vector3 }[] = [
+/** A film, second by second: the eye, what it looks at, and the Voyager it follows. */
+interface Key {
+  t: number;
+  eye: Vector3;
+  look: Vector3;
+  craft: Vector3;
+}
+/** Low over the water, past the quay, and up the first rib. */
+const CLIMB: Key[] = [
   { t: 0, eye: bay(1440, 220, 2), look: bay(1150, 140, 48), craft: bay(1420, 209, 1.45) },
   { t: 3, eye: bay(1374, 140, 1.9), look: bay(1100, 100, 46), craft: bay(1352, 130, 1.45) },
   { t: 5.5, eye: bay(1316, 86, 2.8), look: bay(1090, 50, 42), craft: bay(1299, 80, 1.45) },
@@ -127,6 +161,23 @@ const FILM: { t: number; eye: Vector3; look: Vector3; craft: Vector3 }[] = [
   { t: 13, eye: onRib(97, 10, 11), look: onRib(108, 3, -12), craft: onRib(102, 2) },
   { t: 15.2, eye: onRib(163, 10, 15), look: onRib(137, 5, -26), craft: onRib(152, 2) },
 ];
+/** Up under the dark glass, over the torn edge and down onto the highest lake, then west along it to rest. */
+const OVER: Key[] = [
+  { t: 0, eye: at(1105, 835, 262), look: at(960, 640, 420), craft: at(1080, 800, 270) },
+  { t: 3, eye: at(1030, 722, 322), look: at(880, 560, 440), craft: at(1010, 690, 330) },
+  { t: 6, eye: at(945, 606, 388), look: at(790, 490, 440), craft: at(925, 575, 395) },
+  { t: 8, eye: at(868, 548, 418), look: at(740, 470, 420), craft: at(850, 525, 420) },
+  { t: 9.2, eye: at(822, 514, 431), look: at(690, 455, 390), craft: at(800, 496, 424) },
+  { t: 10.5, eye: at(777, 481, 414), look: at(655, 447, 376), craft: at(745, 468, 401) },
+  { t: 12, eye: at(713, 455, 392), look: at(600, 446, 376), craft: at(690, 449, 383.6) },
+  { t: 13.4, eye: at(650, 449, 393), look: at(540, 447, 379), craft: at(628, 448, 386.5) },
+  { t: 14.1, eye: at(624, 445, 402), look: at(510, 447, 383), craft: at(600, 448, 395) },
+  { t: 15.2, eye: at(580, 446, 395), look: at(460, 448, 382), craft: at(560, 447, 384) },
+  { t: 17, eye: at(500, 449, 387), look: at(390, 449, 384), craft: at(482, 446.5, 383) },
+  { t: 18.6, eye: at(448, 449, 388), look: at(350, 449, 383), craft: at(430, 446.5, 383) },
+  { t: 20.4, eye: at(436, 455, 399), look: at(340, 436, 373), craft: at(414, 446.5, 383) },
+];
+let FILM = CLIMB;
 /** A smooth path through keys that stand at their own times. */
 function along(key: 'eye' | 'look' | 'craft', t: number): Vector3 {
   const i = Math.min(Math.max(FILM.findIndex((k) => k.t > t), 1), FILM.length - 1) - 1;
@@ -144,6 +195,10 @@ let film: number | null = null;
 function filmed(t: number): Placed {
   const at = along('craft', t);
   const v = along('craft', t + 0.05).sub(along('craft', t - 0.05));
+  if (FILM === OVER) {
+    const w = MathUtils.smoothstep(t, 15, 16.2);
+    return { at, heading: Math.atan2(-v.x, -v.z), pitch: Math.atan2(v.y, Math.hypot(v.x, v.z)) * (1 - w), bank: 0.2 * (1 - w) * Math.sin(t * 0.8), pose: pose({ water: w, flight: 1 - w }) };
+  }
   const land = bay(RIB.x, 0, 0).sub(bay(RIB.x, 10, 0)).normalize();
   const climb = MathUtils.smoothstep(t, 7.6, 10.2);
   const dir = new Vector3(v.x, 0, v.z).normalize().lerp(land, climb);
@@ -260,6 +315,7 @@ function frame(dt: number) {
   const { at, heading } = placed;
   const v = { x: at.x, y: at.y, z: at.z, heading, pitch: placed.pitch ?? 0, bank: placed.bank ?? 0, pose: placed.pose };
   if (stage.update({ time, lean, voyager: v, ears: [], lamps: LAMPS.map((l, i) => ({ id: l.id, lit: tended.lit[i]! })) })) pipeline.reshadow();
+  stage.voyager.light(renderer, pipeline.scene);
   pipeline.render(camera, time, dt, { x: at.x, z: at.z, heading: Math.atan2(-Math.cos(heading), -Math.sin(heading)), onWater: at.y < 1.6, halfLength: 2.5 });
 }
 
@@ -303,8 +359,9 @@ window.meridian = {
     camera.updateMatrixWorld();
     camera.position.add(new Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(metres));
   },
-  /** Starts the film t seconds in; null goes back to the chase camera. */
-  film(t: number | null) {
+  /** Starts a film t seconds in, up the rib or over the torn edge; null goes back to the chase camera. */
+  film(t: number | null, over = false) {
+    FILM = over ? OVER : CLIMB;
     view = null;
     film = t;
   },

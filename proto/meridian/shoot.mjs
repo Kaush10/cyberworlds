@@ -1,12 +1,16 @@
 // Frames, films and GPU cost of World I in the game's renderer, headless on the real GPU.
 //
 //   node proto/meridian/shoot.mjs <out folder> [--views harbour,ledge,...] [--unplanned 3] [--every 4] [--q high|medium]
-//                                 [--size 1440x900] [--dpr 2] [--film 15] [--fps 30] [--profile] [--hour overcast]
+//                                 [--size 1440x900] [--dpr 2] [--film 15] [--over] [--fps 30] [--profile] [--hour overcast]
 //                                 [--weather rain] [--lean 50] [--run visit|end] [--day 17] [--at 0,6,12] [--people]
-//                                 [--scatter 3 --seed 1]
+//                                 [--scatter 3 --seed 1] [--slide 12]
 //
+// --film films the climb up the first rib, or with --over the way over the torn edge into the lakes; --from starts it so
+// many seconds in.
 // --run films a scene of the people from its own view; --day lets their day run first, --at takes stills at those seconds,
 // --people times the frame with and without them.
+// --slide films each named view for 1.5 s while the eye drifts sideways at so many metres a second, without loss, so that
+// scripts/shimmer.py can count what crawls or sparkles.
 // --scatter takes that many frames from chance places about 60 m from the harbour's foot, and as many 3 km off.
 // Named views are framed exactly; unplanned frames are taken every --every seconds of the Voyager's run, wherever it is.
 import { execFileSync } from 'node:child_process';
@@ -26,6 +30,8 @@ const { values, positionals } = parseArgs({
     size: { type: 'string', default: '1440x900' },
     dpr: { type: 'string', default: '2' },
     film: { type: 'string', default: '0' },
+    over: { type: 'boolean', default: false },
+    from: { type: 'string', default: '0' },
     fps: { type: 'string', default: '30' },
     warm: { type: 'string', default: '2' },
     profile: { type: 'boolean', default: false },
@@ -119,7 +125,7 @@ try {
     const fps = Number(values.fps);
     const dir = path.join(out, `film-${tag}`);
     await mkdir(dir, { recursive: true });
-    if (!values.run) await page.evaluate(() => window.meridian.film(0));
+    if (!values.run) await page.evaluate(([t, over]) => window.meridian.film(t, over), [Number(values.from), values.over]);
     for (let f = 0; f < seconds * fps; f++) {
       await step(1 / fps, 1 / fps / 2);
       await page.screenshot({ path: path.join(dir, `${String(f).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 90 });

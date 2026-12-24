@@ -11,6 +11,16 @@ export interface Layer {
   albedo: RGB;
   /** Henyey-Greenstein forward scattering; 0 is even all round. */
   g: number;
+  /** Light it gives of itself, as radiance where it is thick: a lit city under fog. */
+  glow?: RGB;
+}
+
+/** A thin veil at every height, far rain or dust, that eats contrast; the stored sky sinks into it at the horizon. */
+export interface Veil {
+  extinction: RGB;
+  glow: RGB;
+  /** Sine of the elevation at which the sky starts to sink. */
+  rim: number;
 }
 
 export interface Sun {
@@ -53,6 +63,10 @@ export interface Fall {
   streak: number;
   /** Width of one particle, metres. */
   size: number;
+  /** Sides of the box it falls in, metres: 60 by 34 by 60 when left out. */
+  box?: RGB;
+  /** Lit by what stands behind it: this share of the blurred frame, and little of the sky's own light. */
+  behind?: number;
 }
 
 /** A column rising from one place: chimney smoke, steam from a vent. */
@@ -103,6 +117,8 @@ export interface Grade {
   highlights: RGB;
   bloom: number;
   vignette: number;
+  /** Take the film-like curve of the offline renders in place of the neutral one, its middle this steep. */
+  film?: number;
 }
 
 export interface AirSettings {
@@ -112,6 +128,7 @@ export interface AirSettings {
   ambient: RGB;
   ground: RGB;
   haze: Layer;
+  veil?: Veil;
   sky: Sky;
   water: Water;
   /** Light the baked lightmaps were made under, as a multiple of the sun's irradiance in the bake. */
@@ -129,6 +146,7 @@ export interface Hour {
   ambient?: RGB;
   ground?: RGB;
   haze?: Partial<Layer>;
+  veil?: Veil;
   sky?: Sky;
   water?: Partial<Water>;
   bake?: number;
