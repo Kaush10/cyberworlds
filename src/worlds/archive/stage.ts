@@ -10,7 +10,7 @@ import { ARCHIVE_AIR, PLACES, type Place } from './hours';
 import { Kit, MIRRORED } from './kit';
 import { lampBoxes, lanes, traffic } from './lights';
 import { cloud3D, MATTERS, ROUND, surfaces } from './matter';
-import { breaker, ropes } from './organs';
+import { breaker } from './organs';
 import { FLOOD, PUMP } from './plan';
 import { type RedSea, redSea } from './sea';
 import type { ArchiveFiles } from './solids';
@@ -97,7 +97,7 @@ export class ArchiveStage {
     readonly files: ArchiveFiles,
     private readonly air: AirUniforms,
     private readonly own: Own,
-    private readonly parts: { near: { object: Object3D; at: Vector3; r: number }[]; after: Object3D[]; before: Object3D[]; spouts: Object3D; breaker: ReturnType<typeof breaker>; afloat: Object3D },
+    private readonly parts: { near: { object: Object3D; at: Vector3; r: number }[]; after: Object3D[]; before: Object3D[]; spouts: Object3D; breaker: ReturnType<typeof breaker> },
     private readonly beam: Beam,
     private readonly sea: RedSea,
     private readonly kit: Kit,
@@ -165,11 +165,10 @@ export class ArchiveStage {
     const shaft = beam(shared, own, new Vector3(0.8, 0.544, 0.256));
     const sea = redSea(shared, own);
     const lever = breaker(shared, own);
-    const lines = ropes(shared, own);
-    group.add(lever.object, lines.moored, lines.afloat, jets, shaft.mesh, sea.mesh, bursts(shared, own, sea.uCalm));
+    group.add(lever.object, jets, shaft.mesh, sea.mesh, bursts(shared, own, sea.uCalm));
 
     group.add(voyager.object, shellSea(shared));
-    return new ArchiveStage(group, voyager, world.info, { info: world.info, bin: world.bin, kit: world.kit.info, places: world.kit.places }, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets, breaker: lever, afloat: lines.afloat }, shaft, sea, kit);
+    return new ArchiveStage(group, voyager, world.info, { info: world.info, bin: world.bin, kit: world.kit.info, places: world.kit.places }, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets, breaker: lever }, shaft, sea, kit);
   }
 
   /** A 64-pixel face of the shell needs only the buildings the water can show. */
@@ -190,7 +189,6 @@ export class ArchiveStage {
     this.lift = FLOOD * pumps;
     this.city = city;
     this.group.position.y = this.lift;
-    parts.afloat.position.y = -this.lift;
     own.uLift.value = this.lift;
     own.uSunk.value = this.lift;
     own.uFront.value = dark * FRONT;

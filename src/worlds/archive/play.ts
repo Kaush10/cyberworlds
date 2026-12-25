@@ -1,9 +1,10 @@
+import { release } from '../../sim/world/body';
 import { capture, type WorldSave } from '../../sim/world/save';
 import { add, v3 } from '../../sim/world/space';
 import { createWorld, newState, type World } from '../../sim/world/step';
 import type { WorldState } from '../../sim/world/types';
 import { type ArchivePlan, buildArchive, CITY, FLOOD, RISEN } from './plan';
-import { type ArchiveScene, archiveStory, opens } from './story';
+import { type ArchiveScene, archiveStory } from './story';
 import type { ArchiveFiles } from './solids';
 
 export type ArchiveWorld = World<ArchiveScene> & { plan: ArchivePlan };
@@ -23,7 +24,10 @@ export function archiveState(world: ArchiveWorld): ArchiveState {
 
 export const saveArchive = (state: ArchiveState, journey: number): WorldSave => capture(state, journey);
 
-/** Puts a fresh state where a save left off: its plates just open over the crest, and the city under it as it was or as the ending left it. */
+/** Over the crest of the machine, where the city first shows. */
+const CREST = v3(-108, 641, -330);
+
+/** Puts a fresh state where a save left off: over the crest, and the city under it as it was or as the ending left it. */
 export function restoreArchive(world: ArchiveWorld, save: WorldSave): ArchiveState {
   const state = archiveState(world);
   if (save.act === 'start') return state;
@@ -31,14 +35,13 @@ export function restoreArchive(world: ArchiveWorld, save: WorldSave): ArchiveSta
   state.story.act = 'visit';
   if (save.latches.includes('breaker')) {
     state.story = { ...state.story, act: 'after', since: 1000 };
-    state.story.beats.add('free');
     state.ears.get('breaker')!.latched = true;
     state.scene.after = 1;
     state.scene.risen = FLOOD;
     state.angles.set(CITY, RISEN);
     state.gone = new Set(['arm']);
   }
-  state.voyager.at = add(world.plan.wings, v3(0, state.scene.risen, 0));
-  opens(state);
+  if (save.beats.includes('pump')) state.voyager.at = add(CREST, v3(0, state.scene.risen, 0));
+  release(state.voyager, 40);
   return state;
 }

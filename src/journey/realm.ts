@@ -51,8 +51,6 @@ export interface Sight {
   camera: PerspectiveCamera;
   /** The eye in the rules' space. The world sets the camera to it, moved as its picture is moved. */
   eye: Eye;
-  /** Which way a held signal goes. */
-  aim: Vec3;
   /** The Voyager's shell as it is held now. */
   pose: VoyagerPose;
   dt: number;
@@ -64,7 +62,6 @@ export interface Voice {
   readonly scored?: boolean;
   /** After each step of the rules, with what reached the Voyager in it (`state.heard`, `state.events`). */
   step?(): void;
-  resonate?(strike: number): void;
   /** Once a frame. */
   frame(camera: PerspectiveCamera, dt: number): void;
   stop(): void;

@@ -1,5 +1,7 @@
 import type { Mood } from '../sim/shell';
-import { apply, dist, POSE0, type Vec3 } from '../sim/world/space';
+import { asksToMove } from '../sim/voyager';
+import { earAt, earIndex } from '../sim/world/signal';
+import type { Vec3 } from '../sim/world/space';
 import type { World } from '../sim/world/step';
 import type { WorldState } from '../sim/world/types';
 import type { Hands } from '../sim/world/voyager';
@@ -10,14 +12,12 @@ export type Felt = readonly [Moment | null, Vec3?];
 
 /** Seconds the hands must have asked for nothing before the Voyager shows more of itself than how it moves. */
 const QUIET = 0.5;
-/** How long it looks at an organ that answered, and how near that must be, metres. */
+/** Seconds it looks at an organ that answered. */
 const LOOKS = 3.2;
-const NEAR = 220;
 
 /**
  * What the Voyager feels in any world. One thing at a time, each set off by something the player has just seen, and none
- * of it while the hands ask for something else: then it only gathers itself for a leap. What a world has of its own to
- * feel (`own`) comes before all the rest.
+ * of it while the hands ask for something else. What a world has of its own to feel (`own`) comes before all the rest.
  */
 export class Feels {
   moment: Moment | null = null;
@@ -32,34 +32,21 @@ export class Feels {
 
   /** After each step of the world, with the hands that drove it and the mood its shell is in. */
   step(state: WorldState, hands: Hands, mood: Mood, dt: number): void {
-    const { voyager: v, time } = state;
-    // Calling to an organ is no other errand: it looks at what it calls to.
-    const asked = Math.abs(hands.steer) > 0.1 || Math.abs(hands.throttle) > 0.1 || hands.leap;
-    this.quiet = asked ? 0 : this.quiet + dt;
-    let nearest = NEAR;
-    for (const e of state.events) {
-      if (e.kind !== 'tap') continue;
-      const ear = this.world.plan.ears.find((x) => x.id === e.ear)!;
-      const at = apply(state.poses.get(ear.part) ?? POSE0, ear.at);
-      const far = dist(at, v.at);
-      if (far < nearest) {
-        nearest = far;
-        this.answered = { at, when: time };
-      }
-    }
+    const { time } = state;
+    this.quiet = asksToMove(hands) ? 0 : this.quiet + dt;
+    for (const e of state.events) if (e.kind === 'answer') this.answered = { at: earAt(state, earIndex(this.world.plan).get(e.ear)!), when: time };
     [this.moment, this.about] = this.felt(state, mood);
   }
 
   private felt(state: WorldState, mood: Mood): Felt {
     const { voyager: v, time } = state;
-    if (v.body.dip > 0) return ['brace'];
     if (this.quiet < QUIET || v.mode === 'adrift') return [null];
     const own = this.own?.();
     if (own) return own;
-    if (state.heed) return ['look', state.heed.at];
     if (this.answered && time - this.answered.when < LOOKS) return ['look', this.answered.at];
+    if (state.goal) return ['look', state.goal.at];
     // What its shell feels by itself: a wall too near, and rest.
-    return mood === 'afraid' || mood === 'resting' ? [momentOf({ mood, dip: 0 })] : [null];
+    return mood === 'afraid' || mood === 'resting' ? [momentOf({ mood })] : [null];
   }
 }
 

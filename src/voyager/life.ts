@@ -1,10 +1,10 @@
 /**
- * What the Voyager says without a face: eight moments, each a whole posture that reads in outline from 30 m, and the
+ * What the Voyager says without a face: seven moments, each a whole posture that reads in outline from 30 m, and the
  * easing from one to the next. It reads what the movement and the world report and decides nothing about play.
  */
 import { type Part, type PartOffset, pose, type Slit, type VoyagerPose } from './pose';
 
-export const MOMENTS = ['breathe', 'look', 'brace', 'afraid', 'glad', 'cold', 'heat', 'mourn'] as const;
+export const MOMENTS = ['breathe', 'look', 'afraid', 'glad', 'cold', 'heat', 'mourn'] as const;
 export type Moment = (typeof MOMENTS)[number];
 
 /** Which way a thing lies from it, in its own frame: yaw 0 is straight behind, positive to starboard, like the slit's. */
@@ -45,16 +45,6 @@ const PLAY: Record<Moment, (t: number, at: Toward) => VoyagerPose> = {
       { core: { x: 0.62 * side * go, y: 0.5 * go, z: 0.3 * Math.cos(at.yaw) * go }, portPetal: { x: -0.25 * go, roll: 0.3 * go }, starboardPetal: { y: -0.1 * go, roll: -0.32 * go } },
       { yaw: at.yaw * ramp(t, 0, 0.45), pitch: at.pitch, roll: nod * 2, width: 0.08, length: 0.25, light: 1.25 },
       { roll: (-0.24 * side + nod) * go, pitch: 0.1 * Math.cos(at.yaw) * go },
-    );
-  },
-  // Before a leap: everything drops and draws back under the core like a spring. The movement does the leaping.
-  brace: (t) => {
-    const down = ramp(t, 0, 0.12);
-    return posture(
-      [1 - 0.42 * down, 0.42 * down, 0],
-      { core: { y: -0.16 * down }, portPetal: { y: -0.12 * down, z: 0.55 * down, pitch: 0.12 * down }, starboardPetal: { y: -0.06 * down, z: 0.45 * down, pitch: 0.12 * down }, upperKeel: { y: 0.12 * down }, lowerKeel: { y: 0.24 * down } },
-      { width: 0.072 - 0.03 * down, light: 1 + 0.5 * down, pitch: -0.1 },
-      { y: -0.3 * down, z: 0.35 * down, pitch: -0.2 * down },
     );
   },
   // Afraid: shut tight and small, leaning away, trembling, one thin line of light still watching.
@@ -147,15 +137,12 @@ export function between(a: VoyagerPose, b: VoyagerPose, w: number): VoyagerPose 
 /** What the movement and the world report that it can feel. `mood` is the shell's own (sim/shell.ts). */
 export interface Felt {
   mood: string;
-  /** Seconds left of the dip before a leap. */
-  dip: number;
   /** How the air here is to it: -1 bitter cold, 0 mild, 1 scorching. */
   warmth?: number;
 }
 
 /** The moment that what it feels calls for, or none: then it holds itself as the movement says. */
-export function momentOf({ mood, dip, warmth = 0 }: Felt): Moment | null {
-  if (dip > 0) return 'brace';
+export function momentOf({ mood, warmth = 0 }: Felt): Moment | null {
   if (warmth > 0.6) return 'heat';
   if (warmth < -0.6) return 'cold';
   const said: Record<string, Moment> = { afraid: 'afraid', eager: 'glad', curious: 'look', grieving: 'mourn', resting: 'breathe' };
@@ -163,9 +150,9 @@ export function momentOf({ mood, dip, warmth = 0 }: Felt): Moment | null {
 }
 
 /** How fast it takes each one up, 1/s: fright and pain at once, grief slowly. */
-const TAKES: Record<Moment, number> = { breathe: 2.2, look: 7, brace: 16, afraid: 14, glad: 7, cold: 14, heat: 18, mourn: 2.4 };
-/** How long each lasts at the least, seconds: the dip before a leap is over sooner than an eye can follow. */
-const LASTS: Partial<Record<Moment, number>> = { brace: 0.2, cold: 1.4, heat: 0.9 };
+const TAKES: Record<Moment, number> = { breathe: 2.2, look: 7, afraid: 14, glad: 7, cold: 14, heat: 18, mourn: 2.4 };
+/** How long each lasts at the least, seconds. */
+const LASTS: Partial<Record<Moment, number>> = { cold: 1.4, heat: 0.9 };
 /** And how fast it lets go. */
 const LETS_GO = 3.2;
 

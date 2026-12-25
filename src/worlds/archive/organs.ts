@@ -1,9 +1,8 @@
-import { BoxGeometry, type BufferGeometry, CatmullRomCurve3, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, ShaderMaterial, SphereGeometry, TorusGeometry, TubeGeometry, Vector3 } from 'three';
+import { BoxGeometry, type BufferGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, ShaderMaterial, SphereGeometry, TorusGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Shared } from '../../render/matter';
 import { BARE_FRAG } from './spouts';
-import { lampBoxes } from './lights';
-import { BREAKER, chain, feed, hawser, RIBS } from './plan';
+import { BREAKER } from './plan';
 
 const VERT = /* glsl */ `
 uniform float uReflect;
@@ -45,32 +44,6 @@ function painted(g: BufferGeometry, albedo: number[], glow = NONE): BufferGeomet
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, albedo = IRON, glow = NONE) => painted(new BoxGeometry(w, h, d).translate(x, y, z), albedo, glow);
 
 const bare = (shared: Shared, own: Shared, uHeld: { value: number }) => new ShaderMaterial({ uniforms: { ...shared, ...own, uHeld }, vertexShader: VERT, fragmentShader: BARE_FRAG, side: DoubleSide });
-
-/** What a body can see of the lines it runs along: the mooring ropes, and on the water the boats' chain and the living's own lit cable. */
-export function ropes(shared: Shared, own: Shared): { moored: Mesh; afloat: Group } {
-  const matter = bare(shared, own, { value: 0 });
-  const tube = (points: { x: number; y: number; z: number }[], radius: number, step: number, sides: number) => {
-    const curve = new CatmullRomCurve3(points.map((p) => new Vector3(p.x, p.y, p.z)), false, 'centripetal');
-    return painted(new TubeGeometry(curve, Math.ceil(curve.getLength() / step), radius, sides), radius > 0.8 ? RUST : IRON);
-  };
-  const moored = RIBS.flatMap((x) => {
-    const rope = hawser(x);
-    if (!rope) return [];
-    // Under whoever rides it, made fast on the shin, and on down to the bed.
-    const laid = [{ x, y: 128, z: 838 }, ...rope.map((p) => ({ x: p.x, y: p.y - 3.4, z: p.z })), { x: rope.at(-1)!.x, y: -34, z: 1118 }];
-    return [-1.6, 1.6].map((aside) => tube(laid.map((p) => ({ ...p, x: p.x + aside })), 0.85, 9, 7));
-  });
-  const afloat = new Group();
-  const lamps: number[] = [];
-  for (const [line, name, radius] of [[chain(), 0, 0.3], [feed(), 3, 0.42]] as const) {
-    afloat.add(new Mesh(mergeGeometries([tube(line.points.map((p) => ({ ...p, y: 0.12 })), radius, 7, 5)]), matter));
-    const curve = new CatmullRomCurve3(line.points.map((p) => new Vector3(p.x, p.y, p.z)), false, 'centripetal');
-    const n = Math.round(curve.getLength() / 24);
-    for (const p of curve.getSpacedPoints(n)) lamps.push(p.x, 0.75, p.z, 0.7, 0.5, 0.7, 0, name);
-  }
-  afloat.add(lampBoxes(shared, own, { rows: new Float32Array(lamps) }));
-  return { moored: new Mesh(mergeGeometries(moored), matter), afloat };
-}
 
 /** The breaker on the crest: a blade forty metres long between two jaws, and the eye that hears whoever asks it to let go. */
 export function breaker(shared: Shared, own: Shared): { object: Group; blade: Mesh; uHeld: { value: number } } {

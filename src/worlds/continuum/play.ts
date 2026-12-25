@@ -1,5 +1,4 @@
 import { RIDE } from '../../sim/voyager';
-import { lead, newGuide, type Guide } from '../../sim/world/guide';
 import { placeVoyager } from '../../sim/world/body';
 import type { WorldSave } from '../../sim/world/save';
 import { add, approach, clamp, cross, lerpV, norm, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
@@ -21,7 +20,6 @@ const SPAN = 1150;
 export const PASSAGES = Array.from({ length: 7 }, (_, i) => (i + 1) * SPAN);
 
 interface Sanctuary {
-  guide: Guide;
   from: Vec3;
   clock: number;
   run: number;
@@ -45,17 +43,16 @@ const plan: WorldPlan = {
         { at: ridge, size: v3(0.57 * r, h * 0.76, 0.4 * r), rot },
       ];
     }),
-  }], links: [], lines: [], seats: [], places: [], sun: UP,
-  ears: CALLS.map((at, i) => ({ at, id: ['shore', 'hearth', 'home'][i]!, job: 'answer', part: 'basin', wet: true, latchSeconds: 2 + i, hold: 55 })),
+  }], places: [], sun: UP,
+  ears: CALLS.map((at, i) => ({ at, id: ['shore', 'hearth', 'home'][i]!, job: 'answer', part: 'basin', latchSeconds: 2 + i })),
   words: [
-    { id: 'arrive', text: 'Below the sea, a sanctuary. Three lamps wait for a call.' },
-    { id: 'invite', text: 'Hold your call beneath each lamp.' },
+    { id: 'arrive', text: 'Below the sea, a sanctuary. Three lamps wait to be lit.' },
     { id: 'shore', text: 'On the shore they laid out a circle in chalk.' },
     { id: 'hearth', text: 'Every family brought a coal from its own fire.' },
     { id: 'home', text: 'They left a place for me.' },
     { id: 'first', text: 'Far across the water, a light answered.' },
     { id: 'six', text: 'Six lights in the sky. One here, among the people.' },
-    { id: 'fly', text: 'Go forward to fly. Steer among the lights. Leap to rise.' },
+    { id: 'fly', text: 'Go forward to fly. Every light is a place you have been.' },
     { id: 'end', text: 'From here, every light is somebody’s home.' },
   ],
 };
@@ -77,13 +74,19 @@ export function passage(metres: number, across = 0, lift = 0) {
   return v3(PERCH.x + (COAST - across) * Math.sin(a), y, PERCH.z + COAST - (COAST - across) * Math.cos(a));
 }
 
+/** Seconds after the answer until it lifts off by itself. */
+const LIFTS_OFF = 4;
+
 function fly(book: WorldPlan, state: WorldState<Sanctuary>, hands: Hands, dt: number) {
   const { scene: s, voyager: v, story } = state;
-  if (s.run === 0 && hands.throttle <= 0 && !hands.leap) return;
+  const light = PASSAGES.findIndex((distance) => s.run < distance);
+  state.goal = light < 0 ? undefined : { id: `light${light}`, label: 'Fly home through the seven lights', at: passage(PASSAGES[light]!) };
+  // It lifts off when it is asked to, and after a moment by itself.
+  if (s.run === 0 && story.since < LIFTS_OFF && hands.throttle <= 0 && !hands.rise) return;
   s.run += (110 + hands.throttle * 52) * dt;
   s.bank = approach(s.bank, hands.steer, 3, dt);
   s.across = clamp(s.across + s.bank * 85 * dt, -380, 380);
-  s.lift = approach(s.lift, hands.leap ? 180 : 0, 0.85, dt);
+  s.lift = approach(s.lift, hands.rise ? 180 : hands.sink ? -120 : 0, 0.85, dt);
   const at = passage(s.run, s.across, s.lift);
   const fwd = norm(sub(passage(s.run + 8, s.across, s.lift), at));
   const right = cross(fwd, UP);
@@ -100,26 +103,26 @@ function fly(book: WorldPlan, state: WorldState<Sanctuary>, hands: Hands, dt: nu
 export function sanctuary(memories: readonly string[]) {
   const book = { ...plan, words: [...plan.words, ...memories.map((text, i) => ({ id: 'light' + i, text }))] };
   return createWorld<Sanctuary>(book, {
-    scene: () => ({ guide: newGuide(), from: START, clock: 0, run: 0, across: 0, lift: 0, bank: 0 }),
+    scene: () => ({ from: START, clock: 0, run: 0, across: 0, lift: 0, bank: 0 }),
     deaf: (state, id) => book.ears.find((e) => !state.ears.get(e.id)!.latched)?.id !== id,
     step(plan, state, hands, dt) {
       const { story, scene: s, voyager: v } = state;
       if (story.act === 'start') {
         story.act = 'visit';
         say(plan, state, 'arrive');
-        say(plan, state, 'invite');
       }
       if (story.act === 'visit') {
         for (const event of state.events) if (event.kind === 'latched') {
           story.beats.add(event.ear);
           say(plan, state, event.ear);
         }
-        const next = plan.ears.find((e) => !state.ears.get(e.id)!.latched);
-        if (next) return lead(plan, state, s.guide, { ...next, ear: next.id }, dt);
+        const next = plan.ears.findIndex((e) => !state.ears.get(e.id)!.latched);
+        const lamp = plan.ears[next];
+        state.goal = lamp && { id: lamp.id, label: `Light the lamp ${['on the shore', 'by the hearth', 'of home'][next]}`, at: v3(lamp.at.x, BASIN + 6, lamp.at.z), ear: lamp.id };
+        if (lamp) return;
         story.act = 'answer';
         story.since = 0;
         s.from = { ...v.at };
-        delete state.heed;
       }
       v.mode = 'adrift';
       if (story.act === 'answer') {
@@ -153,7 +156,7 @@ export function sanctuaryState(world: World<Sanctuary>, saved?: WorldSave) {
     state.story.beats.add(e.id);
     at = { ...e.at, y: WATER };
   }
-  placeVoyager(state.voyager, at, 'skim', 0.64);
+  placeVoyager(state.voyager, at, 0.64);
   if (saved.act === 'after' || saved.act === 'departed') {
     state.story.act = 'after';
     state.scene.clock = ENDING;

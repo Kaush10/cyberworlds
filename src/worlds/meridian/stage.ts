@@ -321,8 +321,6 @@ export class MeridianStage {
       meet: (eye) => {
         this.lakes.group.visible = this.bays.group.visible = anyNear(eye, this.places);
       },
-      // Up on the lens, away from the sunset and the lamps, the eye opens to the stars in the glass.
-      opens: (eye) => 1 + 0.85 * this.lakes.nearness(eye),
     };
   }
 

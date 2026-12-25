@@ -130,8 +130,6 @@ export interface Grade {
   highlights: RGB;
   bloom: number;
   vignette: number;
-  /** How bright a frame may be, on the whole, before the eye stops it down; 0.28 when left out. */
-  bright?: number;
   /** Take the film-like curve of the offline renders in place of the neutral one, its middle this steep. */
   film?: number;
 }
@@ -177,9 +175,6 @@ export function atHour(air: AirSettings, name: string | null): AirSettings {
   return { ...air, ...rest, sun: { ...air.sun, ...sun }, haze: { ...air.haze, ...haze }, water: { ...air.water, ...water }, grade: { ...air.grade, ...grade } };
 }
 
-/** How bright a frame may be before it is stopped down, where a sheet does not say. */
-export const BRIGHT = 0.28;
-
 /** The air part of the way from one hour to another that shares its sky, for an hour that turns: every number runs, the rest stays. */
 export function between(a: AirSettings, b: AirSettings, k: number): AirSettings {
   const n = (x: number, y: number) => x + (y - x) * k;
@@ -194,7 +189,7 @@ export function between(a: AirSettings, b: AirSettings, k: number): AirSettings 
     sky: { ...a.sky, gain: n(a.sky.gain, b.sky.gain), tint: c(a.sky.tint ?? [1, 1, 1], b.sky.tint ?? [1, 1, 1]), grey: n(a.sky.grey ?? 0, b.sky.grey ?? 0) },
     water: { ...a.water, scatter: c(a.water.scatter, b.water.scatter), ripple: n(a.water.ripple, b.water.ripple) },
     bake: n(a.bake, b.bake),
-    grade: { ...p, exposure: n(p.exposure, q.exposure), contrast: n(p.contrast, q.contrast), saturation: n(p.saturation, q.saturation), shadows: c(p.shadows, q.shadows), highlights: c(p.highlights, q.highlights), bloom: n(p.bloom, q.bloom), vignette: n(p.vignette, q.vignette), bright: n(p.bright ?? BRIGHT, q.bright ?? BRIGHT) },
+    grade: { ...p, exposure: n(p.exposure, q.exposure), contrast: n(p.contrast, q.contrast), saturation: n(p.saturation, q.saturation), shadows: c(p.shadows, q.shadows), highlights: c(p.highlights, q.highlights), bloom: n(p.bloom, q.bloom), vignette: n(p.vignette, q.vignette) },
   };
 }
 

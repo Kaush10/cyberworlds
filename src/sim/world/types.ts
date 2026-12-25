@@ -1,5 +1,6 @@
 import type { Frame } from './frame';
-import type { Swell, Wind } from './airs';
+import type { Swell } from './swell';
+import type { Goal } from './guide';
 import type { Pose, Quat, Vec3 } from './space';
 import type { Hands, VoyagerState } from './voyager';
 
@@ -8,7 +9,7 @@ import type { Hands, VoyagerState } from './voyager';
  * Axes: x east, y up, z SOUTH (north is -z). Sea level is y = 0. Metres and seconds.
  */
 
-export type Medium = 'air' | 'water' | 'structure' | 'void';
+export type Medium = 'air' | 'water' | 'structure';
 export type PartId = string;
 export type WorldId = string;
 
@@ -51,44 +52,6 @@ export interface Part {
   shapes?: Shape[];
 }
 
-/** The signal runs along links between parts at 5000 m/s. A broken link stops it dead. */
-export interface Link {
-  a: PartId;
-  b: PartId;
-  /** Extra path length through the joint, beyond the straight distance. */
-  metres: number;
-  broken?: boolean;
-}
-
-/** A continuous line of structure the Voyager can run along: a groove, a rail, a lip, a rim. */
-export interface RunLine {
-  id: string;
-  part: PartId;
-  points: Vec3[];
-  width: number;
-  /** It takes a body at a walk that goes its way, and carries it up at an easy pace. */
-  gentle?: boolean;
-  /** At its end the Voyager steps off onto the surface there and stops, instead of flying on. */
-  stop?: boolean;
-  /** The share of a run's own speed it carries a body at, if not all of it: a line that keeps time with something. */
-  pace?: number;
-  /** At each point, the way out from the stone the line is laid on. A line that has it is a ride: the hands carve it. */
-  up?: Vec3[];
-  /** At each point of a line that climbs or turns over an edge, the way the eye should hold up. The hands do not carve it. */
-  faces?: Vec3[];
-  /** At each point of a ride, how far the hands may swing the Voyager to either side, metres. */
-  sway?: number[];
-  /** At each point of a ride, one over the metres to what it swings round: 0 on a face, more under a beam. */
-  hub?: number[];
-  /**
-   * The place a run is best seen against, in the part's space: the eye keeps it beyond the Voyager, on a ride while it
-   * hangs, and on any other line while that is level.
-   */
-  sight?: Vec3;
-  /** The same, once a ride has thrown the Voyager clear of the stone. */
-  beyond?: Vec3;
-}
-
 export type JobId = string;
 
 /** Where an organ listens. */
@@ -97,16 +60,12 @@ export interface Ear {
   part: PartId;
   at: Vec3;
   job: JobId;
-  /** A carrier held this long passes the organ's point; after that it goes on alone. */
+  /** It has done its work after this long; one without it works until the story stops it. */
   latchSeconds?: number;
-  /** A carrier drives this ear only from within this many metres (held into it). Taps reach it from anywhere connected. */
-  hold?: number;
-  /** It stands in or under the sea, so a wave in the water reaches it. */
-  wet?: boolean;
-  /** Pitch of its answer in Hz; silent ears only light. */
+  /** Metres from which it answers, if not the usual. */
+  reach?: number;
+  /** Pitch of its answer in Hz. */
   tone?: number;
-  /** A carrier drives it only from the seat it was made for. */
-  seat?: string;
 }
 
 export interface Place {
@@ -123,69 +82,32 @@ export interface Line {
   text: string;
 }
 
-export interface Seat {
-  id: string;
-  part: PartId;
-  at: Vec3;
-  /** Facing, radians about y in the part's space (0 faces north). */
-  yaw: number;
-}
-
-/** Water a world lets the Voyager down into: folded over it, the world moves it until it comes up again. */
-export interface Dive {
-  /** Whether going under at a point is going down. */
-  takes(at: Vec3): boolean;
-  enter(state: WorldState): void;
-  step(state: WorldState, hands: Hands, dt: number): void;
-}
-
 export interface WorldPlan {
   waterline?: number;
   id: WorldId;
   parts: Part[];
-  links: Link[];
-  lines: RunLine[];
   ears: Ear[];
   places: Place[];
-  seats: Seat[];
   words: Line[];
   /** Where the Voyager wakes, and the pace it is going at. */
   start: { at: Vec3; yaw: number; mode: 'air' | 'skim'; pace?: number };
-  /** The winds that blow there. */
-  winds?: Wind[];
   /** The world's edge: past this far from `at`, across the ground, a steady push turns the Voyager back. */
   bound?: { at: Vec3; radius: number };
-  dive?: Dive;
-  /** Air that rises everywhere below a height, `speed` m/s at most: nothing that falls stays under it while it blows. */
-  rises?: { id: string; top: number; speed: number };
-  /** Metres up at which the air ends; 3,500 if not given. */
-  airless?: number;
+  /** The lowest the Voyager may fly, where there is no sea or ground to skim: it is borne up from there. */
+  floor?: number;
+  /** How much faster the Voyager goes in the open here than elsewhere, in the worlds that are measured in kilometres. */
+  pace?: number;
   /** Unit vector toward the sun. */
   sun: Vec3;
-}
-
-export interface Wave {
-  id: number;
-  origin: Vec3;
-  medium: Medium;
-  part?: PartId;
-  born: number;
-  carrier: boolean;
-  /** When the carrier was let go or broke; a tap ends as it starts. */
-  ended?: number;
-  /** When the wave front reaches each ear it can reach. */
-  arrivals: Map<string, number>;
-  /** Through structure: every part it runs to, with the extra length of the joints on the way. */
-  reached?: Map<PartId, number>;
 }
 
 export interface EarState {
   /** Time it last lit, or -Infinity. */
   lit: number;
-  /** Seconds of carrier it holds; falls back slowly when the carrier stops. */
+  /** Seconds it has been at work since the Voyager spoke to it. */
   held: number;
   latched: boolean;
-  /** It hears a carrier this instant. */
+  /** It is at work this instant. */
   hearing: boolean;
 }
 
@@ -215,16 +137,13 @@ export interface FreeBody {
 }
 
 export type WorldEvent =
-  | { kind: 'lit'; ear: string; wave: number }
-  | { kind: 'tap'; ear: string }
   | { kind: 'answer'; ear: string }
-  | { kind: 'heard'; ear: string; held: number }
+  | { kind: 'heard'; ear: string }
   | { kind: 'latched'; ear: string }
   | { kind: 'enter'; place: string }
   | { kind: 'leave'; place: string }
-  | { kind: 'seat'; seat: string }
-  | { kind: 'landed'; medium: Medium }
-  | { kind: 'signal'; carrier: boolean; medium: Medium }
+  | { kind: 'leave' | 'touch' | 'graze'; medium: Medium; amount: number }
+  | { kind: 'signal' }
   | { kind: 'splash'; part: PartId };
 
 export interface StoryState {
@@ -239,21 +158,19 @@ export interface WorldState<Scene = unknown> {
   voyager: VoyagerState;
   /** Angle of every part that turns. */
   angles: Map<PartId, number>;
-  /** Parts that are gone: fallen and sunk, or never there. They neither stand nor carry a wave. */
+  /** Parts that are gone: fallen and sunk, or never there. */
   gone: Set<PartId>;
   free: Map<PartId, FreeBody>;
   /** World pose of every part, derived from angles, free bodies and parents. */
   poses: Map<PartId, Pose>;
-  broken: Set<number>;
-  waves: Wave[];
   ears: Map<string, EarState>;
   story: StoryState;
-  /** Winds that do not blow now. */
-  lulled: Set<string>;
   /** The waves running over the sea. */
   swells: Swell[];
-  /** What the Voyager would do well to notice, and how much it wants to, 0..1: it turns its light there, and the eye follows. */
-  heed?: { at: Vec3; pull: number; carried?: boolean } | undefined;
+  /** The one next thing, for the compass, the beacon and the Voyager's own look; none while the world is busy. */
+  goal?: Goal | undefined;
+  /** Where the Voyager last spoke, and when. */
+  call?: { at: Vec3; born: number };
   /** The line on screen, with the time it appeared. */
   words?: { line: Line; at: number };
   queue: Line[];
@@ -264,8 +181,10 @@ export interface WorldState<Scene = unknown> {
   /** Places the Voyager is inside. */
   inside: Set<string>;
   events: WorldEvent[];
-  /** Where the story asks to be watched from now, if it does. The hands and the signal are as they were. */
+  /** Where the story asks to be watched from now, if it does. */
   shot?: Shot | undefined;
+  /** Whoever moves while a story shows something has their own eye back until it shows the next thing. */
+  looked?: boolean;
   /** What the world's own story keeps for its picture: lamps, people, beams. */
   scene: Scene;
 }
@@ -284,8 +203,6 @@ export interface Story<Scene> {
   scene(plan: WorldPlan): Scene;
   /** Runs after the Voyager and the signal moved, once per step. */
   step(plan: WorldPlan, state: WorldState<Scene>, hands: Hands, dt: number, frame: Frame): void;
-  /** May this ear be driven by a carrier now? */
+  /** Whether this ear has nothing more to do, or nothing yet. */
   deaf?(state: WorldState<Scene>, ear: string): boolean;
-  /** Whether an ear asks to be called now: it is chosen before others near it. */
-  asks?(state: WorldState<Scene>, ear: string): boolean;
 }

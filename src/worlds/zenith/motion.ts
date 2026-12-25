@@ -1,4 +1,4 @@
-import { clamp, POSE0, type Pose, qAxis, qConj, qMul, qRot, sub, v3, type Vec3 } from '../../sim/world/space';
+import { type Pose, qAxis, qConj, qMul, v3, type Vec3 } from '../../sim/world/space';
 
 /** How things move here of themselves: the towns in the wind, and the one that is let go. The picture and the world read the same. */
 
@@ -27,47 +27,4 @@ export function fallen(rest: Pose, leans: Pose['q'], seconds: number): Pose {
   const q = half < 1e-6 ? rest.q : qMul(rest.q, qAxis(v3(by.x, by.y, by.z), angle * lean));
   // Air holds a town of this size back only near the end.
   return { p: v3(rest.p.x, rest.p.y - 0.5 * 9.81 * t * t, rest.p.z), q };
-}
-
-/**
- * The city as a balance. It turns on a bead on its thread, high over the crown, and leans toward its heavier side. Eight
- * wells, one at the end of each great arm, take water; what they hold runs back to the middle by itself.
- */
-export const BEAD = v3(0, 9200, 0);
-export const WELLS = 8;
-export interface Balance {
-  /** Water in each well, 0..1. */
-  water: number[];
-  /** How far it leans, radians: down in the east, down in the south; and how fast that changes. */
-  east: number;
-  south: number;
-  rates: [number, number];
-}
-export const level = (): Balance => ({ water: Array.from({ length: WELLS }, () => 0), east: 0, south: 0, rates: [0, 0] });
-const DEG = Math.PI / 180;
-/** One full well leans it this far, and it never goes further than the most. */
-const EACH = 1.2 * DEG, MOST = 3 * DEG;
-/** Seconds to fill a well and to empty it; the stiffness and the damping of the balance, for a swing of forty seconds. */
-const FILLS = 7, DRAINS = 70, STIFF = (Math.PI * 2 / 40) ** 2, DAMP = 0.16;
-
-/** Moves the balance on. ways are the wells' directions from the thread; filling is the one being filled, if any. */
-export function weigh(b: Balance, ways: readonly Vec3[], filling: number | undefined, dt: number): void {
-  let e = 0, s = 0;
-  b.water.forEach((w, i) => {
-    b.water[i] = clamp(w + dt * (i === filling ? 1 / FILLS : -1 / DRAINS), 0, 1);
-    e += ways[i]!.x * b.water[i]! * EACH;
-    s += ways[i]!.z * b.water[i]! * EACH;
-  });
-  const most = Math.max(1, Math.hypot(e, s) / MOST);
-  b.rates[0] += (STIFF * (e / most - b.east) - DAMP * b.rates[0]) * dt;
-  b.rates[1] += (STIFF * (s / most - b.south) - DAMP * b.rates[1]) * dt;
-  b.east += b.rates[0] * dt;
-  b.south += b.rates[1] * dt;
-}
-/** The two turns about the bead, in the order the parts carry them: first about x, then about z. */
-export const LEANS = { south: v3(1, 0, 0), east: v3(0, 0, -1) } as const;
-export function leaned({ east, south }: Pick<Balance, 'east' | 'south'>): Pose {
-  if (Math.abs(east) + Math.abs(south) < 1e-7) return POSE0;
-  const q = qMul(qAxis(LEANS.south, south), qAxis(LEANS.east, east));
-  return { p: sub(BEAD, qRot(q, BEAD)), q };
 }
