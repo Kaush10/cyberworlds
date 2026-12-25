@@ -33,3 +33,22 @@ test('an interrupted save starts at the harbour with the later gates sealed', ()
   expect(journey.standing(0)).toBe('open');
   expect(journey.standing(1)).toBe('sealed');
 });
+
+test('an older save keeps its gates and story when the two discoveries are added, reloaded and replayed', () => {
+  const legacy = { ...save('after', 42), beats: ['crown'], latches: ['bell'] };
+  let text = JSON.stringify({ [WORLDS[0]!.id]: legacy });
+  vi.stubGlobal('localStorage', {
+    getItem: () => text,
+    setItem: (_: string, value: string) => { text = value; },
+  });
+  const file = new JourneyFile(WORLDS);
+  expect(file.of(0)).toEqual(legacy);
+  file.keep(0, { ...legacy, ringRun: true });
+  const again = new JourneyFile(WORLDS);
+  expect(again.of(0)).toEqual({ ...legacy, ringRun: true });
+  again.keep(0, { ...legacy, inscription: true });
+  again.keep(0, save('arrival', 56));
+  const replay = new JourneyFile(WORLDS);
+  expect(replay.of(0)).toEqual({ ...save('arrival', 56), awakened: true, inscription: true, ringRun: true });
+  expect(replay.standing(1)).toBe('open');
+});

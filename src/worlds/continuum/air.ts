@@ -22,6 +22,7 @@ export class Air {
   /** The hour's numbers, blended. */
   now: HourLight = HOUR_LIGHT.before;
   private readonly light: Float32Array;
+  private readonly blend = new Vector3();
   /** The skies sent for: null until they are here. */
   private failed: unknown;
   private readonly skies = new Map<SkyName, Texture | null>();
@@ -57,7 +58,7 @@ export class Air {
 
   /** Sends for the skies of an hour. */
   prepare({ from, to }: Pick<Moment, 'from' | 'to'>) {
-    for (const name of new Set([from, to])) {
+    for (const name of [from, to]) {
       if (this.skies.has(name)) continue;
       this.skies.set(name, null);
       void this.load(name).then((t) => this.skies.set(name, t)).catch((error) => { this.failed = error; });
@@ -67,15 +68,16 @@ export class Air {
   /** Makes it this moment, once its skies are here: until then the last hour stands, light and sky together. */
   set(moment: Moment) {
     const { from, to, mix } = moment;
-    this.prepare(moment);
+    if (!this.skies.has(from) || !this.skies.has(to)) this.prepare(moment);
     const [first, second] = [this.skies.get(from), this.skies.get(to)];
     if (!first || !second) return;
     const u = this.uniforms as Record<string, IUniform>;
+    if (first === u.uSkyFrom!.value && second === u.uSkyTo!.value && mix === u.uHours!.value.z) return;
     u.uSkyFrom!.value = first;
     u.uSkyTo!.value = second;
     const [i, j] = [SKIES.indexOf(from), SKIES.indexOf(to)];
     (u.uHours!.value as Vector3).set(i, j, mix);
-    (u.uLight!.value as Vector3[]).forEach((v, k) => v.fromArray(this.light, (i * 9 + k) * 3).lerp(new Vector3().fromArray(this.light, (j * 9 + k) * 3), mix).multiplyScalar(FILL));
+    (u.uLight!.value as Vector3[]).forEach((v, k) => v.fromArray(this.light, (i * 9 + k) * 3).lerp(this.blend.fromArray(this.light, (j * 9 + k) * 3), mix).multiplyScalar(FILL));
     const [a, b] = [HOUR_LIGHT[from], HOUR_LIGHT[to]];
     const n = (k: 'fog' | 'star' | 'stars' | 'high' | 'highFrom' | 'sun' | 'exposure' | 'chop') => a[k] + (b[k] - a[k]) * mix;
     const channel = (k: 0 | 1 | 2) => a.sunColor[k] + (b.sunColor[k] - a.sunColor[k]) * mix;

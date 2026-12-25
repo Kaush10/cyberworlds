@@ -83,6 +83,22 @@ button {
   display: none;
 }
 
+.notice:not(:empty) {
+  position: fixed;
+  z-index: 2;
+  left: calc(var(--safe-l) + var(--edge));
+  top: calc(var(--safe-t) + 6vh);
+  padding: 6px 16px;
+  width: max-content;
+  max-width: 86vw;
+  border-radius: 20px;
+  background: rgb(var(--ink) / 0.64);
+  text-align: center;
+  font: 16px/1.4 var(--text);
+  color: var(--gold);
+  pointer-events: none;
+}
+
 .said {
   position: fixed;
   z-index: 2;
@@ -265,6 +281,7 @@ button {
 
 @media (max-aspect-ratio: 4/5) {
   .wordmark { width: 82vw; }
+  .notice:not(:empty) { left: 50%; transform: translateX(-50%); top: auto; bottom: calc(var(--safe-b) + max(212px, 27vh)); font-size: 15px; }
   .said {
     top: calc(var(--safe-t) + 12vh);
     bottom: auto;

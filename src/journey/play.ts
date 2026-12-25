@@ -1,3 +1,7 @@
+import { landmarks } from '../render/resonance';
+import { Resonance } from '../sim/world/resonance';
+import type { WorldSave } from '../sim/world/save';
+import { WORLDS } from './worlds';
 import { PerspectiveCamera } from 'three';
 import { drift } from '../render/drift';
 import { newShell, stepShell } from '../sim/shell';
@@ -37,7 +41,13 @@ export class Play {
   private debt = 0;
   private moved;
 
-  constructor(readonly realm: Realm) {
+  readonly run: Resonance;
+  private readonly landmarks;
+
+  constructor(readonly realm: Realm, world: number, saved?: Partial<WorldSave>) {
+    const { trail, hues } = WORLDS[world]!;
+    this.run = new Resonance(trail, saved);
+    this.landmarks = landmarks(realm.pipeline.mirror, this.run, world, hues[0]);
     this.air = drift(realm.pipeline, realm.world.plan);
     this.body = bodyWorld(realm.world.body);
     this.feels = new Feels(realm.world, realm.feels && (() => realm.feels!()));
@@ -64,7 +74,10 @@ export class Play {
       const asked = player(state, STEP);
       this.aim = asked.aim ?? this.eye.aim;
       const hands = { ...asked, aim: this.aim };
+      const from = state.voyager.at;
       step(world, state, hands, STEP);
+      const strike = this.run.step(from, state.voyager, state.time);
+      if (strike !== undefined) this.voice?.resonate?.(strike);
       if (realm.moved !== this.moved) {
         this.moved = realm.moved;
         this.settle();
@@ -83,7 +96,11 @@ export class Play {
   draw(dt: number, frame?: (eye: Eye) => Eye): void {
     const { realm, camera, feels, view, aim } = this;
     const pose = this.life.step(fromShell(this.shell.pose), feels.moment, dt, feels.about && towardIt(realm.state, feels.about));
-    realm.draw({ camera, eye: frame ? frame(view) : view, aim, pose, dt });
+    const { voyager, time } = realm.state;
+    this.landmarks(voyager, time);
+    const age = time - this.run.passed;
+    const eye = age < 1 && !realm.state.shot ? { ...view, fov: view.fov + 5 * (1 - age) ** 2 } : view;
+    realm.draw({ camera, eye: frame ? frame(eye) : eye, aim, pose, dt });
     this.voice?.frame(camera, dt);
   }
 }

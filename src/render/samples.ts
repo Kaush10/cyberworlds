@@ -22,11 +22,6 @@ const LIGHT: Record<Kind, string> = {
 /** What a mirror keeps in its alpha, past one, for each unit of added light a metre off. */
 export const NEARNESS = 1024;
 
-const materialsOf = (o: Object3D): Material[] => {
-  const m = (o as { material?: Material | Material[] }).material;
-  return !m ? [] : Array.isArray(m) ? m : [m];
-};
-
 /**
  * A shader cut short where it knows that a point is there: before anything, or after the last of its discards. Null for
  * one that decides elsewhere.
@@ -50,6 +45,8 @@ export class Samples {
   private known = new WeakSet<Material>();
   private solid = new WeakSet<Material>();
   private glows = new WeakSet<Material>();
+  private readonly shown: Material[] = [];
+  private readonly small: Material[] = [];
   private materials = new Set<Material>();
   private added = new Set<Material>();
   /** What brings its own material for its depth. */
@@ -60,15 +57,23 @@ export class Samples {
     this.added.clear();
     this.materials.clear();
     this.lighter.clear();
-    scene.traverse((o) => {
-      for (const m of materialsOf(o)) {
-        if (m.userData.depth) this.lighter.set(o as Mesh, [m, m.userData.depth as Material]);
-        if (!this.known.has(m)) this.teach(m);
-        this.materials.add(m);
-        if (this.glows.has(m)) this.added.add(m);
-      }
-    });
+    scene.traverse(this.visit);
     this.end();
+  }
+
+  private readonly visit = (o: Object3D) => {
+    const m = (o as Mesh).material;
+    if (Array.isArray(m)) {
+      for (const part of m) this.register(o as Mesh, part);
+    } else if (m) this.register(o as Mesh, m);
+  };
+
+  private register(o: Mesh, m: Material) {
+    if (m.userData.depth) this.lighter.set(o, [m, m.userData.depth as Material]);
+    if (this.materials.has(m)) return;
+    if (!this.known.has(m)) this.teach(m);
+    this.materials.add(m);
+    if (this.glows.has(m)) this.added.add(m);
   }
 
   private teach(m: Material) {
@@ -104,25 +109,36 @@ ${kind === 'added' ? `  else gl_FragColor = vec4(c.rgb * c.a, min(dot(c.rgb, vec
 
   /** Draws the depth of all that is solid, and then with `draw` again only what lies on it. */
   depthFirst(draw: (first: boolean) => void) {
-    const set = (m: Material, first: boolean, on: boolean) => {
-      if (this.solid.has(m)) Object.assign(m, first ? { colorWrite: !on } : { depthWrite: !on });
-      else if (first) m.visible = !on;
-    };
-    const shown = [...this.materials].filter((m) => m.visible);
-    for (const first of [true, false]) {
-      this.first.value = first ? 1 : 0;
-      for (const m of shown) set(m, first, true);
-      if (first) for (const [o, [, light]] of this.lighter) o.material = light;
-      draw(first);
-      if (first) for (const [o, [own]] of this.lighter) o.material = own;
-      for (const m of shown) set(m, first, false);
+    const { shown } = this;
+    shown.length = 0;
+    this.first.value = 1;
+    for (const m of this.materials) if (m.visible) {
+      shown.push(m);
+      if (this.solid.has(m)) m.colorWrite = false;
+      else m.visible = false;
     }
+    for (const [o, [, light]] of this.lighter) o.material = light;
+    draw(true);
+    for (const [o, [own]] of this.lighter) o.material = own;
+    this.first.value = 0;
+    for (const m of shown) {
+      if (this.solid.has(m)) {
+        m.colorWrite = true;
+        m.depthWrite = false;
+      } else m.visible = true;
+    }
+    draw(false);
+    for (const m of shown) if (this.solid.has(m)) m.depthWrite = true;
   }
 
   /** Draws a mirror without what is too small to be made out in it. */
   mirrored(draw: () => void) {
-    const small = [...this.materials].filter((m) => m.visible && m.userData.small);
-    for (const m of small) m.visible = false;
+    const { small } = this;
+    small.length = 0;
+    for (const m of this.materials) if (m.visible && m.userData.small) {
+      small.push(m);
+      m.visible = false;
+    }
     draw();
     for (const m of small) m.visible = true;
   }

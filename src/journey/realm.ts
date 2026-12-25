@@ -59,6 +59,7 @@ export interface Voice {
   readonly scored?: boolean;
   /** After each step of the rules, with what reached the Voyager in it (`state.heard`, `state.events`). */
   step?(): void;
+  resonate?(strike: number): void;
   /** Once a frame. */
   frame(camera: PerspectiveCamera, dt: number): void;
   stop(): void;
@@ -84,10 +85,12 @@ export function see(camera: PerspectiveCamera, { position, look, up, fov }: Eye,
 }
 
 const basis = new Matrix4();
+const back = new Vector3(), right = new Vector3(), top = new Vector3();
+const rotation = new Euler();
 /** How a body lies, as the turn the pictures take it by: heading about y, then pitch, then bank. */
 export function turnOf({ fwd, up }: { fwd: Vec3; up: Vec3 }): { heading: number; pitch: number; bank: number } {
-  const back = new Vector3(-fwd.x, -fwd.y, -fwd.z).normalize();
-  const right = new Vector3(up.x, up.y, up.z).cross(back).normalize();
-  const { x, y, z } = new Euler().setFromRotationMatrix(basis.makeBasis(right, new Vector3().crossVectors(back, right), back), 'YXZ');
+  back.set(-fwd.x, -fwd.y, -fwd.z).normalize();
+  right.set(up.x, up.y, up.z).cross(back).normalize();
+  const { x, y, z } = rotation.setFromRotationMatrix(basis.makeBasis(right, top.crossVectors(back, right), back), 'YXZ');
   return { heading: y, pitch: x, bank: z };
 }

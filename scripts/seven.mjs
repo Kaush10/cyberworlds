@@ -174,7 +174,7 @@ try {
       if (report.mode === 'done') {
         console.log('timing', JSON.stringify(timing));
         records.push({ ...report, timing });
-        if (!report.fullMix || !report.latched.length || report.errors.length || report.flags.length !== (world === 6 ? 6 : 4) || report.peak >= 2500000) problems.push(report);
+        if (!report.fullMix || !report.latched.length || report.errors.length || report.flags.length !== (world === 6 ? 6 : 4) || report.peak > 2_250_000) problems.push(report);
         break;
       }
       await snap(report.mode);

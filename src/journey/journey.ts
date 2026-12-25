@@ -33,9 +33,9 @@ const LEVELS = ['Auto', 'High', 'Medium', 'Low'] as const;
 type Level = typeof LEVELS[number];
 
 const KEYS: Record<PlayerHands['device'], readonly (readonly [string, string])[]> = {
-  keyboard: [['W S', 'go, slow'], ['A D', 'turn'], ['Space', 'leap; in the air, fold and spread'], ['Shift', 'speak; hold to call'], ['Mouse', 'look'], ['M', 'atlas'], ['P', 'photo mode'], ['H', 'these keys']],
-  gamepad: [['Left stick', 'go, slow, turn'], ['A', 'leap; in the air, fold and spread'], ['X', 'speak; hold to call'], ['Right stick', 'look'], ['Start', 'atlas'], ['Y', 'these keys']],
-  touch: [['Left thumb', 'go and turn'], ['Upper key', 'leap; in the air, fold and spread'], ['Lower key', 'speak; hold to call'], ['Drag', 'look']],
+  keyboard: [['W S', 'go, slow'], ['A D', 'turn'], ['Space', 'leap; in the air, fold and spread'], ['E / Shift', 'pulse; hold to call'], ['Mouse', 'look'], ['M', 'atlas'], ['P', 'photo mode'], ['H', 'these keys']],
+  gamepad: [['Left stick', 'go, slow, turn'], ['LT', 'brake'], ['A', 'leap; in the air, fold and spread'], ['X / RT', 'pulse; hold to call'], ['Right stick', 'look'], ['Start', 'atlas'], ['Back', 'photo mode'], ['Y', 'these keys']],
+  touch: [['Left thumb', 'go and turn'], ['Upper key', 'leap; in the air, fold and spread'], ['Lower key', 'pulse; hold to call'], ['Drag', 'look']],
 };
 
 /** One world and the card it is drawn on: both go together. */
@@ -57,6 +57,8 @@ export class Journey {
   private readonly hands: PlayerHands;
   private readonly atlas: Atlas;
   private readonly words: Words;
+  private readonly notice = el('div', 'notice');
+  private lastStrike = -10;
   private readonly name = el('div', 'name');
   private readonly keys = el('dl', 'keys');
   private readonly fineness: Fineness;
@@ -110,9 +112,10 @@ export class Journey {
     const said = el('div', 'said');
     said.setAttribute('role', 'status');
     this.words = new Words(said);
-    document.body.append(said, this.keys, this.name, this.atlas.node);
+    this.notice.setAttribute('role', 'status');
+    document.body.append(said, this.notice, this.keys, this.name, this.atlas.node);
     if (touch) {
-      const deck = new TouchDeck(() => this.asked('atlas'), () => this.wake());
+      const deck = new TouchDeck(() => this.asked('atlas'), (key) => key ? this.hands.tap(key) : this.wake());
       this.hands.deck = deck;
       document.body.append(deck.root);
     }
@@ -199,12 +202,14 @@ export class Journey {
     const { open } = await WORLDS[world]!.fetch();
     const realm = await open(renderer, this.fineness, saved);
     while (!realm.ready) await new Promise(requestAnimationFrame);
-    return { world, play: new Play(realm), renderer, canvas };
+    return { world, play: new Play(realm, world, this.file.of(world)), renderer, canvas };
   }
 
   /** Lets go of the world and of all it had on the card. */
   private drop(): void {
     const { play, renderer, canvas } = this.held!;
+    this.notice.textContent = '';
+    this.lastStrike = -10;
     this.held = undefined;
     play.voice?.stop();
     renderer.dispose();
@@ -236,7 +241,8 @@ export class Journey {
     const nothing = { yaw: 0, pitch: 0 };
     hands.poll(held?.play.glance ?? nothing, dt);
     if (this.atlas.open) this.padOnAtlas();
-    else if (!this.photo) {
+    else if (this.photo) this.photo.poll(hands.pads, dt);
+    else {
       this.seconds += dt;
       if (crossing.up) {
         const now = hands.read();
@@ -262,7 +268,19 @@ export class Journey {
     this.words.step(state.words?.line.text, dt);
     if (this.between || this.crossing.up) return;
     if (this.level === 'Auto') this.judge(passed);
-    const mark = `${state.story.act} ${state.story.beats.size}`;
+    const { run } = play;
+    const strike = Math.max(run.passed, run.lit);
+    if (strike !== this.lastStrike) {
+      this.lastStrike = strike;
+      if (this.hands.device === 'gamepad') this.hands.pads.rumble(0.35 + 0.1 * run.count, 105);
+    }
+    const pulse = { keyboard: 'E', gamepad: 'X', touch: 'Tap pulse' }[this.hands.device];
+    const message = state.time - run.lit < 5 ? 'Memory · ' + run.trail.name
+      : run.near && !run.memory ? pulse + ' · Read monolith'
+      : run.count === run.trail.rings.length ? 'Resonance · Run complete'
+      : run.count ? `Resonance · ${run.count} / ${run.trail.rings.length}` : '';
+    if (this.notice.textContent !== message) this.notice.textContent = message;
+    const mark = `${state.story.act} ${state.story.beats.size} ${run.memory} ${run.complete}`;
     if (mark !== this.kept) {
       this.kept = mark;
       this.keep();
@@ -283,7 +301,12 @@ export class Journey {
   }
 
   private keep(): void {
-    if (this.held) this.file.keep(this.held.world, this.held.play.realm.save(this.seconds));
+    if (!this.held) return;
+    const { world, play } = this.held;
+    const save = play.realm.save(this.seconds);
+    if (play.run.memory) save.inscription = true;
+    if (play.run.complete) save.ringRun = true;
+    this.file.keep(world, save);
   }
 
   /** Too slow for this screen, the world is drawn with fewer pixels; one slow moment changes nothing. */
@@ -299,6 +322,7 @@ export class Journey {
   private asked(what: Ask): void {
     if (this.titleUntil) this.endTitle();
     if (this.photo) {
+      if (what === 'keys') return;
       this.photo.node.remove();
       this.photo = undefined;
       this.shut();
@@ -321,7 +345,7 @@ export class Journey {
       this.hands.on = false;
       void this.audio?.suspend();
       this.close.hidden = this.photograph.hidden = !this.held;
-      this.atlas.show({ worlds: WORLDS, standing: WORLDS.map((_, i) => this.file.standing(i)), here: this.held?.world });
+      this.atlas.show({ worlds: WORLDS, saves: WORLDS.map((_, i) => this.file.of(i)), standing: WORLDS.map((_, i) => this.file.standing(i)), here: this.held?.world });
     }
   }
 
@@ -336,6 +360,7 @@ export class Journey {
     if (pads.went(PAD.left)) this.atlas.step(-1);
     if (pads.went(PAD.right)) this.atlas.step(1);
     if (pads.went(PAD.a)) this.atlas.enter(false);
+    if (pads.went(PAD.x)) this.atlas.memories();
     if (this.held && pads.went(PAD.b)) this.shut();
   }
 

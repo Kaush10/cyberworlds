@@ -64,6 +64,8 @@ async function render({ base, world, RATE, SECONDS, after }) {
       when(22, t, () => (v.signal.carrier = 'water'));
       when(26, t, () => ((v.signal.carrier = null), state.story.beats.add('a').add('b')));
       when(30, t, () => ((v.mode = 'lift'), (v.touch.medium = 'air')));
+      for (let ring = 1; ring <= 4; ring++) when(29 + ring * 2, t, () => voice.resonate(ring));
+      when(43, t, () => voice.resonate(0));
       when(38, t, () => ((v.mode = 'fold'), (v.vel.y = -22)));
       when(41, t, () => ((v.mode = 'skim'), (v.touch.medium = 'water'), state.events.push({ kind: 'landed', medium: 'water' }), (v.vel.y = 0), state.story.beats.add('c').add('d')));
       when(46, t, () => ((v.mode = 'run'), (v.touch.medium = 'structure')));

@@ -62,6 +62,7 @@ export class Sound {
   /** The theme is being walked home, until this time. */
   private home = 0;
   private spoke = false;
+  private readonly chime: Promise<AudioBuffer | undefined>;
   /** Instruments still to be made, one a frame. */
   private unmade: (() => void)[] = [];
 
@@ -77,6 +78,8 @@ export class Sound {
     this.currents = currents(this.rig, foley.dry);
     this.body = createBody(this.rig, foley.dry, this.rng);
     this.air = createAir(this.rig, foley.dry);
+    this.chime = fetch(import.meta.env.BASE_URL + 'resonance.mp3')
+      .then((r) => r.arrayBuffer()).then((data) => ctx.decodeAudioData(data)).catch(() => undefined);
   }
 
   set on(on: boolean) {
@@ -111,7 +114,15 @@ export class Sound {
     let fell = 0;
     let gone = false;
     return {
-      ready: Promise.all([shore.ready, own?.ready]),
+      ready: Promise.all([shore.ready, own?.ready, this.chime]),
+      resonate: (strike) => {
+        void this.chime.then((buffer) => {
+          if (!buffer || gone) return;
+          const hit = new AudioBufferSourceNode(ctx, { buffer, playbackRate: strike ? 1 + strike * 0.18 : 1 });
+          hit.connect(out);
+          hit.start();
+        });
+      },
       step: () => {
         const now = ctx.currentTime;
         const v = state.voyager;

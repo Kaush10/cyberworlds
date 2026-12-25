@@ -200,6 +200,8 @@ export class Bays {
         // Voyager touches the first sheet. Keep the close mesh for that sheet.
         const body = mirrors === 1 ? voyager.near : voyager.far;
         const mesh = new Mesh(body.geometry, image(body, { ...places, uShows: shows, uSeen: seen, uSilver: silver, uUnfold: unfold, uCamCore: core, uReversedZ: shared.uReversed!, uThrough: { value: 0.85 ** mirrors } }));
+        // Multiple images in the glass are too small to survive a second reflection in the sea.
+        mesh.material.userData.small = true;
         mesh.morphTargetInfluences = body.morphTargetInfluences!;
         mesh.matrixAutoUpdate = false;
         mesh.frustumCulled = false;

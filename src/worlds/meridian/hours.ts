@@ -17,16 +17,16 @@ export const MERIDIAN_AIR: AirSettings = {
   name: 'The Glass Meridian',
   hour: 'dusk',
   // 46 degrees north of west: azimuth from +x toward +z (south) in engine axes.
-  sun: { azimuth: -134 * deg, elevation: 7 * deg, color: [2.08, 1.32, 0.68], size: 0.009, disc: 1800 },
+  sun: { azimuth: -134 * deg, elevation: 7 * deg, color: [2.26, 1.36, 0.66], size: 0.009, disc: 1800 },
   ambient: [0.47, 0.52, 0.68],
   ground: [0.085, 0.11, 0.135],
-  haze: { extinction: [1.75e-4, 1.97e-4, 2.22e-4], height: 225, albedo: [0.9, 0.79, 0.71], g: 0.65 },
+  haze: { extinction: [1.53e-4, 1.76e-4, 2.02e-4], height: 225, albedo: [0.9, 0.79, 0.71], g: 0.65 },
   sky: { file: 'sky/w1-dusk.jpg', sunU: 0.6049, below: 2, gain: 1, tint: [1.22, 0.99, 0.86] },
   water: {
     absorb: [0.34, 0.07, 0.09],
-    scatter: [0.0022, 0.0085, 0.011],
+    scatter: [0.0021, 0.0108, 0.014],
     film: 0.035,
-    ripple: 0.049,
+    ripple: 0.045,
     wind: 0.5,
     gust: 320,
     swell: { amplitude: 0.1, length: 70, heading: 0.9 },
@@ -75,7 +75,7 @@ export const MERIDIAN_AIR: AirSettings = {
       grade: { exposure: 0.8, contrast: 0.4, saturation: 0.8, shadows: [0.95, 1.0, 1.02], highlights: [1.03, 1.0, 0.96] },
     },
   },
-  grade: { exposure: 0.91, contrast: 0.55, saturation: 1.02, shadows: [0.83, 1.0, 1.12], highlights: [1.14, 1.0, 0.87], bloom: 0.077, vignette: 0.27, bright: 0.33 },
+  grade: { exposure: 0.91, contrast: 0.62, saturation: 1.09, shadows: [0.83, 1.0, 1.12], highlights: [1.14, 1.0, 0.87], bloom: 0.068, vignette: 0.27, bright: 0.33 },
 };
 
 const RISEN = airFor(MERIDIAN_AIR, 'risen', null);

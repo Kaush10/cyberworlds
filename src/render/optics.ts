@@ -31,6 +31,8 @@ uniform mat4 uShadowMat;
 uniform float uShadowTexel;
 uniform float uShadowBias;
 uniform sampler2D uPano;
+uniform sampler2D uNextSky;
+uniform vec2 uSkyMix;       // how far into the next hour, and the gain of its sky
 uniform vec4 uPanoInfo;    // sun column, sun azimuth, row of the horizon (share from the top), gain
 uniform vec4 uPanoTint;    // colour it is multiplied by, and how far it is greyed first
 uniform float uPanoW;
@@ -68,16 +70,25 @@ float fbm2(vec2 p) { return noise2(p) * 0.5 + noise2(p * 2.03 + 0.17) * 0.27 + n
 
 float hg(float mu, float g) { float g2 = g * g; return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * mu, 1e-4), 1.5); }
 
+// Blend the two skies at the sampled level instead of rebuilding the whole panorama and its mipmaps each frame.
+vec3 panoLight(sampler2D sky, vec2 uv, float lod) {
+  vec3 s = textureLod(sky, uv, lod).rgb;
+  float white = max(s.r, max(s.g, s.b));
+  if (white > 0.66 && lod < 4.5) s = mix(s, textureLod(sky, uv, 4.5).rgb, smoothstep(0.66, 0.82, white));
+  vec3 y = pow(s, vec3(2.2));
+  return y / max(1.0 - y, 2e-3);
+}
+
 /** Radiance of the stored sky along d. The panorama is turned so its sun stands at the world's sun azimuth. */
 vec3 panoAt(vec3 d, float lod) {
   float u = fract(uPanoInfo.x + (atan(d.z, d.x) - uPanoInfo.y) * 0.15915494);
   float el = asin(clamp(d.y, -1.0, 1.0));
   float v = clamp((1.5707963 - el) / 1.5707963 * uPanoInfo.z, 0.0, 0.999);
-  vec3 s = textureLod(uPano, vec2(u, 1.0 - v), lod).rgb;
-  // The stored curve has few steps left near white, so there the sky is read smoother.
-  s = mix(s, textureLod(uPano, vec2(u, 1.0 - v), max(lod, 4.5)).rgb, smoothstep(0.66, 0.82, max(s.r, max(s.g, s.b))));
-  vec3 y = pow(s, vec3(2.2));
-  vec3 c = y / max(1.0 - y, 2e-3) * uPanoInfo.w;
+  vec2 uv = vec2(u, 1.0 - v);
+  float k = uSkyMix.y > 0.0 ? uSkyMix.x : 0.0;
+  vec3 c = vec3(0.0);
+  if (k < 1.0) c = panoLight(uPano, uv, lod) * uPanoInfo.w;
+  if (k > 0.0) c = mix(c, panoLight(uNextSky, uv, lod) * uSkyMix.y, k);
   return mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), uPanoTint.w) * uPanoTint.rgb;
 }
 

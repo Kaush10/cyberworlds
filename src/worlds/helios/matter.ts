@@ -39,6 +39,7 @@ uniform float uRingK;
 uniform vec3 uSkyLit;      // the sky about the hidden sun
 uniform vec3 uSunWay;      // toward the sun, hidden or not
 uniform float uWindows;
+uniform int uFireCount;
 uniform vec4 uFireAt[${NEAR_LAMPS}];
 uniform vec3 uFireCol[${NEAR_LAMPS}];
 
@@ -130,11 +131,10 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
       addLight(o, n, v, a2, w * inversesqrt(w2), vec3(0.95, 0.97, 1.0) * uShore.w * 4e5 / max(w2, 4e5) * open);
     }
   }
-  for (int i = 0; i < ${NEAR_LAMPS}; i++) {
-    if (uFireAt[i].w <= 0.0) continue;
+  for (int i = 0; i < uFireCount; i++) {
     vec3 l = uFireAt[i].xyz - p;
     float l2 = dot(l, l);
-    if (uFireCol[i].r * (uFireAt[i].w > 1.5 ? 4.0 : 1.0) < 0.0015 * l2) continue;
+    if (dot(n, l) <= 0.0 || uFireCol[i].r * (uFireAt[i].w > 1.5 ? 4.0 : 1.0) < 0.0015 * l2) continue;
     addLight(o, n, v, a2, l * inversesqrt(l2), uFireCol[i] * (uFireAt[i].w > 1.5 ? blow(sqrt(l2)) : 1.0) / max(l2, 0.4));
   }
 #if !defined(PART) && !defined(BODY)
@@ -159,11 +159,11 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
   float m2 = dot(m, m);
   if (m2 < 1e6) addLight(o, n, v, max(a2, 0.05), m * inversesqrt(m2), vec3(1.0, 0.56, 0.32) * uWork * 14000.0 * (1.0 - smoothstep(2.5e5, 1e6, m2)) * smoothstep(0.0, 60.0, p.y - 40.0) / max(m2, 2.5e4));
   if (distance(p, uLampAt) < 40.0) { vec3 l; vec3 e = lampAt(p, l); addLight(o, n, v, a2, l, e); }
-  if (uSunCol.g > 0.0) {
+  if (uSunCol.g > 0.0 && dot(n, uSunDir) > 0.0) {
     // On the ball itself the shadow is the ball's own turning away, finer than any map of it.
     float ballward = smoothstep(604.0, 625.0, sqrt(d2));
     float own = smoothstep(-0.01, 0.02, dot(-L, uSunDir));
-    vec3 sun = uSunCol * mix(own, shadowVis(p + n * 2.5), ballward);
+    vec3 sun = uSunCol * (ballward > 0.0 ? mix(own, shadowVis(p + n * 2.5), ballward) : own);
     addLight(o, n, v, a2, uSunDir, sun);
     vec3 h = normalize(uSunDir + v);
     float ndh = max(dot(n, h), 0.0);
@@ -438,10 +438,35 @@ vec3 windows(vec2 uv, vec2 cell, float seed, float lit) {
   return o;
 }
 
+// Only the lit windows and broad faces resolve on the distant city and the houses inside the split.
+vec3 district(vec3 p, float beam, bool slot) {
+  vec3 n = normalize(vN);
+  vec3 fill = mix(uGround, uAmb, n.y * 0.5 + 0.5) + vec3(0.078, 0.055, 0.039) * uWindows;
+  float sun = max(0.0, dot(n, uSunDir));
+  if (slot && sun > 0.0) sun *= shadowVis(p + n * 2.5);
+  fill += uSunCol * sun * (slot ? 0.68 : 0.32);
+  vec3 col = fill * (0.054 + 0.025 * vRnd);
+  if (abs(n.y) < 0.4) {
+    float busy = 0.05 + 0.95 * awake(p);
+    vec3 win = windows(vUv, vec2(slot ? 4.0 : 5.0, 6.0), vRnd, busy * (slot ? 0.55 : 0.3));
+    col += mix(vec3(1.0, 0.52, 0.2), vec3(1.0, 0.8, 0.56), win.z) * win.x * (slot ? 7.0 : 5.0) * beam;
+  }
+  return sight(col, p);
+}
+
 void main() {
   vec3 p = vP;
   if (uReflect > 0.5 && p.y < uPlane + (uPlane > 0.0 ? 0.06 : -0.05)) discard;   // a floor is not in its own mirror
   float beam = pulse(p) * uWindows;
+#ifdef DISTRICT
+  gl_FragColor = vec4(district(p, beam, false), 1.0);
+#else
+#ifdef BOX
+  if (${is('slot')} && uSeamK == 0.0 && distance(p, cameraPosition) > 640.0) {
+    gl_FragColor = vec4(district(p, beam, true), 1.0);
+    return;
+  }
+#endif
   // Lights first: they need no light of their own.
   if (vMat >= ${matter('lamp')}) {
     vec3 c = ${is('lamp')} ? vec3(1.0, 0.72, 0.42) * 14.0 * beam : ${is('bar')} ? vec3(1.0, 0.86, 0.66) * 11.0 * beam : ${is('arc')} ? vec3(0.8, 0.9, 1.0) * 60.0 : ${is('hot')} || ${is('ember')} ? vec3(1.0, 0.84, 0.62) * 16.0 : vec3(1.0, 0.84, 0.62) * 45.0;
@@ -639,6 +664,7 @@ void main() {
   vec3 col = albedo * (1.0 - metal) * o.e + f0 * o.s + o.g + (f0 + (max(vec3(1.0 - rough), f0) - f0) * fres) * back;
   if (wet > 0.0 && uReflect < 0.5 && uFloorOn > 0.0 && abs(p.y - uWetY) < 0.3 && vN.y > 0.9) col = mix(col, wetFloor(col, p, v, 0.0), wet * uFloorOn);
   gl_FragColor = vec4(sight(col + glow, p), 1.0);
+#endif
 }
 `;
 
@@ -650,8 +676,8 @@ export function forgeShadow(shared: Shared, forge: Forge, kind: Kind): ShaderMat
 }
 
 /** The one material of the forge's iron, stone, windows and lamps; matter and random number ride on the geometry. */
-export function forgeMaterial(shared: Shared, forge: Forge, kind: Kind, side: Side = FrontSide): ShaderMaterial {
-  return new ShaderMaterial({ defines: { [kind]: 1 }, uniforms: { ...shared, ...forge } as Record<string, IUniform>, vertexShader: VERT, fragmentShader: FRAG, side });
+export function forgeMaterial(shared: Shared, forge: Forge, kind: Kind | 'DISTRICT', side: Side = FrontSide): ShaderMaterial {
+  return new ShaderMaterial({ defines: kind === 'DISTRICT' ? { PART: 1, DISTRICT: 1 } : { [kind]: 1 }, uniforms: { ...shared, ...forge } as Record<string, IUniform>, vertexShader: VERT, fragmentShader: FRAG, side });
 }
 
 /**

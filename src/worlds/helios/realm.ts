@@ -16,7 +16,7 @@ const AIRS = HOURS.map((h) => atHour(HELIOS_AIR, h));
 
 /** World VI to be played, from its beginning or where a save left it. */
 export const open: OpenRealm<Helios> = async (renderer, fineness, saved) => {
-  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], turns: true, reflection: 0.35, wakeCells: 256, sea: { mirror: 9, shade: 3 } });
+  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], turns: true, reflection: 0.29, volume: 0.2, wakeCells: 256, sea: { mirror: 9, shade: 3 } });
   const [stage, kit] = await Promise.all([HeliosStage.load(pipeline.shared), fetch(`${HELIOS}solids.json`).then((r) => r.json())]);
   const world = createHelios({ ...stage.files, kit });
   const state = saved ? restoreHelios(world, saved) : heliosState(world);

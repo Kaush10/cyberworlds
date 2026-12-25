@@ -40,7 +40,7 @@ export async function show<R extends Realm>({ world, open, from = {}, player, re
   const realm = await open(renderer, params.get('q') === 'medium' ? 'medium' : 'high', saved && { beats: [], latches: [], journey: 0, ...saved });
   const { state, pipeline } = realm;
   const scripted = player?.(realm, params);
-  const play = new Play(realm);
+  const play = new Play(realm, world - 1, saved);
 
   let helpUntil = SHOWN_FOR;
   let sound: Sound | undefined;

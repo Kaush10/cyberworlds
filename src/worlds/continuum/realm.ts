@@ -14,7 +14,7 @@ import { ContinuumStage } from './stage';
 import { BASIN } from './weir';
 
 export const open: OpenRealm = async (renderer, fineness, saved) => {
-  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, volume: 0.02, turns: true });
+  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, volume: 0.02, turns: true, reflection: 0.34 });
   const stage = await ContinuumStage.load(pipeline.shared, renderer, fineness === 'high');
   stage.prepare(ending(0).hour);
   const world = sanctuary(WORLDS.map((w) => w.memory));

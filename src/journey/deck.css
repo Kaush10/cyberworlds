@@ -88,7 +88,7 @@
 /* Right thumb: leap above, speak below it and inboard. */
 .deck-pad {
   position: absolute;
-  inset: 20% 55% 0 0;
+  inset: 28% 54% 0 0;
   pointer-events: auto;
   touch-action: none;
 }
@@ -96,8 +96,8 @@
 .deck-key {
   --edge: max(env(safe-area-inset-right), 14px);
   --floor: max(env(safe-area-inset-bottom), 14px);
-  width: 64px;
-  height: 64px;
+  width: 72px;
+  height: 72px;
 }
 
 .deck-key.leap {
@@ -106,8 +106,8 @@
 }
 
 .deck-key.speak {
-  width: 76px;
-  height: 76px;
+  width: 82px;
+  height: 82px;
   right: calc(var(--edge) + 88px);
   bottom: calc(var(--floor) + 64px);
 }
@@ -126,8 +126,8 @@
 
 .deck-stick {
   position: absolute;
-  width: 152px;
-  height: 152px;
+  width: 136px;
+  height: 136px;
   opacity: 0;
   transition: opacity 0.3s ease;
 }
@@ -171,8 +171,6 @@
 
   .deck-stick.rest {
     left: calc(max(env(safe-area-inset-left), 14px) - 6px);
-    width: 132px;
-    height: 132px;
   }
 }
 
