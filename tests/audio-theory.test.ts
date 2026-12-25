@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHORDS } from '../src/audio/theme';
-import { degreeHz, degreeSemitones, initialVoicing, isChordTone, pitchClass, type Song, voiceLead } from '../src/audio/theory';
+import { degreeHz, degreeSemitones, initialVoicing, isChordTone, minorThird, nearestDegree, pitchClass, rising, type Song, voiceLead } from '../src/audio/theory';
+import { WORLDS } from '../src/journey/worlds';
 
 const LYDIAN: Song = {
   tonic: 73.42,
@@ -46,5 +47,27 @@ describe('voiceLead', () => {
       expect(moves.reduce((a, b) => a + b)).toBeLessThanOrEqual(blockMoves.reduce((a, b) => a + b));
       voices = next;
     }
+  });
+});
+
+describe('what rings over the music', () => {
+  it('climbs a ring run by the same steps in all seven worlds: tonic, ninth, fifth, octave', () => {
+    for (const { song } of WORLDS) {
+      const semitones = [0, 1, 2, 3, 4].map((step) => Math.round(12 * Math.log2(degreeHz(song, rising(step)) / (4 * song.tonic))));
+      expect(semitones).toEqual([0, 2, 7, 12, 14]);
+    }
+  });
+
+  it('sets a pitch from a plan on the nearest note of the song', () => {
+    const cMinor = WORLDS[3]!.song;
+    expect(degreeHz(cMinor, nearestDegree(cMinor, 392))).toBeCloseTo(392, 0);  // its fifth, G
+    expect(degreeHz(cMinor, nearestDegree(cMinor, 440))).toBeCloseTo(415.3, 0);  // A is not in it: A flat is
+    expect(degreeHz(cMinor, nearestDegree(cMinor, 516))).toBeCloseTo(523.3, 0);  // across the octave
+  });
+
+  it('gives a bell the third its own degree has in the mode', () => {
+    expect(minorThird(LYDIAN, 0)).toBe(false);
+    expect(minorThird(LYDIAN, 5)).toBe(true);
+    expect(minorThird(WORLDS[3]!.song, 0)).toBe(true);
   });
 });

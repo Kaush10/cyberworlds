@@ -379,6 +379,7 @@ export class Journey {
     // What was pressed was for the title. The Voyager calls out, and the lights answer it.
     this.hands.release();
     this.hands.call();
+    this.sound?.kindles(WORLDS[0]!);
   }
 
   /** Puts a name in the sky, in place of the last. */
@@ -392,8 +393,11 @@ export class Journey {
 
   /** The first deliberate press: a browser lets nothing sound before it. */
   private wake(): void {
+    if (!this.audio) this.listen();
     this.endTitle();
-    if (this.audio) return;
+  }
+
+  private listen(): void {
     try {
       this.audio = new AudioContext();
       void this.audio.resume().catch(() => undefined);
