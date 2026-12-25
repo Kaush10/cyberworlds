@@ -23,8 +23,8 @@ export const MERIDIAN_AIR: AirSettings = {
   haze: { extinction: [1.53e-4, 1.76e-4, 2.02e-4], height: 225, albedo: [0.9, 0.79, 0.71], g: 0.65 },
   sky: { file: 'sky/w1-dusk.jpg', sunU: 0.6049, below: 2, gain: 1, tint: [1.22, 0.99, 0.86] },
   water: {
-    absorb: [0.34, 0.07, 0.09],
-    scatter: [0.0021, 0.0108, 0.014],
+    absorb: [0.32, 0.06, 0.058],
+    scatter: [0.0022, 0.0098, 0.0098],
     film: 0.035,
     ripple: 0.045,
     wind: 0.5,
@@ -34,7 +34,7 @@ export const MERIDIAN_AIR: AirSettings = {
   },
   bake: 1.04,
   // The few who still live here keep fires: threads of smoke and steam off the ledges, up to the glass. Mist lies on the
-  // water at the ribs' feet.
+  // water at the ribs' feet, and where the broken channels fall.
   weather: {
     falls: [],
     plumes: [
@@ -42,10 +42,10 @@ export const MERIDIAN_AIR: AirSettings = {
       { ...STEAM, at: [1360, 8, -262], height: 170 },
       { ...SMOKE, at: [700, 8, -196], radius: 1.5, spread: 0.07, height: 140, opacity: 0.4 },
       { ...SAIL, at: [1500, 24, 190] },
-      { ...MIST, at: [1764, 1, 1584], radius: 21, height: 14, opacity: 0.19 },
-      { ...MIST, at: [2329, 1, 905], radius: 28, height: 19, opacity: 0.16 },
-      { ...MIST, at: [1430, 1, 1195], radius: 16, height: 13, opacity: 0.21 },
-      { ...MIST, at: [2436, 1, 2470], radius: 25, height: 20, opacity: 0.17 },
+      { ...MIST, at: [1446, 1, 907], radius: 12, height: 24, opacity: 0.2 },
+      { ...MIST, at: [1339, 1, 786], radius: 12, height: 24, opacity: 0.2 },
+      { ...MIST, at: [1905, 1, 1210], radius: 24, height: 12, opacity: 0.14 },
+      { ...MIST, at: [2130, 1, 505], radius: 26, height: 14, opacity: 0.15 },
       { ...MIST, at: [622, 1, -212] },
       { ...MIST, at: [900, 1, -168] },
       { ...MIST, at: [1148, 1, -190] },

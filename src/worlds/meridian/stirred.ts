@@ -22,7 +22,7 @@ import { onRing } from './ring';
 /** Steps along a wind's path in its table. */
 const STEPS = 128;
 /** Threads to a wind, and segments to a thread. */
-const THREADS = 260;
+const THREADS = 70;
 const SEGMENTS = 10;
 
 const THREAD_VERT = /* glsl */ `
@@ -51,12 +51,12 @@ void main() {
   float d = mod(aThread.x * uLong + uRun * (0.8 + 0.4 * fract(aThread.y * 3.7)), uLong) + (uv.x - 0.5) * aThread.w;
   vec3 p = thread(d), q = thread(d + 2.0);
   float away = distance(p, cameraPosition), px = away / uPxPerRad;
-  float half_ = max(0.035, px * 0.6);
+  float half_ = max(0.42 * (0.4 + fract(aThread.y * 5.3)), px * 1.4);
   vP = p + normalize(cross(q - p, p - cameraPosition)) * (uv.y - 0.5) * 2.0 * half_;
   vAlong = uv.x;
   vSide = uv.y * 2.0 - 1.0;
   float ends = smoothstep(0.0, 0.08, d / uLong) * smoothstep(1.0, 0.9, d / uLong);
-  vThin = ends * smoothstep(12.0, 46.0, away) * (1.0 - smoothstep(320.0, 900.0, away)) * step(0.3, vP.y);
+  vThin = ends * smoothstep(18.0, 90.0, away) * (1.0 - smoothstep(420.0, 1100.0, away)) * step(0.3, vP.y);
   gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
 }
 `;
@@ -99,7 +99,7 @@ class Threads {
     map.needsUpdate = true;
     const random = rng(seed);
     // Most of them near the middle, where the Voyager goes.
-    const own = Float32Array.from({ length: THREADS * 4 }, (_, i) => [random(), random() * 2 * Math.PI, 0.04 + 0.66 * random() ** 1.6, 20 + 50 * random()][i % 4]!);
+    const own = Float32Array.from({ length: THREADS * 4 }, (_, i) => [random(), random() * 2 * Math.PI, 0.03 + 0.2 * random() ** 1.4, 70 + 130 * random()][i % 4]!);
     const quad = new PlaneGeometry(1, 1, SEGMENTS, 1);
     const g = new InstancedBufferGeometry();
     g.index = quad.index;
@@ -204,7 +204,7 @@ export class Stirred {
     // that rises as fast as this one would lift a body off the line.
     const climb = plan.lines.find((l) => l.id === 'm900')!.points;
     const rising: Wind = { id: 'leap', points: climb.filter((p) => p.y < 1080).map((p, i) => ({ at: onRing(p.x, p.y, p.z + 3), speed: 46, reach: i < 4 ? 5 : 13 })) };
-    this.threads = [...(plan.winds ?? []).map((w, i) => new Threads(shared, w, 0.2, 41 + i)), new Threads(shared, rising, 0.55, 47)];
+    this.threads = [...(plan.winds ?? []).map((w, i) => new Threads(shared, w, 0.085, 41 + i)), new Threads(shared, rising, 0.55, 47)];
 
     const quad = new PlaneGeometry(1, 1).translate(0, 0, 0);
     const random = rng(5);

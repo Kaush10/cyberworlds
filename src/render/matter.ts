@@ -186,19 +186,6 @@ void main() {
 #endif
   float st = fbm2(q * 0.11) * 0.3 + smoothstep(0.36, 0.64, fbm2(q * 0.017)) * 0.3 + streak * 0.4;
   vec3 albedo = uAlbedo * mix(vec3(1.0), mix(0.38, 1.35, st) * mix(vec3(1.0), vec3(0.36, 0.33, 0.28), rain), uGrain);
-#ifdef ASHLAR
-  // Stagger courses up the sea wall. At a distance their joints resolve to
-  // a single tone instead of flickering between light and dark.
-  float row = p.y / 3.6;
-  float face = dot(p.xz, vec2(-n.z, n.x)) / 8.4 + 0.5 * mod(floor(row), 2.0);
-  vec2 joint = abs(fract(vec2(face, row) + 0.5) - 0.5);
-  float px = max(fwidth(row), 0.004);
-  float seam = 1.0 - smoothstep(0.004, 0.012 + px, min(joint.x, joint.y));
-  float block = hash12(floor(vec2(face, row)));
-  float courses = (1.0 - smoothstep(0.15, 0.65, px)) * (1.0 - abs(n.y));
-  albedo *= mix(1.0, 0.86 + 0.27 * block - 0.4 * seam, courses);
-  albedo *= mix(vec3(0.23, 0.38, 0.37), vec3(1.0), smoothstep(0.6, 3.0, p.y - st * 2.0));
-#endif
   vec3 e = uSunCol * max(dot(n, uSunDir), 0.0) * vis + sky;
 #ifdef BAKED
   vec3 t = texture(uLight, vUv).rgb;
