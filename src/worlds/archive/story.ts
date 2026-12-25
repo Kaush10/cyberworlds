@@ -150,7 +150,7 @@ function ending(plan: ArchivePlan, state: WorldState<ArchiveScene>): void {
 }
 
 /** The one next thing: the first pump, the lamp from anywhere, the breaker, and at the end the lamp over the sea. */
-export function next(plan: ArchivePlan, state: WorldState<ArchiveScene>): Goal | undefined {
+function next(plan: ArchivePlan, state: WorldState<ArchiveScene>): Goal | undefined {
   const { act, beats } = state.story;
   if (state.voyager.mode === 'adrift') return undefined;
   if (act === 'after') return state.scene.after >= 1 ? { id: 'out', label: 'Fly to the lamp over the sea', at: overSea(plan, state) } : undefined;

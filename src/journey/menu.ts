@@ -52,8 +52,8 @@ export class Menu {
       e.stopImmediatePropagation();
       const { action, slot } = this.waits;
       const code = keyOf(e.code);
-      if (code === 'Backspace' && this.settings.keys[action][1 - slot]) this.bind(rebind(this.settings.keys, action, slot, ''));
-      else if (code === PAUSE) this.open('controls');
+      if (code === PAUSE) this.bind(this.settings.keys);
+      else if (code === 'Backspace') this.bind(rebind(this.settings.keys, action, slot, ''));
       else if (isFree(code)) this.bind(rebind(this.settings.keys, action, slot, code));
     }, true);
   }
@@ -78,14 +78,15 @@ export class Menu {
 
   /** A pad goes up and down through what can be pressed, and left and right along a slider. */
   poll(pads: Gamepads): void {
-    if (pads.went(PAD.b)) return this.asks.resume();
-    const at = document.activeElement;
-    const all = [...this.node.querySelectorAll<HTMLElement>('button, input')].filter((n) => n.offsetParent);
+    if (pads.went(PAD.b)) return this.waits ? this.bind(this.settings.keys) : this.asks.resume();
     const by = +pads.went(PAD.down) - +pads.went(PAD.up);
-    if (by) all[(all.indexOf(at as HTMLElement) + by + all.length) % all.length]!.focus();
-    if (pads.went(PAD.a)) (at as HTMLElement | null)?.click();
     const along = +pads.went(PAD.right) - +pads.went(PAD.left);
-    if (along && at instanceof HTMLInputElement) {
+    const at = document.activeElement;
+    if (pads.went(PAD.a)) return (at as HTMLElement | null)?.click();
+    if (!by && !along) return;
+    const all = [...this.node.querySelectorAll<HTMLElement>('button, input')].filter((n) => n.offsetParent);
+    if (by) all[(all.indexOf(at as HTMLElement) + by + all.length) % all.length]!.focus();
+    else if (along && at instanceof HTMLInputElement) {
       at.stepUp(along);
       at.dispatchEvent(new Event('input'));
     } else if (along) all[(all.indexOf(at as HTMLElement) + along + all.length) % all.length]!.focus();
@@ -107,8 +108,10 @@ export class Menu {
 
   private bind(keys: Settings['keys']): void {
     const { action, slot } = this.waits!;
-    this.settings.keys = keys;
-    this.asks.changed('keys');
+    if (keys !== this.settings.keys) {
+      this.settings.keys = keys;
+      this.asks.changed('keys');
+    }
     this.open('controls');
     this.body.querySelector<HTMLButtonElement>(`[data-slot="${action}${slot}"]`)!.focus();
   }
@@ -194,7 +197,7 @@ export class Menu {
     table.append(fixed);
     const foot = el('div', 'keys-foot');
     foot.append(
-      el('p', '', 'Choose a key, then press the new one. Esc cancels, Backspace clears.'),
+      el('p', '', 'Choose a key, then press the new one. Esc cancels. Backspace clears a spare key.'),
       button('Restore defaults', 'quiet', () => {
         settings.keys = defaultKeys();
         this.asks.changed('keys');

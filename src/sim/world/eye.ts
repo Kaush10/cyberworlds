@@ -30,7 +30,7 @@ const HAND_HOLDS = 1.5;
 /** Farther than this from the player's own eye, metres, a view the story lets go of is cut from: no eye can fly that. */
 const CUTS = 120;
 /** Metres of room the eye has before anything solid, the nearest it is ever drawn in, and how fast it goes out again, 1/s. */
-const ROOM = 0.8;
+const ROOM = 1;
 const NEAREST = 4.5;
 const LETS = 1.4;
 /** Metres from the Voyager within which a wall holds the eye to its own side. */
@@ -63,7 +63,7 @@ export class WorldEye {
     const { view } = this;
     const { at } = state.voyager;
     const back = sub(view.position, at);
-    if (len(back) > CUTS) return;
+    if (len(back) > CUTS) return placeEye(view, view.position, world);
     // Along a wall it slides with the Voyager, on the same side.
     const wall = world.solid(at.x, at.y, at.z, hit);
     const n = v3(wall.nx, wall.ny, wall.nz);
@@ -72,9 +72,7 @@ export class WorldEye {
     const out = add(back, this.aside);
     // Nothing solid ever stands between it and the Voyager: it is drawn in at once, and goes out again slowly.
     this.clear = Math.min(open(world, at, out), 1 - (1 - this.clear) * Math.exp(-LETS * dt));
-    const position = add(at, scale(out, this.clear));
-    view.look = add(view.look, sub(position, view.position));
-    view.position = position;
+    placeEye(view, add(at, scale(out, this.clear)), world, at);
   }
 
   /** Where the eye would be if there were nothing in its way. */
@@ -115,13 +113,28 @@ export class WorldEye {
   }
 }
 
+/** Keep the near plane clear at the short end of the boom and on distant shots. */
+function placeEye(view: Eye, position: Vec3, world: BodyWorld, at?: Vec3): void {
+  const wall = world.solid(position.x, position.y, position.z, hit);
+  if (wall.distance < ROOM) {
+    position = add(position, scale(v3(wall.nx, wall.ny, wall.nz), ROOM - wall.distance));
+    // Where two surfaces meet the push can place the lens inside the other. Trace back from the clear side.
+    if (at && world.solid(position.x, position.y, position.z, hit).distance < 0.8) {
+      const out = sub(position, at);
+      position = add(at, scale(out, open(world, at, out, 0)));
+    }
+  }
+  view.look = add(view.look, sub(position, view.position));
+  view.position = position;
+}
+
 /** The share of the way `out` from the Voyager that is clear. */
-function open(world: BodyWorld, at: Vec3, out: Vec3): number {
+function open(world: BodyWorld, at: Vec3, out: Vec3, near = NEAREST): number {
   const far = len(out);
-  for (let t = NEAREST; t < far; ) {
+  for (let t = near; t < far; ) {
     const k = t / far;
     world.solid(at.x + out.x * k, at.y + out.y * k, at.z + out.z * k, hit);
-    if (hit.distance < ROOM) return Math.max(NEAREST, t - ROOM) / far;
+    if (hit.distance < ROOM) return Math.max(near, t + hit.distance - ROOM) / far;
     t += Math.max(hit.distance - ROOM * 0.5, 0.4);
   }
   return 1;

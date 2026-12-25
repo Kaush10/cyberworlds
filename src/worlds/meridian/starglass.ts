@@ -257,8 +257,7 @@ export function lensGlass(m: ShaderMaterial, places: Places): ShaderMaterial {
   vAway = gone.z > 0.5 && abs(own.z) < 9.0 && own.x > gone.x && own.x < gone.y ? 1.0 - nearby(mid) : 1.0;
   gl_Position = vAway > 0.0 ? projectionMatrix * viewMatrix * w : vec4(2.0, 2.0, 2.0, 1.0);`,
     );
-  // From above the lens its far stars are points too; from the harbour they stay as they were. What is cut away is cut
-  // in main: a shader that cuts in a helper cannot lay its depth down first.
+  // From above the lens its far stars are points too; from the harbour they stay as they were.
   const far = m.fragmentShader.replace('float own = i == 0 ? 0.24 : 0.18;', 'float own = i == 0 ? mix(0.24, 0.085, smoothstep(0.0, 8.0, (uRingInv * cameraPosition).z)) : 0.18;');
   if (far === m.fragmentShader) throw new Error('the far glass has changed: its stars');
   m.fragmentShader = far.replace(/\n *if \(uReflect[^\n]*discard;/, '').replace('void main() {', 'void farGlass() {') + /* glsl */ `

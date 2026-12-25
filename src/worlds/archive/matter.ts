@@ -716,6 +716,8 @@ void main() {
   col += F * env;
   bool polished = size > 2.9 && metal > 0.9;
   col += light * F0 * (polished ? 0.05 : 0.3);
+  // Resolve the room behind a window as it fills the view.
+  if (mode == 1) glow *= mix(0.12, 1.0, smoothstep(8.0, 32.0, distance(cameraPosition, p)));
   // Lamps, signs and the insides of doors are light and nothing else.
   col = mode == 3 || (mode > 4 && mode < 7) ? glow : col + glow;
   // Slow banks in the low air, so the fog has shape.
@@ -745,11 +747,7 @@ export function surfaces(shared: Shared, own: Shared, names: readonly string[], 
   const uniforms = { ...shared, ...own, uMatter: { value: table(names) }, uAtlas: { value: atlas }, uLightA: { value: light.before }, uLightB: { value: light.after } };
   const make = (defines: Record<string, number>, extra: Shared, side: typeof FrontSide | typeof DoubleSide) => {
     const drawn = { defines: { MATTERS: names.length, ...(plain ? { PLAIN: 1 } : {}), ...defines }, uniforms: { ...uniforms, ...extra }, vertexShader: SURFACE_VERT, side };
-    const material = new ShaderMaterial({ ...drawn, fragmentShader: SURFACE_FRAG });
-    // Its depth goes down first, a hair behind itself, so that two compilers need not agree to the last digit. The kit's
-    // parts are small and many, and wait for the picture.
-    material.userData.depth = 'KIT' in defines ? null : new ShaderMaterial({ ...drawn, fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }', colorWrite: false, polygonOffset: true, polygonOffsetUnits: 4 });
-    return material;
+    return new ShaderMaterial({ ...drawn, fragmentShader: SURFACE_FRAG });
   };
   return {
     boxes: make({ BOXES: 1 }, {}, FrontSide),

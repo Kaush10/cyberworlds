@@ -93,7 +93,7 @@ export class Follow {
     stepSpring(this.pitch, clamp(Math.atan2(v.vy, Math.max(speed, 18)), -0.8, 0.8) * TILTS - f.down, 2.2, dt);
     const open = smoothstep(f.opens[0], f.opens[1], Math.hypot(speed, v.vy));
     stepSpring(this.distance, lerp(f.near.distance, f.fast.distance, open), 1.4, dt);
-    stepSpring(this.fov, lerp(f.near.fov, f.fast.fov, open), 1.2, dt);
+    stepSpring(this.fov, lerp(f.near.fov, f.fast.fov, open), 1.2 + smoothstep(0.4, 1.6, v.idle), dt);
 
     const yaw = this.yaw.value + hand.yaw;
     const pitch = clamp(this.pitch.value + hand.pitch, -1.35, 1.1);

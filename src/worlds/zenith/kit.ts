@@ -165,9 +165,7 @@ void main() {
 }
 `;
 
-/** For the renderer: not worth laying its depth down first, and what no mirror needs to show. */
-export const ONCE = { depth: null };
-export const SMALL = { depth: null, small: true };
+export const SMALL = { small: true };
 
 /** One thing of the kit, drawn many times: a mesh for each matter in it, all with the same places. */
 export class Copies {
@@ -268,7 +266,7 @@ export class Kit {
         if (look.falls) defines.FALLS = 1;
         if (look.strands) defines.STRANDS = 1;
         if (name === 'mouth_open') defines.FINGERS = 1;
-        m = new ShaderMaterial({ defines, uniforms: { ...this.shared, ...sizeOf(box), uBone: { value: this.bone }, uBase: { value: base }, uTint: { value: look.tint ?? (name.startsWith('mouth') && matter === 'bone' ? [0.62, 0.62, 0.67] : [1, 1, 1]) }, uShine: { value: look.shine }, uThrough: { value: look.through ?? 0 }, uSway: { value: look.sway ?? 0 }, uGust: this.gust }, vertexShader: VERT, fragmentShader: FRAG, side: 2, userData: name.startsWith('mouth') ? ONCE : SMALL, ...(look.falls ? SHEER : {}) });
+        m = new ShaderMaterial({ defines, uniforms: { ...this.shared, ...sizeOf(box), uBone: { value: this.bone }, uBase: { value: base }, uTint: { value: look.tint ?? (name.startsWith('mouth') && matter === 'bone' ? [0.62, 0.62, 0.67] : [1, 1, 1]) }, uShine: { value: look.shine }, uThrough: { value: look.through ?? 0 }, uSway: { value: look.sway ?? 0 }, uGust: this.gust }, vertexShader: VERT, fragmentShader: FRAG, side: 2, userData: name.startsWith('mouth') ? {} : SMALL, ...(look.falls ? SHEER : {}) });
         this.looks.set(key, m);
       }
       return [g, m];

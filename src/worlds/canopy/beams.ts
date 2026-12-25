@@ -19,13 +19,11 @@ uniform vec4 uCup;
 attribute vec4 aBeam;
 attribute vec2 aAcross;
 varying vec3 vP;
-varying vec3 vMirror;
 flat varying vec3 vN0;
 flat varying vec3 vN1;
 flat varying vec3 vN2;
 flat varying vec3 vN3;
 flat varying float vWidth;
-uniform float uReflect;
 /** A corner on the woven floor's plane. */
 vec3 corner(float u, float v) {
   vec2 across = aAcross, along = vec2(-aAcross.y, aAcross.x);
@@ -44,11 +42,8 @@ void main() {
   vN2 = normalize(cross(e, d)) * sign(dot(cross(e, d), m));
   vN3 = normalize(cross(a, e)) * sign(dot(cross(a, e), m));
   vWidth = aBeam.z;
-  vec4 w = modelMatrix * vec4(p, 1.0);
-  vMirror = w.xyz;
   vP = p;
-  if (uReflect > 0.5) vP.y = -vP.y;
-  gl_Position = projectionMatrix * viewMatrix * w;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }
 `;
 
@@ -60,7 +55,6 @@ uniform vec4 uCup;
 uniform float uBeams;
 uniform float uReflect;
 varying vec3 vP;
-varying vec3 vMirror;
 flat varying vec3 vN0;
 flat varying vec3 vN1;
 flat varying vec3 vN2;
@@ -109,7 +103,9 @@ void main() {
   // Motes and drifts of dust in it, slow.
   float dust = 0.65 + 0.7 * noise2(mid.xz * 0.013 + vec2(mid.y * 0.004, uTime * 0.01));
   dust *= 0.85 + 0.45 * noise2(mid.xy * 0.053 + vec2(uTime * 0.023, -uTime * 0.05));
-  vec3 light = uStarCol / d2 * phase * 0.0796 * (t1 - t0) * uBeams * soft * dust;
+  // Soften the last few metres before a face passes through the near plane.
+  float clear = smoothstep(1.0, 42.0, t0);
+  vec3 light = clear * uStarCol / d2 * phase * 0.0796 * (t1 - t0) * uBeams * soft * dust;
   gl_FragColor = vec4(light * T, 0.0);
 }
 `;

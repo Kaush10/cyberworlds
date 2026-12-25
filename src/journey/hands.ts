@@ -14,6 +14,7 @@ const STICK = { yaw: 2.6, pitch: 1.6 };
 
 /** What the player asks for that is no movement. */
 export type Ask = 'pause' | 'map' | 'photo' | 'legend' | 'mute';
+const FLIGHT = [PAD.a, PAD.b, PAD.x, PAD.rt, PAD.lt];
 const ASKS: readonly Action[] = ['map', 'photo', 'legend', 'mute'];
 
 /** What a touch deck gives: a stick, and three keys held down. */
@@ -38,6 +39,7 @@ export class PlayerHands {
   /** A tap that began and ended between two steps still counts. */
   private tapped = { rise: false, signal: false };
   private readonly held = new Set<string>();
+  private readonly used = new Set<number>();
   readonly pads = new Gamepads((device, deliberate) => deliberate && this.heard(device));
   private readonly turned = { yaw: 0, pitch: 0 };
   /** Each pointer that drags the view, and where it last was. */
@@ -52,18 +54,19 @@ export class PlayerHands {
       const action = actionOf(settings.keys, code);
       // Over the world every bound key is the game's; in a menu, only those that leave it.
       if (this.on && (action || code === PAUSE)) e.preventDefault();
-      if (!e.repeat) {
-        this.held.add(code);
-        if (code === PAUSE) return asks('pause');
-        if (action && ASKS.includes(action)) {
-          if (this.on || code !== 'Tab') asks(action as Ask);
-          return;
-        }
-        if (this.on && (action === 'rise' || action === 'signal')) this.tapped[action] = true;
+      if (e.repeat) return;
+      if (code === PAUSE) return asks('pause');
+      if (!action) return;
+      if (ASKS.includes(action)) {
+        if (this.on || code !== 'Tab') asks(action as Ask);
+        return;
       }
-      if (action) this.heard('keyboard');
+      this.heard('keyboard');
+      if (!this.on) return;
+      this.held.add(e.code);
+      if (action === 'rise' || action === 'signal') this.tapped[action] = true;
     });
-    addEventListener('keyup', (e) => this.held.delete(keyOf(e.code)));
+    addEventListener('keyup', (e) => this.held.delete(e.code));
     addEventListener('blur', () => this.release());
 
     surface.addEventListener('pointerdown', (e) => {
@@ -126,6 +129,11 @@ export class PlayerHands {
   poll(glance: Glance, dt: number): void {
     const { pads, turned } = this;
     pads.poll();
+    // A button used to close an overlay belongs to it until released.
+    for (const button of FLIGHT) {
+      if (!(button === PAD.lt ? pads.lt > 0.3 : pads.held(button))) this.used.delete(button);
+      else if (!this.on) this.used.add(button);
+    }
     if (pads.went(PAD.start)) this.asks('pause');
     if (pads.went(PAD.back)) this.asks('map');
     if (this.on) {
@@ -141,13 +149,14 @@ export class PlayerHands {
   read(): Hands {
     if (!this.on) return { steer: 0, throttle: 0, rise: false, sink: false, signal: false };
     const { pads, deck, held, tapped, settings: { keys } } = this;
-    const down = (action: Action) => keys[action].some((k) => held.has(k));
+    const down = (action: Action) => keys[action].some((k) => held.has(k) || (k === 'ShiftLeft' && held.has('ShiftRight')));
+    const flight = (button: number) => !this.used.has(button) && !!pads.held(button);
     const hands = {
       steer: clamp(+down('right') - +down('left') + pads.left.x + (deck?.stick.x ?? 0), -1, 1),
       throttle: clamp(+down('ahead') - +down('back') + pads.left.y + (deck?.stick.y ?? 0), -1, 1),
-      rise: tapped.rise || down('rise') || !!pads.held(PAD.a) || !!pads.held(PAD.rt) || !!deck?.rise,
-      sink: down('sink') || !!pads.held(PAD.b) || pads.lt > 0.3 || !!deck?.sink,
-      signal: tapped.signal || down('signal') || !!pads.held(PAD.x) || !!deck?.signal,
+      rise: tapped.rise || down('rise') || flight(PAD.a) || flight(PAD.rt) || !!deck?.rise,
+      sink: down('sink') || flight(PAD.b) || (!this.used.has(PAD.lt) && pads.lt > 0.3) || !!deck?.sink,
+      signal: tapped.signal || down('signal') || flight(PAD.x) || !!deck?.signal,
     };
     tapped.rise = tapped.signal = false;
     return hands;

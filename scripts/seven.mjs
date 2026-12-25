@@ -17,7 +17,7 @@ const engine = process.argv.includes('webkit') ? 'webkit' : 'chromium';
 const ultra = process.argv.includes('--4k'), profile = process.argv.includes('--profile');
 const worlds = (option('worlds') ?? '1,2,3,4,5,6,7').split(',').map((n) => n - 1);
 const quality = option('quality') ?? 'High';
-const TRIANGLES = 2_500_000;
+const TRIANGLES = 2_100_000;
 /** Milliseconds: 60 Hz, and the jitter of a clock that is read in tenths. */
 const P95 = 16.8;
 
@@ -106,9 +106,10 @@ try {
   await page.waitForFunction(() => window.journey?.held && !window.journey.between);
   await page.keyboard.press('Enter');
   for (const world of worlds) {
-    await page.evaluate((n) => { if (window.journey.held?.world !== n) void window.journey.go(n); }, world);
     await page.waitForFunction((n) => {
       const { held, between, crossing } = window.journey;
+      // A paced stretch can have started the automatic crossing already.
+      if (!between && !crossing.up && held?.world !== n) void window.journey.go(n);
       return held?.world === n && !between && !crossing.up && held.play.realm.whole !== false && held.play.realm.pipeline.ready;
     }, world);
     const { gaps, gpu, ...run } = await page.evaluate(fly, { profile });

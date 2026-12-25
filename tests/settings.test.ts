@@ -46,6 +46,19 @@ it('begins from the defaults where what was kept cannot be used', () => {
   for (const text of ['', '{"master":', 'null', '7', '{"master":4,"effects":"loud","quality":"Best","keys":{"rise":"Space","map":[1,2]}}']) expect(parseSettings(text), text).toEqual(fresh);
 });
 
+it('keeps a valid picture preference from before the combined settings file', () => {
+  expect(parseSettings(null, 'Medium').quality).toBe('Medium');
+  expect(parseSettings('{"quality":"Ultra","muted":true}', 'High')).toMatchObject({ quality: 'High', muted: true });
+  expect(parseSettings('{"quality":"Auto"}', 'Low').quality).toBe('Auto');
+  expect(parseSettings(null, 'Ultra').quality).toBe('Auto');
+});
+
+it('keeps the last key when clearing a slot or borrowing a key for a spare', () => {
+  const keys = defaultKeys();
+  expect(rebind(keys, 'rise', 0, '').rise).toEqual(['Space', '']);
+  expect(rebind(keys, 'mute', 1, 'Space')).toEqual(keys);
+});
+
 it('gives an action that is new since the keys were kept its own keys', () => {
   const kept: Record<string, unknown> = { ...defaultKeys(), rise: ['KeyR', ''] };
   delete kept.mute;

@@ -1,4 +1,3 @@
-import { Vector3 } from 'three';
 import { ACTIONS, type Action, keyName } from '../input/keys';
 import type { Device } from '../input/shape';
 import { answers, earIndex } from '../sim/world/signal';
@@ -40,8 +39,7 @@ function legendOf(device: Device, { keys, freeLook }: Settings): (readonly [stri
   return rows;
 }
 
-const seen = new Vector3();
-const far = (m: number): string => (m < 995 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1)} km`);
+const far = (m: number): string => (m < 995 ? `${m < 50 ? Math.round(m) : Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
 
 /** Over the world: the one next thing with an arrow to it, the controls, and the few buttons there are. */
 export class Hud {
@@ -102,7 +100,7 @@ export class Hud {
     if (device !== this.device) this.refresh(device);
     const { state, world: { plan } } = realm;
     const { goal, voyager } = state;
-    if (!this.shown.set(!!goal && (!state.shot || voyager.mode === 'adrift')) && !goal) return;
+    this.shown.set(!!goal && (!state.shot || voyager.mode === 'adrift'));
     if (!goal) return;
     const write = (node: HTMLElement, text: string) => { if (node.textContent !== text) node.textContent = text; };
     write(this.label, goal.label);
@@ -110,8 +108,9 @@ export class Hud {
     const metres = Math.hypot(x, y, z);
     const climb = Math.atan2(y, Math.hypot(x, z));
     write(this.away, far(metres) + (metres < 60 ? '' : climb > 0.6 ? ', above' : climb < -0.6 ? ', below' : ''));
-    seen.set(x, 0, z).applyQuaternion(camera.quaternion.clone().invert());
-    this.arrow.style.transform = `rotate(${Math.atan2(seen.x, -seen.z).toFixed(3)}rad)`;
+    // Compass bearing in the horizontal plane. Looking up or down must not turn the arrow.
+    const back = camera.matrixWorld.elements;
+    this.arrow.style.transform = `rotate(${Math.atan2(x * back[10] - z * back[8], -x * back[8] - z * back[10]).toFixed(3)}rad)`;
     const works = goal.ear !== undefined && voyager.signal.ear === goal.ear;
     this.near.set(!works && !!answers(plan, state));
     const takes = works ? earIndex(plan).get(goal.ear!)!.latchSeconds : undefined;

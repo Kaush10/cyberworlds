@@ -1,13 +1,13 @@
 import { AdditiveBlending, Color, DoubleSide, Group, Mesh, PlaneGeometry, RingGeometry, ShaderMaterial, Vector3, type Object3D } from 'three';
 import { clamp, damp, smoothstep } from '../sim/math';
 import { earIndex, RESTS } from '../sim/world/signal';
-import type { Vec3 } from '../sim/world/space';
+import { dist, type Vec3 } from '../sim/world/space';
 import type { WorldPlan, WorldState } from '../sim/world/types';
 
 /** Metres tall the shaft stands over what comes next. */
 const TALL = 260;
 /** How wide the ring of a pulse opens, metres. It stays well short of the eye, and is gone before the next can begin. */
-const OPENS = 11;
+const OPENS = 9;
 /** How much of the eye's distance the mark's width is, so that it reads from anywhere and never fills the view. */
 const SHARE = 0.018;
 
@@ -73,7 +73,7 @@ export class Beacon {
     const lit = this.power > 0.004;
     shaft.visible = mark.visible = lit;
     if (lit) {
-      const away = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
+      const away = dist(eye, at);
       const turn = Math.atan2(eye.x - at.x, eye.z - at.z);
       const wide = Math.max(2.4, away * SHARE);
       // Close to, it draws back so as never to stand in the way of what it marks; the shaft does at any height.
@@ -88,7 +88,7 @@ export class Beacon {
       const ear = this.id === goal?.id && goal.ear !== undefined ? state.ears.get(goal.ear)! : undefined;
       const takes = ear && earIndex(plan).get(goal!.ear!)!.latchSeconds;
       mark.material.uniforms.uDone!.value = ear && takes ? clamp(ear.held / takes, 0, 1) : 0;
-      mark.material.uniforms.uPower!.value = this.power * (0.35 + 0.65 * near);
+      mark.material.uniforms.uPower!.value = this.power * smoothstep(6, 19, away) * (0.35 + 0.65 * near);
     }
 
     const t = call ? (time - call.born) / RESTS : 1;
@@ -97,6 +97,7 @@ export class Beacon {
     const onWater = voyager.touch.medium === 'water';
     ring.position.set(voyager.at.x, onWater ? (plan.waterline ?? 0) + 0.25 : voyager.at.y - 1.2, voyager.at.z);
     ring.scale.setScalar(3 + (OPENS - 3) * (1 - (1 - t) ** 2));
-    ring.material.uniforms.uPower!.value = 0.5 * smoothstep(0, 0.25, t) * (1 - t);
+    ring.material.uniforms.uPower!.value = 0.32 * smoothstep(0, 0.3, t) * (1 - smoothstep(0.25, 1, t)) ** 2
+      * smoothstep(2, 10, dist(eye, ring.position) - ring.scale.x);
   }
 }

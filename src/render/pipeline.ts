@@ -482,12 +482,16 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
 
   vec3 L = uSunDir;
   // The sun's own width softens the edge of a shadow this long; close by, what throws it stands near.
+#if SHADES > 0
   vec3 reach = normalize(vec3(L.x, 1e-5, L.z)) * min(tW * 0.12, 130.0);
   float vis = 0.0;
   if (max(uSunCol.r, max(uSunCol.g, uSunCol.b)) > 0.0) for (int k = -SHADES; k <= SHADES; k++) {
     float t = float(k) / float(SHADES + 1);
     vis += (1.0 - t * t) * (1.0 - t * t) * 0.9375 / float(SHADES + 1) * shadowVis(W + reach * t);
   }
+#else
+  float vis = 1.0;
+#endif
   vec3 sky = skyAt(W, vec3(0.0, 1.0, 0.0));
   vec3 spec = vec3(0.0);
   if (L.y > -0.02) {
@@ -853,8 +857,6 @@ export interface Scenery {
   cover?: Cover;
   /** Islands and walls the sea breaks on. */
   shore?: Shore;
-  /** A scene sorted front to back can let the depth buffer reject hidden fragments in one pass. */
-  singlePass?: boolean;
 }
 
 /**
@@ -1188,10 +1190,12 @@ export class Pipeline {
     this.seaEye = this.floorEye = null;
     for (const t of [this.main, this.refl, this.floor, this.vol, this.hdr, this.picture, ...this.floorTalls, ...this.talls, ...this.downs, ...this.ups]) t?.dispose();
     const hf = { type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false } as const;
-    this.main = new WebGLRenderTarget(this.width, this.height, { ...hf, samples: this.quality.msaa, depthBuffer: true });
+    // At native 4K a four-sample colour and depth target alone takes nearly 400 MB.
+    this.main = new WebGLRenderTarget(this.width, this.height, { ...hf, samples: this.width * this.height > 5_000_000 ? 0 : this.quality.msaa, depthBuffer: true });
     this.main.depthTexture = new DepthTexture(this.width, this.height, FloatType);
-    const rw = Math.round(this.width * this.quality.reflection);
-    const rh = Math.round(this.height * this.quality.reflection);
+    const reflection = Math.min(this.quality.reflection, 640 / this.height);
+    const rw = Math.round(this.width * reflection);
+    const rh = Math.round(this.height * reflection);
     this.refl = new WebGLRenderTarget(rw, rh, { ...hf, depthBuffer: true });
     this.talls = [4, 16].map((k) => new WebGLRenderTarget(rw, Math.ceil(rh / k), { ...hf, depthBuffer: false }));
     const fw = Math.round(this.width * this.quality.floor);
@@ -1207,13 +1211,14 @@ export class Pipeline {
       : { ...hf, depthBuffer: false };
     this.downs = [];
     this.ups = [];
-    let w = this.width;
-    let h = this.height;
-    for (let i = 0; i < this.quality.bloomLevels; i++) {
+    const skip = this.height > 1600 ? 1 : 0;
+    let w = this.width >> skip;
+    let h = this.height >> skip;
+    for (let i = 0; i < this.quality.bloomLevels - skip; i++) {
       w = Math.max(1, w >> 1);
       h = Math.max(1, h >> 1);
       this.downs.push(new WebGLRenderTarget(w, h, bloom));
-      this.ups.push(new WebGLRenderTarget(w, h, bloom));
+      if (i + 1 < this.quality.bloomLevels - skip) this.ups.push(new WebGLRenderTarget(w, h, bloom));
     }
     (this.composite.u.uVolTexel!.value as Vector2).set(1 / this.vol.width, 1 / this.vol.height);
     this.scenery?.cover?.setSize(this.width, this.height);
@@ -1574,13 +1579,7 @@ export class Pipeline {
     r.setRenderTarget(this.main);
     r.clear(true, true, false);
     this.samples.begin();
-    if (this.scenery?.singlePass) r.render(this.scene, camera);
-    else this.samples.depthFirst((first) => {
-      r.setRenderTarget(this.main);
-      if (first) this.main.samples = 0;  // no picture is made from the samples of the depth alone
-      r.render(this.scene, camera);
-      this.main.samples = this.quality.msaa;
-    });
+    r.render(this.scene, camera);
     this.samples.end();
     this.timers.end();
 

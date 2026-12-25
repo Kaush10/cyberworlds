@@ -15,7 +15,7 @@ const DUSK = airFor(ZENITH_AIR, 'dusk', null);
 /** World III to be played, from its beginning or where a save left it. */
 export const open: OpenRealm<Zenith> = async (renderer, fineness, saved) => {
   // Nothing here throws a live shadow, so the passes that march it are kept at next to nothing.
-  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, volume: 0.02, shadowMap: 16, turns: true, wakeCells: 64, reflection: 0.25, sea: { mirror: 7, shade: 2 } });
+  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, volume: 0.02, shadowMap: 16, turns: true, wakeCells: 64, reflection: 0.25, sea: { mirror: 7, shade: 0 } });
   const world = createZenith();
   const stage = await ZenithStage.load(renderer, pipeline.shared, { share: fineness === 'medium' ? 0.5 : 0.29, steps: fineness === 'medium' ? 40 : 56 }, world.plan.row);
   const state = saved ? restoreZenith(world, saved) : zenithState(world);

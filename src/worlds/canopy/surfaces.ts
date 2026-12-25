@@ -203,6 +203,8 @@ ${EARTH_AT}
 void main() {
   vec3 p = vP;
   if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
+  // The mere absorbs all light from the deep floor. Keep its depth for the shore.
+  if (p.y < -5.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
   float px = max(length(fwidth(p.xz)), 0.05);
   // The slope of the land over one cell of its grid, or the cells' edges show; the heaves on it, finely.
   float cell = max(px, 2.0 * uLands.x / float(textureSize(uEarth, 0).x));

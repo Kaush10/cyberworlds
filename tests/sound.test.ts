@@ -39,6 +39,18 @@ it('builds nothing new for a trigger, however fast it is struck, so nothing can 
   expect(ctx.created).toBe(created);
 });
 
+it('lets the outgoing chord decay at its own pitch across a crossing', async () => {
+  const { ctx, sound } = await sounding();
+  const { created } = ctx;
+  const roots = WORLDS.slice(0, 2).map(({ song }) => voicing(song, song.chords[0]!)[0]);
+  ctx.advance(8);
+  sound.towards(WORLDS[1]!);
+  sound.frame();
+  const pitches = [...ctx.sources].flatMap((node) => node instanceof OscillatorNode ? [node.frequency.value] : []);
+  expect(pitches).toEqual(expect.arrayContaining(roots));
+  expect(ctx.created).toBe(created);
+});
+
 it('is silent when muted and comes back as loud as it was', async () => {
   const settings = parseSettings(null);
   const { sound, volume } = await sounding(settings);

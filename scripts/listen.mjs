@@ -50,12 +50,14 @@ async function render({ base, world, RATE, STRIKES, SECONDS }) {
         state.heard = ['tear', 'groan', 'engine', 'clunk', 'splash', 'curtain'].map((kind) => ({ kind, gain: 1 }));
       }
       if (t > 51) state.story.act = 'after';
-      if (t > 65 && !settings.muted) {
-        settings.muted = true;
+      if (i === 65 / STEP || i === 70 / STEP || (t >= 76 && t < 77 && i % 2 === 0)) {
+        settings.muted = !settings.muted;
         sound.set(settings);
       }
+      if (i === 72 / STEP) sound.towards(WORLDS[world % WORLDS.length]);
+      if (t >= 70 && i % 4 === 0) state.events = [{ kind: 'signal' }];
       sound.hear(state);
-      sound.frame(state);
+      sound.frame(t >= 72 && t < 73 ? undefined : state, t >= 74 && t < 75);
       return ctx.resume();
     });
   }
@@ -112,7 +114,7 @@ async function one(world) {
   const url = `${base}listen.html`;
   await page.route(url, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><link rel="icon" href="icon.svg">' }));
   await page.goto(url);
-  const [download] = await Promise.all([page.waitForEvent('download'), page.evaluate(render, { base, world, RATE, STRIKES, SECONDS: 70 })]);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.evaluate(render, { base, world, RATE, STRIKES, SECONDS: 80 })]);
   const raw = await download.path();
   const file = `${out}/${world}.wav`;
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'f32le', '-ar', String(RATE), '-ac', '2', '-i', raw, '-c:a', 'pcm_f32le', file]);
@@ -123,7 +125,16 @@ async function one(world) {
   const struck = new Float32Array((PARTS.strikes[1] - PARTS.strikes[0]) * RATE);
   for (let i = 0; i < struck.length; i++) struck[i] = all[(PARTS.strikes[0] * RATE + i) * 2];
   const parts = Object.fromEntries(Object.entries(PARTS).map(([name, span]) => [name, measure(file, span)]));
+  // At 70 s unmute, cross to the next world, pause, resume and toggle mute at 10 Hz.
+  if (all.subarray(67 * RATE * 2, 70 * RATE * 2).some((sample) => sample !== 0)) failures.push(`world ${world}: audible output while muted`);
+  let jump = 0, restored = 0;
+  for (let i = 70 * RATE * 2; i < all.length; i++) {
+    jump = Math.max(jump, Math.abs(all[i] - all[i - 2]));
+    if (i >= 78 * RATE * 2) restored = Math.max(restored, Math.abs(all[i]));
+  }
+  if (jump > 0.05 || restored < 0.01) failures.push(`world ${world}: sample step ${jump}, restored peak ${restored}`);
   const row = {
+    jump: +jump.toFixed(4), restored: +restored.toFixed(3),
     ...Object.fromEntries(Object.entries(parts).map(([name, { loud }]) => [name, loud])),
     peak: Math.max(...Object.values(parts).map((p) => p.peak)),
     harsh: +above(struck, 2500).toFixed(4),
