@@ -93,7 +93,7 @@ export class MountainStage {
     const waders = flock(shared, WADERS, 'bird', `${AIR}varying vec3 vP;`, 'hazeTo(vec3(0.62, 0.3, 0.29) * (panoAt(vec3(0.0, 1.0, 0.0), 6.0) * 1.4 + panoAt(normalize(vec3(uSunDir.x, 0.12, uSunDir.z)), 5.0) * (0.5 + 0.7 * abs(n.x))), cameraPosition, vP)');
     const lamps = lampPoints(shared, town, rock.info.jacks, u);
     const sea = shellSea(shared);
-    group.add(waders.mesh, skins.group, water, shores, jackMeshes(shared, rock.info.jacks, u), lamps, fallsMesh(shared, rock.info.falls, u), voyager.object, sea);
+    group.add(waders.mesh, skins.group, water, shores, jackMeshes(shared, rock.info.jacks, u), lamps, fallsMesh(shared, rock, u), voyager.object, sea);
     return new MountainStage(group, [skins.group, shores, lamps, sea], voyager, rock, skins, water, waders);
   }
 

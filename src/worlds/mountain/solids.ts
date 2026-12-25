@@ -1,6 +1,6 @@
 import type { Vec3 } from '../../sim/world/space';
 import type { Shape } from '../../sim/world/types';
-import { FLOOR, type Rock, SLOPE, TOUCH } from './rock';
+import { FLOOR, type Rock, SLOPE, spread, TOUCH } from './rock';
 
 /**
  * What a body meets at World V: the mountain and the stump as the grid of heights the picture is drawn from, and the drums.
@@ -57,31 +57,9 @@ function field(rock: Rock, src: Float32Array, empty: (v: number) => number): Fie
   return { h, k, high, out: outside(h, nx, ny, dx) };
 }
 
-/** Metres from each point without stone to the nearest with it, by two sweeps. */
+/** Metres from each point without stone to the nearest with it. */
 function outside(h: Float32Array, nx: number, ny: number, dx: number): Float32Array {
-  const d = new Float32Array(nx * ny);
-  for (let i = 0; i < d.length; i++) d[i] = h[i]! > EMPTY ? 0 : 1e6;
-  const diag = dx * Math.SQRT2;
-  const relax = (k: number, o: number, by: number) => {
-    if (d[o]! + by < d[k]!) d[k] = d[o]! + by;
-  };
-  for (let j = 0; j < ny; j++)
-    for (let i = 0; i < nx; i++) {
-      const k = j * nx + i;
-      if (i > 0) relax(k, k - 1, dx);
-      if (j > 0) relax(k, k - nx, dx);
-      if (i > 0 && j > 0) relax(k, k - nx - 1, diag);
-      if (i < nx - 1 && j > 0) relax(k, k - nx + 1, diag);
-    }
-  for (let j = ny - 1; j >= 0; j--)
-    for (let i = nx - 1; i >= 0; i--) {
-      const k = j * nx + i;
-      if (i < nx - 1) relax(k, k + 1, dx);
-      if (j < ny - 1) relax(k, k + nx, dx);
-      if (i < nx - 1 && j < ny - 1) relax(k, k + nx + 1, diag);
-      if (i > 0 && j < ny - 1) relax(k, k + nx - 1, diag);
-    }
-  return d;
+  return spread(h.map((v) => (v > EMPTY ? 0 : 1e6)), nx, ny, dx);
 }
 
 /** A grid of heights over a floor as a shape: solid under its skin, and over the floor itself if it has a sole there. */
