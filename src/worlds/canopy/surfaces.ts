@@ -239,7 +239,7 @@ void main() {
   n = normalize(n + vec3(heap.x, 0.0, heap.y));
   vec3 albedo = mix(vec3(0.085, 0.066, 0.048), vec3(0.11, 0.082, 0.05), litter);
   albedo = mix(albedo, mix(vec3(0.046, 0.115, 0.040), vec3(0.165, 0.250, 0.066), clamp(litter * 0.7 + 0.5 * tuft.w * nearT + 0.25 * (c.w - 0.5) * nearC, 0.0, 1.0)) * hollow * 1.35, moss * 0.95);
-  albedo = mix(albedo, vec3(0.2, 0.185, 0.165) * (0.85 + 0.3 * litter), 1.0 - smoothstep(170.0, 290.0, r));
+  albedo = mix(albedo, vec3(0.082, 0.070, 0.050) * (0.35 + 1.3 * litter) * mix(1.0, 0.6 + 0.7 * hollow, nearC), 1.0 - smoothstep(170.0, 290.0, r));
   albedo = mix(albedo, vec3(0.05, 0.045, 0.038), wet * 0.8);
   albedo *= 1.0 + 0.22 * under * sin(comb + 0.9) * (1.0 - smoothstep(0.3, 1.1, px));
   vec3 rock = mix(vec3(0.12, 0.115, 0.1), vec3(0.17, 0.16, 0.14), noiseAt(p.xz * 0.05 + p.y * 0.02, px * 0.05)) * (0.75 + 0.5 * c.w);
