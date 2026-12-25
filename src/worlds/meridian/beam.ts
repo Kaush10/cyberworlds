@@ -57,7 +57,9 @@ void main() {
   vec3 light = vec3(0.0);
   for (int i = 0; i < 2; i++) {
     float w = (${BEAM.wide.toFixed(1)} + s * ${BEAM.opens}) * (i == 0 ? 1.0 : 7.0);
-    float lit = 0.886 * w / sn * (tanh(1.2 * (t1 - near) * sn / w) - tanh(1.2 * (t0 - near) * sn / w)) * exp(-off / (w * w));
+    // Past six it is one to every bit, and some cards make nothing of the tanh of a great number.
+    vec2 ends = tanh(clamp(1.2 * (vec2(t0, t1) - near) * sn / w, -6.0, 6.0));
+    float lit = 0.886 * w / sn * (ends.y - ends.x) * exp(-off / (w * w));
     light += i == 0 ? vec3(1.0, 0.86, 0.60) * 1.5 * lit / (lit + 46.0) : vec3(1.0, 0.60, 0.26) * 0.26 * lit / (lit + 1100.0);
   }
   // Slow swells of light run out along it.
