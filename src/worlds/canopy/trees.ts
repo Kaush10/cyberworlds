@@ -3,7 +3,7 @@ import { CatmullRomCurve3, DoubleSide, Float32BufferAttribute, BufferAttribute, 
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { type GreatTree, type Land, lowWood, type XYZ } from './land';
-import { trunkAxis, trunkRadius, wobble } from './solids';
+import { finAngle, LESSER_FINS, LESSER_SUNK, lesserRadius, lesserTall, lesserTurn, trunkAxis, trunkRadius, trunkTop, wobble } from './solids';
 import { GARDEN, type GardenUniforms } from './light';
 
 /**
@@ -14,19 +14,38 @@ import { GARDEN, type GardenUniforms } from './light';
 
 const TAU = Math.PI * 2;
 
+/**
+ * Bearings round a trunk, `around` steps to the turn, drawn together so that one step runs up the crest of every fin: a
+ * crest between two steps would be cut off short of where the rules feel it. A fin is told by where it has its foot,
+ * which says the step it keeps, and by where its crest is at this height. Where two have run together they share a crest.
+ */
+function bearings(around: number, fins: readonly (readonly [foot: number, crest: number])[]): number[] {
+  const pins: [step: number, bearing: number][] = [];
+  for (const [foot, crest] of [...fins].sort((a, b) => a[0] - b[0])) {
+    const [before, was] = pins[pins.length - 1] ?? [-1, -TAU];
+    if (crest > was) pins.push([Math.max(Math.round((foot / TAU) * around), before + 1), crest]);
+  }
+  const [first, last] = [pins[0]!, pins[pins.length - 1]!];
+  const all = [[last[0] - around, last[1] - TAU] as const, ...pins, [first[0] + around, first[1] + TAU] as const];
+  let k = 0;
+  return Array.from({ length: around + 1 }, (_, i) => {
+    while (all[k + 1]![0] < i) k++;
+    const [i0, a0] = all[k]!, [i1, a1] = all[k + 1]!;
+    return a0 + ((a1 - a0) * (i - i0)) / (i1 - i0);
+  });
+}
+
 /** One great trunk, from under the water to a little past its fork: `around` faces round, a ring every `step` metres. */
 function trunkGeometry(t: GreatTree, around: number, step: number): BufferGeometry {
-  const rings = Math.ceil((t.fork + 90) / step) + 1;
+  const rings = Math.ceil(trunkTop(t) / step) + 1;
   const position = new Float32Array(rings * (around + 1) * 3);
   const bark = new Float32Array(rings * (around + 1) * 2);
   for (let j = 0; j < rings; j++) {
     const y = -10 + j * step;
     const [ax, az] = trunkAxis(t, y);
-    const above = Math.max(y - t.fork, 0);
+    const round = bearings(around, t.buttresses.map((b, k) => [b, finAngle(b, k, Math.max(y, 0))]));
     for (let i = 0; i <= around; i++) {
-      const a = (i / around) * TAU;
-      // Past the fork it closes in on itself, inside its boughs.
-      const r = trunkRadius(t, y, a) * (1 - 0.5 * Math.min(above / 90, 1));
+      const a = round[i]!, r = trunkRadius(t, y, a);
       const k = j * (around + 1) + i;
       position.set([ax + Math.cos(a) * r, y, az + Math.sin(a) * r], k * 3);
       bark.set([(a + t.twist * TAU * (Math.max(y, 0) / t.fork)) * t.radius, y], k * 2);
@@ -84,18 +103,13 @@ function sheet(position: Float32Array, bark: Float32Array, rings: number, around
 function lesserGeometry(around: number, rings: number): BufferGeometry {
   const position = new Float32Array(rings * (around + 1) * 3);
   const bark = new Float32Array(rings * (around + 1) * 2);
+  const round = bearings(around, LESSER_FINS.map((a) => [a, a]));
   for (let j = 0; j < rings; j++) {
     const y = (j / (rings - 1)) ** 1.6;
     for (let i = 0; i <= around; i++) {
-      const a = (i / around) * TAU;
-      let r = (1 + 0.7 * Math.exp(-y / 0.04)) * (1 - 0.25 * y);
-      for (let k = 0; k < 5; k++) {
-        const d = Math.atan2(Math.sin(a - k * 1.31), Math.cos(a - k * 1.31));
-        r += 2.2 * Math.exp(-y / (0.03 + 0.012 * k)) * Math.exp(-(d * d) / 0.02);
-      }
-      r += 0.06 * (Math.abs(Math.sin(a * 9 + y * 30)) - 0.5);
+      const a = round[i]!, r = lesserRadius(y, a);
       const k = j * (around + 1) + i;
-      position.set([Math.cos(a) * r, y - 0.01, Math.sin(a) * r], k * 3);
+      position.set([Math.cos(a) * r, y - LESSER_SUNK, Math.sin(a) * r], k * 3);
       bark.set([a, y], k * 2);
     }
   }
@@ -153,7 +167,7 @@ vec2 ridges(vec2 q, float size, float px) {
   float i = floor(u);
   float w = 0.55 + 0.35 * hash12(vec2(i, floor(q.y / (size * 9.0) + hash12(vec2(i, 2.0)))));
   float t = abs(fract(u) - 0.5) * 2.0;
-  return vec2(smoothstep(w, w * 0.25, t), i);
+  return vec2(1.0 - smoothstep(w * 0.25, w, t), i);
 }
 /** How high the bark stands, 0 to 1, and which great ridge it is on. */
 vec2 barkAt(vec2 q, float px) {
@@ -230,7 +244,7 @@ export function trees(shared: Shared, garden: GardenUniforms, land: Land): Trees
     m.instanceMatrix.setUsage(DynamicDrawUsage);
     m.frustumCulled = false;
   }
-  const shapes = land.info.lesser.map((t) => new Matrix4().makeRotationY(t.seed % 7).scale(new Vector3(t.radius, t.top + 10, t.radius)).setPosition(t.at[0], 0, t.at[1]));
+  const shapes = land.info.lesser.map((t) => new Matrix4().makeRotationY(lesserTurn(t)).scale(new Vector3(t.radius, lesserTall(t), t.radius)).setPosition(t.at[0], 0, t.at[1]));
   const places = land.info.lesser.map((t) => new Vector3(t.at[0], 300, t.at[1]));
   return {
     great,
@@ -371,7 +385,7 @@ function understory(land: Land, limbs: BufferGeometry[], uniforms: Shared) {
         // Thin enough for the light behind it to come through.
         float through = pow(max(dot(normalize(vP - cameraPosition), normalize(vec3(uStar.x, 700.0, uStar.z) - vP)), 0.0), 3.0) * exp(-length(vP.xz) / 1500.0);
         vec3 leaf = hangs ? mix(vec3(0.016, 0.034, 0.022), vec3(0.052, 0.062, 0.026), own) : mix(vec3(0.010, 0.036, 0.024), vec3(0.070, 0.115, 0.034), t * (0.5 + 0.5 * own));
-        vec3 c = leaf * (0.24 + 0.4 * t) * (1.0 + 0.4 * own) * (1.0 - 0.35 * smoothstep(0.5, 0.0, s)) + leaf * vec3(2.0, 1.5, 0.6) * through * (0.3 + 0.7 * t);
+        vec3 c = leaf * (0.24 + 0.4 * t) * (1.0 + 0.4 * own) * (1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.5, s))) + leaf * vec3(2.0, 1.5, 0.6) * through * (0.3 + 0.7 * t);
         c += leaf * starOn(vP, normalize(to), starSeen(vP)) * 0.7;
         // Where the light has come back the young ends of the leaves turn to gold.
         c = mix(c, c * 1.3 + vec3(0.30, 0.25, 0.045) * t * t * (0.5 + 0.8 * own), returning(vP));

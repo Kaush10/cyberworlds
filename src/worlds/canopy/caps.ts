@@ -5,7 +5,7 @@ import { hash2 } from '../../sim/math';
 import type { Vec3 } from '../../sim/world/space';
 import { groundAt, type Land } from './land';
 import { GARDEN, type GardenUniforms } from './light';
-import { lesserRadius, trunkAxis, trunkRadius } from './solids';
+import { lesserBark, trunkAxis, trunkRadius } from './solids';
 
 const TAU = Math.PI * 2;
 /** Rings of them on the banks, and out to where, metres from the seeds. */
@@ -38,8 +38,8 @@ export function sow(land: Land, seeds: readonly Vec3[]): Cap[] {
     }
   };
   land.info.lesser.forEach((t, i) => {
-    const away = near(...t.at), tall = t.top + 10;
-    if (away < OUT) climb(i, 3.4, 130, away < 560 ? 26 : 8, (y, a) => [t.at[0], t.at[1], t.radius * lesserRadius(y / tall, a + (t.seed % 7))]);
+    const away = near(...t.at);
+    if (away < OUT) climb(i, 3.4, 130, away < 560 ? 26 : 8, (y, a) => [...t.at, lesserBark(t, y, a)]);
   });
   land.info.great.forEach((t, i) => {
     if (near(...t.at) > OUT * 1.4) return;

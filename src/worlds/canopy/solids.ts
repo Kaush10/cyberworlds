@@ -1,6 +1,6 @@
 import { clamp, norm, smooth, v3, type Vec3 } from '../../sim/world/space';
 import type { Shape } from '../../sim/world/types';
-import { type Bough, type GreatTree, groundAt, type Land, type Ring } from './land';
+import { type Bough, type GreatTree, groundAt, type Land, type LesserTree, type Ring } from './land';
 
 /**
  * What a body meets in World II: the crater's ground, the roof of crowns and its woven floor, the great trunks and their
@@ -10,9 +10,9 @@ import { type Bough, type GreatTree, groundAt, type Land, type Ring } from './la
 
 const TAU = Math.PI * 2;
 
-/** A small, repeatable noise for the shapes made here. */
+/** A small, repeatable noise for the shapes made here. It meets itself after a whole turn of `a`, so what is wound round a trunk closes. */
 export function wobble(seed: number, a: number, b: number): number {
-  return Math.sin(a * 1.7 + seed * 0.37) * 0.5 + Math.sin(a * 3.1 - b * 0.9 + seed * 1.3) * 0.3 + Math.sin(b * 2.3 + a * 0.6 + seed * 2.1) * 0.2;
+  return Math.sin(a * 2 + seed * 0.37) * 0.5 + Math.sin(a * 3 - b * 0.9 + seed * 1.3) * 0.3 + Math.sin(b * 2.3 + a + seed * 2.1) * 0.2;
 }
 
 /** Where a great trunk's axis stands at height y. */
@@ -37,7 +37,7 @@ export function trunkRadius(t: GreatTree, y: number, angle: number): number {
   const turn = angle + t.twist * TAU * (h / t.fork);
   r += 4.5 * (Math.pow(Math.abs(Math.sin(turn * 11 + wobble(t.seed, turn * 3, h / 50))), 0.6) - 0.6);
   // Past the fork it closes in on itself, inside its boughs.
-  return r * (1 - 0.5 * Math.min(Math.max(y - t.fork, 0) / 90, 1));
+  return r * (1 - 0.5 * Math.min(Math.max(y - t.fork, 0) / 90, 1)) ** 2;
 }
 /** How far the k-th fin of root runs out at height h, and round which way it runs there. */
 export const finReach = (t: GreatTree, k: number, h: number): number => t.radius * (1.1 + 0.6 * ((t.seed >> k) & 1)) * Math.exp(-h / (70 + 25 * (k % 3)));
@@ -45,15 +45,23 @@ export const finAngle = (b: number, k: number, h: number): number => b + 0.07 * 
 /** Height to which a great trunk is drawn and stands: a little past its fork. */
 export const trunkTop = (t: GreatTree): number => t.fork + 90;
 
-/** Metres from a lesser trunk's axis to its bark, as a share of its radius, at a share y of its height: five fins at its foot. */
+/** The bearings of the five fins at a lesser trunk's foot. */
+export const LESSER_FINS = [0, 1.31, 2.62, 3.93, 5.24] as const;
+/** The one shape of every lesser trunk, a metre wide and a metre tall: from its axis to its bark at height y, round toward `a`. */
 export function lesserRadius(y: number, a: number): number {
-  let r = (1 + 0.7 * Math.exp(-y / 0.04)) * (1 - 0.25 * y);
-  for (let k = 0; k < 5; k++) {
-    const d = Math.atan2(Math.sin(a - k * 1.31), Math.cos(a - k * 1.31));
+  let r = (1 + 0.7 * Math.exp(-y / 0.04)) * (1 - 0.25 * y) + 0.06 * (Math.abs(Math.sin(a * 9 + y * 30)) - 0.5);
+  for (let k = 0; k < LESSER_FINS.length; k++) {
+    const d = Math.atan2(Math.sin(a - LESSER_FINS[k]!), Math.cos(a - LESSER_FINS[k]!));
     r += 2.2 * Math.exp(-y / (0.03 + 0.012 * k)) * Math.exp(-(d * d) / 0.02);
   }
   return r;
 }
+/** How much of that metre stands under the water, how tall it is stretched, and how far it is turned, which takes its bark from bearing a to a - turn. */
+export const LESSER_SUNK = 0.01;
+export const lesserTall = (t: LesserTree): number => t.top + 10;
+export const lesserTurn = (t: LesserTree): number => t.seed % 7;
+/** Metres from a lesser trunk's axis to its bark at height y, round toward `angle`, both the world's. */
+export const lesserBark = (t: LesserTree, y: number, angle: number): number => t.radius * lesserRadius(clamp(y / lesserTall(t) + LESSER_SUNK, 0, 1), angle + lesserTurn(t));
 
 /** Fins, ridges and rifts make no true distance: a body that trusts a share of it never passes into what it measures. */
 const SURE = 0.55;
@@ -224,14 +232,14 @@ export function lesserShape(land: Land): Shape {
           if (i < 0 || i >= n) continue;
           const cell = cells[row + i]!;
           for (let c = 0; c < cell.length; c++) {
-            const t = trees[cell[c]!]!, tall = t.top + 10;
+            const t = trees[cell[c]!]!;
             const dx = p.x - t.at[0], dz = p.z - t.at[1], g = Math.hypot(dx, dz) || 1e-6;
-            const across = (g - t.radius * lesserRadius(clamp(p.y / tall, 0, 1), Math.atan2(dz, dx) - (t.seed % 7))) * SURE;
-            const d = Math.max(across, p.y - tall, -10 - p.y);
+            const across = (g - lesserBark(t, p.y, Math.atan2(dz, dx))) * SURE;
+            const d = Math.max(across, p.y - t.top, -10 - p.y);
             if (d < best) {
               best = d;
               if (d === across) { out.x = dx / g; out.y = 0; out.z = dz / g; }
-              else { out.x = 0; out.y = d === p.y - tall ? 1 : -1; out.z = 0; }
+              else { out.x = 0; out.y = d === p.y - t.top ? 1 : -1; out.z = 0; }
             }
           }
         }
