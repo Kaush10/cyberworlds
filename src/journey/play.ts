@@ -6,9 +6,11 @@ import { waylights } from '../render/constellation';
 import { drift } from '../render/drift';
 import { thermals } from '../render/thermals';
 import { newShell, stepShell } from '../sim/shell';
+import { newHit } from '../sim/solids';
 import { FRAMING } from '../sim/tunings';
 import { bodyWorld } from '../sim/world/body';
 import { type Eye, WorldEye } from '../sim/world/eye';
+import { clamp, dist } from '../sim/world/space';
 import { step, STEP } from '../sim/world/step';
 import type { WorldState } from '../sim/world/types';
 import { type Hands, NO_HANDS } from '../sim/world/voyager';
@@ -26,9 +28,16 @@ const RESTS = 8;
 /** Whoever asked for less motion keeps a level frame and an even lens. */
 const HELD = matchMedia('(prefers-reduced-motion: reduce)').matches ? { ...FRAMING, falls: 0, banks: 0 } : FRAMING;
 
+/** Metres from the lens to where the picture begins with the eye a metre from a wall, as near as it comes to one, and in the open. */
+const NEAR = 0.6;
+const NEAR_OPEN = 1.5;
+/** Metres from the Voyager's middle that hold all of it. */
+const VOYAGER = 3;
+const hit = newHit();
+
 /** One world being played: the rules' clock, the eye that follows, and the shell that feels. */
 export class Play {
-  readonly camera = new PerspectiveCamera(58, 1, 0.6, 120000);
+  readonly camera = new PerspectiveCamera(58, 1, NEAR, 120000);
   /** How far the player has turned the eye since the last step; taken as it is read. */
   readonly glance = { yaw: 0, pitch: 0 };
   /** Told after every step of the rules, with what has just happened in them. */
@@ -109,6 +118,12 @@ export class Play {
     // A photograph is of the place, not of the way through it.
     this.beacon.group.visible = !frame;
     this.lights?.(realm.state);
-    realm.draw({ camera, eye: frame ? frame(view) : view, pose, dt });
+    const eye = frame ? frame(view) : view;
+    // Depth that cannot be kept reversed is coarse far off, and finer the farther from the lens it begins.
+    if (!realm.pipeline.renderer.capabilities.reversedDepthBuffer) {
+      const { x, y, z } = eye.position;
+      camera.near = clamp(NEAR * Math.min(this.body.solid(x, y, z, hit).distance, dist(eye.position, realm.state.voyager.at) - VOYAGER), NEAR, NEAR_OPEN);
+    }
+    realm.draw({ camera, eye, pose, dt });
   }
 }
