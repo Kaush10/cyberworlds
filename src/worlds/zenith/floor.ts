@@ -370,7 +370,11 @@ void main() {
   vec4 all = over(thin, vec4(sum, a));
   if (all.a < 0.003) return;
   // A little reflected light from the marsh reaches the underside of the cloud.
-  all.rgb += vec3(0.009, 0.013, 0.024) * all.a * (1.0 - smoothstep(100.0, 2100.0, o.y));
+  float beneath = 1.0 - smoothstep(100.0, 2100.0, o.y);
+  all.rgb += vec3(0.009, 0.013, 0.024) * all.a * beneath;
+  // And the evening comes in under its edge, all round the horizon and most of all where the sun is.
+  float toward = pow(0.5 + 0.5 * dot(normalize(dir.xz + 1e-5), normalize(uSunDir.xz + 1e-5)), 3.0), rim = exp(-max(dir.y, 0.0) * mix(11.0, 5.0, toward));
+  all.rgb += mix(vec3(0.055, 0.045, 0.085), vec3(0.44, 0.2, 0.1), toward) * all.a * beneath * rim * mix(1.0, 0.3, uDusk);
   color = all;
   float ta = (fall.a * tp + mist.a * tv) / max(fall.a + mist.a, 1e-4);
   reach = vec4(t0, max(at * 2.0 - t0, t0 + 25.0), ta, thin.a / all.a);
