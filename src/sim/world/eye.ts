@@ -29,8 +29,10 @@ const GIVES = 2.2;
 const HAND_HOLDS = 1.5;
 /** Farther than this from the player's own eye, metres, a view the story lets go of is cut from: no eye can fly that. */
 const CUTS = 120;
-/** Metres of room the eye has before anything solid, the nearest it is ever drawn in, and how fast it goes out again, 1/s. */
-const ROOM = 1;
+/** Trace the chase at 0.8 m. Give the lens extra room at endpoints and tight corners. */
+const ROOM = 0.8;
+const CLEARANCE = 1;
+/** Nearest chase distance in metres, and how fast the view goes out again, 1/s. */
 const NEAREST = 4.5;
 const LETS = 1.4;
 /** Metres from the Voyager within which a wall holds the eye to its own side. */
@@ -116,12 +118,12 @@ export class WorldEye {
 /** Keep the near plane clear at the short end of the boom and on distant shots. */
 function placeEye(view: Eye, position: Vec3, world: BodyWorld, at?: Vec3): void {
   const wall = world.solid(position.x, position.y, position.z, hit);
-  if (wall.distance < ROOM) {
-    position = add(position, scale(v3(wall.nx, wall.ny, wall.nz), ROOM - wall.distance));
+  if (wall.distance < CLEARANCE) {
+    position = add(position, scale(v3(wall.nx, wall.ny, wall.nz), CLEARANCE - wall.distance));
     // Where two surfaces meet the push can place the lens inside the other. Trace back from the clear side.
-    if (at && world.solid(position.x, position.y, position.z, hit).distance < 0.8) {
+    if (at && world.solid(position.x, position.y, position.z, hit).distance < ROOM) {
       const out = sub(position, at);
-      position = add(at, scale(out, open(world, at, out, 0)));
+      position = add(at, scale(out, open(world, at, out, 0, CLEARANCE)));
     }
   }
   view.look = add(view.look, sub(position, view.position));
@@ -129,13 +131,13 @@ function placeEye(view: Eye, position: Vec3, world: BodyWorld, at?: Vec3): void 
 }
 
 /** The share of the way `out` from the Voyager that is clear. */
-function open(world: BodyWorld, at: Vec3, out: Vec3, near = NEAREST): number {
+function open(world: BodyWorld, at: Vec3, out: Vec3, near = NEAREST, room = ROOM): number {
   const far = len(out);
   for (let t = near; t < far; ) {
     const k = t / far;
     world.solid(at.x + out.x * k, at.y + out.y * k, at.z + out.z * k, hit);
-    if (hit.distance < ROOM) return Math.max(near, t + hit.distance - ROOM) / far;
-    t += Math.max(hit.distance - ROOM * 0.5, 0.4);
+    if (hit.distance < room) return Math.max(near, t + hit.distance - room) / far;
+    t += Math.max(hit.distance - room * 0.5, 0.4);
   }
   return 1;
 }
