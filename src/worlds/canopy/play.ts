@@ -31,6 +31,13 @@ export function garden(land: Land) {
     ears: [v3(-300, 11, 315), v3(60, 11, 337), v3(350, 11, 60)].map((at, i) =>
       ({ at, id: ['root', 'leaf', 'fruit'][i]!, job: 'unweave', part: 'garden', latchSeconds: 2.5 })),
     places: [], bound: { at: v3(), radius: 2250 }, sun: v3(0, 1, 0),
+    // Each seed breathes out as it wakes, and with the last the whole well under the star begins to draw.
+    thermals: [
+      { at: v3(-345, 6, 345), radius: 42, high: 108, rises: 8, ear: 'root' },
+      { at: v3(60, 6, 392), radius: 42, high: 108, rises: 8, ear: 'leaf' },
+      { at: v3(402, 6, 60), radius: 42, high: 108, rises: 8, ear: 'fruit' },
+      { at: v3(0, 6, 0), radius: 110, high: 900, rises: 24, ear: 'fruit' },
+    ],
     words: [
       { id: 'arrive', text: 'They grew a roof to keep one small star warm.' },
       { id: 'call', text: 'Three seeds still float. Each one is waiting to be asked.' },

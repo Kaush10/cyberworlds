@@ -40,6 +40,8 @@ export interface World {
   floor(x: number, z: number, y: number): number;
   /** How high a swell stands over still water at (x, z). */
   swell?(x: number, z: number): number;
+  /** How fast the air itself goes up there, m/s. */
+  uplift?(x: number, y: number, z: number): number;
 }
 
 /** Speeds in m/s, rates in 1/s, angles in radians. */
@@ -100,7 +102,8 @@ export interface Voyager {
   time: number;
 }
 
-export type VoyagerEvent = { kind: 'leave' | 'touch' | 'graze'; amount: number };
+/** It has left a surface, come down on one or struck stone: which, and how hard. */
+export type VoyagerEvent = { kind: 'leave' | 'touch' | 'graze'; medium: Medium; amount: number };
 
 /** Height of the core above the surface it rides: its lowest keel hangs 1.55 m down and clears it by a hand. */
 export const RIDE = 1.65;
@@ -117,6 +120,11 @@ const SETTLES = 7;
 const SHY = 3;
 /** Up and down count as this much of go. */
 const CARRIES = 0.6;
+/** The share of what it falls in a dive that it gains in pace, once it has been held down this long, seconds. */
+const FALLS = 0.5;
+const COMMITS = 1;
+/** 1/s: how pace it has over what it asks for bleeds away near stone, and in the open with go held. */
+const BLEEDS = { near: 0.8, open: 0.55 };
 /** Seconds of holding until up and down are at their full pace. */
 const FULL = 2.6;
 /** Seconds ahead it looks for ground that comes up to meet it, and the tallest step it takes by itself, metres. */
@@ -179,13 +187,14 @@ export function stepVoyager(v: Voyager, asked: Hands, w: World, t: Tuning, dt: n
   let side = v.vx * sx + v.vz * sz;
   const go = hands.throttle < -0.1 ? 0 : Math.max(hands.throttle, climbing || diving ? CARRIES : 0);
   const along = lerp(lerp(t.fly, t.open, v.room), diving ? t.dash : t.skim, v.support);
-  const target = go * along;
+  // A dive in the open turns height into pace, which it carries into the skim.
+  const target = go * along + (diving ? FALLS * Math.max(-v.vy, 0) * v.room * smoothstep(COMMITS, FULL, v.held) : 0);
   if (v.backs > 0) u = damp(u, -POCKET.pace, 4, dt);
   else if (go > 0.05 && target > u) u += Math.min((target - u) * 1.3, 26) * dt;
   else {
     // Coast through quick changes of hand, then settle instead of drifting for several ship lengths.
     const coast = lerp(0.55 + 1.9 * smoothstep(1, 2, v.idle), 0.8, v.support);
-    u = damp(u, hands.throttle < -0.1 ? -6 : target, hands.throttle < -0.1 ? 1.9 : go > 0.05 ? 0.8 : coast, dt);
+    u = damp(u, hands.throttle < -0.1 ? -6 : target, hands.throttle < -0.1 ? 1.9 : go > 0.05 ? lerp(BLEEDS.near, BLEEDS.open, smoothstep(0.7, 1, go) * smoothstep(6, 38, beside)) : coast, dt);
   }
   side *= Math.exp(-lerp(3, 5, v.support) * dt);
   v.vx = fx * u + sx * side;
@@ -211,6 +220,7 @@ export function stepVoyager(v: Voyager, asked: Hands, w: World, t: Tuning, dt: n
     const step = w.floor(v.x + v.vx * SEES, v.z + v.vz * SEES, v.y + STEPS) + RIDE - v.y;
     if (step > 0.4) asks = Math.max(asks, step / SEES);
   }
+  if (!diving) asks += (w.uplift?.(v.x, v.y, v.z) ?? 0) * (1 - v.support);
   const ride = clamp(v.support, 0, 1) * (climbing || asks > 1 ? 0 : 1);
   const held = HOLDS * (RIDE - (diving ? LOW : 0) - h) - 2 * Math.sqrt(HOLDS) * 0.8 * v.vy;
   v.vy += lerp((asks - v.vy) * 3.4, clamp(held, -30, 60), ride) * dt;
@@ -221,7 +231,7 @@ export function stepVoyager(v: Voyager, asked: Hands, w: World, t: Tuning, dt: n
   v.z += v.vz * dt;
   const grazed = slide(v, w, dt);
   if (grazed > 1.5 && v.scare > 0.4) {
-    emit({ kind: 'graze', amount: clamp(grazed / 12, 0.1, 1) });
+    emit({ kind: 'graze', medium: 'structure', amount: clamp(grazed / 12, 0.1, 1) });
     v.scare = 0;
   }
   const ground = w.floor(v.x, v.z, v.y);
@@ -232,11 +242,12 @@ export function stepVoyager(v: Voyager, asked: Hands, w: World, t: Tuning, dt: n
 
   // Which of the two ways it goes now, and what it touches.
   const riding = v.y - ground < RIDE + 2.2;
-  if (riding && v.air > 0.5) emit({ kind: 'touch', amount: clamp(-before.y / 14 + speed / 90, 0.1, 1) });
-  if (!riding && v.air === 0) emit({ kind: 'leave', amount: clamp(speed / 40, 0.2, 1) });
+  const surface = overWater ? 'water' : 'structure';
+  if (riding && v.air > 0.5) emit({ kind: 'touch', medium: surface, amount: clamp(-before.y / 14 + speed / 90, 0.1, 1) });
+  if (!riding && v.air === 0) emit({ kind: 'leave', medium: surface, amount: clamp(speed / 40, 0.2, 1) });
   v.air = riding ? 0 : v.air + dt;
   v.mode = riding ? 'skim' : 'lift';
-  v.touching = v.support > 0.5 ? (overWater ? 'water' : 'structure') : 'air';
+  v.touching = v.support > 0.5 ? surface : 'air';
   stepSpring(v.glide, riding ? 0 : diving ? 0.45 : 1, riding ? 5 : 6, dt);
 
   // Banking: into the turn that is asked for before the one it makes. The nose follows the way it goes.

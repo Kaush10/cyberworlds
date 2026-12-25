@@ -1,6 +1,7 @@
 import { LatheGeometry, Mesh, ShaderMaterial, type Texture, Vector2 } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
+import { FROTH, WAKE } from '../../render/ripples';
 import { GRAIN } from './grain';
 
 /**
@@ -10,6 +11,8 @@ import { GRAIN } from './grain';
 const FRAG = /* glsl */ `
 ${AIR}
 ${GRAIN}
+${WAKE}
+${FROTH}
 uniform float uReflect;
 uniform float uPxPerRad;
 uniform sampler2D uMirror;
@@ -26,6 +29,14 @@ vec2 cell(vec2 p) {
     if (d < d1) { d2 = d1; d1 = d; } else d2 = min(d2, d);
   }
   return vec2(d1, d2 - d1);
+}
+/** How high the stump stands here, eased between the places it was measured at. */
+float stoneAt(vec2 xz) {
+  vec2 c = (vec2(xz.x, -xz.y) - uGrid.xy) / uGrid.z, f = fract(c);
+  ivec2 i = ivec2(floor(c)), last = textureSize(uShore, 0) - 1;
+  vec4 h;
+  for (int k = 0; k < 4; k++) h[k] = max(texelFetch(uShore, clamp(i + ivec2(k & 1, k >> 1), ivec2(0), last), 0).r, -230.0);
+  return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }
 void main() {
   if (uReflect > 0.5) discard;
@@ -50,16 +61,22 @@ void main() {
   vec2 drift = texture(uGrain, p.xz * vec2(0.013, 0.073) + uTime * vec2(0.025, 0.08)).rg - 0.5;
   float wind = smoothstep(0.43, 0.75, texture(uGrain, p.xz / 560.0 - uTime * 0.006).r);
   vec2 ripple = drift * vec2(0.0024, 0.012) * (0.14 + 0.86 * wind) * (1.0 - smoothstep(8.0, 70.0, px));
+  // Whoever skims it sends the picture running outward in rings, and leaves a little froth on the salt.
+  vec2 wg, away = -v.xz / max(length(v.xz), 1e-4);
+  wakeHeight(p.xz, wg);
+  float steep = length(wg), white = steep > 0.03 ? 0.6 * froth(p.xz * 2.7, px * 2.7, smoothstep(0.03, 0.2, steep)) : 0.0;
+  wg *= min(1.0, 0.08 / max(steep, 1e-4)) * (1.0 - smoothstep(0.8, 5.0, px));
+  float lean = dot(wg, away);
+  uv += vec2(0.4 * dot(wg, vec2(-away.y, away.x)), -1.3 * lean);
   vec3 seen = mix(skyThrough(panoAt(r, 1.0), p, r), textureLod(uMirror, clamp(uv + ripple, 0.001, 0.999), 0.0).rgb, in_);
-  float F = 0.038 + 0.962 * pow(1.0 - clamp(v.y + ripple.y, 0.0, 1.0), 4.7);
+  float F = 0.038 + 0.962 * pow(1.0 - clamp(v.y + ripple.y + lean, 0.0, 1.0), 4.7);
   float wet = (1.0 - 0.7 * ridge) * (0.75 + 0.25 * t);
   // The mirror has its own air in it already, all the way from the eye; the salt is hazed only from here.
   float k = F * mix(wet, 1.0, smoothstep(0.5, 0.9, F));
-  vec2 cellAt = (vec2(p.x, -p.z) - uGrid.xy) / uGrid.z;
-  float rock = texture(uShore, (cellAt + 0.5) / vec2(textureSize(uShore, 0))).r;
-  float brine = smoothstep(-215.5, -200.0, rock + 3.0 * (t - 0.5));
+  float brine = smoothstep(-215.5, -200.0, stoneAt(p.xz) + 3.0 * (t - 0.5));
   k *= 1.0 - brine * 0.78;
-  lit *= 1.0 + brine * (0.6 + t);
+  lit *= 1.0 + brine * (0.6 + t) + 2.2 * white;
+  k *= 1.0 - white;
   gl_FragColor = vec4(seen * k + hazeTo(lit, cameraPosition, p) * (1.0 - k), 1.0);
 }
 `;

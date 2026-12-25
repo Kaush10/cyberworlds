@@ -69,16 +69,6 @@ vec2 shoreAt(vec2 xz) {
   vec2 e = abs(uv - 0.5);
   return max(e.x, e.y) > 0.499 ? vec2(-60.0, 0.0) : textureLod(uShore, uv, 0.0).rg;
 }
-/** Thin froth, as it lies on the water: a torn net whose holes open as it thins. */
-float froth(vec2 x, float foot, float thick) {
-  vec2 q = x * 0.42 + vec2(noiseAt(x * 0.21, foot * 0.21), noiseAt(x.yx * 0.23 + 3.0, foot * 0.23)) * 2.2;
-  float a = noiseAt(q + vec2(0.05, 0.03) * uTime, foot * 0.42), b = noiseAt(q.yx * 1.31 + 5.0 - 0.04 * uTime, foot * 0.55);
-  float web = 1.0 - abs(a - b) * 4.2;
-  float fine = noiseAt(x * 2.3, foot * 2.3), broad = noiseAt(x * 0.9 + 11.0, foot * 0.9);
-  float seen = 1.0 - smoothstep(0.7, 2.6, foot);
-  float torn = smoothstep(1.02 - 0.95 * thick, 1.5 - 0.75 * thick, web * 0.55 + fine * 0.4 + broad * 0.35);
-  return mix(thick * 0.5, torn, seen) * 0.86;
-}
 /** How white the water is where the sea comes in: long low waves that rise over the shallows, break in a line that is
  * never whole, and run up the sand; and a collar round whatever stands sheer in it. */
 float breaking(vec2 x, float depth, float wall, float foot) {

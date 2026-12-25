@@ -4,12 +4,19 @@ import type { Eye } from '../sim/world/eye';
 import { button, el } from './dom';
 import type { Play } from './play';
 
+/** The lens as a photographer names it: millimetres on a frame 24 high. */
+const lens = (fov: number): string => `${Math.round(12 / Math.tan((fov * Math.PI) / 360))} mm`;
+/** Seconds the bar says that a photo was saved. */
+const TOLD = 1.8;
+
 /** Reframe a still moment without moving the follow camera or the simulation. */
 export class Photo {
   readonly node = el('div', 'photo');
   private yaw = 0;
   private pitch = 0;
   private zoom = 1;
+  private readonly lens = el('output', 'photo-lens');
+  private readonly saves = button('Save photo', 'act', () => this.save());
   private readonly grid = button('Grid', 'act', () => {
     this.grid.setAttribute('aria-pressed', String(this.node.classList.toggle('grid')));
   });
@@ -19,14 +26,14 @@ export class Photo {
     this.node.setAttribute('role', 'dialog');
     this.node.setAttribute('aria-label', 'Photo mode');
     this.grid.setAttribute('aria-pressed', 'false');
-    this.node.append(
-      button('−', 'act', () => this.frame(0, 0, 1.2)),
-      button('+', 'act', () => this.frame(0, 0, 1 / 1.2)),
-      this.grid,
-      button('Reset', 'act', () => this.reset()),
-      button('Save photo', 'act', () => this.save()),
-      button('Close', 'act', close),
-    );
+    const wider = button('−', 'act', () => this.frame(0, 0, 1.2)), closer = button('+', 'act', () => this.frame(0, 0, 1 / 1.2));
+    wider.setAttribute('aria-label', 'Wider');
+    closer.setAttribute('aria-label', 'Closer');
+    const zoom = el('div', 'photo-zoom'), bar = el('div', 'photo-bar');
+    zoom.append(wider, this.lens, closer);
+    this.saves.classList.add('photo-save');
+    bar.append(zoom, this.grid, button('Reset', 'act', () => this.reset()), this.saves, button('Close', 'act', close));
+    this.node.append(el('p', 'photo-hint', matchMedia('(pointer: coarse)').matches ? 'Drag to look, pinch to zoom' : 'Drag to look, scroll to zoom, Enter to save'), bar);
     const pointers = new Map<number, PointerEvent>();
     this.node.onpointerdown = (e) => {
       if (e.target !== this.node) return;
@@ -52,6 +59,7 @@ export class Photo {
       else if (e.key === 'ArrowUp') this.frame(0, move);
       else if (e.key === 'ArrowDown') this.frame(0, -move);
       else if (e.key === '-' || e.key === '=') this.frame(0, 0, e.key === '-' ? 1.1 : 1 / 1.1);
+      else if (e.key === 'Enter' && e.target === this.node) this.save();
       else if (e.code === 'KeyR') this.reset();
       else if (e.code === 'KeyG') this.grid.click();
       else return;
@@ -93,6 +101,8 @@ export class Photo {
       link.href = URL.createObjectURL(blob);
       link.download = this.play.realm.world.plan.id + '.png';
       link.click();
+      this.saves.textContent = 'Saved';
+      setTimeout(() => (this.saves.textContent = 'Save photo'), TOLD * 1000);
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     });
   }
@@ -101,7 +111,9 @@ export class Photo {
     this.play.draw(0, ({ position, look, up, fov }: Eye) => {
       const forward = qRot(qAxis(up, this.yaw), norm(sub(look, position)));
       const pitch = qAxis(cross(forward, up), this.pitch);
-      return { position, up: qRot(pitch, up), look: add(position, qRot(pitch, forward)), fov: clamp(fov * this.zoom, 14, 105) };
+      const wide = clamp(fov * this.zoom, 14, 105);
+      this.lens.textContent = lens(wide);
+      return { position, up: qRot(pitch, up), look: add(position, qRot(pitch, forward)), fov: wide };
     });
   }
 }

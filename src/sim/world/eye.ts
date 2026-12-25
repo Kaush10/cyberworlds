@@ -22,6 +22,7 @@ interface Hold {
 }
 
 const UP = v3(0, 1, 0);
+const LEVEL = spring(0);
 /** 1/s: how a view the story holds is taken up, and given back. */
 const STAGES = 0.9;
 const GIVES = 2.2;
@@ -83,9 +84,9 @@ export class WorldEye {
     const { view, follow, hand } = this;
     // While the story carries the Voyager its body rests; the eye goes with what is seen.
     const { at, vel, yaw } = voyager;
-    const body = voyager.mode === 'adrift' ? { ...voyager.body, ...at, vx: vel.x, vy: vel.y, vz: vel.z, yaw, yawRate: 0 } : voyager.body;
-    follow.step(body, world, shot ? { yaw: 0, pitch: 0 } : glance, dt);
-    Object.assign(view, { position: { ...follow.view.position }, look: { ...follow.view.look }, up: UP, fov: follow.view.fov });
+    const body = voyager.mode === 'adrift' ? { ...voyager.body, ...at, vx: vel.x, vy: vel.y, vz: vel.z, yaw, yawRate: 0, roll: LEVEL } : voyager.body;
+    follow.step(body, world, shot ? { yaw: 0, pitch: 0 } : glance, dt, state.goal?.at);
+    Object.assign(view, { position: { ...follow.view.position }, look: { ...follow.view.look }, up: leaning(yaw, follow.view.bank), fov: follow.view.fov });
 
     // The hand still looks about on what the story shows.
     hand.idle = Math.abs(glance.yaw) + Math.abs(glance.pitch) > 1e-5 ? 0 : hand.idle + dt;
@@ -106,7 +107,7 @@ export class WorldEye {
     if (shot) this.shot = { from: sub(shot.position, voyager.at), gaze: shot.gaze, up: UP, fov: shot.fov };
     const w = this.staged.value;
     if (!this.shot || w <= 0.002) return;
-    const own: Hold = { from: sub(view.position, voyager.at), gaze: norm(sub(view.look, view.position)), up: UP, fov: view.fov };
+    const own: Hold = { from: sub(view.position, voyager.at), gaze: norm(sub(view.look, view.position)), up: view.up, fov: view.fov };
     const across = norm(cross(this.shot.gaze, UP));
     const turned = qRot(qAxis(UP, hand.yaw), qRot(qAxis(across, hand.pitch), this.shot.gaze));
     const seen = this.mix.of(own, { ...this.shot, gaze: norm(turned) }, w);
@@ -114,6 +115,9 @@ export class WorldEye {
     view.look = add(view.position, scale(seen.gaze, 60));
   }
 }
+
+/** The way up in a frame that leans so far to the left of one looking along `yaw`. */
+const leaning = (yaw: number, bank: number): Vec3 => v3(-Math.cos(yaw) * Math.sin(bank), Math.cos(bank), Math.sin(yaw) * Math.sin(bank));
 
 /** Keep the near plane clear at the short end of the boom and on distant shots. */
 function placeEye(view: Eye, position: Vec3, world: BodyWorld, at?: Vec3): void {

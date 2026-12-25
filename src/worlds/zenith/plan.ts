@@ -126,6 +126,12 @@ export function buildZenith() {
     ],
     places: around,
     words: WORDS,
+    // The sun on the cloud floor sends the air up between the towns.
+    thermals: [
+      { at: v3(300, 4600, 6900), radius: 250, high: 1100, rises: 30 },
+      { at: v3(-1000, 6850, 5900), radius: 270, high: 1200, rises: 30 },
+      { at: v3(-900, 8000, 4300), radius: 260, high: 1300, rises: 32 },
+    ],
     start: { at: engine(700, -7400, 2100), yaw: 0.06, mode: 'air', pace: 70 },
     bound: { at: engine(0, -3600, 0), radius: 8300 },
     floor: LEVEL + 60,

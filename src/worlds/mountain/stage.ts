@@ -60,7 +60,7 @@ export class MountainStage {
     private readonly lake: Mesh,
     private readonly waders: ReturnType<typeof flock>,
   ) {
-    this.scenery = { group, shell, bounds: new Sphere(new Vector3(-50, 1100, 0), 3200), basin: [0, 1, 0, 1], waterline: 0, mirrors: (on) => voyager.mirrored(on) };
+    this.scenery = { group, shell, bounds: new Sphere(new Vector3(-50, 1100, 0), 3200), basin: [0, 1, 0, 1], waterline: 0, wakes: true, mirrors: (on) => voyager.mirrored(on) };
   }
 
   static async load(shared: Shared, rock: Rock): Promise<MountainStage> {

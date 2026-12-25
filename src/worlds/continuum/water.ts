@@ -1,4 +1,5 @@
 import { type BufferGeometry, BufferAttribute, BufferGeometry as Geometry, CustomBlending, DoubleSide, Group, HalfFloatType, LinearFilter, Mesh, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, RGBAFormat, Scene, ShaderMaterial, type Texture, Vector2, Vector3, WebGLRenderTarget, type WebGLRenderer } from 'three';
+import { WAKE } from '../../render/ripples';
 import { PLACE, REALM, type Realm, SURFACE } from './air';
 import { ISLAND, NEAR, WEATHER } from './ground';
 import { BASIN, type Mark, marks, strip } from './weir';
@@ -63,6 +64,7 @@ ${REALM}
 ${SURFACE}
 ${WEATHER}
 ${BED}
+${WAKE}
 uniform sampler2D uMirror;
 uniform sampler2D uMirrorTall;
 uniform sampler2D uMirrorTaller;
@@ -105,6 +107,12 @@ void main() {
     + ripple(p.xz, wind, 61.0, 1.5, 0.050 * amp, foot, lost)
     + ripple(p.xz, wind, 13.0, 0.8, 0.055 * amp, foot, lost)
     + ripple(p.xz, wind, 2.9, 0.4, 0.045 * amp, foot, lost);
+  // Whoever skims it leaves it leaning.
+  vec2 wg;
+  wakeHeight(p.xz, wg);
+  float stirred = length(wg);
+  g += wg * min(1.0, 0.045 / max(stirred, 1e-4));
+  lost += 0.0012 * smoothstep(0.02, 0.12, stirred);
   // Under the weir it boils.
   float churn = basin * exp(-max(lip - 9.0, 0.0) / 34.0) * near_;
   if (churn > 0.0) g += ripple(p.xz, inward, 9.0, 2.4, 0.22 * churn, foot, lost) + ripple(p.xz, inward, 2.3, 1.2, 0.20 * churn, foot, lost);
@@ -180,8 +188,10 @@ void main() {
   // At the very edge it thins to nothing.
   float skin = smoothstep(0.0, 0.05, depth);
   vec3 col = mix(seen * F + body * (1.0 - F), vec3(0.62, 0.68, 0.70) * (light + fire) * froth, foam);
-  // On a night with stars, whatever stirs the water lights it.
-  col += vec3(0.010, 0.105, 0.118) * uStars * (foam * froth + 0.05 * near_ * churn);
+  // On a night with stars, whatever stirs the water lights it: in threads, and brightest where it was stirred last.
+  float spun = texture(uHeights, p.xz / 5.3).r * 0.62 + texture(uHeights, p.zx / 1.7).b * 0.5 * (1.0 - smoothstep(0.05, 0.4, foot));
+  float woken = smoothstep(0.015, 0.26, stirred) * (0.22 + 2.6 * smoothstep(0.42, 0.78, spun));
+  col += vec3(0.010, 0.105, 0.118) * uStars * (foam * froth + 0.05 * near_ * churn + woken);
   // And what lives in it glows by itself, in long slow swirls that the current draws out.
   if (uStars > 0.0 && uSunCol.r <= 0.0) {
     vec2 drift = p.xz + 26.0 * vec2(texture(uHeights, p.xz / 410.0 + uTime * 0.0011).r, texture(uHeights, p.zx / 370.0 - uTime * 0.0009).b) - wind * uTime * 0.35;

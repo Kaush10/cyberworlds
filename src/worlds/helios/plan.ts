@@ -101,6 +101,12 @@ export function buildHelios(files: HeliosFiles) {
     ears,
     places,
     words: WORDS,
+    // The kilns draw, silent or not.
+    thermals: [
+      { at: v3(250, 300, -1300), radius: 200, high: 1400, rises: 22 },
+      { at: v3(-900, 300, -900), radius: 240, high: 1400, rises: 24 },
+      { at: v3(800, 300, -600), radius: 220, high: 1400, rises: 24 },
+    ],
     start: { at: v3(620, 1270, -2900), yaw: Math.PI + 0.23, mode: 'air', pace: 60 },
     bound: { at: v3(0, 0, 0), radius: 4600 },
     sun: v3(0, Math.sin(22 * deg), -Math.cos(22 * deg)),

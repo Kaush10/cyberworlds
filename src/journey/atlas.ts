@@ -104,6 +104,7 @@ export interface Charted {
   here: number | undefined;
 }
 
+const COUNT = ['None', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'All'];
 const SEALED = 'Finish the world before it to open this one.';
 const ACTS: Record<Exclude<Standing, 'sealed'>, string> = { open: 'Fly there', begun: 'Continue', told: 'Visit again' };
 
@@ -116,6 +117,8 @@ export class Atlas {
   private readonly chart = svg('svg', { class: 'atlas-chart', 'aria-hidden': 'true' });
   private readonly stations = el('div', 'atlas-stations');
   private readonly legend = el('div', 'atlas-legend');
+  /** How many of the worlds are awake. */
+  private readonly tally = el('p');
   private readonly close = button('Close', 'act', () => this.shut());
   private buttons: HTMLButtonElement[] = [];
   private chosen = 0;
@@ -133,7 +136,7 @@ export class Atlas {
     stations.setAttribute('aria-orientation', 'horizontal');
     legend.setAttribute('aria-live', 'polite');
     const title = el('header', 'atlas-title');
-    title.append(el('h2', '', 'World map'), el('p', '', 'Choose a world to fly to'));
+    title.append(el('h2', '', 'World map'), this.tally);
     const foot = el('div', 'atlas-foot');
     foot.append(this.close);
     sheet.append(chart, title, stations, legend);
@@ -156,11 +159,13 @@ export class Atlas {
 
   show(charted: Charted): void {
     this.charted = charted;
+    const told = charted.standing.filter((s) => s === 'told').length;
+    this.tally.textContent = told ? `${COUNT[told]} of the seven worlds ${told === 1 ? 'is' : 'are'} awake` : 'Choose a world to fly to';
     this.buttons = charted.worlds.map((world, i) => {
       const sealed = charted.standing[i] === 'sealed';
-      const b = button('', `station ${sealed ? 'is-sealed' : 'is-open'}`, () => (this.chosen === i ? this.enter(false) : this.describe(i)));
+      const b = button('', `station ${sealed ? 'is-sealed' : 'is-open'}${i === charted.here ? ' is-here' : ''}`, () => (this.chosen === i ? this.enter(false) : this.describe(i)));
       b.setAttribute('role', 'option');
-      b.setAttribute('aria-label', `${world.numeral}. ${world.name}${sealed ? ', not yet open' : ''}`);
+      b.setAttribute('aria-label', `${world.numeral}. ${world.name}${sealed ? ', not yet open' : ''}${i === charted.here ? ', where you are' : ''}`);
       b.style.setProperty('--hue', world.hues[0]);
       b.innerHTML = `${medallion(world, sealed)}<span class="station-numeral">${world.numeral}</span>`;
       b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') this.describe(i); });

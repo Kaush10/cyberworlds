@@ -25,6 +25,8 @@ There is one goal at a time. It stands at the top of the screen with an arrow an
 
 The journey saves by itself. Waking a world opens the next one, and the world map goes back to any world you have reached. Photo mode freezes the flight: drag to frame, scroll or pinch to zoom, and save a PNG.
 
+Height is worth something: hold a dive and the fall turns into pace that you keep over the water. Where birds go round in a ring the air is warm, and it lifts you with no key held.
+
 ## How it is built
 
 - `src/sim` is the game without a screen: the Voyager's body, the signal, moving machines and each world's rules, on a fixed 120 Hz clock. It has no rendering, audio or DOM code, so tests play it directly.

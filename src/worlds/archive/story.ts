@@ -153,6 +153,7 @@ function ending(plan: ArchivePlan, state: WorldState<ArchiveScene>): void {
   if (s.after > 0.6) state.gone.add('arm');
   if (s.after >= 1) state.gone.delete('arm-after');
   if (s.after > 0.75 && once(state, 'after')) (say(plan, state, 'after'), say(plan, state, 'chose'));
+  if (s.after >= 1 && state.voyager.at.z < -450 && once(state, 'names')) say(plan, state, 'names');
 }
 
 /** The one next thing: the first pump, the lamp from anywhere, the breaker, and at the end the lamp over the sea. */

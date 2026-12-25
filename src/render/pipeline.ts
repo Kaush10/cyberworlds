@@ -38,7 +38,7 @@ import { type AirSettings, type Quality, sunVector } from './hours';
 import { DUST, type Shared } from './matter';
 import { noise2D } from './noise';
 import { AIR, GRADE } from './optics';
-import { Wake } from './ripples';
+import { FROTH, Wake, WAKE } from './ripples';
 import { NEARNESS, Samples, TONED } from './samples';
 import { SHORE, type Shore, survey } from './shore';
 import { UPSCALE } from './upscale';
@@ -174,7 +174,6 @@ uniform sampler2D uRefl;
 uniform sampler2D uTall;     // the mirror at a quarter of its height
 uniform sampler2D uTaller;   // and at a sixteenth
 uniform sampler2D uVol;
-uniform sampler2D uWake;
 uniform mat4 uInvVP;
 uniform mat4 uVPDir;
 uniform vec3 uCam;
@@ -192,7 +191,6 @@ uniform float uRain;
 uniform vec4 uSwell;
 uniform vec4 uCalm;        // middle and half size of the water kept from the wind
 uniform float uCalmBy;
-uniform vec4 uWakeInfo;
 uniform vec4 uHulls[3];       // place and heading of each hull under way; no heading, no hull
 uniform float uReflSize;   // height of the mirror, pixels
 uniform float uStreak;     // screen heights per radian
@@ -209,23 +207,10 @@ COVER_GLSL
 SHORE_GLSL
 #endif
 
+${WAKE}
+${FROTH}
 vec3 worldAt(vec2 uv, float z) { vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, clipZ(z), 1.0); return w.xyz / w.w; }
 float distAt(vec2 uv) { float z = textureLod(uDepth, uv, 0.0).r; return isOpen(z) ? 1e9 : distance(worldAt(uv, z), uCam); }
-
-float wakeHeight(vec2 xz, out vec2 grad) {
-  vec2 uv = (xz - uWakeInfo.xy) / uWakeInfo.z + 0.5;
-  grad = vec2(0.0);
-  if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return 0.0;
-  float e = uWakeInfo.w;
-  float h = textureLod(uWake, uv, 0.0).r;
-  float hl = textureLod(uWake, uv - vec2(e, 0.0), 0.0).r;
-  float hr = textureLod(uWake, uv + vec2(e, 0.0), 0.0).r;
-  float hd = textureLod(uWake, uv - vec2(0.0, e), 0.0).r;
-  float hu = textureLod(uWake, uv + vec2(0.0, e), 0.0).r;
-  float fade = smoothstep(0.0, 0.12, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
-  grad = vec2(hr - hl, hu - hd) / (2.0 * uWakeInfo.z * e) * fade;
-  return h * fade;
-}
 
 /** Where the ground point x lies of the swell: metres ahead of its crest, and how much of its height it has across. */
 vec2 waveAt(vec2 x) {
@@ -575,7 +560,11 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
 #endif
   // Steep lips of the travelling wake entrain air. The old ripples keep their reflection.
   float white = 0.0;
-  if (wl > 0.026) white = smoothstep(0.026, 0.175, wl) * smoothstep(0.13, 0.70, noiseAt(W.xz * 1.65 + vec2(0.0, 0.17) * uTime, foot * 1.65));
+  // A wake is young froth: patches still full of bubbles, so a finer net is torn out of the broad one.
+  if (wl > 0.02) {
+    float thick = smoothstep(0.02, 0.16, wl);
+    white = froth(W.xz * 2.7, foot * 2.7, 0.8 * thick) * (0.42 + 0.68 * froth(W.xz * 11.0, foot * 11.0, 0.3 + 0.4 * thick));
+  }
 #ifdef SHORE
   if (strand.x > -6.0 || strand.y > 0.0) {
     float thick = breaking(W.xz, -strand.x, strand.y, foot);
@@ -586,10 +575,9 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
   // in the water and draws back, and leaves a broken line behind it; the shoals themselves stay clear.
   float shoal = (tScene - tW) * max(-dir.y, 0.09);
   if (shoal < 0.6 && tW < 420.0) {
-    float lace = noiseAt(W.xz * 1.65 + vec2(0.0, 0.17) * uTime, foot * 1.65);
     float lap = 0.13 + 0.08 * sin(0.9 * uTime + 7.0 * noiseAt(W.xz * 0.11, foot * 0.11));
     float left = 1.0 - smoothstep(0.0, 0.07, abs(shoal - lap - 0.16));
-    white = max(white, (1.0 - smoothstep(140.0, 420.0, tW)) * max(0.6 * (1.0 - smoothstep(0.0, lap, shoal)) * smoothstep(0.25, 0.75, lace), 0.32 * left * smoothstep(0.45, 0.8, lace)));
+    white = max(white, froth(W.xz * 1.8, foot * 1.8, (1.0 - smoothstep(140.0, 420.0, tW)) * max(0.7 * (1.0 - smoothstep(0.0, lap, shoal)), 0.45 * left)));
   }
 #endif
   if (white > 0.0) {
@@ -900,6 +888,8 @@ export interface Scenery {
   /** The world draws its own water and its own air: the height its mirror lies at. The pipeline then lays no sea and no
    * shafts, and hands the mirror to every material as uMirror, uMirrorTall and uMirrorTaller, read through uMirrorVP. */
   waterline?: number;
+  /** The water it draws itself shows the wake. */
+  wakes?: boolean;
   /** An opaque dome fills the sky in both the main view and the reflection. */
   ownSky?: boolean;
   /** A wet floor, the height it lies at, the ground it covers, and from how near (in metres) it gets a mirror of its own. */
@@ -969,6 +959,8 @@ export class Pipeline {
   readonly mirror = new Group();
   /** Light that hangs in the air. It is laid on the finished picture, where no sea can be drawn over it. */
   readonly aloft = new Scene();
+  /** How far the picture stands above the rules, metres. */
+  lift = 0;
   readonly timers: Timers;
   readonly wake: Wake;
   private samples = new Samples();
@@ -1086,6 +1078,8 @@ export class Pipeline {
       uShadowBias: { value: 0.0001 },
       uReflect: { value: 0 },
       uPlane: { value: 0 },
+      uWake: { value: null },
+      uWakeInfo: { value: new Vector4() },
       uMirror: { value: null },
       uMirrorTall: { value: null },
       uMirrorTaller: { value: null },
@@ -1145,7 +1139,6 @@ export class Pipeline {
       uTall: { value: null },
       uTaller: { value: null },
       uVol: { value: null },
-      uWake: { value: null },
       uInvVP: { value: this.invVP },
       uVPDir: { value: this.vpDir },
       uCam: { value: new Vector3() },
@@ -1162,7 +1155,6 @@ export class Pipeline {
       uSwell: { value: new Vector4() },
       uCalm: { value: new Vector4() },
       uCalmBy: { value: 0 },
-      uWakeInfo: { value: new Vector4() },
       uReflSize: { value: 1 },
       uStreak: { value: 1 },
       uFar: { value: 0 },
@@ -1574,7 +1566,7 @@ export class Pipeline {
     this.timers.poll();
     this.markFirst();
     this.timers.begin('wake');
-    if (this.scenery?.waterline === undefined) this.wake.update(this.renderer, dt, craft.x, craft.z, craft.heading, craft.halfLength, craft.onWater);
+    if (this.scenery?.waterline === undefined || this.scenery.wakes) this.wake.update(this.renderer, dt, craft.x, craft.z, craft.heading, craft.halfLength, craft.onWater);
     this.timers.end();
     this.expose(camera, time, dt === 0);
     this.finish(this.hdr.texture, this.grade!, camera);
@@ -1587,6 +1579,8 @@ export class Pipeline {
     if (this.shadowStale) this.drawShadow();
     const r = this.renderer;
     s.uTime!.value = time;
+    s.uWake!.value = this.wake.texture;
+    s.uWakeInfo!.value.set(this.wake.origin.x, this.wake.origin.y, this.wake.size, 1 / this.quality.wakeCells);
     camera.updateMatrixWorld();
     const pxPerRad = this.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
     s.uPxPerRad!.value = pxPerRad;
@@ -1681,14 +1675,12 @@ export class Pipeline {
     c.uTall!.value = this.talls[0]!.texture;
     c.uTaller!.value = this.talls[1]!.texture;
     c.uVol!.value = this.vol.texture;
-    c.uWake!.value = this.wake.texture;
     c.uCam!.value.copy(camera.position);
     c.uPx!.value = 1 / pxPerRad;
     c.uStreak!.value = pxPerRad / this.height;
     const bounds = this.scenery?.bounds;
     c.uFar!.value = bounds && waterline === undefined ? MathUtils.smoothstep(bounds.center.distanceTo(camera.position), bounds.radius * 0.8, bounds.radius * 1.4) : 0;
     c.uReflSize!.value = this.refl.height;
-    c.uWakeInfo!.value.set(this.wake.origin.x, this.wake.origin.y, this.wake.size, 1 / this.quality.wakeCells);
     this.composite.render(r, this.hdr);
     s.uStands!.value = this.main.depthTexture;
     r.render(this.aloft, camera);
