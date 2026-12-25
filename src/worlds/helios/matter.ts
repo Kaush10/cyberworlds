@@ -438,35 +438,19 @@ vec3 windows(vec2 uv, vec2 cell, float seed, float lit) {
   return o;
 }
 
-// Only the lit windows and broad faces resolve on the distant city and the houses inside the split.
-vec3 district(vec3 p, float beam, bool slot) {
-  vec3 n = normalize(vN);
-  vec3 fill = mix(uGround, uAmb, n.y * 0.5 + 0.5) + vec3(0.078, 0.055, 0.039) * uWindows;
-  float sun = max(0.0, dot(n, uSunDir));
-  if (slot && sun > 0.0) sun *= shadowVis(p + n * 2.5);
-  fill += uSunCol * sun * (slot ? 0.68 : 0.32);
-  vec3 col = fill * (0.054 + 0.025 * vRnd);
-  if (abs(n.y) < 0.4) {
-    float busy = 0.05 + 0.95 * awake(p);
-    vec3 win = windows(vUv, vec2(slot ? 4.0 : 5.0, 6.0), vRnd, busy * (slot ? 0.55 : 0.3));
-    col += mix(vec3(1.0, 0.52, 0.2), vec3(1.0, 0.8, 0.56), win.z) * win.x * (slot ? 7.0 : 5.0) * beam;
-  }
-  return sight(col, p);
-}
-
 void main() {
   vec3 p = vP;
   if (uReflect > 0.5 && p.y < uPlane + (uPlane > 0.0 ? 0.06 : -0.05)) discard;   // a floor is not in its own mirror
   float beam = pulse(p) * uWindows;
 #ifdef DISTRICT
-  gl_FragColor = vec4(district(p, beam, false), 1.0);
+  // Distant facades and their reflections keep their lit windows. No seams, wet metal or local lamps resolve here.
+  vec3 n = normalize(vN);
+  vec3 fill = mix(uGround, uAmb, n.y * 0.5 + 0.5) + vec3(0.078, 0.055, 0.039) * uWindows;
+  fill += uSunCol * max(0.0, dot(n, uSunDir)) * 0.32;
+  vec3 win = windows(vUv, vec2(5.0, 6.0), vRnd, 0.015 + 0.285 * awake(p));
+  vec3 glow = mix(vec3(1.0, 0.52, 0.2), vec3(1.0, 0.8, 0.56), win.z) * win.x * 5.0 * beam;
+  gl_FragColor = vec4(sight(fill * (0.054 + 0.025 * vRnd) + glow * step(abs(n.y), 0.4), p), 1.0);
 #else
-#ifdef BOX
-  if (${is('slot')} && uSeamK == 0.0 && distance(p, cameraPosition) > 640.0) {
-    gl_FragColor = vec4(district(p, beam, true), 1.0);
-    return;
-  }
-#endif
   // Lights first: they need no light of their own.
   if (vMat >= ${matter('lamp')}) {
     vec3 c = ${is('lamp')} ? vec3(1.0, 0.72, 0.42) * 14.0 * beam : ${is('bar')} ? vec3(1.0, 0.86, 0.66) * 11.0 * beam : ${is('arc')} ? vec3(0.8, 0.9, 1.0) * 60.0 : ${is('hot')} || ${is('ember')} ? vec3(1.0, 0.84, 0.62) * 16.0 : vec3(1.0, 0.84, 0.62) * 45.0;
