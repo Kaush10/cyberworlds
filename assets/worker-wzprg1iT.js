@@ -4463,6 +4463,9 @@ uniform vec3 uB0; uniform float uH0; uniform vec3 uA0; uniform float uG0;
 uniform vec3 uGlow0;       // light the haze gives of itself, from a lit city under it
 uniform vec3 uB1;          // extinction of an even veil at every height, rain or dust
 uniform vec3 uGlow1;       // and its colour
+uniform vec4 uCast;        // the way in which the haze is lit from, and how closely it keeps to it
+uniform vec3 uToward;      // what the haze is multiplied by that way, and the other way
+uniform vec3 uAway;
 uniform float uSkyRim;     // sine of the elevation at which the stored sky starts to sink into the two; 0 where it never does
 uniform float uTime;
 uniform float uReversed;   // 1 where the depth buffer runs from 1 at the eye to 0 far off, which keeps apart what is far
@@ -4543,6 +4546,9 @@ float odLayer(float y0, float dy, float t, float H) {
   return e0 * (1.0 - exp(-at)) / a;
 }
 
+/** Air is never one colour all round: warm toward what lights it, and cool on the other side. */
+vec3 castOn(vec3 dir) { return mix(uAway, uToward, pow(max(0.5 + 0.5 * dot(dir, uCast.xyz), 0.0), uCast.w)); }
+
 /**
  * Transmittance and in-scattered light along a straight segment of the low sea haze, scattered once: the light from
  * all round, sky above and sea below, and the sun's, thrown forward. The stored sky already holds the high air.
@@ -4552,14 +4558,14 @@ void hazeSeg(vec3 a, vec3 dir, float t, out vec3 T, out vec3 I) {
   vec3 veil = uB1 * t;
   T = exp(-low - veil);
   vec3 lit = uA0 * (0.5 * (uAmb + uGround) + uHazeSun * hg(dot(dir, uHazeDir), uG0) * 0.0796) + uGlow0;
-  I = (low * lit + veil * uGlow1) / max(low + veil, vec3(1e-9)) * (1.0 - T);
+  I = (low * lit + veil * uGlow1) / max(low + veil, vec3(1e-9)) * (1.0 - T) * castOn(dir);
 }
 
 /** The stored sky seen from a along dir, through the haze; or, under a veil, sinking into its colour at the horizon. */
 vec3 skyThrough(vec3 col, vec3 a, vec3 dir) {
   if (uSkyRim > 0.0) {
     float f = clamp((uSkyRim - dir.y) / (uSkyRim + 0.01), 0.0, 1.0);
-    return mix(col, mix(uGlow1, uGlow0, 0.35), f * f);
+    return mix(col, mix(uGlow1, uGlow0, 0.35) * castOn(dir), f * f);
   }
   vec3 T, I;
   hazeSeg(a, dir, 6e4, T, I);
