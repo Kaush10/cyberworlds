@@ -27,7 +27,7 @@ export interface HourLight {
 export const HOUR_LIGHT: Readonly<Record<SkyName, HourLight>> = {
   before: { fog: 0.9, star: 0.62, stars: 1, high: 0.55, highFrom: 6, sun: 0, sunColor: [1, 0.42, 0.22], exposure: 0.85, chop: 0.45 },
   after: { fog: 0.9, star: 0.42, stars: 0.5, high: 1, highFrom: 6, sun: 0, sunColor: [1, 0.46, 0.25], exposure: 0.5, chop: 0.4 },
-  morning: { fog: 1, star: 0, stars: 0.22, high: 0, highFrom: 4, sun: 5, sunColor: [1, 0.6, 0.32], exposure: 0, chop: 1 },
+  morning: { fog: 1, star: 0, stars: 0.22, high: 0, highFrom: 4, sun: 5, sunColor: [1, 0.6, 0.32], exposure: 0, chop: 0.42 },
   eve: { fog: 1, star: 0.12, stars: 1, high: 1, highFrom: 205, sun: 0, sunColor: [1, 0.5, 0.3], exposure: 0.3, chop: 0.4 },
   starlit: { fog: 1.1, star: 0.5, stars: 1, high: 0.35, highFrom: -58, sun: 0, sunColor: [1, 0.5, 0.3], exposure: 0.8, chop: 0.4 },
   night: { fog: 0.8, star: 1.2, stars: 1, high: 0.1, highFrom: 100, sun: 0, sunColor: [1, 0.5, 0.3], exposure: 0.85, chop: 0.3 },
@@ -45,7 +45,7 @@ export interface Moment {
 export const CONTINUUM_AIR: AirSettings = {
   name: 'The Last Continuum',
   hour: 'before',
-  sun: { azimuth: -4 * deg, elevation: 3.4 * deg, color: [0, 0, 0], size: 0.0052, disc: 600, hidden: true },
+  sun: { azimuth: -4 * deg, elevation: 6.2 * deg, color: [0, 0, 0], size: 0.0052, disc: 600, hidden: true },
   ambient: [0.05, 0.05, 0.08],
   ground: [0.01, 0.01, 0.015],
   haze: { extinction: [0, 0, 0], height: 1500, albedo: [0.9, 0.9, 0.9], g: 0 },

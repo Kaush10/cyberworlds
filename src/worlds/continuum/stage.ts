@@ -28,6 +28,8 @@ export interface StageState {
   hour: Moment;
   /** How brightly each of the six worlds answers, 0 to 1. */
   six: readonly number[];
+  /** And the seventh, where it has been kindled. */
+  seventh?: number;
   /** Seconds since the first of them shone, below 0 before it: by it the crowd looks up. */
   since: number;
   /** How far the fires have burned down, 0 to 1. */
@@ -169,7 +171,7 @@ export class ContinuumStage {
   update(state: StageState) {
     this.air.set(state.hour);
     this.scenery.waterline = state.waterline;
-    this.heavens.six.answer(state.six);
+    this.heavens.six.answer(state.six, state.seventh);
     const { now } = this.air;
     this.adapt = 2 ** now.exposure;
     this.water.set(now.chop);

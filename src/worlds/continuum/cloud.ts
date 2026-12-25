@@ -20,6 +20,9 @@ const BANKS: readonly Bank[] = [
   { line: [[4700, 1500, -1700], [4300, 1400, 1900], [1900, 1300, 3300], [-900, 1200, 3500]], wide: 600, tall: 180, puffs: 40, size: [450, 900], thick: 0.55 },
 ];
 
+/** The middle line of the arc, a share of the way from its near foot to its far one: metres east, up and south. */
+export const arc = (t: number): [number, number, number] => [46000 * t, 13000 * (1 - Math.abs(2 * t - 1) ** 2.35), -6000 * Math.sin(Math.PI * t) ** 1.25];
+
 const VERT = /* glsl */ `
 ${PLACE}
 attribute vec4 iPuff;    // place, size
@@ -85,6 +88,8 @@ void main() {
   // It thins to nothing where it touches rock.
   vec2 f = (vP.xz - uBedFarAt.xy) * uBedFarAt.z;
   float over = min(f.x, f.y) > 0.0 && max(f.x, f.y) < 1.0 ? vP.y - texture(uBedFar, vec2(f.x, 1.0 - f.y)).r : 1e4;
+  // And before an eye that comes near: a cloud one flies by is mist, never a wall.
+  alpha *= smoothstep(250.0, 1900.0, distance(vMirror, cameraPosition));
   alpha *= smoothstep(0.0, 200.0, over) * smoothstep(0.0, 330.0, offArc(vP));
   // Lit as a heap of drops: the way it bulges, softened by what comes through it.
   vec2 l = texture(uLeans, x * 0.7 + uTime * 0.0004, 4.0).xy - 0.502, l2 = texture(uLeans, x * 2.9 - uTime * 0.0009 + 0.3, 3.0).xy - 0.502;

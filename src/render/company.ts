@@ -14,7 +14,7 @@ export const WHO: Record<string, { kind: Wings; count: number; span: number; ink
   archive: { kind: 'bird', count: 7, span: 2.6, ink: '#b9b4b0', shines: 0 },
   mountain: { kind: 'bird', count: 7, span: 3.2, ink: '#e08d92', shines: 0 },
   helios: { kind: 'bird', count: 5, span: 3.6, ink: '#c9b8a6', shines: 0.12 },
-  continuum: { kind: 'bird', count: 6, span: 3.4, ink: '#8f93a8', shines: 1.5 },
+  continuum: { kind: 'bird', count: 7, span: 3.4, ink: '#8f93a8', shines: 1.5 },
 };
 /** What reaches the eye from a wing of that ink: thin, so some of the sun comes through it from behind. */
 export const PLUMAGE = 'vec3 plumage(vec3 ink, vec3 n) { return ink * (uAmb * (0.8 + 0.4 * abs(n.y)) + uSunCol * (0.12 + 0.55 * abs(dot(n, uSunDir)))); }';

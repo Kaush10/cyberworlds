@@ -19,6 +19,8 @@ const SIX = [
 ] as const;
 /** Between which of them a thread is drawn once both are lit. The last world but one closes the ring. */
 const THREADS = [[0, 1], [0, 2], [1, 3], [2, 4], [4, 5], [3, 5]] as const;
+/** The seventh, in the middle of them, which comes last of all and is joined to every one. */
+const HEART = { yaw: -28, up: 22.4, tint: [1, 0.8, 0.46], strength: 5 } as const;
 /** Degrees north of east at which the middle of them stands there. */
 const MIDDLE = -27;
 
@@ -74,21 +76,21 @@ export const kindled = (t: number) => smoothstep(0, 3.2, t) * (1 + 0.5 * Math.ex
 /** Lit together, they take turns, one slow swell at a time. */
 export const swell = (t: number, nth: number) => 0.55 * Math.max(0, Math.cos((t / 9 - nth / 6) * 2 * Math.PI)) ** 6;
 
-/** The six lights and the threads between them, in one draw, `turned` degrees round the sky from where the last world has them. */
+/** The six lights and the threads between them, and the seventh with its own to each, in one draw, `turned` degrees round the sky from where the last world has them. */
 export class Constellation {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
-  private readonly lit = new InstancedBufferAttribute(new Float32Array(SIX.length + THREADS.length), 1);
+  private readonly lit = new InstancedBufferAttribute(new Float32Array(2 * SIX.length + THREADS.length + 1), 1);
 
   constructor(uniforms: Record<string, IUniform>, turned = 0) {
     const g = new InstancedBufferGeometry();
-    const at = SIX.map((s) => way(s.yaw + turned, s.up).toArray());
+    const at = SIX.map((s) => way(s.yaw + turned, s.up).toArray()), heart = way(HEART.yaw + turned, HEART.up).toArray();
     const each = (name: string, stars: readonly (readonly number[])[], threads: readonly (readonly number[])[]) =>
       g.setAttribute(name, new InstancedBufferAttribute(new Float32Array([...stars, ...threads].flat()), stars[0]!.length));
     g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
-    each('iFrom', at, THREADS.map(([a]) => at[a]!));
-    each('iTo', at, THREADS.map(([, b]) => at[b]!));
-    each('iTint', SIX.map((s) => [...s.tint, s.strength]), THREADS.map(() => [0.8, 0.86, 1, 0.2]));
+    each('iFrom', at, [...THREADS.map(([a]) => at[a]!), heart, ...at.map(() => heart)]);
+    each('iTo', at, [...THREADS.map(([, b]) => at[b]!), heart, ...at]);
+    each('iTint', SIX.map((s) => [...s.tint, s.strength]), [...THREADS.map(() => [0.8, 0.86, 1, 0.2]), [...HEART.tint, HEART.strength], ...at.map(() => [1, 0.86, 0.6, 0.34])]);
     g.setAttribute('iLit', this.lit);
     g.instanceCount = this.lit.count;
     this.mesh = new Mesh(g, new ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, depthWrite: false, transparent: true, blending: AdditiveBlending, side: DoubleSide }));
@@ -96,11 +98,15 @@ export class Constellation {
     this.mesh.frustumCulled = false;
   }
 
-  /** How bright each of the six stands now. */
-  answer(six: ArrayLike<number>): void {
+  /** How bright each of the six stands now, and the seventh. */
+  answer(six: ArrayLike<number>, seventh = 0): void {
     let any = 0;
     for (let i = 0; i < SIX.length; i++) this.lit.setX(i, six[i]!), any = Math.max(any, six[i]!);
     for (let i = 0; i < THREADS.length; i++) this.lit.setX(SIX.length + i, Math.min(1, six[THREADS[i]![0]]!, six[THREADS[i]![1]]!));
+    const heart = SIX.length + THREADS.length;
+    this.lit.setX(heart, seventh);
+    // Its threads run out once it stands.
+    for (let i = 0; i < SIX.length; i++) this.lit.setX(heart + 1 + i, Math.min(1, six[i]!) * smoothstep(0.7, 1, seventh) * Math.min(1, seventh));
     this.lit.needsUpdate = true;
     this.mesh.visible = any > 0;
   }
