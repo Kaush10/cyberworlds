@@ -118,7 +118,7 @@ export function sanctuary(memories: readonly string[]) {
         }
         const next = plan.ears.findIndex((e) => !state.ears.get(e.id)!.latched);
         const lamp = plan.ears[next];
-        state.goal = lamp && { id: lamp.id, label: `Light the lamp ${['on the shore', 'by the hearth', 'of home'][next]}`, at: v3(lamp.at.x, BASIN + 6, lamp.at.z), ear: lamp.id };
+        state.goal = lamp && { id: lamp.id, label: `Light the lamp ${['on the shore', 'by the hearth', 'of home'][next]}`, at: lamp.at, ear: lamp.id };
         if (lamp) return;
         story.act = 'answer';
         story.since = 0;

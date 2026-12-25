@@ -197,7 +197,7 @@ export class Menu {
     table.append(fixed);
     const foot = el('div', 'keys-foot');
     foot.append(
-      el('p', '', 'Choose a key, then press the new one. Esc cancels. Backspace clears a spare key.'),
+      el('p', '', 'Pick a slot and press a key. Esc cancels. Backspace clears a spare.'),
       button('Restore defaults', 'quiet', () => {
         settings.keys = defaultKeys();
         this.asks.changed('keys');

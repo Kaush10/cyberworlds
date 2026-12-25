@@ -744,6 +744,7 @@ void main() {
 const FINAL = /* glsl */ `
 ${GRADE}
 uniform sampler2D uHdr;
+uniform vec2 uFootprint;
 uniform sampler2D uBloom;
 uniform float uBloomMix;
 uniform vec4 uGlare;         // the sun on the screen, the shape of the frame, how much it dazzles
@@ -757,7 +758,13 @@ uniform float uFilm;
 varying vec2 vUv;
 float tri(vec2 p) { float a = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); float b = fract(sin(dot(p + 0.37, vec2(39.3468, 11.135))) * 24634.6345); return a + b - 1.0; }
 void main() {
-  vec3 c = texture(uHdr, vUv).rgb;
+  // On a single-sample target, soften one-pixel steps in the grade without another full-size pass.
+  vec3 c;
+  if (uFootprint.x > 0.0) {
+    vec2 r = uFootprint * vec2(1.0, -1.0);
+    c = (texture(uHdr, vUv - r).rgb + texture(uHdr, vUv + r).rgb
+       + texture(uHdr, vUv - uFootprint).rgb + texture(uHdr, vUv + uFootprint).rgb) * 0.25;
+  } else c = texture(uHdr, vUv).rgb;
   vec3 b = texture(uBloom, vUv).rgb;
   // Near the sun its light spills over every edge, and fades with distance from it.
   float glare = uGlare.w * exp(-length((vUv - uGlare.xy) * vec2(uGlare.z, 1.0)) / 0.11);
@@ -1106,6 +1113,7 @@ export class Pipeline {
     this.up = new Pass(UP, { uSmall: { value: null }, uSame: { value: null }, uTexel: { value: new Vector2() }, uWeight: { value: 1 } });
     this.final = new Pass(FINAL, {
       uHdr: { value: null },
+      uFootprint: { value: new Vector2() },
       uBloom: { value: null },
       uBloomMix: { value: 0.05 },
       uGlare: { value: new Vector4() },
@@ -1192,6 +1200,8 @@ export class Pipeline {
     const hf = { type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false } as const;
     // At native 4K a four-sample colour and depth target alone takes nearly 400 MB.
     this.main = new WebGLRenderTarget(this.width, this.height, { ...hf, samples: this.width * this.height > 5_000_000 ? 0 : this.quality.msaa, depthBuffer: true });
+    const spread = this.main.samples ? 0 : 0.23;
+    this.final.u.uFootprint!.value.set(spread / this.width, spread / this.height);
     this.main.depthTexture = new DepthTexture(this.width, this.height, FloatType);
     const reflection = Math.min(this.quality.reflection, 640 / this.height);
     const rw = Math.round(this.width * reflection);
