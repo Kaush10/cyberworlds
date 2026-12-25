@@ -27,7 +27,7 @@ export function beacon(at: Vec3, radius: number, hue: string) {
         float band = abs(vDial.y - 0.25);
         vec3 bronze = mix(vec3(0.043, 0.021, 0.012), vec3(0.37, 0.19, 0.061), 0.25 + 0.75 * sun);
         bronze *= 1.0 - mark * 0.85 * smoothstep(0.025, 0.055, band);
-        bronze += vec3(0.68, 0.49, 0.28) * (pow(sun, 18.0) + 0.55 * pow(1.0 - abs(n.z), 3.0));
+        bronze += vec3(0.68, 0.49, 0.28) * (pow(sun, 18.0) + 0.55 * pow(max(1.0 - abs(n.z), 0.0), 3.0));
         gl_FragColor = vec4(bronze, 1.0);
       }`,
   });

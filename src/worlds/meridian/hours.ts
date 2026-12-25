@@ -75,7 +75,7 @@ export const MERIDIAN_AIR: AirSettings = {
       grade: { exposure: 0.8, contrast: 0.4, saturation: 0.8, shadows: [0.95, 1.0, 1.02], highlights: [1.03, 1.0, 0.96] },
     },
   },
-  grade: { exposure: 0.91, contrast: 0.62, saturation: 1.09, shadows: [0.83, 1.0, 1.12], highlights: [1.14, 1.0, 0.87], bloom: 0.068, vignette: 0.27 },
+  grade: { exposure: 0.82, contrast: 0.62, saturation: 1.09, shadows: [0.83, 1.0, 1.12], highlights: [1.14, 1.0, 0.87], bloom: 0.068, vignette: 0.27 },
 };
 
 const RISEN = airFor(MERIDIAN_AIR, 'risen', null);

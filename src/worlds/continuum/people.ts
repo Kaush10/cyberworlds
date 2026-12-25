@@ -85,7 +85,7 @@ void main() {
   vec3 fire = fireOn(vFireA, p, n, through) + fireOn(vFireB, p, n, through);
   vec3 light = col * (lit + fire) + glow;
   // The wet of the hide gives back the low sky and the fire.
-  float F = (0.03 + 0.5 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * mix(0.35, 1.0, wet) * (comb ? 0.5 : 1.0);
+  float F = (0.03 + 0.5 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0)) * mix(0.35, 1.0, wet) * (comb ? 0.5 : 1.0);
   vec3 r = reflect(-v, n);
   light += F * softSky(bearing(normalize(vec3(r.x, abs(r.y) + 0.05, r.z)))) * ground;
   vec3 h = normalize(normalize(vFireA.xyz - p) + v);

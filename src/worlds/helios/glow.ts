@@ -331,7 +331,7 @@ void main() {
     lit = pow(clamp(lean, 0.0, 1.0), 2.0) * (1.0 + 5.0 * smoothstep(0.55, 0.95, lean));
     lit = mix(lit, 0.3, smoothstep(2.0, 9.0, px));
   }
-  float fres = 0.12 + 0.88 * pow(1.0 - max(v.y, 0.0), 3.0);
+  float fres = 0.12 + 0.88 * pow(1.0 - clamp(v.y, 0.0, 1.0), 3.0);
   vec3 col = vec3(1.0, 0.86, 0.68) * wave * lit * fres;
   gl_FragColor = vec4(sight(col, vP) - sight(vec3(0.0), vP), 1.0);
 }`,

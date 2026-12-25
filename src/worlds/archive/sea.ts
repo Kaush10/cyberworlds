@@ -91,75 +91,44 @@ varying vec2 vAt;
 varying float vZ;
 varying float vOff;
 varying float vNear;
-float heightAt(vec2 q, vec2 dx, vec2 dy) { return (textureGrad(uSwell0, uv0(q), dx * uRun0.z, dy * uRun0.z).x + textureGrad(uSwell1, uv1(q), dx * uRun1.z, dy * uRun1.z).x) * 0.55 + surge(q, uTime); }
-float lump(vec3 q, float seen) {
-  float h = heave(q) + (m3(q * 0.19) - 0.5) * 9.0;
-  if (seen > 0.0) h += ((n3(q * 0.5) - 0.5) * 3.2 + (m3(q * 1.4) - 0.5) * 0.9) * seen;
-  return h;
-}
+uniform float uPxPerRad;
+/** Both squares of the swell, for a pixel that covers that many metres. */
+vec4 swellAt(vec2 q, float px) { return textureLod(uSwell0, uv0(q), log2(max(px * uRun0.z * 256.0, 1.0))) + textureLod(uSwell1, uv1(q), log2(max(px * uRun1.z * 256.0, 1.0))); }
+float heightAt(vec2 q, float px) { return swellAt(q, px).x * 0.55 + surge(q, uTime); }
+/** Wrinkles the size of a boat and of a person, metres high. */
+float chop(vec3 q) { return heave(q) + (n3(q * vec3(0.16, 0.16, 1.0)) - 0.5) * 5.0 + (n3(q * vec3(0.47, 0.47, 2.0)) - 0.5) * 1.5; }
 void main() {
   if (vOff < 0.0) discard;
-  vec2 dx = dFdx(vAt), dy = dFdy(vAt);
-  float px = max(length(dx), length(dy));
-  float e = max(3.0, px);
-  float h0 = heightAt(vAt, dx, dy);
-  vec2 g = vec2(heightAt(vAt + vec2(e, 0.0), dx, dy) - h0, heightAt(vAt + vec2(0.0, e), dx, dy) - h0) / e;
-  float crest = clamp((vZ + 11.0) / 34.0, 0.0, 1.0);
-  float fold = textureGrad(uSwell0, uv0(vAt), dx * uRun0.z, dy * uRun0.z).w + textureGrad(uSwell1, uv1(vAt), dx * uRun1.z, dy * uRun1.z).w;
-  float foam = min(fold * 1.5, 1.4) + vNear * 1.1 + 0.25 * exp(-vOff / 60.0);
-  // Along and across the wind; the wrinkles run with the waves under them.
-  vec3 q3 = drift(vAt);
-  vec2 q = q3.xy;
-  float al = dot(q, vec2(0.55, -0.83)), ac = dot(q, vec2(0.83, 0.55));
-  // Lumps the size of a boat, humps the size of a man: heights in metres, lit by their slope.
-  float seen = 1.0 - smoothstep(0.8, 6.0, px);
-  float l0 = lump(q3, seen);
-  vec2 bump = vec2(lump(q3 + vec3(0.7, 0.0, 0.0), seen), lump(q3 + vec3(0.0, 0.7, 0.0), seen)) - l0;
-  // Foam heaps on the lumps where the waves fold, is pitted and torn there, and trails off downwind in threads.
-  float heap = n3(vec3(al * 0.05, ac * 0.13, 2.0 + uTime * 0.05)) * 0.6 + n3(vec3(al * 0.16, ac * 0.42, 4.0)) * 0.4;
-  float pits = 0.5;
-  if (px < 3.0) {
-    pits = n3(q3 * 0.8 + 3.0) * 0.45 + m3(q3 * 2.1) * 0.35 + n3(q3 * 5.3) * 0.2;
-    pits = mix(0.5, 0.5 + (pits - 0.5) * 2.1, 1.0 - smoothstep(0.5, 3.0, px));
-  }
-  float whole = clamp(foam * 0.75 + 0.85 * smoothstep(0.3, 0.85, crest) + l0 * 0.08 - 0.1, 0.0, 1.0);
-  float f = smoothstep(0.0, 0.30, heap - (0.67 - 0.25 * whole) + (pits - 0.5) * 0.18);
-  // A net of torn lines with dark water in its holes, whole only where a crest is just going over.
-  float net = 0.5;
-  if (px < 4.0) {
-    float a = n3(vec3(al * 0.10, ac * 0.24, 6.0 + uTime * 0.07)), b = n3(vec3(ac * 0.30 + 3.0, al * 0.12, 9.0 - uTime * 0.05));
-    net = mix(1.0 - smoothstep(0.0, 0.13, abs(a - b)), 0.5, smoothstep(1.0, 4.0, px));
-  }
-  f *= mix(0.22 + 0.78 * net, 1.0, 0.75 * f * f * smoothstep(0.5, 0.95, crest));
-  float thread = n3(vec3(al * 0.012, ac * 0.16, 0.0)) * 0.6 + n3(vec3(al * 0.05, ac * 0.5, 4.0)) * 0.4;
-  f = max(f, smoothstep(0.55, 0.68, thread) * smoothstep(0.42, 0.62, pits) * 0.3 * crest);
-  // Long rows the gale has combed over the backs of the swells, broken where a wave has just turned them under.
-  float row = n3(vec3(al * 0.0035, ac * 0.050, 11.0)) * 0.6 + n3(vec3(al * 0.011, ac * 0.17, 13.0)) * 0.4;
-  float worn = mix(0.55, smoothstep(0.30, 0.66, pits * 0.6 + thread * 0.4), 1.0 - smoothstep(2.0, 9.0, px));
-  f = max(f, smoothstep(0.53, 0.66, row) * worn * mix(0.34, 0.2, uCalm) * (0.35 + 0.65 * crest));
-  // Backwash curls along the hull, then tears into the wind.
-  float wash = vOff + 3.5 * heap + 1.8 * sin(al * 0.04 - uTime * 1.25);
-  float fringe = (1.0 - smoothstep(1.5, 9.0, wash)) * smoothstep(0.24, 0.65, pits + 0.25 * thread);
-  f = max(f * 0.72, fringe * 0.8);
-  float gust = rng(n3(vec3(al * 0.0045, ac * 0.010, 7.0)), 0.44, 0.60);
-  g += bump / 0.7 * (0.7 + 0.6 * f);
-  vec3 n = normalize(vec3(-g.x, 1.0, g.y));
   vec3 v = -eyeTo();
-  float lit = rng(crest + l0 * 0.06, 0.32, 1.05);
-  vec3 body = mix(vec3(0.010, 0.0016, 0.0034), vec3(0.046, 0.0045, 0.007), lit);
-  vec3 alb = mix(body, vec3(0.40, 0.36, 0.38) * mix(0.55, 1.0, clamp(pits * 1.6 - 0.3, 0.0, 1.0)), f);
-  // The moon in its rift, the grey light under the cloud over open water, and the sky itself.
-  vec3 light = vec3(0.45, 0.62, 1.0) * mix(9.0, 1.5, uCalm) * max(dot(n, vec3(-0.6, 0.62, -0.5)), 0.0) * 0.318 + vec3(0.80, 0.86, 1.0) * 3.4 * max(dot(n, vec3(-0.93, 0.20, -0.18)), 0.0) * 0.318 + uAmb;
-  vec3 col = alb * light;
-  // Thin at the top, a wave is stained glass: the light behind it comes through as wine.
-  float thin = lit * lit * lit * (0.45 + 0.55 * smoothstep(0.0, 0.5, length(g)));
-  col += mix(mix(vec3(0.022, 0.0012, 0.004), vec3(0.36, 0.016, 0.022), thin), vec3(0.25, 0.23, 0.27), f) * 0.07;
-  float rough = mix(0.10, 0.6, f) + gust * 0.22;
-  // Broken water never comes near a full mirror: some of every patch faces the eye.
-  float F = 0.02 + 0.34 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
+  float px = distance(vP, cameraPosition) / uPxPerRad * inversesqrt(max(abs(v.y), 0.02));
+  float e = max(3.0, px);
+  float h0 = heightAt(vAt, px);
+  vec2 g = vec2(heightAt(vAt + vec2(e, 0.0), px) - h0, heightAt(vAt + vec2(0.0, e), px) - h0) / e;
+  vec3 q = drift(vAt);
+  float near = 1.0 - smoothstep(0.8, 6.0, px);
+  if (near > 0.0) {
+    float c = chop(q);
+    g += vec2(chop(q + vec3(0.8, 0.0, 0.0)) - c, chop(q + vec3(0.0, 0.8, 0.0)) - c) / 0.8 * 0.5 * near;
+  }
+  vec3 n = normalize(vec3(-g.x, 1.0, g.y));
+  float crest = clamp((vZ + 9.0) / 34.0, 0.0, 1.0);
+  // White where a wave folds over or meets the iron, and nowhere else: one soft lace, drawn out by the wind.
+  float fold = swellAt(vAt, px).w;
+  float white = min(fold, 1.0) * 0.5 + 0.42 * smoothstep(0.62, 1.0, crest) + 0.5 * vNear * crest + 0.6 * exp(-vOff / 14.0);
+  vec2 w = vec2(dot(q.xy, vec2(0.55, -0.83)), dot(q.xy, vec2(0.83, 0.55)));
+  float lace = n3(vec3(w * vec2(0.05, 0.11), q.z * 2.0)) * 0.55 + n3(vec3(w * vec2(0.17, 0.34), 5.0)) * 0.3 + mix(0.5, n3(vec3(w * vec2(0.6, 0.9), 9.0)), near) * 0.15;
+  float f = smoothstep(0.0, 0.34, white - lace + 0.06);
+  // Deep water is nearly black. Where a crest stands thin against the sky, light comes through it.
+  float thin = crest * crest * (0.35 + 0.65 * smoothstep(0.05, 0.55, length(g)));
+  vec3 up = uAmb * (0.55 + 0.45 * n.y);
+  vec3 col = mix(vec3(0.004, 0.010, 0.016), vec3(0.018, 0.090, 0.105), thin) * (0.35 + up * 5.0);
+  float F = 0.02 + 0.6 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
   vec3 r = reflect(-v, n);
   r.y = abs(r.y);
-  col += F * (1.0 - 0.8 * f) * (1.0 - 0.45 * gust) * skyThrough(panoAt(r, 3.0 + rough * 4.0), vP, r);
+  col += F * skyThrough(panoAt(r, 3.0 + 1.5 * smoothstep(1.0, 12.0, px)), vP, r);
+  // The rift in the cloud lays a cold sheen down the faces turned to it.
+  col += vec3(0.55, 0.74, 1.0) * 0.05 * pow(max(dot(n, normalize(vec3(-0.72, 0.62, -0.30))), 0.0), 8.0);
+  col = mix(col, vec3(0.62, 0.68, 0.72) * (uAmb * 2.0 + 0.10) * (0.7 + 0.3 * lace), f * 0.85);
   gl_FragColor = vec4(airPath(col, vP), 1.0);
 }
 `;

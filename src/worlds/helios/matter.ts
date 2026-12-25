@@ -169,7 +169,7 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
     float ndh = max(dot(n, h), 0.0);
     float den = ndh * ndh * (a2 - 1.0) + 1.0;
     // Low light skids: at a graze even rough iron is a mirror.
-    o.g = 0.3 * sun * smoothstep(0.0, 0.14, dot(n, uSunDir)) * pow(1.0 - max(dot(v, h), 0.0), 5.0) * a2 / (4.0 * den * den * max(dot(n, v), 0.12));
+    o.g = 0.3 * sun * smoothstep(0.0, 0.14, dot(n, uSunDir)) * pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0) * a2 / (4.0 * den * den * max(dot(n, v), 0.12));
   }
   return o;
 }
@@ -463,7 +463,7 @@ vec3 outside(vec3 p, vec3 n, float foot, inout vec3 albedo) {
     albedo *= mix(0.62, 1.5, pier) * (1.0 - 0.6 * edge * (1.0 - pier)) * (1.0 - 0.45 * string_);
     vec3 win = windows(vec2(round_, h), vec2(9.6, 13.0), 0.37, 0.10 + 0.5 * awake(p)) * step(24.0, h) * (1.0 - pier);
     albedo = mix(albedo, vec3(0.005), win.y * 0.8);
-    vec3 flood = vec3(1.0, 0.56, 0.24) * exp(-pow(bay / 17.0, 2.0)) * (exp(-h / 58.0) * 1.5 + 0.12);
+    vec3 flood = vec3(1.0, 0.56, 0.24) * exp(-pow(abs(bay) / 17.0, 2.0)) * (exp(-h / 58.0) * 1.5 + 0.12);
     float cornice = smoothstep(3.0 + foot, 0.0, abs(h - 200.0));
     return (mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.78, 0.54), win.z) * win.x * 4.2 + albedo * flood * 7.0 + vec3(1.0, 0.62, 0.3) * cornice * 0.5) * uWindows;
   }
@@ -689,7 +689,7 @@ void main() {
 #endif
   o.e /= 1.0 + 0.3 * wet * o.e.g;   // pale stone right under a lamp keeps its grain
   vec3 f0 = mix(vec3(0.04), albedo, metal);
-  float fres = pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
   vec3 r = reflect(-v, n);
   float ru = dot(r, uSunWay) * 0.5 + 0.5;
   vec3 back = mix(uGround, mix(uAmb, uSkyLit, ru * ru * ru), smoothstep(-0.2, 0.4, r.y)) * open;

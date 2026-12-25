@@ -155,23 +155,27 @@ vec2 ridges(vec2 q, float size, float px) {
   float t = abs(fract(u) - 0.5) * 2.0;
   return vec2(smoothstep(w, w * 0.25, t), i);
 }
+/** How high the bark stands, 0 to 1, and which great ridge it is on. */
+vec2 barkAt(vec2 q, float px) {
+  vec2 big = ridges(q, 7.0, px);
+  float fine = 0.28 * (1.0 - smoothstep(0.25, 1.0, px));
+  return vec2(big.x * (1.0 - fine + fine * ridges(q + vec2(big.y * 3.1, 0.0), 1.6, px).x), big.y);
+}
 void main() {
   vec3 p = vP;
   if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
   vec3 n = normalize(vN);
-  float px = max(length(fwidth(vBark)), 0.02);
-  vec2 big = ridges(vBark, 7.0, px);
-  vec2 small = ridges(vBark + vec2(big.y * 3.1, 0.0), 1.6, px);
-  float fine = 1.0 - smoothstep(0.4, 1.5, px);
-  float crest = mix(big.x, big.x * (0.55 + 0.45 * small.x), fine);
+  float px = clamp(length(fwidth(vBark)), 0.02, 100.0);
+  vec2 bark = barkAt(vBark, px);
+  float crest = bark.x;
   float fibre = noiseAt(vBark * vec2(1.3, 0.07), px * 1.3);
   // The crests stand out from the furrows, which turns the face aside across them.
   vec3 side = normalize(cross(n, vec3(0.0, 1.0, 0.0)) + 1e-4);
-  float slope = (dFdx(crest) * dFdx(vBark.x) + dFdy(crest) * dFdy(vBark.x)) / max(dFdx(vBark.x) * dFdx(vBark.x) + dFdy(vBark.x) * dFdy(vBark.x), 1e-4);
-  n = normalize(n - side * clamp(slope * 2.0, -1.5, 1.5) * (1.0 - smoothstep(1.0, 4.0, px)));
+  float e = max(0.25, px), slope = (barkAt(vBark + vec2(e, 0.0), px).x - crest) / e;
+  n = normalize(n - side * clamp(slope * 0.9, -0.6, 0.6) * (1.0 - smoothstep(0.8, 3.0, px)));
   vec3 albedo = mix(vec3(0.16, 0.12, 0.09), vec3(0.2, 0.17, 0.14), fibre);
   albedo = mix(albedo, vec3(0.19, 0.19, 0.16), smoothstep(0.6, 0.8, noiseAt(vBark * vec2(0.05, 0.02), px * 0.05)) * 0.55);
-  albedo = mix(vec3(0.05, 0.03, 0.022), albedo, 0.25 + 0.75 * crest);
+  albedo = mix(vec3(0.075, 0.055, 0.04), albedo, 0.45 + 0.55 * crest);
   float moss = smoothstep(0.25, 0.75, n.y) * smoothstep(0.3, 0.6, noiseAt(vBark * 0.05, px * 0.05)) + 0.5 * smoothstep(0.62, 0.8, noiseAt(vBark * vec2(0.03, 0.008), px * 0.03)) * (1.0 - crest);
   albedo = mix(albedo, mix(vec3(0.05, 0.085, 0.03), vec3(0.13, 0.15, 0.05), fibre), clamp(moss, 0.0, 1.0));
   // Where the mere has stood, and where it stands.
@@ -179,9 +183,9 @@ void main() {
   float seen = starSeen(p + n * 1.0);
   vec3 lit = starOn(p, n, seen) + airOn(p, n) + skyIn(p) * (0.55 + 0.3 * n.y) + uGround * (0.55 - 0.45 * n.y);
   lit = lit * underBody(p, n) + lampOn(p, n);
-  vec3 col = albedo * lit * (0.35 + 0.65 * crest);
+  vec3 col = albedo * lit * (0.62 + 0.38 * crest);
   // A broken line of pale lichen follows the old high water mark up the ribs.
-  float tide = p.y - 4.0 - big.y * 1.7 - fibre * 0.8;
+  float tide = p.y - 4.0 - bark.y * 1.7 - fibre * 0.8;
   float bloom = (1.0 - smoothstep(0.15, 1.7, abs(tide))) * smoothstep(0.48, 0.8, fibre);
   float speckle = noiseAt(p.xz * 0.094 + p.y * vec2(0.035, 0.026), px * 0.094);
   col += vec3(0.008, 0.016, 0.004) * moss * (0.3 + 0.7 * fibre) * smoothstep(0.25, 0.73, speckle);

@@ -250,7 +250,7 @@ void main() {
   lit += vec3(1.0, 0.42, 0.13) * vFire.w / (q + 0.6) * (max((c + 0.15) / 1.15, 0.0) + through * max(-c, 0.0));
   vec3 light = col * lit;
   // Reed is rough: it does not shine, however low it is looked along.
-  float F = 0.02 + 0.03 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  float F = 0.02 + 0.03 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
   vec3 r = reflect(-v, n);
   light += F * softSky(bearing(normalize(vec3(r.x, abs(r.y) + 0.05, r.z)))) * 0.6;
   gl_FragColor = vec4(airPath(light), 1.0);

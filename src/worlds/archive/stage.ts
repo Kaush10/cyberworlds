@@ -162,7 +162,7 @@ export class ArchiveStage {
     const works = galleries(shared);
     group.add(kit.object, traffic(shared, flown), works.group, steam(shared, own, { ...world.info, cards: [...world.info.cards, ...works.vents] }));
     const jets = spouts(shared, own, world.info);
-    const shaft = beam(shared, own, new Vector3(0.8, 0.544, 0.256));
+    const shaft = beam(shared, own, new Vector3(0.5, 0.36, 0.19));
     const sea = redSea(shared, own);
     const lever = breaker(shared, own);
     group.add(lever.object, jets, shaft.mesh, sea.mesh, bursts(shared, own, sea.uCalm));

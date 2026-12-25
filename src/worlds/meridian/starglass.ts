@@ -74,7 +74,8 @@ vec3 starsOf(vec2 uv, mat2 toPx, float area, float foot, float cell, float mean,
   vec2 own = hash22(c + seed * 17.0);
   float rank = hash12(c + seed * 31.0);
   vec2 d = toPx * ((fract(g) - 0.5 - (own - 0.5) * 0.9) * cell);
-  float r2 = dot(d, d);
+  // A pane on edge puts its stars a universe of pixels away, and exp() of that is not nought on every card: a hundred is far enough.
+  float r2 = min(dot(d, d), 1e4);
   float size = cell * cell / area;  // of the cell, in pixels
   float b = min(pow(rank, -0.67) * min(most, mean * size / 7.3), 3.0);
   float st = b * exp(-r2 * 1.3);
@@ -164,7 +165,7 @@ float torn(vec3 p, vec3 d) {
 /** The evening along r: the sky, or the sea under it, which is dark but for what it gives back at a slant. */
 vec3 evening(vec3 r, float lod) {
   vec3 s = panoAt(vec3(r.x, abs(r.y), r.z), lod);
-  return r.y > 0.0 ? s : s * (0.05 + 0.95 * pow(1.0 + r.y, 3.0)) + vec3(0.004, 0.008, 0.008);
+  return r.y > 0.0 ? s : s * (0.05 + 0.95 * pow(max(1.0 + r.y, 0.0), 3.0)) + vec3(0.004, 0.008, 0.008);
 }
 `;
 

@@ -38,7 +38,7 @@ void main() {
     float d = length(offset);
     p = cameraPosition + offset;
     float fade = smoothstep(3.0, 14.0, d) * (1.0 - smoothstep(40.0, 64.0, d));
-    vLight = uTint * fade * uLight * (0.17 + 0.83 * pow(0.5 + 0.5 * sin(beat), 4.0));
+    vLight = uTint * fade * uLight * (0.17 + 0.83 * pow(max(0.5 + 0.5 * sin(beat), 0.0), 4.0));
     size = 0.05 + seed.y * 0.14;
   } else if (gl_VertexID < ${SPRAY_END}) {
     // Two torn ribbons of spray. Each drop stays where the hull shed it, and ages by the clock, never by the sample.

@@ -101,7 +101,7 @@ export function shellSea(shared: Shared): Mesh {
           vec3 r = normalize(vec3(d.x, abs(d.y) + 0.08, d.z));
           float roof = roofCover(vP, r);
           vec3 above = panoAt(r, 4.0) * mix(vec3(1.0), vec3(0.03, 0.06, 0.045), roof);
-          float F = 0.03 + 0.97 * pow(1.0 - abs(d.y), 4.0);
+          float F = 0.03 + 0.97 * pow(max(1.0 - abs(d.y), 0.0), 4.0);
           vec3 glitter = uSunCol * pow(max(dot(r, uSunDir), 0.0), 40.0) * 2.0 * shadowVis(vP + uSunDir * 3.0);
           vec3 body = skyAt(vP, vec3(0.0, 1.0, 0.0)) * vec3(0.010, 0.022, 0.020);
           gl_FragColor = vec4(hazeTo((above + glitter) * F + body, cameraPosition, vP), 1.0);

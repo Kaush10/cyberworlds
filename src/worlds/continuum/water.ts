@@ -161,7 +161,7 @@ void main() {
     // Small waves come in, stand up where the bed rises, and leave a line that slides back.
     float far_ = 1.0 - smoothstep(120.0, 500.0, far);
     float beat = depth * 9.0 + texture(uHeights, p.xz / 90.0).a * 6.0 + uTime * 0.62;
-    float wave = pow(0.5 + 0.5 * sin(beat), 9.0);
+    float wave = pow(max(0.5 + 0.5 * sin(beat), 0.0), 9.0);
     float reach = 0.38 + 0.19 * sin(beat * 0.3 + f0.g * 5.0);
     float edge = smoothstep(0.0, 0.05, depth) * (1.0 - smoothstep(0.10, reach, depth));
     foam = max(foam, edge * smoothstep(0.61, 0.96, lace * 0.62 + wave * 0.5) * 0.83 * far_);

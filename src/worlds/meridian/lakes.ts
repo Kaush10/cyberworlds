@@ -56,7 +56,7 @@ uniform mat3 uRingInv;
 vec3 around(vec3 p, vec3 r, float t, float over, float lod) {
   // The next pane up: its low edge 8 m north and 20.6 m over the middle of this one, its underside dark.
   if (over > 0.0 && r.y > 0.0) {
-    float north = t - r.z / r.y * 20.0;
+    float north = t - r.z / max(r.y, 0.01) * 20.0;
     float px = 0.05 + fwidth(north);
     float under = smoothstep(8.1 - px, 8.1 + px, north) * (1.0 - smoothstep(over > 1.5 ? 200.0 : 40.9 - px, over > 1.5 ? 400.0 : 40.9 + px, north));
     if (under > 0.0) {

@@ -113,7 +113,7 @@ vec3 wetFloor(vec3 col, vec3 p, vec3 v, float held) {
     seen += floorMirror(p, vec3(r.x, abs(r.y), r.z), 1.0 - pool) * g;
     wsum += g;
   }
-  float wF = mix(0.2, 0.06, pool) + mix(0.6, 0.94, pool) * pow(1.0 - max(dot(w, v), 0.0), mix(3.0, 4.0, pool));
+  float wF = mix(0.2, 0.06, pool) + mix(0.6, 0.94, pool) * pow(1.0 - clamp(dot(w, v), 0.0, 1.0), mix(3.0, 4.0, pool));
   vec3 open = mix(skyAt(p, vec3(0.0, 1.0, 0.0)), seen / wsum, uFloorOn);
   return mix(col * mix(0.75, 0.45, pool), open, wF);
 }
@@ -199,7 +199,7 @@ void main() {
   if (uSheen > 0.0) {
     col += uSunCol * pow(max(dot(n, normalize(v + uSunDir)), 0.0), 60.0) * uSheen * vis;
     vec3 r = reflect(-v, n);
-    float F = (0.03 + 0.97 * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * uSheen;
+    float F = (0.03 + 0.97 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0)) * uSheen;
     col += F * panoAt(vec3(r.x, abs(r.y), r.z), 3.0) * (1.0 - 0.92 * roofCover(p, r));
   }
   float edge = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 4.0);
@@ -373,10 +373,10 @@ void main() {
   col += uSunCol * pow(c, 150.0) * (0.18 + 0.52 * seed) * (0.2 + 0.8 * pass);
   // The faces give back a little of the sky: the lens stays the darkest thing against it.
   vec3 rr = reflect(v, n);
-  float F = pow(1.0 - abs(dot(n, v)), 5.0) * 0.75 * (0.3 + seed) + 0.023 + 0.039 * smoothstep(0.02, 0.075, abs(ang));
+  float F = pow(max(1.0 - abs(dot(n, v)), 0.0), 5.0) * 0.75 * (0.3 + seed) + 0.023 + 0.039 * smoothstep(0.02, 0.075, abs(ang));
   // From below they face the sea, which gives the sky back only at a slant. Seen face on, the
   // clouds by the sun are held down, or their blur would lie on the stars as fog.
-  vec3 back = min(panoAt(vec3(rr.x, abs(rr.y), rr.z), 4.0), vec3(mix(1.4, 12.0, smoothstep(0.03, 0.1, F)))) * (rr.y < 0.0 ? 0.05 + 0.95 * pow(1.0 + rr.y, 2.5) : 1.0);
+  vec3 back = min(panoAt(vec3(rr.x, abs(rr.y), rr.z), 4.0), vec3(mix(1.4, 12.0, smoothstep(0.03, 0.1, F)))) * (rr.y < 0.0 ? 0.05 + 0.95 * pow(max(1.0 + rr.y, 0.0), 2.5) : 1.0);
   col = mix(col, mix(back, vec3(dot(back, vec3(0.2126, 0.7152, 0.0722))), 0.65) * vec3(0.78, 0.89, 1.0), min(F, 1.0));
   col = mix(col, vec3(0.004) * uAmb, side > 0.5 ? 1.0 : frame);
   // As the lens rights itself its separated markings register as a single

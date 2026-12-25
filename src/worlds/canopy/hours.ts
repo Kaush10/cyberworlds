@@ -47,5 +47,5 @@ export interface Room {
 
 /** Over the roof: thin and cold. */
 export const OVER: Room = { k: 1 / 9000, height: 700, glow: [0.002, 0.0026, 0.003], ambient: CANOPY_AIR.ambient, shelter: [0, 0, 0, 0], veil: 0, veilGlow: [0, 0, 0] };
-/** Under it: green and nearly dark, mist lying on the mere. */
-export const UNDER: Room = { k: 1 / 400, height: 64, glow: [0.0125, 0.026, 0.0335], ambient: [0.06, 0.088, 0.066], shelter: [0.009, 0.028, 0.034, 0.91], veil: 1 / 1800, veilGlow: [0.034, 0.058, 0.064] };
+/** Under it: green, still and clear enough to see from trunk to trunk, mist lying on the mere. */
+export const UNDER: Room = { k: 1 / 700, height: 58, glow: [0.012, 0.036, 0.034], ambient: [0.10, 0.16, 0.11], shelter: [0.008, 0.030, 0.030, 0.88], veil: 1 / 3000, veilGlow: [0.030, 0.066, 0.058] };

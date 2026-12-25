@@ -135,8 +135,7 @@ const DOT_VERT = /* glsl */ `
 uniform float uReflect;
 uniform float uPxPerRad;
 attribute vec4 iAt;        // world place, radius
-attribute vec4 iColor;     // light, and how much it flickers with the wind
-uniform float uTime;
+attribute vec4 iColor;     // light, and how much of it is lit: a lamp that is out is not there
 varying vec3 vP;
 varying vec3 vMirror;
 varying vec2 vUv;
@@ -147,7 +146,7 @@ void main() {
   vec3 r = normalize(cross(to, vec3(0.0, 1.0, 0.0))), u = normalize(cross(r, to));
   float k = iAt.w / w;
   // A far lamp keeps the light it gives, up to what a point can still carry on the eye.
-  vLit = vec4(iColor.rgb * max(k * k, 0.02), 1.0);
+  vLit = vec4(iColor.rgb * max(k * k, 0.02), iColor.a);
   p += (r * position.x + u * position.y) * 2.0 * w * 1.4;
   vUv = position.xy * 2.0 * 1.4;
   vMirror = p; vP = p;
@@ -165,7 +164,7 @@ varying vec2 vUv;
 varying vec4 vLit;
 void main() {
   if (uReflect > 0.5 && vP.y < 0.0) discard;
-  float a = smoothstep(1.4, 0.7, length(vUv));
+  float a = smoothstep(1.4, 0.7, length(vUv)) * vLit.a;
   if (a < 0.02) discard;
   vec3 d = (uReflect > 0.5 ? vMirror : vP) - cameraPosition;
   float t = length(d);
@@ -182,7 +181,7 @@ export interface Lamp {
 /** How bright each of some lamps is now, against what it was made with. */
 export function shine(mesh: Mesh, all: readonly Lamp[], levels: ArrayLike<number>): void {
   const light = mesh.geometry.getAttribute('iColor');
-  all.forEach(({ color: [r, g, b] }, i) => light.setXYZ(i, r * levels[i]!, g * levels[i]!, b * levels[i]!));
+  all.forEach(({ color: [r, g, b] }, i) => light.setXYZW(i, r * levels[i]!, g * levels[i]!, b * levels[i]!, Math.min(levels[i]!, 1)));
   light.needsUpdate = true;
 }
 
@@ -193,7 +192,7 @@ export function lamps(shared: Shared, all: readonly Lamp[]): Mesh {
   g.index = quad.index;
   g.setAttribute('position', quad.getAttribute('position'));
   g.setAttribute('iAt', new InstancedBufferAttribute(new Float32Array(all.flatMap((l) => [l.at.x, l.at.y, l.at.z, l.radius])), 4));
-  g.setAttribute('iColor', new InstancedBufferAttribute(new Float32Array(all.flatMap((l) => [...l.color, 0])), 4));
+  g.setAttribute('iColor', new InstancedBufferAttribute(new Float32Array(all.flatMap((l) => [...l.color, 1])), 4));
   g.instanceCount = all.length;
   const mesh = new Mesh(g, new ShaderMaterial({ uniforms: shared, vertexShader: DOT_VERT, fragmentShader: DOT_FRAG, ...SHEER }));
   mesh.name = 'dots';
