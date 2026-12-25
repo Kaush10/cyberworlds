@@ -238,9 +238,9 @@ function rimLamps(info: RingInfo, shared: Shared, metal: Material): Group {
   const aW = Math.PI - aE;
   const at: number[] = [];
   for (let a = aW; a > aE; a -= 14 / r) at.push(a);
-  const frameGeo = new CylinderGeometry(2.6, 2.6, 1.4, 24, 1, true).rotateX(Math.PI / 2);
+  const frameGeo = new CylinderGeometry(2.6, 2.6, 1.4, 16, 1, true).rotateX(Math.PI / 2);
   const frames = new InstancedMesh(frameGeo, metal, at.length);
-  const glass = new InstancedMesh(new CircleGeometry(2.0, 20).rotateY(Math.PI), discMaterial(shared, LAMP), at.length);
+  const glass = new InstancedMesh(new CircleGeometry(2.0, 16).rotateY(Math.PI), discMaterial(shared, LAMP), at.length);
   const lit = new Float32Array(at.length * 3);
   const m = new Matrix4();
   const q = new Quaternion();
@@ -315,7 +315,7 @@ export class MeridianStage {
       basin: [deep.x - (deep.south + deep.north) / 2, (deep.south + deep.north) / 2, (deep.south - deep.north) / 2, SHALLOWS],
       floor: QUAY,
       shore: coast.shore,
-      mirrors: (on) => coast.mirrored(on),
+      mirrors: (on) => (coast.mirrored(on), harbour.mirrored(on)),
       // Among the fallen panes the sea lies nearly still.
       calm: { x: 700, z: -780, half: [620, 320], share: 0.72 },
       meet: (eye) => {
@@ -393,7 +393,7 @@ export class MeridianStage {
       casts(o);
     });
     group.add(feetGltf.scene);
-    for (const part of [harbour.group, harbour.rods]) part.traverse((o) => o instanceof Mesh && !(o instanceof InstancedMesh) && casts(o));
+    harbour.rods.traverse(casts);
     // The roof beams lie along the lens and rise with it out of the clamps that held them.
     harbour.rods.rotation.x = info.lean * DEG;
     harbour.rods.position.z = -ROD_DROP;

@@ -856,7 +856,7 @@ export interface Scenery {
   ownSky?: boolean;
   /** A wet floor, the height it lies at, the ground it covers, and from how near (in metres) it gets a mirror of its own. */
   floor?: { y: number; over: Box3; near: number };
-  /** Called with true before the sea's mirror is drawn and with false after: a world may leave out what water is too rough to show. */
+  /** Called with true before a mirror in water is drawn and with false after: a world may leave out what the water is too rough to show. */
   mirrors?: (on: boolean) => void;
   /** The water is so rough that where mirrors take turns its own may rest every second frame. */
   rough?: boolean;
@@ -1577,7 +1577,9 @@ export class Pipeline {
       this.flip(floor.y);
       r.setRenderTarget(this.floor);
       r.clear(true, true, false);
+      this.scenery!.mirrors?.(true);
       r.render(this.scene, f);
+      this.scenery!.mirrors?.(false);
       this.smear(this.floor, this.floorTalls[0]!);
       this.smear(this.floorTalls[0]!, this.floorTalls[1]!);
       (this.floorEye ??= new Matrix4()).copy(camera.matrixWorld);

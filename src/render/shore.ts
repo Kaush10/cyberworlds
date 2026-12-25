@@ -86,8 +86,8 @@ float breaking(vec2 x, float depth, float wall, float foot) {
   float d = max(depth, 0.0);
   float phase = d * 1.55 + uTime * 0.62 + slow * 9.0;
   float sweep = fract(phase * 0.15915494);
-  float line = smoothstep(0.74, 0.97, sweep) * (1.0 - smoothstep(0.97, 1.0, sweep)) + 0.34 * smoothstep(0.1, 0.0, sweep) + 0.3 * smoothstep(0.25, 0.74, sweep) * smoothstep(1.4, 0.2, d);
-  float rows = line * smoothstep(3.7, 0.7, d) * smoothstep(0.30, 0.62, at + 0.16 * sin(uTime * 0.21 + slow * 12.0));
+  float line = smoothstep(0.74, 0.97, sweep) * (1.0 - smoothstep(0.97, 1.0, sweep)) + 0.34 * (1.0 - smoothstep(0.0, 0.1, sweep)) + 0.3 * smoothstep(0.25, 0.74, sweep) * (1.0 - smoothstep(0.2, 1.4, d));
+  float rows = line * (1.0 - smoothstep(0.7, 3.7, d)) * smoothstep(0.30, 0.62, at + 0.16 * sin(uTime * 0.21 + slow * 12.0));
   float edge = smoothstep(0.55 + 0.25 * sin(phase), 0.0, d);
   float lap = 0.5 + 0.5 * sin(uTime * 0.9 + slow * 20.0 + x.x * 0.05);
   float collar = smoothstep(0.45 - 0.2 * lap, 1.0, wall) * (0.35 + 0.5 * at);
