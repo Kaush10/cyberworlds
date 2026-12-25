@@ -523,12 +523,76 @@ def reed(far):
     return p
 
 
+def grass(far):
+    """A tuft of dry grass, as wide as it is high."""
+    p = Piece(83)
+    for k in range(7 if far else 22):
+        a, d = p.rng.uniform(0, TAU), 1.5 * math.sqrt(p.rng.random())
+        x, z, h = d * math.cos(a), d * math.sin(a), p.rng.uniform(1.1, 2.6)
+        lean, w, t = p.rng.uniform(0.3, 1.3), 0.12 if not far else 0.3, p.rng.uniform(0, TAU)
+        c, s = w * math.cos(t), w * math.sin(t)
+        p.face([(x - c, -0.4, z - s), (x + c, -0.4, z + s), (x + lean * math.cos(a), h, z + lean * math.sin(a))], "leaf", p.rng.uniform(0.75, 0.95))
+    return p
+
+
+def kelp(far):
+    """Ribbons that stand up from the bed, one metre high to be stretched, and lean along the surface."""
+    p = Piece(87)
+    rows = 3 if far else 6
+    for k in range(4 if far else 9):
+        a, d = p.rng.uniform(0, TAU), p.rng.uniform(0.2, 2.6)
+        x, z, t, far_ = d * math.cos(a), d * math.sin(a), p.rng.uniform(0, TAU), p.rng.uniform(1.5, 4)
+        tall, wide = p.rng.uniform(0.7, 1), p.rng.uniform(0.22, 0.4)
+        def at(j, side):
+            f = j / rows
+            w = side * wide * math.sin(math.pi * min(0.12 + 0.86 * f, 1))
+            return (x + far_ * f ** 2.2 * math.cos(a) + w * math.cos(t + f), tall * f ** 0.8, z + far_ * f ** 2.2 * math.sin(a) + w * math.sin(t + f))
+        for j in range(rows):
+            p.face([at(j, -1), at(j, 1), at(j + 1, 1), at(j + 1, -1)], "leaf", 0.3 + 0.6 * j / rows)
+    return p
+
+
+def tholos(far):
+    """A round temple the weather has had: steps, columns that stand, columns that broke, and a third of its ring of beams."""
+    p = Piece(91)
+    sides = 12 if far else 28
+    p.lathe([(13.5, -3), (13.5, 0.7), (12.4, 0.7), (12.4, 1.4), (11.3, 1.4), (11.3, 2.1), (0, 2.1)], sides, "stone", tone=0.62)
+    n = 12
+    tall = [9.6, 9.6, 9.6, 9.6, 9.6, 6.1, 2.4, 0, 3.6, 7.4, 1.7, 9.6]
+    for k, h in enumerate(tall):
+        a = TAU * k / n
+        x, z = 9.6 * math.cos(a), 9.6 * math.sin(a)
+        if h == 9.6:
+            column(p, x, z, 2.1, h, 0.78, 4 if far else 9)
+        elif h:  # broken off aslant
+            p.lathe([(1.05, 2.1), (1.05, 2.7), (0.78, 2.9), (0.74, 2.1 + h * 0.86), (0.3, 2.1 + h), (0, 2.1 + h * 0.9)], 4 if far else 9, "glaze", (x, 0, z), 0.5)
+    for k in (11, 0, 1, 2, 3):
+        a, b = TAU * k / n, TAU * (k + 1) / n
+        if k == 3:
+            break
+        for r0, r1, y0, y1, is_ in ((8.7, 10.5, 11.7, 13.1, "glaze"), (8.4, 11, 13.1, 13.9, "stone")):
+            q = [(r * math.cos(t), y, r * math.sin(t)) for t in (a - 0.06, b + 0.06) for r, y in ((r0, y0), (r1, y0), (r1, y1), (r0, y1))]
+            for f in ((0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (3, 2, 1, 0), (4, 5, 6, 7)):
+                p.face([q[i] for i in f], is_, 0.6)
+    if not far:  # drums that rolled
+        for x, z, t in ((15.2, 4.5, 0.4), (13.9, -8.2, 1.5), (-3.5, 2.2, 2.3)):
+            y = 2.8 if math.hypot(x, z) < 11 else 0.7
+            c, s = math.cos(t), math.sin(t)
+            ring = [[(x + e * c - 0.86 * math.cos(TAU * i / 9) * s, y + 0.86 * math.sin(TAU * i / 9), z + e * s + 0.86 * math.cos(TAU * i / 9) * c) for i in range(9)] for e in (-1.3, 1.3)]
+            for i in range(9):
+                p.face([ring[0][i], ring[1][i], ring[1][(i + 1) % 9], ring[0][(i + 1) % 9]], "glaze", 0.45)
+            p.face(ring[0][::-1], "stone", 0.5)
+            p.face(ring[1], "stone", 0.5)
+    return p
+
+
 PIECES = {
     "span": span, "pier": pier, "impost": impost, "foot": foot, "ruin": ruin, "rotunda": rotunda, "tower": tower, "stoa": stoa,
     "house0": house(0), "house1": house(1), "house2": house(2), "house3": house(3), "stair": stair, "lantern": lantern, "dial": dial,
-    "rock0": rock(0), "rock1": rock(1), "rock2": rock(2), "cypress": cypress, "pine": pine, "bush": bush, "reed": reed,
+    "rock0": rock(0), "rock1": rock(1), "rock2": rock(2), "cypress": cypress, "pine": pine, "bush": bush, "reed": reed, "grass": grass,
+    "kelp": kelp, "tholos": tholos,
 }
-STANDS = {"rotunda", "tower", "stoa", "house0", "house1", "house2", "house3", "stair", "cypress", "pine", "bush", "reed", "rock0", "rock1", "rock2"}
+STANDS = {"rotunda", "tower", "stoa", "house0", "house1", "house2", "house3", "stair", "cypress", "pine", "bush", "reed", "grass", "kelp", "tholos", "rock0", "rock1", "rock2"}
 SMOOTH = {"glaze": 32, "stone": 32, "tile": 40, "brass": 50}
 SKY = []
 for i in range(64):  # evenly over the sphere
@@ -573,7 +637,7 @@ def make(name, p, far):
         around.append((n, n + 3, n + 2, n + 1))
     tree = BVHTree.FromPolygons(bv, around)
     layer = me.color_attributes.new("Color", "FLOAT_COLOR", "CORNER")
-    reach = {"span": 60, "dial": 60, "tower": 40, "rotunda": 26}.get(name.split("-")[0], 14)
+    reach = {"span": 60, "dial": 60, "tholos": 20, "tower": 40, "rotunda": 26}.get(name.split("-")[0], 14)
     seen = {}
     for poly, (finish, tone) in zip(me.polygons, how):
         for li in poly.loop_indices:

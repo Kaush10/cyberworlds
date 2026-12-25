@@ -4,9 +4,10 @@ import { airFor, QUALITY } from '../../render/hours';
 import { Pipeline } from '../../render/pipeline';
 import type { Glance } from '../../sim/follow';
 import type { Eye } from '../../sim/world/eye';
-import { add, lerpV, norm, smooth, sub, v3 } from '../../sim/world/space';
+import { add, lerpV, norm, scale, smooth, v3, type Vec3 } from '../../sim/world/space';
 import type { Hands } from '../../sim/world/voyager';
 import { meridianFelt } from './feels';
+import { LIT } from './coast-picture';
 import { airAtLean, MERIDIAN_AIR } from './hours';
 import { picture } from './picture';
 import { MeridianStage } from './stage';
@@ -22,9 +23,20 @@ export const open: OpenRealm<Meridian> = async (renderer, fineness, saved) => {
   const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], turns: true, reflection: 0.42 });
   pipeline.shared.uSunPath!.value = 1;
   const stage = await MeridianStage.load(pipeline.shared);
-  const sweep = (!saved || saved.act === 'arrival') && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  return new Meridian(world, state, pipeline, stage, sweep ? 0 : 1);
+  return new Meridian(world, state, pipeline, stage, saved && saved.act !== 'arrival' ? 1 : 0);
 };
+
+/** Seconds from the held view to the chase, and how much sooner once the hands steer. */
+const SWEEPS = 5.4;
+const HURRIED = 2.4;
+/** Down the sun's road on the water, and to the right of it. */
+const ROAD = v3(-0.7, 0, -0.714);
+const RIGHT = v3(0.714, 0, -0.7);
+/** The held view looks this far up from level. */
+const RAISED = 0.128;
+/** Metres a second at which the lights kindle down the fairway, and how far along they already burn. */
+const KINDLES = 620;
+const BURNING = 60;
 
 export class Meridian implements Realm {
   /** The crown, and the lit lamps' end of the rim. */
@@ -33,14 +45,21 @@ export class Meridian implements Realm {
   private within: Within | undefined;
   private readonly things: MeridianThings;
   private litBy;
+  /** Seconds the picture has gone on while the rules waited. */
+  private idled = 0;
+  /** No threads of wind are drawn across the first sky. */
+  private readonly windless;
+  private readonly still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(
     readonly world: MeridianWorld,
     readonly state: MeridianState,
     readonly pipeline: Pipeline,
     private readonly stage: MeridianStage,
+    /** 0 the held view over the bay .. 1 the chase. */
     private approach: number,
   ) {
+    this.windless = new Set(world.plan.winds?.map((w) => w.id));
     this.things = new MeridianThings(stage, pipeline.shared, world.plan);
     const air = airFor(MERIDIAN_AIR, MERIDIAN_AIR.hour, null);
     stage.setHour(air);
@@ -58,20 +77,41 @@ export class Meridian implements Realm {
     return !!this.within;
   }
 
+  linger(dt: number): Eye | undefined {
+    this.idled += dt;
+    return this.approach ? undefined : this.held();
+  }
+
+  /** From behind and a little over the Voyager, with the sun, its road on the water and the wings all in one line. */
+  private held(): Eye {
+    const sway = this.still ? 0 : 1;
+    const position = this.beside(26, 0.4 + 1.5 * sway * Math.sin(this.idled * 0.19), 2.6 + 0.6 * sway * Math.sin(this.idled * 0.27));
+    return { position, look: add(position, add(ROAD, v3(0, RAISED, 0))), up: v3(0, 1, 0), fov: 50 };
+  }
+
+  /** So far behind the Voyager, to the right of it and above it. */
+  private beside(back: number, right: number, over: number): Vec3 {
+    return add(this.state.voyager.at, add(scale(ROAD, -back), add(scale(RIGHT, right), v3(0, over, 0))));
+  }
+
   stepped(eye: Eye, hands: Hands, glance: Glance, dt: number): Eye {
     if (this.approach >= 1) return this.within?.look(this.state, eye, glance, dt) ?? eye;
-    // Fly down the western parapet, then level with the wings. Blend unit sight lines:
-    // the crown is kilometres away, the chase target only metres from the eye.
-    const turning = hands.steer || hands.leap || hands.signal || glance.yaw || glance.pitch;
-    this.approach = Math.min(1, this.approach + dt / (turning ? 1.05 : hands.throttle ? 4.6 : 6.4));
-    const t = this.approach;
-    const chase = smooth(t);
-    const from = add(this.state.voyager.at, v3(-175 + 276 * t, 105 - 98 * t, 370 - 304 * t));
-    const position = lerpV(from, eye.position, chase);
-    const landmark = norm(sub(v3(640, 305, -560), position));
-    const look = add(position, lerpV(landmark, norm(sub(eye.look, eye.position)), chase));
-    const bank = 0.072 * Math.sin(t * 2 * Math.PI) * (1 - chase);
-    return { position, look, up: lerpV(v3(bank, 1, -bank), eye.up, chase), fov: 55 + 6 * Math.sin(chase * Math.PI) + (eye.fov - 55) * chase };
+    if (!dt) return this.held();
+    // The Voyager is away first. The eye falls after it, down to the water, and comes up behind the wings.
+    const turning = hands.steer || glance.yaw || glance.pitch;
+    this.approach = this.still ? 1 : Math.min(1, this.approach + (dt * (turning ? HURRIED : 1)) / SWEEPS);
+    const t = this.approach, u = 1 - t;
+    const from = this.held();
+    const position = add(
+      add(scale(from.position, u ** 3), scale(this.beside(66, 5, -13), 3 * u * u * t)),
+      add(scale(this.beside(46, 4, -15), 3 * u * t * t), scale(eye.position, t ** 3)),
+    );
+    position.y = Math.max(position.y, 5);
+    // Unit sight lines are blended: what the held view looks at is kilometres away, the chase's only metres.
+    const chase = smooth((t - 0.3) / 0.7);
+    const toward = lerpV(norm(add(from.look, scale(from.position, -1))), norm(add(eye.look, scale(eye.position, -1))), chase);
+    const bank = 0.11 * Math.sin(t * 2 * Math.PI) * u;
+    return { position, look: add(position, toward), up: lerpV(add(v3(0, 1, 0), scale(RIGHT, bank)), eye.up, chase), fov: from.fov + (eye.fov - from.fov) * chase + 14 * Math.sin(Math.PI * t) ** 2 };
   }
 
   feels() {
@@ -81,14 +121,21 @@ export class Meridian implements Realm {
   draw({ camera, eye, aim, pose, dt }: Sight): void {
     const { state, stage, pipeline } = this;
     const p = picture(this.world, state);
-    const { at, lie } = p.voyager;
+    p.time += this.idled;
+    if (this.approach < 1) p.lulled = this.windless;
+    const { lie } = p.voyager;
+    // It hangs on the air until it is let go.
+    const hangs = this.still ? 0 : (1 - this.approach) ** 4;
+    const at = add(p.voyager.at, v3(0, 0.4 * hangs * Math.sin(this.idled * 0.9), 0));
+    const turn = turnOf(lie);
+    turn.bank += 0.05 * hangs * Math.sin(this.idled * 0.62);
     // An organ that asks for a held call breathes, slowly, and brighter than one that was only touched.
     const breath = 0.5 - 0.5 * Math.cos(p.time * 1.9);
     const ears = p.ears
       .filter((e) => e.lit > 0.02 || e.hearing || e.latched || e.asks > 0)
       .map((e) => ({ at: [e.at.x, e.at.y, e.at.z] as const, ring: false, lit: Math.max(e.lit, e.hearing ? 1.6 : 0, e.latched ? 1 : 0, e.asks * (0.35 + 2 * breath)) }));
     const lean = (-p.tilt * 180) / Math.PI;
-    const leaned = stage.update({ time: p.time, lean, voyager: { ...at, ...turnOf(lie), pose }, ears, lamps: p.tended, curtain: p.curtain });
+    const leaned = stage.update({ time: p.time, lean, voyager: { ...at, ...turn, pose }, ears, lamps: p.tended, curtain: p.curtain });
     // The evening comes in as the glass comes off it.
     if (leaned) {
       const now = airAtLean(lean);
@@ -96,6 +143,7 @@ export class Meridian implements Realm {
       pipeline.relight(now);
     }
     if (this.things.update(p, aim, dt) || leaned) pipeline.reshadow();
+    stage.kindle(this.approach < 1 ? BURNING + this.approach * SWEEPS * KINDLES : LIT);
     pipeline.setSwell(p.swell);
     see(camera, eye);
     const place = this.within?.around(camera, state, p, aim);

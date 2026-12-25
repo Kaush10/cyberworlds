@@ -1,4 +1,4 @@
-// Cold first visit. Let the opening run on wall time, then look back at the bay from the water.
+// Cold first visit. Let the title stand on wall time, press Play, and then look back at the bay from the water.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { preview } from 'vite';
 import { launch, watch } from './browser.mjs';
@@ -20,7 +20,7 @@ try {
   if (poster) {
     await page.evaluate(() => { window.journey.live = () => {}; });
     await page.waitForFunction(() => window.journey.held && !window.journey.between);
-    await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)));
+    await page.waitForTimeout(700);  // the canvas has come up over the old poster
     await page.screenshot({ path: folder + '/daybreak.png', style: '.name,.keys { visibility: hidden }' });
   } else await record(page);
 } finally {
@@ -42,9 +42,14 @@ async function record(page) {
     };
   });
   const capture = async name => page.screenshot({ path: folder + '/' + name + '.jpg', quality: 94 });
-  for (const t of [0.5, 1, 2, 3, 5, 7, 9, 12, 15, 18]) {
+  for (const t of [0.5, 1, 2, 5]) {
     await page.waitForFunction(t => performance.now() >= t * 1000, t);
     await capture('t' + t);
+  }
+  await page.getByRole('button', { name: 'Play', exact: true }).press('Enter');
+  for (const t of [1, 2, 3, 5, 8, 12]) {
+    await page.waitForFunction(t => window.journey.held.play.realm.state.time >= t, t);
+    await capture('play' + t);
   }
   await page.waitForFunction(() => window.journey.held?.play.realm.whole && !window.journey.crossing.up);
   const report = await page.evaluate(() => {

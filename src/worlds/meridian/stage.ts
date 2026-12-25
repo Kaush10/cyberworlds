@@ -265,6 +265,9 @@ function rimLamps(info: RingInfo, shared: Shared, metal: Material): Group {
   return lamps;
 }
 
+/** Metres down the fairway by which its last light burns and the ring takes it up. */
+const RING_CATCHES = 2500;
+
 /**
  * World I as a picture: the traced ring and its cradles, the glass, the lamps and the Voyager. It reads
  * the bake's own files (ring.json, three GLBs, five lightmaps), so a new bake drops in unchanged. It decides nothing:
@@ -275,7 +278,8 @@ export class MeridianStage {
   private ears: Points;
   private readonly curtain: Curtain;
   private readonly life: Life;
-  private readonly kindle: (rise: number) => void;
+  private readonly divisions: ReturnType<typeof divisions>;
+  private flare = 0;
   private lean = NaN;
 
   private constructor(
@@ -299,9 +303,8 @@ export class MeridianStage {
     this.ears = lampPoints(shared, [], 3, EAR);
     group.add((this.curtain = new Curtain(shared)).object);
     this.life = new Life(shared);
-    const { ticks, kindle } = divisions(shared);
-    this.kindle = kindle;
-    ring.add(ticks);
+    this.divisions = divisions(shared);
+    ring.add(this.divisions.ticks);
     group.add(this.ears, this.life.group, coast.group, headlands(shared));
     this.scenery = {
       group,
@@ -419,6 +422,13 @@ export class MeridianStage {
     this.people.update(people, camera);
   }
 
+  /** The lights catch one after another down the fairway, `metres` of it so far, and last of all the ring's divisions. */
+  kindle(metres: number): void {
+    this.coast.kindle(metres);
+    this.flare = Math.exp(-(((metres - RING_CATCHES) / 420) ** 2));
+    this.divisions.kindle(this.shared.uRise!.value as number, this.flare);
+  }
+
   /** Puts the picture at the state. Returns true when the structure moved, so its shadow must be drawn again. */
   update(state: StageState): boolean {
     const v = state.voyager;
@@ -437,7 +447,7 @@ export class MeridianStage {
       const rise = Math.min(Math.max((this.bake.lean - state.lean) / (this.bake.lean - this.bake.risen), 0), 1);
       this.shared.uRise!.value = rise;
       this.harbour.setRisen(rise);
-      this.kindle(rise);
+      this.divisions.kindle(rise, this.flare);
       // As the ring stands up its panes come true and the lens is one sheet again.
       this.places.uStill.value = MathUtils.smoothstep(state.lean, this.bake.lean - 6, this.bake.lean - 2);
       this.ringInv.setFromMatrix4(this.ring.matrixWorld).transpose();

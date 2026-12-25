@@ -92,6 +92,11 @@ export class Play {
     }
   }
 
+  /** The rules wait; the water, the birds and the light go on by `seconds`. */
+  linger(seconds: number): void {
+    this.view = this.realm.linger?.(seconds) ?? this.view;
+  }
+
   /** Draws the world as it stands; `dt` is the time since it was last drawn. */
   draw(dt: number, frame?: (eye: Eye) => Eye): void {
     const { realm, camera, feels, view, aim } = this;

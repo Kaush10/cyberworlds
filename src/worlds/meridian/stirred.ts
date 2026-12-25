@@ -204,7 +204,7 @@ export class Stirred {
     // that rises as fast as this one would lift a body off the line.
     const climb = plan.lines.find((l) => l.id === 'm900')!.points;
     const rising: Wind = { id: 'leap', points: climb.filter((p) => p.y < 1080).map((p, i) => ({ at: onRing(p.x, p.y, p.z + 3), speed: 46, reach: i < 4 ? 5 : 13 })) };
-    this.threads = [...(plan.winds ?? []).map((w, i) => new Threads(shared, w, 0.085, 41 + i)), new Threads(shared, rising, 0.55, 47)];
+    this.threads = [...(plan.winds ?? []).map((w, i) => new Threads(shared, w, 0.055, 41 + i)), new Threads(shared, rising, 0.55, 47)];
 
     const quad = new PlaneGeometry(1, 1).translate(0, 0, 0);
     const random = rng(5);

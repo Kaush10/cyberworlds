@@ -7,13 +7,16 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { lampPoints, type Shared, stoneMaterial } from '../../render/matter';
 import { CASTS } from '../../render/pipeline';
 import type { Shore } from '../../render/shore';
-import { COAST, type Isle, onIsle, type Piece, section, type Site } from './coast';
-import { fallMatter, kitMatter, landMatter } from './coast-matter';
+import { smooth } from '../../sim/world/space';
+import { COAST, type Isle, onIsle, type Piece, section, type Site, wayTo } from './coast';
+import { fallMatter, FLARE, kitMatter, landMatter } from './coast-matter';
 import { RING } from './ring';
 
 /** From how far off an isle is drawn by its plainer pieces, past its own shore, metres. */
 const PLAIN = 620;
 const FAR = 1;
+/** All the lights burn, metres down the fairway. */
+export const LIT = 1e5;
 
 /** An isle's ground: rings of points that follow its terraces, so every edge that was cut stays an edge. */
 function ground(isle: Isle, around: number, between: number): BufferGeometry {
@@ -141,11 +144,14 @@ export class Coast {
   private readonly grounds: ({ near: Mesh; far: Mesh } | undefined)[];
   private readonly balls = COAST.sites.map((s) => new Sphere(new Vector3(s.at.x, s.at.y, s.at.z), s.radius));
   private shown = '';
+  /** How far down the fairway each light stands. */
+  private readonly lights: { ways: Float32Array; lit: BufferAttribute }[];
+  private readonly kindled = { value: LIT };
   private readonly frustum = new Frustum();
   private readonly view = new Matrix4();
 
   private constructor(shared: Shared, kit: Map<string, BufferGeometry>) {
-    const stuff = kitMatter(shared), land = landMatter(shared);
+    const stuff = kitMatter(shared, this.kindled), land = landMatter(shared);
     const { sites } = COAST;
     const [m, q, e] = [new Matrix4(), new Quaternion(), new Euler()];
     const rows = new Map<Piece, (Float32Array | undefined)[]>();
@@ -180,11 +186,16 @@ export class Coast {
     });
     // The plain ones alone throw shadows; the mirror borrows them for its turn.
     for (const o of this.plain.children) o.layers.set(CASTS);
-    const lights = sites.flatMap((s) => s.lights.flatMap(({ x, y, z }) => [x, y, z]));
-    // Close to, the windows themselves are lit; from afar each is a spark.
-    const glimmer = lampPoints(shared, lights, 0.5, new Color(7, 3.1, 0.95));
+    // Close to, the windows themselves are lit; from afar each is a spark. The lanterns have a warm air about them.
+    const glimmer = lampPoints(shared, sites.flatMap((s) => s.lights.flatMap(({ x, y, z }) => [x, y, z])), 0.5, new Color(7, 3.1, 0.95));
     (glimmer.material as ShaderMaterial).uniforms.uGrow!.value = 2.6;
-    this.group.add(this.fine, this.plain, new Mesh(falls(sites), fallMatter(shared)), glimmer);
+    const lanterns = sites.flatMap((s) => s.placed.flatMap(({ piece, at, size }) => (piece === 'lantern' ? [at.x, at.y + 18 * size.y, at.z] : [])));
+    const halo = lampPoints(shared, lanterns, 17, new Color(0.62, 0.27, 0.075));
+    this.lights = [glimmer, halo].map(({ geometry }) => {
+      const at = geometry.getAttribute('position');
+      return { ways: Float32Array.from({ length: at.count }, (_, i) => wayTo(at.getX(i), at.getZ(i))), lit: geometry.getAttribute('lit') as BufferAttribute };
+    });
+    this.group.add(this.fine, this.plain, new Mesh(falls(sites), fallMatter(shared)), glimmer, halo);
     this.group.name = 'coast';
     const walls = sites.flatMap((s) => s.placed.flatMap(({ piece, at, size }): [number, number, number][] =>
       piece === 'foot' ? [[at.x, at.z, 21 * size.x]] : piece === 'lantern' ? [[at.x, at.z, 6]] : piece.startsWith('rock') && at.y < 1.5 && at.y + size.y * 0.7 > 0.4 ? [[at.x, at.z, size.x * 1.05]] : []));
@@ -215,6 +226,19 @@ export class Coast {
     for (const { near, far, rows } of this.pieces) {
       near.lay(rows.filter((r, i): r is Float32Array => !!r && how[i] === 0));
       far.lay(rows.filter((r, i): r is Float32Array => !!r && how[i] === FAR));
+    }
+  }
+
+  /** The lights burn as far as `metres` down the fairway, and flare where they have just caught. */
+  kindle(metres: number): void {
+    if (metres === this.kindled.value) return;
+    this.kindled.value = metres;
+    for (const { ways, lit } of this.lights) {
+      ways.forEach((way, i) => {
+        const past = metres - way;
+        lit.setX(i, 0.22 + 0.78 * smooth(past / 90) + FLARE * Math.exp(-(((past - 170) / 130) ** 2)));
+      });
+      lit.needsUpdate = true;
     }
   }
 
@@ -262,7 +286,7 @@ export function headlands(shared: Shared): Mesh {
 }
 
 /** The divisions round the ring's seaward face, opposite the keeper's lamps. They kindle as it rises. */
-export function divisions(shared: Shared): { ticks: InstancedMesh; kindle: (rise: number) => void } {
+export function divisions(shared: Shared): { ticks: InstancedMesh; kindle: (rise: number, flare: number) => void } {
   const matter = stoneMaterial(shared, { albedo: [0.26, 0.1, 0.04], emit: [6, 2.2, 0.36] });
   const ticks = new InstancedMesh(new BoxGeometry(), matter, 360);
   const r = (RING.outer + RING.inner) / 2;
@@ -270,5 +294,5 @@ export function divisions(shared: Shared): { ticks: InstancedMesh; kindle: (rise
     const a = (i * Math.PI) / 180;
     ticks.setMatrixAt(i, new Matrix4().makeRotationZ(a).scale(new Vector3(i % 5 ? 9 : 33, 3.3, 2)).setPosition(r * Math.cos(a), RING.centreY + r * Math.sin(a), RING.width / 2 + 1));
   }
-  return { ticks, kindle: (rise) => matter.uniforms.uEmit!.value.setRGB(5 + 9 * rise, 1.8 + 13 * rise, 0.28 + 9 * rise) };
+  return { ticks, kindle: (rise, flare) => matter.uniforms.uEmit!.value.setRGB(5 + 9 * rise, 1.8 + 13 * rise, 0.28 + 9 * rise).multiplyScalar(1 + 4 * flare) };
 }

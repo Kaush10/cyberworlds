@@ -24,10 +24,14 @@ export interface Isle {
   sunk?: number;
 }
 
-/** On the way in: `a` metres on from where the Voyager wakes toward the tear, `b` to the right of it. */
-export const onWay = (a: number, b: number) => ({ x: 2488 - 0.636 * a + 0.772 * b, z: 1634 - 0.772 * a - 0.636 * b });
+/** The way in: from where the Voyager wakes, toward the tear. */
+export const WAY = { from: { x: 2488, z: 1634 }, along: { x: -0.636, z: -0.772 } };
+/** `a` metres on along it, `b` to the right of it. */
+export const onWay = (a: number, b: number) => ({ x: WAY.from.x + WAY.along.x * a - WAY.along.z * b, z: WAY.from.z + WAY.along.z * a + WAY.along.x * b });
+/** How far along it a place lies. */
+export const wayTo = (x: number, z: number) => (x - WAY.from.x) * WAY.along.x + (z - WAY.from.z) * WAY.along.z;
 /** The bearing of the way in, and of the way back along it. */
-const ON = Math.atan2(-0.772, -0.636);
+const ON = Math.atan2(WAY.along.z, WAY.along.x);
 
 export const ISLES: readonly Isle[] = [
   // Either side of the way in: the readers' isle to port, the town to starboard, and a gate isle before the ring.
@@ -192,7 +196,7 @@ function drum(at: Vec3, r: number, high: number, is: string): Shape {
 
 export type Piece =
   | 'span' | 'pier' | 'impost' | 'foot' | 'ruin' | 'rotunda' | 'tower' | 'stoa' | 'house0' | 'house1' | 'house2' | 'house3'
-  | 'stair' | 'lantern' | 'dial' | 'rock0' | 'rock1' | 'rock2' | 'cypress' | 'pine' | 'bush' | 'reed';
+  | 'stair' | 'lantern' | 'dial' | 'rock0' | 'rock1' | 'rock2' | 'cypress' | 'pine' | 'bush' | 'reed' | 'grass' | 'kelp' | 'tholos';
 
 export interface Placed {
   piece: Piece;
@@ -303,7 +307,24 @@ function build() {
       }
     }
 
-    if (isle.sunk) continue;
+    // Kelp in the clear water over the shoals, standing up to just under the surface.
+    if (isle.sunk) {
+      for (let bed = 0; bed < 5; bed++) {
+        const a = random() * 2 * Math.PI, out = 0.35 + 0.75 * random();
+        for (let i = 0; i < 15; i++) {
+          const p = onIsle(isle, a + (12 * (random() + random() - 1)) / (isle.r * out), out + (16 * (random() + random() - 1)) / isle.r);
+          if (p.y < -2.6 && p.y > -14) put('kelp', p, random() * 6.3, v3(1.3, (-p.y - 0.5) * (0.72 + 0.28 * random()), 1.3));
+        }
+      }
+      continue;
+    }
+
+    const wild = isle.high <= 12;
+    if (wild && isle.r > 70) {
+      const p = onIsle(isle, isle.front + 0.9, 0.18);
+      put('tholos', v3(p.x, p.y - 0.5, p.z), facing(isle.front) + 0.5);
+      shapes.push(drum(p, 11.5, 12, 'ruin'));
+    }
 
     // Scrub and leaning pines over the rock, boulders where the sea has brought it down.
     const girth = 2 * Math.PI * isle.r;
@@ -315,8 +336,16 @@ function build() {
       const p = onIsle(isle, a, out);
       const flat = Math.abs(onIsle(isle, a, out - 0.02).y - p.y) < 0.02 * isle.r * 0.9;
       if (p.y < 2.5 || !flat) continue;
-      if (random() < 0.4 && isle.high > 12) put('pine', v3(p.x, p.y - 0.6, p.z), random() * 6.3, 0.7 + random() * 0.75);
+      if (Math.hypot(p.x - isle.x, p.z - isle.z) < 30 && wild) continue;
+      if (random() < (wild ? 0.22 : 0.4)) put('pine', v3(p.x, p.y - 0.6, p.z), random() * 6.3, 0.7 + random() * 0.75);
       else put('bush', p, random() * 6.3, 0.8 + random() * 1.7);
+    }
+    // Dry grass wherever nobody walks, thick in some places and thin in others.
+    for (let i = 0; i < girth / (wild ? 1.6 : 7); i++) {
+      const a = random() * 2 * Math.PI, out = 0.9 * Math.sqrt(random());
+      const p = onIsle(isle, a, out);
+      if (p.y < 2 || rough(p.x * 0.05, p.z * 0.05) < 0.36 || (!wild && wildness(isle, a) < 0.7)) continue;
+      put('grass', p, random() * 6.3, 0.7 + random() * 0.8);
     }
     for (let i = 0; i < girth / 22; i++) {
       const a = random() * 2 * Math.PI;

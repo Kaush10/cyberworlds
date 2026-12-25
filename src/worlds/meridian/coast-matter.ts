@@ -1,6 +1,10 @@
-import { DoubleSide, ShaderMaterial } from 'three';
+import { DoubleSide, type IUniform, ShaderMaterial } from 'three';
 import { PATH, type Shared, SURFACE_VERT } from '../../render/matter';
 import { AIR } from '../../render/optics';
+import { WAY } from './coast';
+
+/** How much brighter a light burns in the moment it catches. */
+export const FLARE = 2.4;
 
 /**
  * How the coast is lit. The sun stands low behind most of what the Voyager flies toward, so what matters is the shade:
@@ -71,6 +75,7 @@ const KIT_VERT = 'uniform float uTime;\nattribute vec4 aLook;\nvarying vec4 vLoo
       float lift = max(position.y, 0.0);
       float gust = sin(uTime * 1.1 + w.x * 0.021 + w.z * 0.016) * 0.6 + 0.4 * sin(uTime * 2.3 + w.x * 0.11 + vOwnTone * 6.0);
       float give = lift < 9.0 && aLook.b > 0.7 ? 0.018 * lift * lift : 0.0014 * lift * lift;
+      if (w.y < -0.5) give = 1.1 * lift;   // in the swell, not the wind
       w.xz += vec2(0.82, 0.57) * gust * give + vec2(0.3, -0.2) * sin(uTime * 3.7 + position.x * 2.0 + position.y) * give * 0.35;
     }`);
 
@@ -79,6 +84,7 @@ ${AIR}
 ${PATH}
 ${DAYLIGHT}
 uniform float uRise;
+uniform float uKindled;   // metres down the fairway to which the lights burn
 varying vec3 vOwn;
 varying vec4 vLook;   // open sky, finish, tone
 flat varying float vOwnTone;
@@ -95,6 +101,8 @@ void main() {
     // A flame behind old glass; brighter once the ring has risen.
     float beat = 0.88 + 0.12 * sin(uTime * (1.3 + vOwnTone) + vOwnTone * 40.0);
     col = mix(vec3(2.1, 0.86, 0.26), vec3(5.2, 2.5, 0.86), tone) * beat * mix(vec3(1.0), vec3(0.9, 1.15, 1.2), uRise);
+    float lit = uKindled - dot(p.xz - vec2(${WAY.from.x.toFixed(1)}, ${WAY.from.z.toFixed(1)}), vec2(${WAY.along.x}, ${WAY.along.z}));
+    col *= 0.22 + 0.78 * smoothstep(0.0, 90.0, lit) + ${FLARE.toFixed(1)} * exp(-pow((lit - 170.0) / 130.0, 2.0));
   } else if (is == 5) {
     // Needles let a low sun through.
     vec3 leaf = mix(vec3(0.055, 0.092, 0.044), vec3(0.23, 0.225, 0.08), tone * 0.7 + 0.3 * vOwnTone);
@@ -153,8 +161,8 @@ void main() {
 `;
 
 /** Every piece of the kit, by the finish painted on its corners. */
-export const kitMatter = (shared: Shared) => new ShaderMaterial({
-  uniforms: { ...shared, uGrid: { value: 1 }, uInset: { value: 0 } }, vertexShader: KIT_VERT, fragmentShader: KIT_FRAG, side: DoubleSide,
+export const kitMatter = (shared: Shared, uKindled: IUniform<number>) => new ShaderMaterial({
+  uniforms: { ...shared, uKindled, uGrid: { value: 1 }, uInset: { value: 0 } }, vertexShader: KIT_VERT, fragmentShader: KIT_FRAG, side: DoubleSide,
 });
 
 const LAND_VERT = 'attribute vec4 aLand;\nvarying vec4 vLand;\n' + SURFACE_VERT.replace('vOwn = position;', 'vOwn = position;\n  vLand = aLand;');
@@ -178,8 +186,11 @@ void main() {
   n = normalize(n + (vec3(noise2(p.zy * 0.23), 0.5, noise2(p.xy * 0.23 + 3.0)) - 0.5) * vec3(1.0, 0.0, 1.0) * wild * 0.75 + vec3(0.0, (thin - 0.5) * 0.9 * wall * wild, 0.0));
   // On top, thin dry turf and thyme.
   float grown = smoothstep(0.62, 0.82, n.y) * smoothstep(3.0, 7.0, p.y + mid * 4.0) * smoothstep(0.28, 0.5, mid + 0.25 * fine);
-  vec3 turf = mix(vec3(0.13, 0.135, 0.052), vec3(0.34, 0.27, 0.115), big * 0.7 + fine * 0.4);
-  turf = mix(turf, vec3(0.27, 0.16, 0.24), smoothstep(0.62, 0.78, noise2(p.xz * 0.21 + 9.0)) * 0.5);
+  float tuft = noise2(p.xz * 2.7) * (1.0 - smoothstep(0.15, 0.6, fwidth(p.x) + fwidth(p.z)));
+  vec3 turf = mix(vec3(0.085, 0.115, 0.045), vec3(0.42, 0.315, 0.12), smoothstep(0.25, 0.75, big * 0.55 + mid * 0.45) * 0.8 + fine * 0.2);
+  turf *= 0.78 + 0.5 * fine - 0.3 * tuft;
+  turf = mix(turf, vec3(0.31, 0.16, 0.27), smoothstep(0.56, 0.74, noise2(p.xz * 0.13 + 9.0)) * (0.35 + 0.45 * fine));
+  turf = mix(turf, rock * 0.9, smoothstep(0.58, 0.72, fbm2(p.xz * 0.05 + 3.0)) * 0.7);
   vec3 natural = mix(rock, turf, grown);
   // Sand under and just over the water, ribbed by the tide.
   float rib = 0.5 + 0.5 * sin(dot(p.xz, vec2(1.1, 0.7)) + 6.0 * noise2(p.xz * 0.12));

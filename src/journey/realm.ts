@@ -30,6 +30,11 @@ export interface Realm {
    * gives back is the one to see through, for a world that has rooms the eye must stay in.
    */
   stepped?(eye: Eye, hands: Hands, glance: Glance, dt: number): Eye;
+  /**
+   * The rules wait and the picture goes on by `dt`: while the title stands over it, and as play then comes up to pace.
+   * Gives the eye to see through for as long as nothing has moved.
+   */
+  linger?(dt: number): Eye | undefined;
   /** What this world gives the Voyager to feel now, before anything it feels of itself. */
   feels?(): Felt | undefined;
   /** Counts up each time the rules have moved the world under everyone at once: the eye is then set down anew. */
