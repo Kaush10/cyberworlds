@@ -1,5 +1,6 @@
-import { AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, type IUniform, Mesh, PlaneGeometry, Points, ShaderMaterial } from 'three';
-import { REALM, type Realm, way } from './air';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, PlaneGeometry, Points, ShaderMaterial } from 'three';
+import { Constellation } from '../../render/constellation';
+import { REALM, type Realm } from './air';
 import type { Shape } from './shape';
 
 const DOME_VERT = /* glsl */ `
@@ -71,61 +72,11 @@ void main() {
 }
 `;
 
-/** The six worlds that answer: the way each stands in the sky (degrees north of east, and up), its warmth, its strength,
- * in the order they come. */
-export const SIX = [
-  { yaw: -23.5, up: 13.5, tint: [0.92, 0.97, 1], strength: 1 },
-  { yaw: -13, up: 21.5, tint: [1, 0.93, 0.8], strength: 1.3 },
-  { yaw: -38.5, up: 15, tint: [1, 0.88, 0.66], strength: 0.75 },
-  { yaw: -19.5, up: 29.5, tint: [0.88, 0.94, 1], strength: 1.15 },
-  { yaw: -40.5, up: 25, tint: [1, 0.76, 0.56], strength: 0.9 },
-  { yaw: -31, up: 31, tint: [1, 0.8, 0.62], strength: 0.85 },
-] as const;
-
-const SIX_VERT = /* glsl */ `
-attribute vec3 iWay;
-attribute vec4 iTint;
-attribute float iLit;
-uniform float uReflect;
-uniform float uPxPerRad;
-varying vec2 vAt;
-varying vec4 vTint;
-varying float vWide;
-void main() {
-  vec3 d = iWay;
-  vec3 u = normalize(cross(d, vec3(0.0, 1.0, 0.0))), v = cross(u, d);
-  vAt = position.xy;
-  vTint = vec4(iTint.rgb, iTint.a * iLit);
-  const float wide = 0.075;
-  vWide = wide;
-  vec3 p = d + wide * (u * position.x + v * position.y);
-  if (uReflect > 0.5) p.y = -p.y;
-  gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + p * 88000.0, 1.0);
-}
-`;
-const SIX_FRAG = /* glsl */ `
-uniform float uPxPerRad;
-varying vec2 vAt;
-varying vec4 vTint;
-varying float vWide;
-void main() {
-  float r = length(vAt) * vWide;
-  if (r > vWide) discard;
-  float px = 1.0 / uPxPerRad;
-  float disc = max(0.0019 * pow(max(vTint.a, 0.05), 0.4), px * 0.8);
-  float q = r / disc;
-  // A point with its own light round it, and nowhere an edge.
-  float k = 26.0 * (1.0 - smoothstep(0.75, 1.15, q)) + 0.85 * exp(-pow(max(q - 0.8, 0.0) / 2.6, 1.0)) + 0.035 * exp(-q * q / 170.0);
-  k *= pow(1.0 - r / vWide, 1.5);
-  gl_FragColor = vec4(vTint.rgb * k * vTint.a, 1.0);
-}
-`;
-
 /** The sky with its stars, and the half that has none, where six lights come in the end. */
 export class Heavens {
   readonly group = new Group();
-  private readonly lit = new InstancedBufferAttribute(new Float32Array(SIX.length), 1);
-  private readonly six: Mesh;
+  /** The six worlds that answer. */
+  readonly six: Constellation;
 
   constructor(shape: Shape, realm: Realm) {
     const dome = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({ uniforms: realm, vertexShader: DOME_VERT, fragmentShader: DOME, depthWrite: false, side: DoubleSide }));
@@ -143,25 +94,10 @@ export class Heavens {
     const added = { depthWrite: false, transparent: true, blending: AdditiveBlending } as const;
     const stars = new Points(g, new ShaderMaterial({ uniforms: realm, vertexShader: STARS_VERT, fragmentShader: STARS_FRAG, ...added }));
     stars.renderOrder = 901;
-    const quad = new InstancedBufferGeometry();
-    quad.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
-    quad.setIndex([0, 1, 2, 0, 2, 3]);
-    quad.setAttribute('iWay', new InstancedBufferAttribute(new Float32Array(SIX.flatMap((s) => way(s.yaw, s.up).toArray())), 3));
-    quad.setAttribute('iTint', new InstancedBufferAttribute(new Float32Array(SIX.flatMap((s) => [...s.tint, s.strength])), 4));
-    quad.setAttribute('iLit', this.lit);
-    quad.instanceCount = SIX.length;
-    this.six = new Mesh(quad, new ShaderMaterial({ uniforms: realm as Record<string, IUniform>, vertexShader: SIX_VERT, fragmentShader: SIX_FRAG, ...added, side: DoubleSide }));
-    this.six.renderOrder = 902;
-    for (const m of [dome, stars, this.six]) {
+    this.six = new Constellation(realm);
+    for (const m of [dome, stars, this.six.mesh]) {
       m.frustumCulled = false;
       this.group.add(m);
     }
-  }
-
-  /** How bright each of the six stands now. */
-  answer(lit: readonly number[]) {
-    lit.forEach((v, i) => this.lit.setX(i, v));
-    this.lit.needsUpdate = true;
-    this.six.visible = lit.some((v) => v > 0);
   }
 }

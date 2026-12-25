@@ -10,6 +10,8 @@ import { boughShape, groundShape, HUB, hubShape, lesserShape, ringShape, roofSha
 const FIRST = v3(-40, RIDE, 580);
 export const GATE = v3(270, 17, -245);
 export const OPEN = 420;
+/** The three seeds, in the order they wake. */
+export const SEEDS = [v3(-300, 11, 315), v3(60, 11, 337), v3(350, 11, 60)];
 const WOVEN = 'woven';
 interface Garden {
   open: number;
@@ -28,7 +30,7 @@ export function garden(land: Land) {
         hubShape(add(star, v3(0, -HUB.below, 0))), roofShape(land, OPEN, 4200, 'roof')] },
       { id: WOVEN, solids: [], shapes: [roofShape(land, -1, OPEN, WOVEN)] },
     ],
-    ears: [v3(-300, 11, 315), v3(60, 11, 337), v3(350, 11, 60)].map((at, i) =>
+    ears: SEEDS.map((at, i) =>
       ({ at, id: ['root', 'leaf', 'fruit'][i]!, job: 'unweave', part: 'garden', latchSeconds: 2.5 })),
     places: [], bound: { at: v3(), radius: 2250 }, sun: v3(0, 1, 0),
     // Each seed breathes out as it wakes, and with the last the whole well under the star begins to draw.

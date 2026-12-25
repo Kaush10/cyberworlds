@@ -169,7 +169,7 @@ export class ContinuumStage {
   update(state: StageState) {
     this.air.set(state.hour);
     this.scenery.waterline = state.waterline;
-    this.heavens.answer(state.six);
+    this.heavens.six.answer(state.six);
     const { now } = this.air;
     this.adapt = 2 ** now.exposure;
     this.water.set(now.chop);

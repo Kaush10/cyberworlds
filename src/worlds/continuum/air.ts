@@ -1,4 +1,5 @@
 import { DataArrayTexture, HalfFloatType, type IUniform, LinearFilter, LinearSRGBColorSpace, NoColorSpace, RepeatWrapping, RGBAFormat, type Texture, TextureLoader, Vector3 } from 'three';
+import { way } from '../../render/constellation';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { HOUR_LIGHT, type HourLight, type Moment, SKIES, type SkyName } from './hours';
@@ -11,10 +12,6 @@ const FILL = 1.35;
 
 /** Everything a material of this world shares with the others: the moment's sky and air, the fires, the weathering. */
 export type Realm = Shared;
-
-const deg = Math.PI / 180;
-/** From a bearing, degrees north of east, and a height in degrees to a way in the engine's axes. */
-export const way = (yaw: number, up: number) => new Vector3(Math.cos(yaw * deg) * Math.cos(up * deg), Math.sin(up * deg), -Math.sin(yaw * deg) * Math.cos(up * deg));
 
 /** The sky and the air of the world, at a moment between two of its hours. */
 export class Air {
