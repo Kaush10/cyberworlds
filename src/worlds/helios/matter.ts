@@ -365,7 +365,11 @@ varying vec3 vN;
 varying vec2 vUv;
 varying float vFoot;
 varying float vThin;
+#ifdef OUTSIDE
+const int vMat = ${matter('tread')};   // known here, so nothing of the other surfaces is left in the shader
+#else
 flat varying int vMat;
+#endif
 flat varying float vRnd;
 varying float vHeat;
 #ifdef BODY
@@ -438,13 +442,14 @@ vec3 windows(vec2 uv, vec2 cell, float seed, float lit) {
   return o;
 }
 
+#ifdef OUTSIDE
 /**
  * The forge from outside. Its wall stands on buttresses, floodlit from their feet, with the galleries of the watch
  * between them; from under it the slag runs down the spoil, still glowing, past the lights of whoever lives on it.
  */
 vec3 outside(vec3 p, vec3 n, float foot, inout vec3 albedo) {
   float r = length(p.xz), round_ = atan(p.z, p.x) * 3300.0;
-  if (r < 3312.0 && p.y < 896.0) {
+  if (r < 3312.0) {
     float bay = abs(fract(round_ / 86.4) - 0.5) * 86.4, h = p.y - 690.0;
     float pier = smoothstep(9.0 + foot, 6.0 - foot, bay), edge = smoothstep(4.0 + foot, 0.0, abs(bay - 8.0));
     float string_ = smoothstep(2.2 + foot, 0.6, abs(fract(h / 52.0) - 0.5) * 52.0);
@@ -455,7 +460,6 @@ vec3 outside(vec3 p, vec3 n, float foot, inout vec3 albedo) {
     float cornice = smoothstep(3.0 + foot, 0.0, abs(h - 200.0));
     return (mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.78, 0.54), win.z) * win.x * 4.2 + albedo * flood * 7.0 + vec3(1.0, 0.62, 0.3) * cornice * 0.5) * uWindows;
   }
-  if (r < 3302.0) return vec3(0.0);
   float a = atan(p.z, p.x), out_ = r - 3300.0;
   albedo *= 0.45 + 0.9 * noise2(vec2(a * 260.0, r * 0.004));
   // Each run wanders as it goes, and has crusted over in plates.
@@ -471,6 +475,7 @@ vec3 outside(vec3 p, vec3 n, float foot, inout vec3 albedo) {
   vec3 fires = windows(lane, vec2(8.0, 19.0), 0.61, 0.42 * hamlet);
   return glow + mix(vec3(1.0, 0.46, 0.15), vec3(1.0, 0.76, 0.5), fires.z) * fires.x * 2.8 * uWindows;
 }
+#endif
 
 void main() {
   vec3 p = vP;
@@ -592,7 +597,9 @@ void main() {
       vec3 tx = normalize(cross(vec3(0.0, 1.0, 0.0) + n.yzx * 0.01, n));
       n = normalize(n - (tx * slope.x + cross(n, tx) * slope.y) * 0.16 * near);
     }
-    if (${is('tread')} && dot(p.xz, p.xz) > 1.0824e7) glow = outside(p, n, max(length(dFdx(p.xz)), length(dFdy(p.xz))), albedo);
+#ifdef OUTSIDE
+    glow = outside(p, n, max(length(dFdx(p.xz)), length(dFdy(p.xz))), albedo);
+#endif
     if (vMat >= ${matter('city')} && abs(vN.y) < 0.4) {
       float busy = 0.05 + 0.95 * awake(p);
       bool slot = ${is('slot')};
@@ -695,8 +702,8 @@ export function forgeShadow(shared: Shared, forge: Forge, kind: Kind): ShaderMat
 }
 
 /** The one material of the forge's iron, stone, windows and lamps; matter and random number ride on the geometry. */
-export function forgeMaterial(shared: Shared, forge: Forge, kind: Kind | 'DISTRICT', side: Side = FrontSide): ShaderMaterial {
-  return new ShaderMaterial({ defines: kind === 'DISTRICT' ? { PART: 1, DISTRICT: 1 } : { [kind]: 1 }, uniforms: { ...shared, ...forge } as Record<string, IUniform>, vertexShader: VERT, fragmentShader: FRAG, side });
+export function forgeMaterial(shared: Shared, forge: Forge, kind: Kind | 'DISTRICT' | 'OUTSIDE', side: Side = FrontSide): ShaderMaterial {
+  return new ShaderMaterial({ defines: kind === 'DISTRICT' ? { PART: 1, DISTRICT: 1 } : kind === 'OUTSIDE' ? { MESHED: 1, OUTSIDE: 1 } : { [kind]: 1 }, uniforms: { ...shared, ...forge } as Record<string, IUniform>, vertexShader: VERT, fragmentShader: FRAG, side });
 }
 
 /**

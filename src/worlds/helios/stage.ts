@@ -184,6 +184,9 @@ export class HeliosStage {
       for (const { geometry, falls } of shape.boxes(set)) stage.put(set, thinned(drawn(geometry, boxes, shades.boxes), falls, shared));
       for (const geometry of shape.meshes(set)) stage.put(set, drawn(geometry, meshed, shades.meshed));
     }
+    // The wall and the spoil have a shader of their own: added to the one for everything else, they made all of it slow.
+    const outside = forgeMaterial(shared, forge, 'OUTSIDE', DoubleSide);
+    for (const geometry of shape.outside()) stage.put('bowl', drawn(geometry, outside, shades.meshed));
     // The burnt hills that shut the forge in.
     const hills = new Mesh(ranges([{ far: 8300, high: 1500, seed: 4.2, pass: 0.05 }, { far: 12500, high: 3000, seed: 0.7, pass: 0.1 }]), stoneMaterial(shared, { albedo: [0.05, 0.045, 0.045] }));
     hills.name = 'burnt hills';
