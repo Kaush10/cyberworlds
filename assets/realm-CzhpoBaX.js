@@ -1,0 +1,954 @@
+import{_ as e,a as t,d as n,g as r,h as i,l as a,m as o,n as s,r as c,t as l,u,v as d}from"./model-DwSTS-ib.js";import{$ as f,$t as p,B as m,Cn as h,Ct as g,Dt as _,Gt as v,I as y,In as b,J as x,Qn as S,Qt as C,Rn as w,Sn as T,St as ee,Tt as E,V as D,Vn as O,W as te,X as ne,Z as re,Zt as k,ar as ie,at as ae,bn as oe,d as se,et as ce,f as le,ft as A,g as j,gt as ue,h as de,hr as et,ht as M,ir as tt,kt as nt,mr as N,mt as rt,nn as it,nt as at,pr as ot,pt as P,qt as st,u as ct,ut as lt,v as ut,wt as F,x as dt,xn as I}from"./index-Drfxq7Dy.js";import{t as en}from"./shot-oV3WvPZe.js";import{t as tn}from"./ranges-CTyNYH3A.js";var nn=Math.PI/180,rn={name:`Helios Forge`,hour:`eclipse`,sun:{azimuth:-90*nn,elevation:22*nn,color:[3,2.85,2.64],size:.03,disc:40,hidden:!0},ambient:[.064,.074,.098],ground:[.034,.034,.034],haze:{extinction:[19e-5,192e-6,196e-6],height:900,albedo:[1,1,1],g:.6,cast:{toward:[1.35,1.02,.78],away:[.78,.94,1.24],close:2}},sky:{file:`sky/w6-pall.jpg`,sunU:.5,below:2,gain:.3},water:{absorb:[.5,.4,.36],scatter:[2e-4,3e-4,4e-4],ripple:.04,wind:1.2,gust:420,swell:{amplitude:.05,length:46,heading:1.4},rain:0},bake:1,grade:{exposure:1.3,contrast:.32,saturation:1.16,shadows:[.81,.96,1.09],highlights:[1.12,1,.83],bloom:.02,vignette:.22,film:1.38},hours:{"first-light":{sun:{color:[12,11.5,10.7]},ambient:[.36,.375,.395],sky:{file:`sky/w6-pall.jpg`,sunU:.5,below:2,gain:.5},haze:{extinction:[15e-5,152e-6,156e-6],g:.12},grade:{exposure:1.25}},sun:{sun:{color:[6.2,4.7,3.1]},ambient:[.29,.36,.45],ground:[.07,.072,.076],sky:{file:`sky/w6-pall.jpg`,sunU:.5,below:2,gain:.85,tint:[.78,.94,1.14]},haze:{extinction:[95e-6,97e-6,102e-6]},grade:{exposure:.86,contrast:.44,saturation:1.42,shadows:[.8,.95,1.12],bloom:.03}},daylight:{sun:{color:[10.4,7.7,5]},ambient:[.6,.67,.8],ground:[.5,.44,.37],haze:{extinction:[6e-5,63e-6,68e-6],g:.4},sky:{file:`sky/w6-day.jpg`,sunU:.5,below:2,gain:2.5,tint:[1.12,1.02,.94]},water:{scatter:[.01,.022,.029]},grade:{exposure:.92,contrast:.34,saturation:1.24,shadows:[.93,.99,1.05],bloom:.03}}}},an={eclipse:{seam:105e4,ring:2e5,glow:0,rake:12e6,skyLit:[.42,.45,.49],windows:1,sun:0,torn:0},"first-light":{seam:0,ring:0,glow:2.5,rake:0,skyLit:[.42,.45,.49],windows:1,sun:0,torn:0},sun:{seam:0,ring:0,glow:.3,rake:0,skyLit:[1.2,1.4,1.62],windows:.24,sun:1,torn:1},daylight:{seam:0,ring:0,glow:.8,rake:0,skyLit:[.75,.86,.98],windows:.04,sun:1,torn:5}},on=M(0,820,0),sn=-36*Math.PI/180,cn={r:390,top:-20*Math.PI/180},ln=1150,un={middle:1,most:2.4},dn=1,er={bowl:`bowl`,hammers:`bowl`,landing:`bowl`,pier:`bowl`,skin:`ballW`,tally:`bowl`,rim:`bowl`,rest:`bowl`,arms:`bowl`,lip:`bowl`,ballW:`ballW`,clawW:`ballW`,ballE:`ballE`,clawE:`ballE`,armW:`armW`,armE:`armE`,gap:`gap`,beat:`beat`},tr=e=>at(lt(e,M(1,0,0)),lt(e,M(0,1,0)),lt(e,M(0,0,1)));function nr({info:e,bin:t}){let n={bowl:[],ballW:[],ballE:[],armW:[],armE:[],gap:[],beat:[]};for(let r of e.sets){let e=er[r.set];if(!e)continue;let i=new Float32Array(t,r.at[0],r.at[1]),a=new Float32Array(t,r.size[0],r.size[1]),o=new Int16Array(t,r.quat[0],r.quat[1]);for(let t=0;t<r.n;t++){let[s,c,l]=[a[t*3],a[t*3+1],a[t*3+2]],[,u,d]=[s,c,l].sort((e,t)=>e-t);if(u<un.middle||d<un.most)continue;let f={x:o[t*4]/32767,y:o[t*4+1]/32767,z:o[t*4+2]/32767,w:o[t*4+3]/32767};n[e].push({at:M(i[t*3],i[t*3+1],i[t*3+2]),size:M(s,c,l),rot:tr(f),is:r.set})}}return n}function rr(e,t,n,r,i=M(1,1,1)){let[a,o]=[Math.cos(r),Math.sin(r)];return(e[t]??[]).map(([e,s,c,l,u,d])=>{let[f,p,m]=[e*i.x,s*i.y,c*i.z];return{at:x(n,M(f*a+m*o,p,-f*o+m*a)),size:M(l*i.x,u*i.y,d*i.z),rot:M(0,r,0),is:t}})}function ir({info:e,bin:t,kit:n}){let r={bowl:[],ballW:[],ballE:[],armW:[],armE:[],gap:[],beat:[]};for(let t of e.parts){let e=er[t.set];e&&n[t.part]&&r[e].push(...rr(n,t.part,M(...t.at),t.yaw,M(...t.scale)))}let{houses:i}=e,a=new Float32Array(t,i.at[0],i.at[1]),o=new Float32Array(t,i.yaw[0],i.yaw[1]),s=new Float32Array(t,i.scale[0],i.scale[1]),c=new Uint8Array(t,i.kind[0],i.kind[1]);for(let e=0;e<i.n;e++)r.bowl.push(...rr(n,i.kinds[c[e]],M(a[e*3],a[e*3+1],a[e*3+2]),o[e],M(s[e*3],s[e*3+1],s[e*3+2])));return r}function ar(e,t){let n=e.map(({prof:e,a0:t,a1:n})=>({edges:e.slice(1).map(([t,n],r)=>{let[i,a]=e[r],o=t-i,s=n-a;return{start:i,floor:a-dn,dr:o,dy:s,length2:o*o+s*s||1}}),whole:n-t>6.28,a0:t,a1:n})),r=Math.max(...e.flatMap(e=>e.prof.map(([e])=>e))),[i,a]=[Math.min(...e.flatMap(e=>e.prof.map(([,e])=>e))),Math.max(...e.flatMap(e=>e.prof.map(([,e])=>e)))];return{is:t,at:M(0,(i+a)/2,0),radius:Math.hypot(r,(a-i)/2)+dn,near(e,t){let r=Math.hypot(e.x,e.z),i=(Math.atan2(e.x,-e.z)+2*Math.PI)%(2*Math.PI),a=1/0,o=0,s=1;for(let{edges:t,whole:c,a0:l,a1:u}of n)if(!(!c&&(i<l||i>u)))for(let n of t){let t=r-n.start,i=e.y-n.floor,c=re((t*n.dr+i*n.dy)/n.length2,0,1),l=t-n.dr*c,u=i-n.dy*c,d=l*l+u*u;d<a&&(a=d,o=l,s=u)}let c=Math.sqrt(a),l=o/(c||1)/(r||1);return t.x=l*e.x,t.y=s/(c||1),t.z=l*e.z,c-dn}}}function or(e){let t=t=>{let n=Math.hypot(t.x,t.y,t.z),r=Math.asin(re(t.y/n,-1,1)),i=75-e*t.x,a=Math.max(Math.abs(n-598)-3.5,i,n*Math.sin(sn-r)),o=Math.max(Math.abs(n-cn.r)-3,i,n*Math.sin(r-cn.top));return Math.min(a,o)},n=.5;return{is:`plate`,at:x(on,M(e*600*.5,0,0)),radius:690,near(e,r){let i=M(e.x-on.x,e.y-on.y,e.z-on.z),a=t(i),o=M(t(M(i.x+n,i.y,i.z))-t(M(i.x-n,i.y,i.z)),t(M(i.x,i.y+n,i.z))-t(M(i.x,i.y-n,i.z)),t(M(i.x,i.y,i.z+n))-t(M(i.x,i.y,i.z-n))),s=Math.hypot(o.x,o.y,o.z)||1;return Object.assign(r,M(o.x/s,o.y/s,o.z/s)),a}}}function sr(e,t,n){let r=M(t.x-e.x,t.y-e.y,t.z-e.z),i=r.x*r.x+r.y*r.y+r.z*r.z;return{is:`leg`,at:M((e.x+t.x)/2,(e.y+t.y)/2,(e.z+t.z)/2),radius:Math.sqrt(i)/2+n,near(t,a){let o=re(((t.x-e.x)*r.x+(t.y-e.y)*r.y+(t.z-e.z)*r.z)/i,0,1),s=M(t.x-e.x-r.x*o,t.y-e.y-r.y*o,t.z-e.z-r.z*o),c=Math.hypot(s.x,s.y,s.z)||1;return Object.assign(a,M(s.x/c,s.y/c,s.z/c)),c-n}}}var cr=Math.PI/180,lr=(e,t,n)=>M(e*Math.sin(t*cr),n,-e*Math.cos(t*cr)),ur=e=>Math.max(ln,780+e+60)-ln,dr=1e7,ei={x:{pivot:{at:M(0,-1e7,0),axis:M(0,0,1)},angle:0},y:{pivot:{at:M(-1e7,0,0),axis:M(0,0,1)},angle:0}},L={x:e=>-e/dr,y:e=>e/dr},ti=42,ni=[{id:`instructions`,text:`Something keeps the sun dark. Find it.`},{id:`ball`,text:`A ball of iron round their sun. One slit of it lights the forge.`},{id:`hammers`,text:`Eleven hammers, one beat. Feet, trains and steam all keep it.`},{id:`kept`,text:`The beat is kept up here, on foot, over the light.`},{id:`tally`,text:`A tile for every life given to the work. The next pegs are in.`},{id:`skin`,text:`Four of them work up here. Only they have seen it.`},{id:`listen`,text:`They have stopped to listen. The hammers are losing the beat.`},{id:`silence`,text:`Nine hundred years of one beat. Then this.`},{id:`cold`,text:`The kiln is going cold. Nothing more will be made here.`},{id:`jaws`,text:`The steam that drove the hammers is free. The jaws take it.`},{id:`day`,text:`Day, down through their smoke. Not one of them has seen it.`},{id:`lip`,text:`They shade their eyes with two hands, and keep looking.`},{id:`chose`,text:`Recorded: they chose to make. It cost them the sun.`}];function ri(e){let{info:t}=e,n=t.hammers,r=M(...n.along),i=M(...n.right),a=M(...n.at),o=(e,t,n)=>x(x(x(a,A(r,e)),A(i,t)),M(0,n,0)),s=Array.from({length:n.n},(e,t)=>o(t*n.step,0,0)),c=nr(e),l=ir(e),u=e=>[...c[e],...l[e]],d=e=>t.struts.map(t=>sr(M(t.a[0]+Math.sign(t.a[0])*ur(e),t.a[1],t.a[2]),M(...t.b),ti)),f=t.parts.filter(e=>e.set===`ram`&&e.part===`hammer_ram`).map((t,n)=>({id:`ram-${n}`,...ei.y,solids:rr(e.kit,t.part,M(...t.at),t.yaw,M(...t.scale))}));return{id:`helios`,parts:[{id:`bowl`,solids:u(`bowl`),shapes:[ar(t.rings.filter(e=>e.set===`bowl`),`tread`),ar(t.rings.filter(e=>e.set===`tally`),`tally`)]},{id:`ballW`,...ei.x,solids:u(`ballW`),shapes:[or(-1)]},{id:`ballE`,...ei.x,solids:u(`ballE`),shapes:[or(1)]},{id:`armW`,...ei.x,solids:u(`armW`)},{id:`armE`,...ei.x,solids:u(`armE`)},{id:`gap`,solids:u(`gap`)},{id:`beat`,solids:u(`beat`)},{id:`legs`,solids:[],shapes:d(0)},{id:`legs-out`,solids:[],shapes:d(850)},...f],ears:[{id:`beat`,part:`beat`,at:M(0,1013,-292),job:`beat`,reach:650,latchSeconds:3,tone:65},{id:`jaws`,part:`bowl`,at:lr(3014,0,929),job:`jaws`,reach:420,latchSeconds:4,tone:49}],places:[{id:`pier`,at:o(350,0,60),half:M(560,120,560)},{id:`walk`,at:M(0,1012,-260),half:M(75,30,60)},{id:`tally`,at:lr(2140,216,385),half:M(140,30,140)},{id:`crown`,at:M(0,1400,0),half:M(420,120,420)},{id:`lip`,at:lr(3015,351,920),half:M(260,80,260)}],words:ni,thermals:[{at:M(250,300,-1300),radius:200,high:1400,rises:22},{at:M(-900,300,-900),radius:240,high:1400,rises:24},{at:M(800,300,-600),radius:220,high:1400,rises:24}],start:{at:M(620,1270,-2900),yaw:Math.PI+.23,mode:`air`,pace:60},bound:{at:M(0,0,0),radius:4600},sun:M(0,Math.sin(22*cr),-Math.cos(22*cr)),info:t,anvils:s,along:r,right:i,pier:o,lip:lr(3014,351,905)}}var ii=1.5;function ai(e){let t=e-Math.floor(e);return Math.max(0,Math.min(1,(t-.48)/.19,(.97-t)/.14))}function oi(e){let t=e-Math.floor(e);if(t>.71)return((t-.71)/.29)**2.25;let n=Math.min(1,Math.max(0,(t-.05)/.51));return 1-n*n*(3-2*n)}var si=3,ci=.36,li=.6,ui={after:4,over:14},di={after:2,over:32},ea=6,ta=(e,t)=>!e.story.beats.has(t)&&!!e.story.beats.add(t),na=e=>e-Math.floor(e),ra=(e,t)=>e<40?0:e<250?P((e-40)/210):e<850?1+P((e-250)/600):2+P(t/ea),ia=(e,t,n,r)=>({cut:e,position:t,gaze:ae(rt(n,t)),fov:r}),aa=ia(1,M(1665,928,2565),M(-560,-30,900),50),oa=ia(2,M(980,1160,520),M(380,820,0),58),sa=ia(3,M(-2350,800,1e3),M(0,420,1180),52),ca=ia(4,M(0,61,1575),M(0,545,0),64),la=ia(5,M(-475,917.5,-3e3),M(130,345,0),60);function ua(e){let t=e.scene,{act:n}=e.story;if(n===`stopping`||n===`silence`&&t.stopped!==void 0&&e.time-t.stopped<ui.after+2)return aa;if(!(n!==`after`||t.light>=3))return t.light>=2.15?la:t.light>=1.15?ca:t.open>30?sa:oa}function da(e,t,n){let r=t.scene,{act:i}=t.story;if(i===`visit`){let i=t.ears.get(`beat`)?.held??0;r.rate=ne(r.rate,1-.25*re(i/si,0,1),3,n),i>1&&ta(t,`listening`)&&j(e,t,`listen`)}if(i===`stopping`){r.rate=Math.max(ci*.9,(1+t.story.since/si)**-1.4*.75);let e=na(r.beat+r.rate*n/ii);if(r.rate<=ci&&e>=li&&na(r.beat)<li){r.beat=Math.floor(r.beat)+li,r.rate=0,r.stopped=t.time,t.story={...t.story,act:`silence`,since:0};return}}r.beat+=r.rate*n/ii}function eo(e,t){for(let n of t.events)n.kind===`enter`&&(n.place===`pier`&&t.story.act===`visit`&&j(e,t,`hammers`),n.place===`walk`&&t.story.act===`visit`&&j(e,t,`kept`),n.place===`tally`&&j(e,t,`tally`))}function to(e,t){let n=t.scene,{act:r}=t.story;for(let n of t.events)n.kind===`latched`&&(n.ear===`beat`&&r===`visit`&&(t.story={...t.story,act:`stopping`,since:0}),n.ear===`jaws`&&r===`silence`&&(t.story={...t.story,act:`after`,since:0},j(e,t,`jaws`)));if(n.stopped!==void 0){let r=t.time-n.stopped-ui.after;n.work=1-P(r/ui.over),r>-ui.after+4.5&&j(e,t,`silence`),n.work<.4&&j(e,t,`cold`)}if(t.story.act!==`after`)return;let i=t.story.since;n.open=850*P((i-di.after)/di.over);let a=i-di.after-di.over;n.light=ra(n.open,Math.max(0,a)),t.angles.set(`ballW`,L.x(-n.open)),t.angles.set(`ballE`,L.x(n.open)),t.angles.set(`armW`,L.x(-ur(n.open))),t.angles.set(`armE`,L.x(ur(n.open))),n.open>=60&&t.gone.add(`gap`).add(`beat`),n.open>=425&&t.gone.add(`legs`).delete(`legs-out`),n.light>1.05&&j(e,t,`day`),n.light>2.3&&j(e,t,`lip`),n.light>=3&&ta(t,`chose`)&&j(e,t,`chose`)}function no(e,t){let{act:n,beats:r}=t.story;if(t.voyager.mode!==`adrift`){if(n===`visit`)return{id:`beat`,ear:`beat`,label:`Quiet the hammers`,at:e.ears.find(e=>e.id===`beat`).at};if(n===`silence`)return t.scene.work<.6?{id:`jaws`,ear:`jaws`,label:`Open the jaws from the rim`,at:e.ears.find(e=>e.id===`jaws`).at}:void 0;if(n===`after`)return r.has(`chose`)?{id:`light`,label:`Fly up into the sunlight`,at:ro}:void 0}}var ro=M(0,1350,-500),io={near:220,gone:12},R=ae(M(0,.375,-.927));function ao(e){let t=e.scene,n=e.voyager;if(!t.left){if(!e.story.beats.has(`chose`)||ce(n.at,ro)>io.near)return;t.left={when:e.time,from:{...n.at}}}let r=e.time-t.left.when;n.mode=`adrift`,delete n.on;let i=Math.max(0,r-.4),a=5*i*i+12*i,o=M(-t.left.from.x*P(r/10),20*P(r/3),0);n.at=x(t.left.from,x(A(R,a),o)),n.vel=A(R,10*i+12),n.yaw=Math.atan2(-R.x,-R.z),r>io.gone&&ta(e,`departed`)&&(e.story={...e.story,act:`departed`,since:0})}function oo(e){let{at:t}=e.voyager,n=e.time-e.scene.left.when,r=ae(M(-R.x,0,-R.z)),i=f(r,M(0,1,0));return{position:x(t,x(A(r,-28),x(A(i,10),M(0,6+Math.min(n,12)*.4,0)))),gaze:ae(x(r,x(A(i,-.3),M(0,-.2,0)))),fov:60}}function so(e){return{scene:()=>({beat:0,rate:1,work:1,open:0,light:0}),deaf:(e,t)=>t===`beat`?e.story.act!==`visit`:t===`jaws`?e.story.act!==`silence`||e.scene.work>.6:!1,step(t,n,r,i){let a=n.voyager;n.story.act===`start`&&(n.story={...n.story,act:`visit`,since:0},j(e,n,`instructions`),j(e,n,`ball`)),da(e,n,i),function(e,t){let n=t.scene,r=46*(n.work>.5?1-oi(n.beat):1);for(let n=0;n<e.anvils.length;n++)t.angles.set(`ram-${n}`,L.y(r))}(e,n),eo(e,n),to(e,n);let o=a.at;ao(n);let s=n.scene,c=s.left?oo(n):ua(n);c?.cut?(n.shot=c,delete s.shots):c?n.shot=en(s,c,i,s.left?rt(a.at,o):void 0):(delete n.shot,delete s.shots),n.goal=no(e,n)}}}function co(e){let t=de(e);t.gone.add(`legs-out`);for(let n=0;n<e.plan.anvils.length;n++)t.angles.set(`ram-${n}`,L.y(46));return t}var lo=(e,t)=>ue(e,t);function uo(e,t){let n=co(e);if(t.act===`start`)return n;for(let e of t.beats)e!==`departed`&&n.story.beats.add(e);n.story.act=`visit`;let r=n.scene,i=e.plan.start.at;if(t.latches.includes(`beat`)&&(n.story={...n.story,act:`silence`,since:100},n.ears.get(`beat`).latched=!0,Object.assign(r,{beat:Math.floor(r.beat)+.6,rate:0,work:0,stopped:-100}),n.said.add(`listen`).add(`silence`).add(`cold`),i=M(0,1030,-200)),t.latches.includes(`jaws`)){n.story={...n.story,act:`after`,since:1e3},n.story.beats.add(`chose`),n.ears.get(`jaws`).latched=!0,Object.assign(r,{open:850,light:3}),n.angles.set(`ballW`,L.x(-850)).set(`ballE`,L.x(850)).set(`armW`,L.x(-ur(850))).set(`armE`,L.x(ur(850))),n.gone=new Set([`gap`,`beat`,`legs`]);for(let e of[`jaws`,`day`,`chose`])n.said.add(e);i=M(-300,1080,-500)}return n.voyager.at=i,dt(n.voyager,30),n}var es=`iron.wall.tread.plate.rib.under.steel.chestwall.slab.block.city.slot.tile.chest.split.lit.rod.grease.spill.body.lamp.bar.arc.hot.ember.pour.melt.water`.split(`.`);function z(e){let t=es.indexOf(e);if(t<0)throw Error(`World VI has no matter called "${e}". There are: ${es.join(`, `)}.`);return t}var B=e=>`vMat == ${z(e)}`,V=`
+#ifndef FORGE_GLSL
+#define FORGE_GLSL
+uniform float uWetY;       // the height of the wet deck that has a mirror of its own just now
+uniform float uBeat;       // beats since the world began; its fraction is the beat itself
+uniform float uWork;       // 1 while the hammers work, 0 when they have stopped
+uniform vec3 uBall;        // the ball's middle
+uniform vec2 uGapHalf;     // half the seam's width, and the ball's radius
+uniform vec3 uRake;        // where the smoke's glow stands for this eye
+uniform float uRakeK;
+uniform vec4 uShore;       // the ring's light thrown back off the water, by the hammers: from where, how strong
+uniform float uSeamK;
+uniform float uRingK;
+uniform vec3 uSkyLit;      // the sky about the hidden sun
+uniform vec3 uSunWay;      // toward the sun, hidden or not
+uniform float uWindows;
+uniform int uFireCount;
+uniform vec4 uFireAt[8];
+uniform vec3 uFireCol[8];
+
+/** 0 inside the shadow the ball throws down the bowl, 1 clear of it. */
+float clearOfBall(vec3 p) {
+  vec3 d = p - uBall;
+  float along = dot(d, uSunWay);
+  float off = length(d - uSunWay * along);
+  return along > 0.0 ? 1.0 : smoothstep(560.0, 900.0, off);
+}
+
+/** The light of a blow as it comes to a place so many metres off: it runs out over the stone, slow enough to be seen going. */
+float blow(float off) {
+  float f = fract(uBeat - off / 330.0);
+  float warn = smoothstep(0.49, 0.8, fract(uBeat)) * uWork;
+  return 0.4 + 1.65 * warn + 7.0 * exp(-f * 7.0) * smoothstep(0.0, 0.05, f) * uWork * (1.0 + min(off, 100.0) / 40.0) * (1.0 - smoothstep(180.0, 330.0, off));
+}
+
+/** The lamps of the bowl hang on the hammers' line: each blow draws them down, and the dip runs out through the steel. */
+float pulse(vec3 p) {
+  float late = distance(p, vec3(-600.0, 14.0, 560.0)) / 5000.0 / ${ii.toFixed(1)};
+  float f = fract(uBeat - late);
+  return 1.0 - 0.32 * uWork * exp(-f * 7.0) * smoothstep(0.0, 0.03, f);
+}
+
+/** Irradiance over pi from the seam: a slab of light as wide as the gap, with the lips' own soft edges. */
+float seamAt(vec3 p) {
+  float a = abs(p.x - uBall.x);
+  float D = abs(p.z - uBall.z);
+  float k = D / max(D - uGapHalf.y, 1.0);
+  float edge = D > uGapHalf.y ? a + (uGapHalf.x - a) * k : (a < uGapHalf.x ? 1e4 : -1e4);
+  return clamp((min(uGapHalf.x, edge) + uGapHalf.x) / (2.0 * uGapHalf.x), 0.0, 1.0);
+}
+
+struct Lit { vec3 e; vec3 s; vec3 g; };
+
+void addLight(inout Lit o, vec3 n, vec3 v, float a2, vec3 L, vec3 c) {
+  float nl = dot(n, L);
+  if (nl <= 0.0) return;
+  o.e += c * nl;
+  vec3 h = normalize(L + v);
+  float ndh = max(dot(n, h), 0.0);
+  float d = ndh * ndh * (a2 - 1.0) + 1.0;
+  o.s += c * nl * a2 / (4.0 * d * d * max(max(dot(n, v), nl), 0.12));
+}
+
+/** How much of the bowl's sky a place under the tally's gallery sees. */
+float sheltered(vec3 p) {
+  float r = length(p.xz);
+  float in_ = smoothstep(2131.0, 2140.0, r) * step(r, 2152.0) * step(371.0, p.y) * step(p.y, 400.0);
+  if (in_ == 0.0) return 1.0;
+  float a = atan(p.x, -p.z);
+  return 1.0 - 0.7 * in_ * step(-2.60, a) * step(a, -2.04);
+}
+
+/** All the light at a place, in radiance a white face would give back, and its gleam for one roughness. */
+Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
+  Lit o;
+  open *= sheltered(p) * underBody(p, n);
+  float up = dot(n, uSunWay) * 0.5 + 0.5;
+  o.e = mix(uGround, mix(uAmb, uSkyLit, up * up * up), n.y * 0.5 + 0.5) * open;
+  // Ten million lamps light the smoke, and the smoke what faces it: a little from everywhere, most from below.
+  o.e += vec3(0.115, 0.081, 0.058) * (0.68 - 0.26 * n.y) * uWindows * open;
+  // Close to the eye the lamps of the street itself, too many and too small to count.
+  o.e += vec3(0.19, 0.12, 0.074) * (1.9 - 0.9 * abs(n.y)) * uWindows * (1.0 - smoothstep(30.0, 260.0, distance(p, cameraPosition)));
+  o.s = o.g = vec3(0.0);
+  float a2 = max(rough * rough, 0.02); a2 *= a2;
+  vec3 b = uBall - p;
+  float d2 = dot(b, b);
+  vec3 L = b * inversesqrt(d2);
+  if (uSeamK > 0.0 && d2 < 384400.0) {
+    // Between the lips the white is all there is: a whole wall of it, on the sun's side.
+    float in_ = 1.0 - smoothstep(20.0, 110.0, abs(p.x - uBall.x));
+    float face = dot(n, uSunWay);
+    // It comes back warm off every lit room, so that no face there is ever black.
+    o.e += in_ * (vec3(1.0, 0.98, 0.95) * 1.6 * max(0.0, face * 0.75 + 0.25) + vec3(1.15, 0.93, 0.76));
+    float graze = max(dot(reflect(-v, n), uSunWay), 0.0);
+    o.s += vec3(1.0, 0.98, 0.95) * in_ * 2.6 * smoothstep(0.5, 1.0, graze);
+  } else if (uSeamK > 0.0) {
+    float face = abs(dot(L, vec3(0.0, 0.0, 1.0)));
+    addLight(o, n, v, a2, L, vec3(1.0, 0.82, 0.63) * (uSeamK * seamAt(p) * face + uRingK) / max(d2, 9e4));
+    vec3 r = uRake - p;
+    float r2 = dot(r, r);
+    // The glow is wide and soft, and the bowl is full of things to stand behind: what it only grazes it leaves dark.
+    addLight(o, n, v, a2, r * inversesqrt(r2), smoothstep(0.12, 0.65, dot(n, r) * inversesqrt(r2)) * vec3(0.93, 0.96, 1.0) * uRakeK * clearOfBall(p) / max(r2, 4e5) * mix(0.35, 1.0, open));
+    if (uShore.w > 0.0) {
+      vec3 w = uShore.xyz - p;
+      float w2 = dot(w, w);
+      addLight(o, n, v, a2, w * inversesqrt(w2), vec3(0.95, 0.97, 1.0) * uShore.w * 4e5 / max(w2, 4e5) * open);
+    }
+  }
+  for (int i = 0; i < uFireCount; i++) {
+    vec3 l = uFireAt[i].xyz - p;
+    float l2 = dot(l, l);
+    if (dot(n, l) <= 0.0 || uFireCol[i].r * (uFireAt[i].w > 1.5 ? 4.0 : 1.0) < 0.0015 * l2) continue;
+    addLight(o, n, v, a2, l * inversesqrt(l2), uFireCol[i] * (uFireAt[i].w > 1.5 ? blow(sqrt(l2)) : 1.0) / max(l2, 0.4));
+  }
+#if !defined(PART) && !defined(BODY)
+  // The water throws the white back up: a net of light that crawls over whatever hangs low above it. The hammers and
+  // their people stand on a deck, which keeps it from them.
+  float low = (1.0 - smoothstep(25.0, 110.0, p.y)) * (0.5 - 0.6 * n.y);
+  if (low > 0.0 && uSeamK > 0.0 && dot(p.xz, p.xz) < 1.7e6) {
+    float reach = 1.0 - smoothstep(120.0, 420.0, distance(p, cameraPosition));
+    float sheen = 1.0;
+    if (reach > 0.0) {
+      vec2 q = (p.xz + p.y * vec2(0.8, 0.6)) * 0.11;
+      q += 0.9 * vec2(noise2(q * 0.7 + uTime * 0.21), noise2(q * 0.7 + 7.3 - uTime * 0.17));
+      float a = 1.0 - abs(2.0 * noise2(q + uTime * 0.13) - 1.0), c = 1.0 - abs(2.0 * noise2(q * 1.31 - uTime * 0.16 + 3.1) - 1.0);
+      float net = pow(a, 7.0) + pow(c, 7.0);
+      sheen = mix(1.0, 0.45 + 2.6 * net, reach);
+    }
+    o.e += vec3(0.93, 0.97, 1.0) * low * uWork * sheen;
+  }
+#endif
+  // What the melt throws up at the ball, the bridges and the jaws over it.
+  vec3 m = vec3(0.0, 60.0, 0.0) - p;
+  float m2 = dot(m, m);
+  if (m2 < 1e6) addLight(o, n, v, max(a2, 0.05), m * inversesqrt(m2), vec3(1.0, 0.56, 0.32) * uWork * 14000.0 * (1.0 - smoothstep(2.5e5, 1e6, m2)) * smoothstep(0.0, 60.0, p.y - 40.0) / max(m2, 2.5e4));
+  if (distance(p, uLampAt) < 40.0) { vec3 l; vec3 e = lampAt(p, l); addLight(o, n, v, a2, l, e); }
+  if (uSunCol.g > 0.0 && dot(n, uSunDir) > 0.0) {
+    // On the ball itself the shadow is the ball's own turning away, finer than any map of it.
+    float ballward = smoothstep(604.0, 625.0, sqrt(d2));
+    float own = smoothstep(-0.01, 0.02, dot(-L, uSunDir));
+    vec3 sun = uSunCol * (ballward > 0.0 ? mix(own, shadowVis(p + n * 2.5), ballward) : own);
+    addLight(o, n, v, a2, uSunDir, sun);
+    vec3 h = normalize(uSunDir + v);
+    float ndh = max(dot(n, h), 0.0);
+    float den = ndh * ndh * (a2 - 1.0) + 1.0;
+    // Low light skids: at a graze even rough iron is a mirror.
+    o.g = 0.3 * sun * smoothstep(0.0, 0.14, dot(n, uSunDir)) * pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0) * a2 / (4.0 * den * den * max(dot(n, v), 0.12));
+  }
+  return o;
+}
+
+/** The bowl's air between two places: the shared haze, thicker and thinner in slow banks of smoke. */
+vec3 smoke(vec3 col, vec3 from, vec3 to) {
+  vec3 d = to - from;
+  float t = length(d);
+  if (t < 1.0) return col;
+  float bank = noise2(to.xy * 0.0021 + vec2(uTime * 0.004, to.z * 0.0011)) * 0.62 + noise2(to.zy * 0.0047 + vec2(3.7 - uTime * 0.006, to.x * 0.0017)) * 0.38;
+  vec3 T, I;
+  // Where the shafts take shaded air away again, the banks lie still: the shafts do not know of them. From above,
+  // one looks through them all.
+  hazeSeg(from, d / t, t * mix(mix(uShafts < 0.0 ? 0.8 : 0.5, uShafts < 0.0 ? 1.3 : 1.75, smoothstep(0.3, 0.7, bank)), 1.0, max(clamp(uShafts, 0.0, 1.0), smoothstep(0.1, 0.55, abs(d.y) / t))), T, I);
+  return col * T + I;
+}
+#endif
+`,ts=`
+uniform float uReflect;
+uniform float uPlane;
+varying vec3 vP;
+varying vec3 vMirror;
+vec3 sight(vec3 col, vec3 p) {
+  if (uReflect < 0.5) return smoke(col, cameraPosition, p);
+  float s = (cameraPosition.y - uPlane) / max(cameraPosition.y - vMirror.y, 1e-3);
+  vec3 w = cameraPosition + (vMirror - cameraPosition) * s;
+  return smoke(col, w, p);
+}
+vec3 toEye() { return normalize(cameraPosition - (uReflect > 0.5 ? vMirror : vP)); }
+`,ns=`
+uniform vec3 uSunDir;
+uniform float uReflect;
+uniform float uPlane;
+uniform float uPxPerRad;
+uniform float uBeat;
+attribute vec2 aInfo;
+varying vec3 vP;
+varying vec3 vN;
+varying vec3 vMirror;
+varying vec2 vUv;
+varying float vFoot;
+varying float vThin;
+flat varying int vMat;
+flat varying float vRnd;
+varying float vHeat;
+#ifdef BOX
+attribute vec3 iAt;
+attribute vec3 iSize;
+attribute vec4 iQuat;
+vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+#endif
+#ifdef PART
+attribute vec3 iAt;
+attribute vec3 iSize;
+attribute vec4 iQuat;
+attribute float iOwn;
+vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+#endif
+#ifdef BODY
+attribute vec3 iAt;
+attribute vec4 iQuat;
+attribute vec4 iBody;      // size, how far it has rolled, 1 if it wears its tile, its own number
+attribute float iFoot;     // the height of the floor under it
+attribute vec4 iWarm;      // the hot load near it, and how much of one
+attribute vec4 color;
+attribute vec2 _limb;      // which limb a point belongs to (3 the core's socket, which hangs level), and how much it is its pad
+varying vec3 vTint;
+varying vec4 vWarm;
+varying vec3 vOwnP;
+vec3 turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+vec2 spin(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
+#endif
+#ifdef TRAIN
+attribute vec3 iAt;        // the head's angle, the rail's radius, its height; or x, y, z of a straight one
+attribute vec3 iCar;       // its place in the train, its way round, and 1 where the rail is a ring
+/** Two wagon lengths on every beat, with a surge as the blow lands. */
+float gone(float beat) { float f = fract(beat); return (floor(beat) + mix(f, 1.0 - pow(1.0 - f, 3.0), 0.55)) * 38.0; }
+#endif
+/** Metres along a face, and its own patch of the pattern. */
+vec2 onFace(vec3 l, vec3 n, vec3 size) {
+  vec3 c = l + size * 0.5;
+  vec3 a = abs(n);
+  return a.x > 0.5 ? vec2(c.z + 35.0 * (n.x > 0.0 ? 1.0 : 3.0), c.y) : a.y > 0.5 ? vec2(c.x + 35.0 * (n.y > 0.0 ? 4.0 : 5.0), c.z) : vec2(c.x + (n.z > 0.0 ? 0.0 : 70.0), c.y);
+}
+void main() {
+  vMat = int(aInfo.x + 0.5);
+  vRnd = vHeat = aInfo.y / 255.0;
+  vThin = 1.0;
+  vFoot = 1e3;
+  vec3 n = normal;
+  vec3 l = position;
+#ifdef BOX
+  vec3 size = iSize;
+  // What is thinner than a pixel is drawn a pixel wide. Lights are drawn two, and dimmer, or they would jump from sample
+  // to sample as the eye moves.
+  vec3 mid = (modelMatrix * vec4(iAt, 1.0)).xyz;
+  // Only one face of each opposing pair can show. A half turn preserves winding,
+  // including in the reflected scene. For a shadow the rays are parallel.
+  vec3 toward = isOrthographic ? uSunDir : cameraPosition - mid;
+  if (dot(mat3(modelMatrix) * turn(iQuat, n), toward) < 0.0) {
+    l *= 2.0 * n.zxy - 1.0;
+    n = -n;
+  }
+  if (uReflect > 0.5) mid.y = 2.0 * uPlane - mid.y;
+  float px = (vMat >= ${z(`lamp`)} ? 2.2 : 0.9) * distance(mid, cameraPosition) / uPxPerRad;
+  size = max(size, vec3(px));
+  vThin = sqrt(min(1.0, (iSize.x * iSize.y * iSize.z) / (size.x * size.y * size.z)));
+  // The box's own axes are along, across, up; the unit box here is x, y, z, turned as its maker turned it.
+  l *= size;
+  vec3 b = vec3(iSize.x, iSize.z, iSize.y);
+  vUv = onFace(vec3(l.x, l.z, l.y), vec3(n.x, n.z, n.y), b) + floor(vRnd * 255.0) * 5.0;
+  l = turn(iQuat, l) + iAt;
+  // Nothing here was ever set quite true: low light finds which way each piece leans.
+  n = normalize(turn(iQuat, n) + (fract(vRnd * vec3(17.3, 41.7, 93.1)) - 0.5) * 0.09);
+#endif
+#ifdef PART
+  l = turn(iQuat, position * iSize) + iAt;
+  n = turn(iQuat, normal / iSize);
+  // vHeat stays: a rod's number is its heat, running smoothly along it, the same on every copy
+  vRnd = fract(vRnd + iOwn);
+  vUv = uv;
+#endif
+#ifdef BODY
+  // A limb that comes under the core sets its pad flat on the ground and leaves it there until the body has gone over it.
+  vOwnP = l;
+  if (iBody.y != 0.0 && _limb.x < 2.5) {
+    float a = 1.5707963 + _limb.x * 2.0943951;
+    float d = mod(a + iBody.y - 4.7123890 + 3.1415927, 6.2831853) - 3.1415927;
+    float flat_ = -clamp(d, -1.0471976, 1.0471976) * (1.0 - smoothstep(1.0471976, 1.6, abs(d))) * _limb.y;
+    vec2 pad = 1.62 * vec2(cos(a), sin(a));
+    l.xy = spin(spin(l.xy - pad, flat_) + pad, iBody.y);
+    n.xy = spin(n.xy, flat_ + iBody.y);
+  }
+  if (iBody.z < 0.5 && vMat == ${z(`split`)}) vMat = ${z(`under`)};
+  l = turn(iQuat, l * iBody.x) + iAt;
+#ifdef THROWN
+  // Laid along the sun's light on to the floor it stands on.
+  l += uSunDir * (iFoot + 0.03 - l.y) / uSunDir.y;
+#endif
+  n = turn(iQuat, n);
+  vRnd = iBody.w;
+  vUv = uv + iBody.w * 60.0;
+  vTint = color.rgb;
+  vWarm = iWarm;
+#endif
+#ifdef TRAIN
+  vUv = onFace(l, n, vec3(17.0, 0.0, 5.5)) + floor(iCar.x) * 23.0;
+  vRnd = fract(iCar.x * 0.618 + iAt.x);
+  float run = gone(uBeat) * iCar.y - iCar.x * 19.0 * iCar.y;
+  if (iCar.z > 0.5) {
+    float a = iAt.x + run / iAt.y;
+    vec2 t = vec2(cos(a), sin(a));
+    l = vec3(l.x * t.x + (iAt.y + l.z) * t.y, l.y + iAt.z, l.x * t.y - (iAt.y + l.z) * t.x);
+    n = vec3(n.x * t.x + n.z * t.y, n.y, n.x * t.y - n.z * t.x);
+  } else {
+    l += vec3(mod(iAt.x + run + 1500.0, 3000.0) - 1500.0, iAt.y, iAt.z);
+  }
+#endif
+#ifdef MESHED
+  vUv = uv;
+#endif
+  vec4 w = modelMatrix * vec4(l, 1.0);
+  vMirror = w.xyz;
+  vP = w.xyz;
+  vN = normalize(mat3(modelMatrix) * n);
+  if (uReflect > 0.5) { vP.y = 2.0 * uPlane - vP.y; vN.y = -vN.y; }
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`,rs=[[`iron`,[.014,.015,.017],[.07,.073,.078],[12,6,.12],[.35,1,0]],[`wall`,[.012,.013,.015],[.062,.066,.073],[24,15,.3],[.35,1,0]],[`tread`,[.012,.013,.014],[.05,.052,.056],[9,9,.15],[.35,1,0]],[`plate`,[.026,.027,.029],[.14,.144,.15],[14,14,.25],[.55,.6,0]],[`rib`,[.03,.031,.033],[.12,.12,.122],[18,9,.2],[.35,1,0]],[`under`,[.003,.003,.003],[.01,.01,.011],[40,40,.4],[.35,1,0]],[`steel`,[.32,.33,.35],[.6,.61,.63],[60,60,.4],[.9,.5,.3]],[`chestwall`,[.008,.008,.009],[.03,.03,.032],[6,4,.05],[.35,1,0]],[`slab`,[.018,.019,.021],[.085,.088,.094],[46,31,.4],[.3,1.5,0]],[`block`,[.016,.017,.019],[.075,.076,.08],[17,11,.14],[.3,1.2,0]],[`city`,[.016,.017,.019],[.075,.076,.08],[15,12,.12],[.3,1,0]],[`slot`,[.016,.017,.019],[.075,.076,.08],[15,12,.12],[.3,1,0]]],is=e=>`vec3(${e.map(e=>e.toFixed(4)).join(`, `)})`,as=`
+${D}
+${V}
+${ts}
+${y}
+varying vec3 vN;
+varying vec2 vUv;
+varying float vFoot;
+varying float vThin;
+#ifdef OUTSIDE
+const int vMat = ${z(`tread`)};   // known here, so nothing of the other surfaces is left in the shader
+#else
+flat varying int vMat;
+#endif
+flat varying float vRnd;
+varying float vHeat;
+#ifdef BODY
+varying vec3 vTint;
+varying vec4 vWarm;
+varying vec3 vOwnP;
+#endif
+const vec3 LO[12] = vec3[12](${rs.map(e=>is(e[1])).join(`, `)});
+const vec3 HI[12] = vec3[12](${rs.map(e=>is(e[2])).join(`, `)});
+const vec3 PLATE[12] = vec3[12](${rs.map(e=>is(e[3])).join(`, `)});
+const vec3 SORT[12] = vec3[12](${rs.map(e=>is(e[4])).join(`, `)});
+
+/** Share of a pixel, w wide about x, that lies inside a..b. */
+float cover(float x, float w, float a, float b) { return clamp(min(b, x + w * 0.5) - max(a, x - w * 0.5), 0.0, w) / w; }
+/** A repeating noise that fades to its mean before it is finer than a pixel. */
+float grain(vec2 q, float foot) {
+  if (foot >= 1.1) return 0.5;
+  return mix(noise2(q), 0.5, smoothstep(0.35, 1.1, foot));
+}
+
+/** How near a place in old clay is to a crack, 0 to 1: the web between scattered cells, w wide. */
+float crackAt(vec3 q, float w) {
+  vec3 id = floor(q);
+  vec3 f = q - id;
+  float a = 9.0;
+  float b = 9.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+    vec3 g = vec3(x, y, z);
+    vec3 c = id + g;
+    vec3 d = g + vec3(hash22(c.xy + c.z * 17.0), hash12(c.yz + c.x * 31.0)) - f;
+    float e = dot(d, d);
+    if (e < a) { b = a; a = e; } else b = min(b, e);
+  }
+  return 1.0 - smoothstep(w * 0.3, w, sqrt(b) - sqrt(a));
+}
+
+/** Where the city is up and where it sleeps: whole quarters, 0 to 1. */
+float awake(vec3 p) {
+  float a = noise2(vec2(p.x + p.z * 0.35, p.y * 1.4 - p.z * 0.6) * 0.0075) * 0.6 + noise2(vec2(p.z - p.x * 0.4, p.y * 1.4 + p.x * 0.5) * 0.016 + 4.0) * 0.4;
+  return smoothstep(0.38, 0.66, a);
+}
+/** One size of window: x how much light, y how much of the pixel is glass, z how warm. */
+vec3 pane(vec2 uv, vec2 fw, vec2 cell, vec2 id0, float lit) {
+  vec2 g = uv / cell;
+  vec2 id = floor(g);
+  vec2 f = g - id;
+  vec2 w = fw / cell * 1.3;
+  float glass = cover(f.x, w.x, 0.16, 0.84) * cover(f.y, w.y, 0.38, 0.70);
+  vec2 h = hash22(id + id0);
+  float row = hash12(vec2(id.y * 1.7 + 3.0, id0.x + id0.y));
+  float on = step(h.x, (0.15 + 1.5 * row) * lit);
+  return vec3(glass * on * (0.3 + row * row), glass, h.y);
+}
+
+/**
+ * The windows of a wall. Where a window would be finer than the picture can hold, several give way to one of the same
+ * share of light, a level at a time, so the far wall stays a field of steady sparks at any distance.
+ */
+vec3 windows(vec2 uv, vec2 cell, float seed, float lit) {
+  vec2 fw = max(vec2(length(vec2(dFdx(uv.x), dFdy(uv.x))), length(vec2(dFdx(uv.y), dFdy(uv.y)))), vec2(1e-3));
+  vec2 level = max(log2(fw * vec2(2.6, 3.4) / cell), 0.0);
+  vec2 k = floor(level);
+  vec2 f = smoothstep(0.0, 1.0, level - k);
+  vec2 c = cell * exp2(k);
+  vec2 id = vec2(seed * 911.0, seed * 353.0) + k * 17.0;
+  vec3 o = pane(uv, fw, c, id, lit) * (1.0 - f.x) * (1.0 - f.y);
+  if (f.x > 0.0) o += pane(uv, fw, c * vec2(2.0, 1.0), id + vec2(17.0, 0.0), lit) * f.x * (1.0 - f.y);
+  if (f.y > 0.0) o += pane(uv, fw, c * vec2(1.0, 2.0), id + vec2(0.0, 17.0), lit) * (1.0 - f.x) * f.y;
+  if (f.x * f.y > 0.0) o += pane(uv, fw, c * 2.0, id + 17.0, lit) * f.x * f.y;
+  return o;
+}
+
+#ifdef OUTSIDE
+/**
+ * The forge from outside. Its wall stands on buttresses, floodlit from their feet, with the galleries of the watch
+ * between them; from under it the slag runs down the spoil, still glowing, past the lights of whoever lives on it.
+ */
+vec3 outside(vec3 p, vec3 n, float foot, inout vec3 albedo) {
+  float r = length(p.xz), round_ = atan(p.z, p.x) * 3300.0;
+  if (r < 3312.0) {
+    float bay = abs(fract(round_ / 86.4) - 0.5) * 86.4, h = p.y - 690.0;
+    float pier = smoothstep(9.0 + foot, 6.0 - foot, bay), edge = smoothstep(4.0 + foot, 0.0, abs(bay - 8.0));
+    float string_ = smoothstep(2.2 + foot, 0.6, abs(fract(h / 52.0) - 0.5) * 52.0);
+    albedo *= mix(0.62, 1.5, pier) * (1.0 - 0.6 * edge * (1.0 - pier)) * (1.0 - 0.45 * string_);
+    vec3 win = windows(vec2(round_, h), vec2(9.6, 13.0), 0.37, 0.10 + 0.5 * awake(p)) * step(24.0, h) * (1.0 - pier);
+    albedo = mix(albedo, vec3(0.005), win.y * 0.8);
+    vec3 flood = vec3(1.0, 0.56, 0.24) * exp(-pow(abs(bay) / 17.0, 2.0)) * (exp(-h / 58.0) * 1.5 + 0.12);
+    float cornice = smoothstep(3.0 + foot, 0.0, abs(h - 200.0));
+    return (mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.78, 0.54), win.z) * win.x * 4.2 + albedo * flood * 7.0 + vec3(1.0, 0.62, 0.3) * cornice * 0.5) * uWindows;
+  }
+  float a = atan(p.z, p.x), out_ = r - 3300.0;
+  albedo *= 0.45 + 0.9 * noise2(vec2(a * 260.0, r * 0.004));
+  // Each run wanders as it goes, and has crusted over in plates.
+  float bed = abs(noise2(vec2(a * 21.0 + 0.6 * noise2(vec2(r * 0.0017, a * 9.0)), r * 0.00042)) - 0.5);
+  float wide = 0.010 * smoothstep(-40.0, 900.0, out_) + 0.004, soft = foot * 0.0011 + 0.002;
+  float run = 1.0 - smoothstep(wide - soft, wide + soft, bed), crust = noise2(p.xz * 0.031 - vec2(cos(a), sin(a)) * uTime * 0.02) * 0.6 + noise2(p.xz * 0.011) * 0.4;
+  float heat = run * smoothstep(0.62, 0.34, crust) * exp(-out_ / 2600.0) * smoothstep(0.0, 60.0, out_);
+  float near = exp(-bed * 26.0) * exp(-out_ / 2200.0);
+  vec3 glow = (mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.52, 0.16), heat) * heat * 5.5 + albedo * vec3(1.0, 0.27, 0.07) * near * 5.0) * (0.35 + 0.65 * uWork) * min(uWindows, 1.0);
+  float hamlet = smoothstep(0.55, 0.72, noise2(p.xz * 0.0021 + 7.0)) * (1.0 - run) * smoothstep(150.0, 500.0, out_);
+  // Lanes that bend with the ground, and small lamps along them.
+  vec2 lane = vec2(0.82 * p.x - 0.57 * p.z, 0.57 * p.x + 0.82 * p.z) + 90.0 * vec2(noise2(p.xz * 0.004), noise2(p.zx * 0.004 + 5.0));
+  vec3 fires = windows(lane, vec2(8.0, 19.0), 0.61, 0.42 * hamlet);
+  return glow + mix(vec3(1.0, 0.46, 0.15), vec3(1.0, 0.76, 0.5), fires.z) * fires.x * 2.8 * uWindows;
+}
+#endif
+
+void main() {
+  vec3 p = vP;
+  if (uReflect > 0.5 && p.y < uPlane + (uPlane > 0.0 ? 0.06 : -0.05)) discard;   // a floor is not in its own mirror
+  float beam = pulse(p) * uWindows;
+#ifdef DISTRICT
+  // Distant facades and their reflections keep their lit windows. No seams, wet metal or local lamps resolve here.
+  vec3 n = normalize(vN);
+  vec3 fill = mix(uGround, uAmb, n.y * 0.5 + 0.5) + vec3(0.078, 0.055, 0.039) * uWindows;
+  fill += uSunCol * max(0.0, dot(n, uSunDir)) * 0.32;
+  vec3 win = windows(vUv, vec2(5.0, 6.0), vRnd, 0.015 + 0.285 * awake(p));
+  vec3 glow = mix(vec3(1.0, 0.52, 0.2), vec3(1.0, 0.8, 0.56), win.z) * win.x * 5.0 * beam;
+  gl_FragColor = vec4(sight(fill * (0.054 + 0.025 * vRnd) + glow * step(abs(n.y), 0.4), p), 1.0);
+#else
+  // Lights first: they need no light of their own.
+  if (vMat >= ${z(`lamp`)}) {
+    vec3 c = ${B(`lamp`)} ? vec3(1.0, 0.72, 0.42) * 14.0 * beam : ${B(`bar`)} ? vec3(1.0, 0.86, 0.66) * 11.0 * beam : ${B(`arc`)} ? vec3(0.8, 0.9, 1.0) * 60.0 : ${B(`hot`)} || ${B(`ember`)} ? vec3(1.0, 0.84, 0.62) * 16.0 : vec3(1.0, 0.84, 0.62) * 45.0;
+    if (${B(`melt`)}) {
+      float d = length(p.xz);
+      float n = fbm2(p.xz * 0.045 + uTime * vec2(0.05, 0.03));
+      float t = clamp(0.75 * (1.0 - d / 125.0) + (n - 0.5) * 1.8, 0.0, 1.0);
+      c = mix(vec3(1.0, 0.22, 0.05), vec3(1.0, 0.74, 0.45), t) * pow(t, 1.8) * 26.0 * mix(0.03 * smoothstep(0.3, 1.0, uWindows), 1.0, uWork) + 0.01;
+    }
+    if (${B(`hot`)} || ${B(`pour`)}) c *= mix(0.02, 0.55 + 2.4 * smoothstep(0.51, 0.9, fract(uBeat)) + 3.0 * exp(-fract(uBeat) * 12.0), uWork);
+    // A billet set up for a light goes out with the lamps.
+    if (${B(`ember`)}) c *= uWindows;
+    // Scale cools on a billet in flakes.
+    if (${B(`hot`)} || ${B(`ember`)}) c *= mix(0.1, 1.0, smoothstep(0.33, 0.47, fbm2(vUv * 1.7 + vRnd * 9.0)));
+    gl_FragColor = vec4(sight(c * vThin, p), 1.0);
+    return;
+  }
+  if (${B(`lit`)}) {
+    // A slit of light in a block: which of them burn changes from copy to copy and from quarter to quarter.
+    vec2 h = hash22(vec2(vRnd * 91.0, vRnd * 57.0));
+    float bright = hash12(vec2(vRnd * 37.0, 2.0));
+    float on = step(h.x, (0.12 + 0.88 * awake(p)) * 0.8);
+    vec3 c = mix(vec3(1.0, 0.52, 0.2), vec3(1.0, 0.8, 0.56), h.y) * on * (0.3 + bright * bright) * 7.0 * beam;
+    gl_FragColor = vec4(sight(c + 0.004, p), 1.0);
+    return;
+  }
+  vec3 n = normalize(vN);
+  vec3 v = toEye();
+#ifndef BODY
+  if (dot(n, v) < 0.0) n = -n;
+#endif
+  vec2 uv = vUv;
+  float far = max(length(dFdx(uv)), length(dFdy(uv)));
+#ifdef BODY
+  if (${B(`body`)}) far = max(length(dFdx(vOwnP)), length(dFdy(vOwnP)));
+#endif
+  float open = mix(0.4, 1.0, smoothstep(0.0, 26.0, vFoot));
+  vec3 albedo;
+  vec3 glow = vec3(0.0);
+  float rough = 0.55;
+  float metal = 0.0;
+  float wet = 0.0;
+  if (vMat < 12) {
+    vec3 plate = PLATE[vMat];
+    vec3 sort = SORT[vMat];
+    float row = floor(uv.y / plate.y);
+    float gx = uv.x / plate.x + mod(row, 2.0) * 0.5;
+    vec2 f = vec2(fract(gx) * plate.x, fract(uv.y / plate.y) * plate.y);
+    float w = max(far, 0.01);
+    float seam = max(cover(f.x, w, 0.0, plate.z), cover(f.y, w, 0.0, plate.z));
+    float own = mix(hash12(vec2(floor(gx), row) + 3.0), 0.5, smoothstep(0.2, 0.7, far / plate.y));
+    float big = noise2(vec2(p.x + p.y * 0.7, p.z - p.y * 0.4) * 0.03) * 0.6 + noise2(vec2(p.x - p.z * 0.3, p.y + p.z * 0.6) * 0.085 + 5.0) * 0.4;
+    float streak = grain(uv * vec2(0.6, 0.045), far * 0.6) * 0.6 + grain(uv * vec2(1.7, 0.09) + 3.0, far * 1.7) * 0.4;
+    float fine = grain(uv * 1.3, far * 1.3) * 0.6 + grain(uv * 4.1, far * 4.1) * 0.4;
+    float t = own * 0.28 + big * 0.5 + streak * 0.55 * sort.y + (vRnd - 0.5) * 0.3 + fine * 0.2;
+    albedo = mix(LO[vMat], HI[vMat], clamp((t - 0.45) / 0.7, 0.0, 1.0));
+    // Near by, the decks and kerbs are pale stone, worn by pads and wet with what the hammers throw off.
+    if (${B(`tread`)}) {
+      wet = (1.0 - 0.75 * smoothstep(90.0, 420.0, distance(p, cameraPosition))) * mix(0.3, 1.0, uWindows) * (1.15 * sheltered(p) - 0.15);   // under the tally it is dry, and dark
+      albedo = mix(albedo, mix(vec3(0.13, 0.133, 0.138), vec3(0.36, 0.364, 0.37), clamp((t - 0.35) / 0.6, 0.0, 1.0)), wet);
+    }
+    albedo = mix(albedo, vec3(0.004), seam * 0.75);
+    albedo = mix(albedo, vec3(0.06, 0.036, 0.025), 0.16 * smoothstep(0.56, 0.75, noise2(uv * 0.21 + 9.0)) * (${B(`steel`)} ? 0.2 : 1.0));
+    rough = sort.z > 0.0 ? sort.z : mix(0.38, 0.72, clamp((t - 0.4) / 0.7, 0.0, 1.0));
+    metal = mix(sort.x, 0.0, wet);
+    rough = mix(rough, 0.3, wet * 0.8);
+    // Hammered faces, only near enough to be seen.
+    float near = 1.0 - smoothstep(0.008, 0.09, far);
+    if (near > 0.0 && uReflect < 0.5) {
+      vec2 e = vec2(0.04, 0.0);
+#define DENT(q) (0.6 * noise2((q).yx * 7.3 + 3.0) + 0.25 * noise2((q) * 19.0))
+      float h0 = DENT(uv);
+      vec2 slope = vec2(DENT(uv + e.xy), DENT(uv + e.yx)) - h0;
+      if (!(${B(`tread`)})) {
+        if (vMat >= ${z(`city`)}) albedo *= 1.0 + 1.2 * near;
+        // Big plates are made of castings, each cut its own way, beaten flat blow by blow and drawn together by a bead.
+        vec2 id = vec2(floor(gx), row);
+        vec2 cut = vec2(hash12(id + 7.0), hash12(id + 19.0));
+        vec2 to = f - (0.25 + 0.5 * cut) * plate.xy;
+        if (cut.x < 0.3) to.x = 9.0;
+        if (cut.y < 0.25 || (cut.x >= 0.3 && to.x * (cut.y - 0.6) > 0.0)) to.y = 9.0;
+        vec2 bead = (1.0 - smoothstep(0.05, 0.11 + far, abs(abs(to) - 0.09))) * sign(to);
+        float joint = max(1.0 - smoothstep(0.02, 0.035 + far, abs(to.x)), 1.0 - smoothstep(0.02, 0.035 + far, abs(to.y)));
+        vec2 q = uv * 0.95;
+        vec2 face = vec2(0.0);
+        float best = 9.0;
+        for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
+          vec2 c = floor(q) + vec2(x, y);
+          vec2 o = q - c - vec2(hash12(c + 3.0), hash12(c + 41.0));
+          float d = dot(o, o);
+          if (d < best) { best = d; face = o + (hash12(c + 11.0) - 0.5) * 0.5; }
+        }
+        // Where they climb, rows of pads have rubbed it bright; under a joint it weeps.
+        float way = hash12(vec2(floor(uv.x / 7.0), floor(uv.y / 41.0)) + 23.0);
+        float rung = floor(uv.y / 1.7);
+        float slip = hash12(vec2(rung, floor(uv.x / 7.0)) + 5.0);
+        vec2 pad = vec2(fract(uv.x / 7.0) * 7.0 - 3.0 - 9.0 * way, fract(uv.y / 1.7) * 1.7 - 0.6 - 0.5 * slip);
+        pad.x += (mod(rung, 2.0) - 0.5) * 1.1 + (slip - 0.5) * 0.7;
+        float worn = step(way, 0.12) * step(0.15, slip) * (1.0 - smoothstep(0.12, 0.62, length(pad * vec2(1.0, 0.8)))) * near;
+        float weep = to.y < 0.0 ? exp(to.y * 0.7) * smoothstep(0.45, 0.8, noise2(vec2(uv.x * 2.3, uv.y * 0.12))) * near : 0.0;
+        albedo = mix(albedo * (0.86 + 0.3 * hash12(id + step(0.0, to) * 5.0) * near) * (1.0 - 0.8 * joint * near) * (1.0 - 0.5 * weep), vec3(0.3, 0.29, 0.275), worn * 0.4);
+        rough = mix(rough, 0.34, max(worn, weep * 0.6));
+        slope += face * 0.75 - bead * 1.6;
+      }
+      vec3 tx = normalize(cross(vec3(0.0, 1.0, 0.0) + n.yzx * 0.01, n));
+      n = normalize(n - (tx * slope.x + cross(n, tx) * slope.y) * 0.16 * near);
+    }
+#ifdef OUTSIDE
+    glow = outside(p, n, max(length(dFdx(p.xz)), length(dFdy(p.xz))), albedo);
+#endif
+    if (vMat >= ${z(`city`)} && abs(vN.y) < 0.4) {
+      float busy = 0.05 + 0.95 * awake(p);
+      bool slot = ${B(`slot`)};
+      vec3 win = slot ? windows(uv, vec2(4.0, 6.0), vRnd, busy * 0.55) : windows(uv, vec2(5.0, 6.0), vRnd, busy * 0.3);
+      glow = mix(vec3(1.0, 0.52, 0.2), vec3(1.0, 0.8, 0.56), win.z) * win.x * (slot ? 7.0 : 5.0) * beam;
+      albedo = mix(albedo, vec3(0.005), win.y);
+    }
+  } else if (${B(`tile`)}) {
+    // The tally: a pale fired tile for each person given to the work. Here and there one is missing.
+    vec2 cell = vec2(2.2, 1.6);
+    vec2 g = uv / cell;
+    vec2 w = vec2(max(far, 0.01)) / cell;
+    float h = hash12(floor(g) + 2.0);
+    float face = cover(fract(g.x), w.x, 0.1, 1.0) * cover(fract(g.y), w.y, 0.12, 1.0) * step(0.08, h);
+    float mean = smoothstep(0.35, 0.9, max(w.x, w.y));
+    face = mix(face, 0.72, mean);
+    float soot = 0.35 + 0.65 * smoothstep(0.3, 0.75, noise2(uv * vec2(0.5, 0.03)) * 0.6 + noise2(uv * vec2(1.3, 0.05)) * 0.4);
+    albedo = mix(vec3(0.012), vec3(0.62, 0.6, 0.55) * soot * mix(0.65 + 0.35 * h, 0.82, mean), face);
+    rough = 0.42;
+  } else if (${B(`rod`)}) {
+    // Bright steel, stained by heat along its length: clean, then straw, then blue, then burnt.
+    float t = vHeat + (grain(uv * vec2(0.6, 0.02), far * 0.6) - 0.5) * 0.3;
+    albedo = mix(vec3(0.52, 0.53, 0.55), vec3(0.33, 0.28, 0.21), smoothstep(0.05, 0.3, t));
+    albedo = mix(albedo, vec3(0.1, 0.108, 0.135), smoothstep(0.35, 0.6, t));
+    albedo = mix(albedo, vec3(0.035, 0.033, 0.034), smoothstep(0.7, 0.95, t));
+    rough = mix(0.24, 0.5, clamp(t, 0.0, 1.0));
+    metal = 0.95;
+  } else if (${B(`grease`)}) {
+    if (grain(uv * vec2(0.42, 0.035), 0.0) < 0.46) discard;
+    albedo = vec3(0.006, 0.0055, 0.005);
+    rough = 0.42;
+  } else if (${B(`spill`)}) {
+    float a = noise2(p.xz * 1.1 + 3.0) - 0.5;
+    float b = noise2(p.xz * 2.3 + 8.0) - 0.5;
+    float crack = (1.0 - smoothstep(0.0, 0.05, min(abs(a), abs(b) * 1.4))) * smoothstep(0.45, 0.65, noise2(p.xz * 0.45));
+    albedo = mix(vec3(0.012, 0.011, 0.011), vec3(0.045, 0.042, 0.04), noise2(p.xz * 1.9));
+    glow = vec3(1.0, 0.72, 0.46) * crack * 5.0 * uWork;
+#ifdef BODY
+  } else if (${B(`body`)}) {
+    vec3 q = vOwnP * 1.7;
+    float mottle = noise2(q.xy * 5.0 + q.z * 3.0 + vRnd * 9.0) * 0.55 + noise2(q.zy * 14.0 + q.x * 9.0 + vRnd * 5.0) * 0.45;
+    albedo = vTint * (0.55 + 0.9 * mottle) * mix(0.7, 1.25, fract(vRnd * 7.0));
+    rough = mix(0.78, 0.55, smoothstep(0.02, 0.09, vTint.g));
+    // Pitted like old castings, near enough to see it.
+    float near = 1.0 - smoothstep(0.004, 0.05, far);
+    if (near > 0.0) {
+      vec3 e = vec3(0.05, 0.0, 0.0);
+      vec3 b = vOwnP * 1.0 + vRnd * 7.0;
+#define PIT(o) (noise2((b + o).xy * 3.1 + (b + o).z * 2.3) + 0.6 * noise2((b + o).zy * 8.0 + (b + o).x * 5.0))
+      float h0 = PIT(vec3(0.0));
+      vec3 slope = vec3(PIT(e.xyy), PIT(e.yxy), PIT(e.yyx)) - h0;
+      n = normalize(n - (slope - n * dot(slope, n)) * 1.1 * near);
+      // Heat has cracked them, in patches.
+      vec3 c = vOwnP + vRnd * 13.0;
+      float patch_ = smoothstep(0.47, 0.6, noise2(c.xy * 0.9 + c.z * 0.7));
+      if (patch_ > 0.0) {
+        float crack = patch_ * crackAt(c * 1.7 + 0.45 * vec3(noise2(c.xy * 2.5), noise2(c.yz * 2.5), noise2(c.zx * 2.5)), 0.045 + 1.5 * far);
+        albedo *= 1.0 - 0.8 * crack * near;
+      }
+    }
+#endif
+  } else {
+    albedo = mix(vec3(0.6, 0.575, 0.52), vec3(0.26, 0.245, 0.22), smoothstep(0.35, 0.75, noise2(uv * 2.0 + vRnd * 50.0) * 0.6 + noise2(p.xy * 5.0) * 0.4));
+    rough = 0.3;
+#ifdef BODY
+    // The tile, down in the split over the core, lit by the heat of whoever wears it.
+    if (${B(`split`)}) glow = vec3(1.0, 0.9, 0.74) * mix(0.75, 0.12, smoothstep(0.36, 0.64, noise2(vOwnP.xy * 6.0 + vRnd * 40.0))) * uWindows;
+#endif
+  }
+  Lit o = light(p, n, v, rough, open);
+#ifdef BODY
+  // What the pale wet stone throws back up at whoever stands on it.
+  o.e += vec3(0.16, 0.155, 0.15) * (0.75 - 0.45 * n.y) * uWindows * open;
+  // The billet in the fork lights the limbs that hold it.
+  if (vWarm.w > 0.0) {
+    vec3 w = vWarm.xyz - p;
+    float w2 = dot(w, w);
+    addLight(o, n, v, max(rough * rough * rough * rough, 0.02), w * inversesqrt(w2), vec3(1.0, 0.72, 0.42) * 5.0 * vWarm.w * uWork / (w2 + 0.35));
+  }
+#endif
+  o.e /= 1.0 + 0.3 * wet * o.e.g;   // pale stone right under a lamp keeps its grain
+  vec3 f0 = mix(vec3(0.04), albedo, metal);
+  float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
+  vec3 r = reflect(-v, n);
+  float ru = dot(r, uSunWay) * 0.5 + 0.5;
+  vec3 back = mix(uGround, mix(uAmb, uSkyLit, ru * ru * ru), smoothstep(-0.2, 0.4, r.y)) * open;
+  back += vec3(0.115, 0.081, 0.058) * (0.68 - 0.26 * r.y) * uWindows * open;
+  vec3 col = albedo * (1.0 - metal) * o.e + f0 * o.s + o.g + (f0 + (max(vec3(1.0 - rough), f0) - f0) * fres) * back;
+  if (wet > 0.0 && uReflect < 0.5 && uFloorOn > 0.0 && abs(p.y - uWetY) < 0.3 && vN.y > 0.9) col = mix(col, wetFloor(col, p, v, 0.0), wet * uFloorOn);
+  gl_FragColor = vec4(sight(col + glow, p), 1.0);
+#endif
+}
+`;function os(e,t,n){return new S({defines:{[n]:1},uniforms:{...e,...t},vertexShader:ns,fragmentShader:`void main() { gl_FragColor = vec4(1.0); }`,side:2})}function H(e,t,n,r=0){return new S({defines:n===`DISTRICT`?{PART:1,DISTRICT:1}:n===`OUTSIDE`?{MESHED:1,OUTSIDE:1}:{[n]:1},uniforms:{...e,...t},vertexShader:ns,fragmentShader:as,side:r})}function ss(e,t){return new S({defines:{BODY:1,THROWN:1},uniforms:{...e,...t},vertexShader:ns.replace(`void main() {`,`flat varying float vFloor;
+void main() {
+  vFloor = iFoot + 0.03;`),fragmentShader:`${D}
+uniform mat4 projectionMatrix;
+flat varying float vFloor;
+varying vec3 vP;
+void main() {
+  vec3 d = vP - cameraPosition;
+  vec3 at = cameraPosition + d * (vFloor - cameraPosition.y) / d.y;
+  vec4 c = projectionMatrix * viewMatrix * vec4(at, 1.0);
+  gl_FragDepth = uReversed > 0.5 ? c.z / c.w : c.z / c.w * 0.5 + 0.5;
+  gl_FragColor = vec4(mix(vec3(1.0), vec3(0.2, 0.23, 0.28), shadowVis(at)), 1.0);
+}`,side:2,transparent:!0,blending:5,blendSrc:208,blendDst:200,depthFunc:2})}var cs=3300,ls=`/cyberworlds/helios/`,us=class e{info;bin;constructor(e,t){this.info=e,this.bin=t}static async load(){let t=async e=>{let t=await fetch(ls+e);if(!t.ok)throw Error(`World VI is missing ${e}: ${t.status}`);return t},[n,r]=await Promise.all([t(`world.json`).then(e=>e.json()),t(`world.bin`).then(e=>e.arrayBuffer())]);if(r.byteLength!==n.bytes)throw Error(`World VI: world.json and world.bin come from different exports.`);return n.mats.forEach((e,t)=>{if(z(e)!==t)throw Error(`World VI: world.json lists its matter in another order than matter.ts. Export it again.`)}),new e(n,r)}floats=([e,t])=>new Float32Array(this.bin,e,t);bytes=([e,t])=>new Uint8Array(this.bin,e,t);boxes(e){return this.info.sets.filter(t=>t.set===e).map(e=>{let t=tc(this.floats(e.at),this.floats(e.size),new Int16Array(this.bin,e.quat[0],e.quat[1]),this.bytes(e.info));return t.boundingSphere=ds(e.ball),{geometry:t,falls:e.falls}})}meshes(e){let t=this.info.meshes.filter(t=>t.set===e).map(e=>{let t=new E;return t.setAttribute(`position`,new F(this.floats(e.at),3)),t.setAttribute(`normal`,new F(new Int8Array(this.bin,e.normal[0],e.normal[1]),3,!0)),t.setAttribute(`uv`,new F(this.floats(e.uv),2)),t.setAttribute(`aInfo`,new F(this.bytes(e.info),2)),t.setIndex(new F(new Uint32Array(this.bin,e.index[0],e.index[1]),1)),t.boundingSphere=ds(e.ball),t}),n=this.info.rings.filter(t=>t.set===e);return n.length?[...t,...this.lathe(n,!1)]:t}outside(){return this.lathe(this.info.rings.filter(e=>e.set===`bowl`),!0)}lathe(e,t){let n=e[0].a1-e[0].a0>6?4:1;return Array.from({length:n},(r,i)=>{let a=[],o=[],s=[],c=[],l=[];for(let r of e){let e=Math.ceil(r.n/4/n),u=z(r.mat),d=r.a0+(r.a1-r.a0)*i/n,f=(r.a1-r.a0)/n;for(let n=0;n+1<r.prof.length;n++){let[i,p]=r.prof[n],[m,h]=r.prof[n+1];if(Math.min(i,m)>=cs!==t)continue;let g=Math.hypot(m-i,h-p),_=-(h-p)/g,v=(m-i)/g,y=a.length/3;for(let t=0;t<=e;t++){let n=d+f*t/e,[r,b]=[Math.sin(n),-Math.cos(n)];if(a.push(i*r,p,i*b,m*r,h,m*b),o.push(_*r,v,_*b,_*r,v,_*b),s.push(n*Math.max(i,m),0,n*Math.max(i,m),g),c.push(u,127,u,127),t<e){let e=y+t*2;l.push(e,e+2,e+3,e,e+3,e+1)}}}}let u=new E;return u.setAttribute(`position`,new F(new Float32Array(a),3)),u.setAttribute(`normal`,new F(new Float32Array(o),3)),u.setAttribute(`uv`,new F(new Float32Array(s),2)),u.setAttribute(`aInfo`,new F(new Uint8Array(c),2)),u.setIndex(l),u.computeBoundingSphere(),u})}},ds=([e,t,n,r])=>new tt(new N(e,t,n),r),ec=new g(1,1,1);ec.setIndex(Array.from(ec.index.array).filter((e,t)=>t%12<6));function tc(e,t,n,r){let i=new C;return i.setAttribute(`position`,ec.getAttribute(`position`)),i.setAttribute(`normal`,ec.getAttribute(`normal`)),i.setIndex(ec.index),i.setAttribute(`iAt`,new k(e,3)),i.setAttribute(`iSize`,new k(t,3)),i.setAttribute(`iQuat`,new k(n,4,n instanceof Int16Array)),i.setAttribute(`aInfo`,new k(r,2)),i.instanceCount=e.length/3,i}var nc=class e{parts;constructor(e){this.parts=e}static async load(t){let n=new s;return new e(new Map(await Promise.all(t.map(async e=>[e,ic((await n.loadAsync(`${ls}kit/${e}.glb`)).scene,rc.has(e))]))))}part(e){let t=this.parts.get(e);if(!t)throw Error(`World VI's kit was not asked to load "${e}".`);return t}outline(e,t){let n=this.part(e).toNonIndexed(),r=n.getAttribute(`position`),i=n.getAttribute(`aInfo`),a=new Map,o=e=>{let t=e;for(;a.get(t)!==t;)t=a.get(t);return a.set(e,t),t},s=e=>`${i.getX(e)}|${r.getX(e).toFixed(1)}|${r.getY(e).toFixed(1)}|${r.getZ(e).toFixed(1)}`,c=Array.from({length:r.count},(e,t)=>s(t));for(let e of c)a.set(e,e);for(let e=0;e<r.count;e+=3)for(let t of[1,2])a.set(o(c[e+t]),o(c[e]));let l=new Map;c.forEach((e,t)=>{let n=o(e),i=l.get(n)??[1/0,1/0,1/0,-1/0,-1/0,-1/0];[r.getX(t),r.getY(t),r.getZ(t)].forEach((e,t)=>{i[t]=Math.min(i[t],e),i[t+3]=Math.max(i[t+3],e)}),l.set(n,i)});let u=[],[d,f,p]=[z(`block`),z(`city`),z(`lit`)];for(let e=0;e<r.count;e+=3){let n=l.get(o(c[e])),r=[n[3]-n[0],n[4]-n[1],n[5]-n[2]].sort((e,t)=>e-t)[1];i.getX(e)<p&&r>=t&&u.push(e,e+1,e+2)}let m=n.clone();for(let[e,t]of Object.entries(n.attributes)){let n=t,r=new n.array.constructor(u.length*t.itemSize);if(u.forEach((e,i)=>{for(let a=0;a<t.itemSize;a++)r[i*t.itemSize+a]=n.array[e*t.itemSize+a]}),e===`aInfo`)for(let e=0;e<r.length;e+=2)r[e]===d&&(r[e]=f);m.setAttribute(e,new F(r,t.itemSize,n.normalized))}return m}},rc=new Set([`kerb`]);function ic(e,t){e.updateMatrixWorld(!0);let n=[];e.traverse(e=>{if(!(e instanceof I))return;let r=e.geometry.clone().applyMatrix4(e.matrixWorld),i=e.material.name,a=z(t&&i===`iron`?`tread`:i),o=r.getAttribute(`_rnd`),s=new Uint8Array(r.getAttribute(`position`).count*2).map((e,t)=>t%2?o?o.getX(t>>1)*255.99:128:a);r.setAttribute(`aInfo`,new F(s,2)),o&&r.deleteAttribute(`_rnd`),n.push(r)});let r=c(n);return r.computeBoundingSphere(),r}function ac(e){return e.uReflect.value>0?e.uPlane.value?`floor`:`water`:`eye`}function U(e,t,...n){let[r,i]=[e.onBeforeRender,e.onAfterRender],a=e.geometry.drawRange;return e.onBeforeRender=(...i)=>{r.apply(e,i),n.includes(ac(t))&&(a.count=-1)},e.onAfterRender=(...t)=>{i.apply(e,t),a.count=1/0},e}var oc={iAt:3,iSize:3,iQuat:4,iOwn:1},W=e=>Math.min(-1,Math.max(0,e)/10-999),G=class{mesh;buffer;stride;count=0;constructor(e,t,n,r=oc,i){this.stride=Object.values(r).reduce((e,t)=>e+t,0),this.buffer=new p(new Float32Array(Math.max(1,n)*this.stride),this.stride);let a=new C;a.index=e.index;for(let[t,n]of Object.entries(e.attributes))a.setAttribute(t,n);let o=0;for(let[e,t]of Object.entries(r))a.setAttribute(e,new it(this.buffer,t,o)),o+=t;a.instanceCount=0,this.mesh=new I(a,t),this.mesh.frustumCulled=!1,this.mesh.visible=!1,i&&(this.mesh.customDepthMaterial=i)}clear(){this.count=0}add(...e){(this.count+1)*this.stride>this.buffer.array.length||this.buffer.array.set(e,this.count++*this.stride)}add4(e,t,n,r){let i=this.count*this.stride;if(i+4>this.buffer.array.length)return;let a=this.buffer.array;a[i]=e,a[i+1]=t,a[i+2]=n,a[i+3]=r,this.count++}add11(e,t,n,r,i,a,o,s,c,l,u){let d=this.count*this.stride;if(d+11>this.buffer.array.length)return;let f=this.buffer.array;f[d]=e,f[d+1]=t,f[d+2]=n,f[d+3]=r,f[d+4]=i,f[d+5]=a,f[d+6]=o,f[d+7]=s,f[d+8]=c,f[d+9]=l,f[d+10]=u,this.count++}add16(e,t,n,r,i,a,o,s,c,l,u,d,f,p,m,h){let g=this.count*this.stride;if(g+16>this.buffer.array.length)return;let _=this.buffer.array;_[g]=e,_[g+1]=t,_[g+2]=n,_[g+3]=r,_[g+4]=i,_[g+5]=a,_[g+6]=o,_[g+7]=s,_[g+8]=c,_[g+9]=l,_[g+10]=u,_[g+11]=d,_[g+12]=f,_[g+13]=p,_[g+14]=m,_[g+15]=h,this.count++}copy(e){(this.count+1)*this.stride<=this.buffer.array.length&&this.buffer.array.set(e,this.count++*this.stride)}send(){this.buffer.clearUpdateRanges(),this.buffer.addUpdateRange(0,this.count*this.stride),this.buffer.needsUpdate=!0,this.mesh.geometry.instanceCount=this.count,this.mesh.visible=this.count>0}},sc=class{eye=new N;lens=1;straight=new v;mirrored=new v;ball=new tt;m=new oe;under=new v;flip=new oe;look(e,t){e.updateMatrixWorld(),e.getWorldPosition(this.eye),this.lens=Math.min(1,1.9/e.projectionMatrix.elements[5]),this.m.multiplyMatrices(e.projectionMatrix,e.matrixWorldInverse),this.straight.setFromProjectionMatrix(this.m,e.coordinateSystem,e.reversedDepth),this.mirrored.setFromProjectionMatrix(this.flip.makeScale(1,-1,1).premultiply(this.m),e.coordinateSystem,e.reversedDepth),this.under.setFromProjectionMatrix(this.flip.makeScale(1,-1,1).setPosition(0,2*(t??0),0).premultiply(this.m),e.coordinateSystem,e.reversedDepth)}far(e,t,n){let r=e-this.eye.x,i=t-this.eye.y,a=n-this.eye.z;return Math.sqrt(r*r+i*i+a*a)*this.lens}direct(e,t,n,r){return this.ball.center.set(e,t,n),this.ball.radius=r,this.straight.intersectsSphere(this.ball)}sees(e,t,n,r){return this.direct(e,t,n,r)||this.mirrored.intersectsSphere(this.ball)||this.under.intersectsSphere(this.ball)}},cc=170,lc=620,uc=1150,dc=class{static files=e=>e.flatMap(e=>[e,`${e}_far`]);sets;rows;kind;reach;constructor(e,t,n,r,i,a,o){let{houses:s}=t.info,c=t.floats(s.at),l=t.floats(s.scale),u=t.floats(s.yaw);this.rows=Array.from({length:s.n},(e,t)=>new Float32Array([c[t*3],c[t*3+1],c[t*3+2],l[t*3],l[t*3+1],l[t*3+2],0,Math.sin(u[t]/2),0,Math.cos(u[t]/2),t*.618%1])),this.kind=t.bytes(s.kind),this.reach=s.kinds.map(e=>n.part(e).boundingSphere.center.length()+n.part(e).boundingSphere.radius),this.sets=s.kinds.map((t,c)=>{let l=this.kind.reduce((e,t)=>e+ +(t===c),0),u=n.outline(`${t}_far`,18);u.computeBoundingBox();let d=u.boundingBox,f=d.getSize(new N),p=d.getCenter(new N),m=new g(f.x,f.y,f.z).translate(p.x,p.y,p.z);m.setAttribute(`aInfo`,new F(new Uint8Array(48).map((e,t)=>t%2?128:z(`city`)),2));let h=m.getAttribute(`uv`);for(let e=0;e<h.count;e++)h.setXY(e,h.getX(e)*(e<8?f.z:f.x),h.getY(e)*f.y);let _={full:new G(n.part(t),i,160),plain:new G(n.part(`${t}_far`),i,1200),outline:new G(n.outline(`${t}_far`,2.4),i,1600),bulk:new G(m,a,l)};e.add(_.full.mesh,_.plain.mesh,_.outline.mesh,_.bulk.mesh);for(let[e,n]of Object.entries(_))n.mesh.name=`${t} ${e}`;_.full.mesh.renderOrder=W(30),_.plain.mesh.renderOrder=W(cc),_.outline.mesh.renderOrder=W(lc),_.bulk.mesh.renderOrder=W(uc);for(let e of Object.values(_))U(e.mesh,r,`water`,`floor`);let v=new G(m,a,l,oc,o);for(let e=0;e<s.n;e++)this.kind[e]===c&&v.copy(this.rows[e]);return v.send(),v.mesh.layers.enable(1),v.mesh.onBeforeRender=(e,t,n)=>{let i=n.type===`OrthographicCamera`||ac(r)===`water`;v.mesh.geometry.drawRange.count=i?1/0:-1},e.add(v.mesh),_})}cull(e){for(let e=0;e<this.sets.length;e++){let t=this.sets[e];t.full.clear(),t.plain.clear(),t.outline.clear(),t.bulk.clear()}for(let t=0;t<this.kind.length;t++){let n=this.rows[t],r=n[0],i=n[1],a=n[2],o=this.kind[t],s=this.reach[o]*1.3;if(!e.direct(r,i,a,s))continue;let c=e.far(r,i,a),l=this.sets[o];(c<cc?l.full:c<lc?l.plain:c<uc?l.outline:l.bulk).copy(n)}for(let e=0;e<this.sets.length;e++){let t=this.sets[e];t.full.send(),t.plain.send(),t.outline.send(),t.bulk.send()}}},K={transparent:!0,blending:2,depthWrite:!1},el=`
+uniform vec3 uBall;
+varying vec2 vAt;
+varying float vEdge;
+varying float vNear;
+varying vec3 vMirror;
+varying vec3 vTo;
+void main() {
+  vec3 c = (modelMatrix * vec4(uBall, 1.0)).xyz;
+  vec3 f = c - cameraPosition;
+  float d = length(f);
+  f /= d;
+  vec3 r = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
+  vec3 u = cross(r, f);
+  float R = 600.0;
+  vEdge = d * R / sqrt(max(d * d - R * R, 1e4));
+  vNear = smoothstep(660.0, 1050.0, d);
+  vAt = position.xy * 4400.0;
+  vec3 w = c + r * vAt.x + u * vAt.y;
+  vMirror = w;
+  vTo = w - cameraPosition;
+  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+}
+`,tl=`
+${D}
+${V}
+uniform float uReflect;
+uniform float uPlane;
+uniform float uRingShow;
+uniform float uPxPerRad;
+varying vec2 vAt;
+varying float vEdge;
+varying float vNear;
+varying vec3 vMirror;
+varying vec3 vTo;
+void main() {
+  if (uReflect > 0.5 && vMirror.y > uPlane) discard;
+  float r = length(vAt);
+  if (r > 2200.0) discard;
+  float x = max(r - vEdge, 0.0);
+  float a = atan(vAt.y, vAt.x);
+  // Rays: how thick the smoke stands along each bearing, drifting slowly, finer near the ball.
+  float turn = uTime * 0.004;
+  vec2 way = vAt / max(r, 1.0);
+  float ray = noise2(way * 5.0 + turn + r * 0.0002) * 0.34 + noise2(way * 13.0 - turn * 1.7 + r * 0.0005) * 0.3 + noise2(way * 34.0 + turn) * 0.2 + noise2(vAt * 0.0032 + turn) * 0.16;
+  ray = mix(0.4, 1.6, smoothstep(0.3, 0.7, ray));
+  float px = length(vTo) / uPxPerRad;
+  // The rim itself is a few metres of raw sun. Seen from far enough to be thinner than a pixel, it keeps its light.
+  float rim = 9.0 * exp(-x / max(6.0, px * 0.8));
+  float e = rim + (0.7 * exp(-x / 38.0) + 0.1 * exp(-x / 300.0)) * ray;
+  e *= 1.0 - smoothstep(1100.0, 2050.0, r);
+  gl_FragColor = vec4(vec3(1.0, 0.84, 0.62) * e * uRingShow * vNear, 1.0);
+}
+`,nl=`
+uniform vec3 uSunWay;
+varying vec3 vDir;
+varying float vY;
+void main() {
+  mat3 m = mat3(modelMatrix);
+  vec3 s = m * uSunWay;
+  vec3 r = normalize(cross(s, vec3(0.0, 1.0, 0.0)));
+  vec3 u = cross(r, s);
+  vec3 d = s * 9000.0 + (r * position.x + u * position.y) * 26000.0;
+  vDir = d;
+  vY = m[1][1];
+  gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + d, 1.0);
+}
+`,rl=`
+${D}
+uniform vec3 uSunWay;
+uniform float uSunShow;
+uniform float uWhite;
+varying vec3 vDir;
+varying float vY;
+void main() {
+  vec3 d = normalize(vDir);
+  d.y *= vY;
+  if (d.y < -0.02) discard;
+  float a = acos(clamp(dot(d, uSunWay), -1.0, 1.0));
+  float w = fwidth(a);
+  float disc = (1.0 - smoothstep(0.03 - w, 0.03 + w, a)) * 220.0 + exp(-a / 0.037) * 7.5 + exp(-a / 0.24) * 1.0;
+  float cloud = 0.55 + 0.6 * fbm2(d.xy * 3.0 + uTime * 0.002);
+  float white = exp(-a / 0.17) * cloud;
+  float soft = 1.0 - smoothstep(0.7, 0.92, a);
+  // Through more smoke the light goes from white to brass.
+  gl_FragColor = vec4(mix(vec3(1.0, 0.96, 0.9), vec3(1.0, 0.7, 0.4), smoothstep(0.04, 0.5, a)) * (disc * uSunShow + white * uWhite) * soft, 1.0);
+}
+`,il=`
+${D}
+${V}
+uniform float uReflect;
+uniform float uPlane;
+uniform float uPxPerRad;
+attribute vec2 aLook;      // how wide, and what: 0 a lamp, 1 a welder's arc, 2 a billet under a hammer, 3 the smoke that it lights
+varying vec3 vCol;
+varying vec3 vP;
+varying vec3 vMirror;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vMirror = w.xyz;
+  vP = w.xyz;
+  if (uReflect > 0.5) vP.y = 2.0 * uPlane - vP.y;
+  vec4 v = viewMatrix * w;
+  float dist = max(-v.z, 1.0);
+  float px = aLook.x / dist * uPxPerRad;
+  float shown = max(px, 2.6);
+  // Far lamps are drawn as the design drew them: never less than nine tenths of a pixel of full light.
+  // In the small picture the Voyager takes of the world, a pixel is wide: there they keep to their own light.
+  float power = pow(max(px, 0.9 * min(uPxPerRad / 600.0, 1.0)) / shown, 2.0);
+  float id = float(gl_VertexID);
+  if (aLook.y > 1.5) {
+    // A struck billet flares and throws its light on the smoke about it; it cools until the next blow.
+    float warning = smoothstep(0.47, 0.89, fract(uBeat));
+    float flare = exp(-fract(uBeat) * (aLook.y > 2.5 ? 5.0 : 7.0)) * uWork;
+    vCol = aLook.y > 2.5 ? vec3(1.0, 0.86, 0.7) * 1.7 * flare * smoothstep(900.0, 2600.0, dist) : vec3(1.0, 0.9, 0.74) * mix(1.5, 60.0, smoothstep(120.0, 900.0, dist)) * power * flare;
+    vCol += vec3(1.0, 0.238, 0.032) * warning * uWork * (aLook.y > 2.5 ? 0.84 : 8.0 * power);
+  } else {
+    float spark = aLook.y > 0.5 ? step(0.45, hash12(vec2(id, floor(uTime * 11.0)))) * 4.0 : 1.0;
+    float own = 0.6 + 0.8 * hash12(vec2(id, 3.0));
+    vCol = (aLook.y > 0.5 ? vec3(0.8, 0.9, 1.0) * uWork : mix(vec3(1.0, 0.66, 0.34), vec3(1.0, 0.8, 0.56), hash12(vec2(id, 9.0))) * uWindows * pulse(vP)) * 26.0 * power * spark * own;
+  }
+  gl_PointSize = shown;
+  gl_Position = projectionMatrix * v;
+  if (uReflect > 0.5 && vP.y < uPlane) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+}
+`,al=`
+${D}
+${V}
+${ts}
+varying vec3 vCol;
+void main() {
+  vec2 c = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(c, c);
+  if (r2 > 1.0) discard;
+  // Only what the air lets through; the air's own light is already behind it.
+  vec3 through = sight(vec3(1.0), vP) - sight(vec3(0.0), vP);
+  gl_FragColor = vec4(vCol * exp(-r2 * 2.6) * (1.0 - r2 * r2) * through, 1.0);
+}
+`,ol=`
+${D}
+varying float vSun;
+attribute vec4 iAt;        // place, strength
+attribute vec3 iLook;      // width, height, warmth
+varying vec2 vUv;
+varying vec4 vLook;
+varying vec3 vP;
+varying vec3 vMirror;
+uniform float uReflect;
+uniform float uPlane;
+void main() {
+  vec3 c = (modelMatrix * vec4(iAt.xyz, 1.0)).xyz;
+  vec3 f = normalize(c - cameraPosition);
+  vec3 r = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
+  vec3 u = cross(r, f) * sign(modelMatrix[1][1]);
+  vec3 w = c + r * position.x * iLook.x + u * position.y * iLook.y;
+  vUv = position.xy * 2.0;
+  vLook = vec4(iLook, iAt.w);
+  vSun = uSunCol.g > 0.0 ? shadowVis(vec3(w.x, abs(w.y), w.z)) : 1.0;
+  vMirror = w;
+  vP = w;
+  if (uReflect > 0.5) vP.y = 2.0 * uPlane - vP.y;
+  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+}
+`,sl=`
+${D}
+varying float vSun;
+${V}
+${ts}
+varying vec2 vUv;
+varying vec4 vLook;
+void main() {
+  if (uReflect > 0.5 && vP.y < uPlane) discard;
+  float e = dot(vUv, vUv);
+  if (e > 1.0) discard;
+  float seed = fract(vLook.x * 0.137 + vLook.y * 0.071) * 40.0;
+  vec2 q = vUv * vec2(vLook.x / vLook.y, 0.75) * 1.5 + seed;
+  q.y -= uTime * 0.09 * 60.0 / vLook.y;
+  float warp = fbm2(q * 0.9 + uTime * 0.02);
+  float n = fbm2(q * 1.6 + vec2(warp * 1.8, warp * 0.7));
+  float a = (1.0 - smoothstep(0.02, 1.0, e)) * smoothstep(0.36, 0.72, n) * vLook.w;
+  float mu = max(dot(-toEye(), uHazeDir), 0.0);
+  vec3 lit = uA0 * (0.5 * (uAmb + uGround) + min((uShafts < 0.0 ? uSunCol * -uShafts : uHazeSun) * hg(mu, 0.6) * 0.0796, vec3(0.9)) * vSun);
+  vec3 col = lit * mix(0.8, 1.9, smoothstep(0.45, 0.8, n));
+  col = mix(col, vec3(0.9, 0.42, 0.18), vLook.z * uWork * (1.0 - smoothstep(-1.0, 0.2, vUv.y)) * (0.7 + 0.6 * exp(-fract(uBeat) * 5.0)));
+  float near = smoothstep(2.0, 40.0, distance(vP, cameraPosition));
+  a *= near;
+  gl_FragColor = vec4(sight(col, vP) * a, a);
+}
+`,q=(e,t)=>(e.frustumCulled=!1,e.renderOrder=t,e),cl=(e,t)=>q(new I(new b(1,1),new S({uniforms:{...e,...t},vertexShader:el,fragmentShader:tl,side:2,...K})),20),ll=(e,t)=>q(new I(new b(1,1),new S({uniforms:{...e,...t},vertexShader:nl,fragmentShader:rl,side:2,...K})),10);function ul(e,t,n,r){let i=new E;return i.setAttribute(`position`,new F(n,3)),i.setAttribute(`aLook`,new F(r,2)),q(new w(i,new S({uniforms:{...e,...t},vertexShader:il,fragmentShader:al,...K})),30)}var dl=`
+${D}
+${V}
+uniform float uReflect;
+uniform float uPlane;
+uniform float uPxPerRad;
+attribute vec4 aSpark;     // its bearing, how fast it goes out and up, and its number
+varying vec3 vCol;
+varying vec3 vP;
+varying vec3 vMirror;
+void main() {
+  // Scale flies off a billet as the ram lands, skips once on the deck and goes out.
+  float t = fract(uBeat) * ${ii.toFixed(1)};
+  float life = 0.35 + 0.8 * fract(aSpark.w * 7.31);
+  float again = fract(aSpark.w * 3.7 + floor(uBeat) * 0.618);
+  float a = aSpark.x + again * 6.2832;
+  float drag = (1.0 - exp(-2.2 * t)) / 2.2;
+  float h = 4.0 + aSpark.z * drag - 4.9 * t * t;
+  vec3 l = position + vec3(cos(a) * aSpark.y * drag, max(h, 0.15 + 0.35 * abs(sin(t * 9.0 + again * 6.0)) * step(h, 0.15)), sin(a) * aSpark.y * drag);
+  vec4 w = modelMatrix * vec4(l, 1.0);
+  vMirror = w.xyz;
+  vP = w.xyz;
+  if (uReflect > 0.5) vP.y = 2.0 * uPlane - vP.y;
+  vec4 v = viewMatrix * w;
+  float px = (0.14 + 0.3 * fract(aSpark.w * 5.3)) / max(-v.z, 1.0) * uPxPerRad;
+  float shown = max(px, 2.2);
+  float left = max(1.0 - t / life, 0.0);
+  vCol = mix(vec3(1.0, 0.36, 0.1), vec3(1.0, 0.82, 0.55), left) * 220.0 * left * pow(px / shown, 2.0) * uWork;
+  gl_PointSize = shown;
+  gl_Position = projectionMatrix * v;
+  if (left <= 0.0 || uWork <= 0.0 || (uReflect > 0.5 && vP.y < uPlane)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+}
+`,eu=260;function tu(e,t,{at:n,along:r,n:i,step:a}){let o=new E,s=[],c=[];for(let e=0;e<i*eu;e++){let t=e*.61803%1,i=(e*.7548%1)**2;s.push(...n.map((t,n)=>t+r[n]*a*Math.floor(e/eu))),c.push(t*6.2832,14+60*i,3+24*(e*.5698%1),t)}return o.setAttribute(`position`,new F(new Float32Array(s),3)),o.setAttribute(`aSpark`,new F(new Float32Array(c),4)),q(new w(o,new S({uniforms:{...e,...t},vertexShader:dl,fragmentShader:al,...K})),31)}var J=230;function nu(e,t,{at:n,along:r,right:i,n:a,step:o}){let s=new C;return s.setAttribute(`position`,new F(new Float32Array([-230,0,50,J,0,50,J,0,J,-230,0,J]),3)),s.setIndex([0,1,2,0,2,3]),s.instanceCount=a,q(new I(s,new S({uniforms:{...e,...t,uAt:{value:n},uAlong:{value:r},uRight:{value:i}},vertexShader:`
+uniform vec3 uAt, uAlong, uRight;
+varying vec3 vP;
+varying vec3 vMirror;
+flat varying vec3 vFrom;
+void main() {
+  vFrom = uAt + uAlong * ${o.toFixed(1)} * float(gl_InstanceID);
+  vP = vMirror = vec3(0.0, 0.7, 0.0) + vec3(vFrom.x, 0.0, vFrom.z) + uAlong * position.x + uRight * position.z;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
+}`,fragmentShader:`
+${D}
+${V}
+${ts}
+flat varying vec3 vFrom;
+float swell(vec2 q) { return noise2(q * 0.16 + uTime * 0.21) * 1.6 + noise2(q.yx * 0.55 - uTime * 0.4) * 0.55 + noise2(q * 1.7 + uTime * 0.9) * 0.16; }
+void main() {
+  if (uReflect > 0.5 || uWork <= 0.0) discard;
+  vec2 out_ = vP.xz - vFrom.xz;
+  float d = length(out_);
+  float f = fract(uBeat - d / 330.0);
+  float wave = exp(-f * 6.0) * smoothstep(0.0, 0.05, f) * (1.0 - smoothstep(${(J*.45).toFixed(1)}, ${J.toFixed(1)}, d));
+  if (wave < 0.004) discard;
+  float px = length(fwidth(vP.xz));
+  vec3 v = toEye();
+  float lit = 0.3;
+  if (px < 9.0) {
+    vec2 e = vec2(0.35, 0.0);
+    float h = swell(vP.xz);
+    vec2 slope = (vec2(swell(vP.xz + e.xy), swell(vP.xz + e.yx)) - h) / e.x * (1.0 - smoothstep(1.0, 9.0, px));
+    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+    // The faces of the swell that lean toward the blow take its light; the rest stay dark.
+    float lean = dot(n.xz, -out_ / d) / 0.55;
+    lit = pow(clamp(lean, 0.0, 1.0), 2.0) * (1.0 + 5.0 * smoothstep(0.55, 0.95, lean));
+    lit = mix(lit, 0.3, smoothstep(2.0, 9.0, px));
+  }
+  float fres = 0.12 + 0.88 * pow(1.0 - clamp(v.y, 0.0, 1.0), 3.0);
+  vec3 col = vec3(1.0, 0.86, 0.68) * wave * lit * fres;
+  gl_FragColor = vec4(sight(col, vP) - sight(vec3(0.0), vP), 1.0);
+}`,side:2,...K})),29)}function ru(e,t,{at:n,along:r,n:i,step:a}){let o=Array.from({length:2*i},(e,t)=>n.map((e,n)=>e+r[n]*a*(t>>1)+(n===1?5+t%2*16:0)));return ul(e,t,new Float32Array(o.flat()),new Float32Array(o.flatMap((e,t)=>t%2?[95,3]:[13,2])))}function iu(e,t){let n=new b(2,2),r=new C;r.index=n.index,r.setAttribute(`position`,n.getAttribute(`position`)),r.instanceCount=8;let i=new I(r,new S({uniforms:{...e,...t},vertexShader:`
+${D}
+${V}
+varying vec2 vAt;
+varying vec3 vCol;
+void main() {
+  vec4 fire = uFireAt[gl_InstanceID];
+  vec4 v = viewMatrix * vec4(fire.xyz, 1.0);
+  float r = max(1.2, 0.13 * length(v.xyz));
+  vAt = position.xy;
+  float flash = fire.w > 1.5 ? blow(length(v.xyz)) : 1.0;
+  vCol = flash * uFireCol[gl_InstanceID] * 5.5 / (r * r) * step(0.5, fire.w);
+  gl_Position = projectionMatrix * (v + vec4(position.xy * r, 0.0, 0.0));
+}`,fragmentShader:`
+varying vec2 vAt;
+varying vec3 vCol;
+void main() {
+  float k = max(1.0 - dot(vAt, vAt), 0.0);
+  gl_FragColor = vec4(vCol * k * k, 1.0);
+}`,...K,depthTest:!1}));return a(q(i,40))}function au(e,t,n){let r=new b(1,1),i=new C;i.index=r.index,i.setAttribute(`position`,r.getAttribute(`position`)),i.setAttribute(`iAt`,new k(new Float32Array(n.flatMap(e=>[...e.at,e.k])),4)),i.setAttribute(`iLook`,new k(new Float32Array(n.flatMap(e=>[e.w,e.h,e.warm])),3)),i.instanceCount=n.length;let a=new S({uniforms:{...e,...t},vertexShader:ol,fragmentShader:sl,side:2,transparent:!0,blending:5,blendSrc:201,blendDst:205,depthWrite:!1});return q(new I(i,a),25)}var ou=[`turn`,`stand`,`cup`,`strike`,`haul`,`bow`,`sit`,`lean`,`open`,`step`,`shove`,`prop`],su=[[``,24],[`_far`,240],[`_dot`,2600]],cu=ou.flatMap(e=>su.map(([t])=>`person_${e}${t}`)),lu={iAt:3,iQuat:4,iBody:4,iWarm:4,iFoot:1},uu=1.62,du=.34,Y=Math.PI/180,X=uu*Math.sin(60*Y),ed={haul:{tip:25,on:-.8,sink:.25},shove:{tip:-19,on:.8,sink:.2},strike:{tip:-26,on:.3,sink:.1},step:{tip:-9,on:.3,sink:.12},cup:{tip:8,on:0,sink:.16},stand:{tip:7,on:0,sink:.16}},td=new N(0,0,1),nd=110,rd=e=>e.arc>0&&e.p1>6.28,id=(e,t)=>(e%t+t)%t,ad=e=>Math.min(1,Math.max(0,e));function od(e,t){let n=ad((e-.2)/.8);return t?n*n*(3-2*n):n**2.7}var sd=class{info;bodies=new Map;allCopies=[];thrown=[];loads;shade;here;away=new N;q=new O;tip=new O;walkQ=new O;walkUp=new N(0,1,0);walkO={x:0,y:0,z:0,yaw:0};walkL={x:0,y:0,z:0,yaw:0};warm=[0,0,0,0];constructor(e,t,n,r,i){this.info=i;let a=H(n,r,`BODY`),o=ss(n,r),s=i.files.reduce((e,t)=>e+(rd(t)?nd:ld(t)),0)+60;for(let r of ou){let c=r===`turn`?s:i.people.filter(e=>e.pose===r||r===`open`&&e.pose===`mark`).length+1,l=su.map(([e])=>new G(t.part(`person_${r}${e}`),a,c,lu));this.bodies.set(r,l),l.forEach((e,t)=>e.mesh.renderOrder=W(t?su[t-1][1]:5)),l.forEach((e,t)=>U(e.mesh,n,`water`,...t===2?[`floor`]:[])),e.add(...l.map(e=>e.mesh));for(let t of l.slice(0,2)){let n=new I(t.mesh.geometry,o);n.frustumCulled=!1,n.renderOrder=6,n.visible=!1,this.thrown.push(n),e.add(n)}}let c=new g(1.8,.8,.9),l=c.getAttribute(`position`).count;c.setAttribute(`aInfo`,new F(new Uint8Array(l*2).map((e,t)=>t%2?128:z(`hot`)),2)),this.loads=new G(c,H(n,r,`PART`),400,oc),this.shade=new G(new _(1,20).rotateX(-Math.PI/2),ud(n,r),900,{iAt:3,iSize:1}),this.shade.mesh.renderOrder=5;for(let e of this.bodies.values())for(let t of e)this.allCopies.push(t);this.allCopies.push(this.loads,this.shade),e.add(U(this.loads.mesh,n,`water`),U(this.shade.mesh,n,`water`,`floor`));let u=new N(0,1,0);this.here=i.people.map((e,t)=>{let n=new O().setFromAxisAngle(u,e.yaw);return e.up&&n.premultiply(new O().setFromUnitVectors(u,new N(...e.up))),{pose:e.pose,set:e.set,at:new N(...e.at),q:n,yaw:e.yaw,k:e.k,tile:+!!e.tile,own:t*.618%1,late:e.late,i:t}})}update(e,t,n,r,i){let{away:a,q:o,tip:s,allCopies:c}=this;for(let e=0;e<c.length;e++)c[e].clear();for(let t=0;t<this.info.files.length;t++){let n=this.info.files[t];i(n.set)&&this.walk(n,e,r)}for(let c=0;c<this.here.length;c++){let l=this.here[c];if(!i(l.set))continue;let{x:u,y:d,z:f}=l.at;if(l.pose===`mark`&&n)this.put(`open`,r,u,d,f,0,l.q,l.k,0,1,l.own);else if(l.pose===`mark`){let t=Math.floor(e)+l.i,n=t%2?1:-1,i=(t+1)%2?1:-1,a=9*Y*(n+(i-n)*od(ad(e-Math.floor(e)),!0)),o=Math.sign(a)||1,s=-o*60*Y+a,c=-o*X-uu*Math.sin(s);this.put(`turn`,r,u+Math.cos(l.yaw)*c*l.k,d,f-Math.sin(l.yaw)*c*l.k,(du+uu*Math.cos(s))*l.k,l.q,l.k,a,1,l.own)}else{let n=ed[l.pose];if(!n||t<.5)this.put(l.pose,r,u,d,f,0,l.q,l.k,0,l.tile,l.own);else{let t=e-l.late-.03*l.own,i=(oi(t)-.32*ai(t))*(.8+.4*l.own);a.set(n.on*i*l.k,-n.sink*i*l.k,0).applyQuaternion(l.q),this.put(l.pose,r,u+a.x,d+a.y,f+a.z,0,o.copy(l.q).multiply(s.setFromAxisAngle(td,n.tip*Y*i)),l.k,0,l.tile,l.own)}}}for(let e=0;e<c.length;e++)c[e].send();for(let e=0;e<this.thrown.length;e++){let t=this.thrown[e];t.visible=n&&t.geometry.instanceCount>0}}walk(e,t,n){let r=ld(e),i=Math.floor(t),a=t-i,o=r*e.spacing,s=0,c=r;if(rd(e)){let{x:t,y:r,z:a}=n.eye;if(Math.hypot(Math.hypot(t,a)-e.arc,r-e.p0[1])>nd/2*e.spacing)return;let o=(Math.atan2(t,-a)-Math.atan2(e.p0[0],-e.p0[2]))*e.arc;s=Math.round((o-i*X)/e.spacing)-nd/2,c=s+nd}let[l,u,d]=e.p0,f=e.arc>0,p=0,m=0,h=0,g=0;if(f)p=Math.atan2(l,-d);else{let[t,,n]=e.p1,r=Math.hypot(t-l,n-d);m=(t-l)/r,h=(n-d)/r,g=Math.atan2(-h,m)}let _=(t,n)=>{if(f){let r=p+t/e.arc;n.x=e.arc*Math.sin(r),n.y=u,n.z=-e.arc*Math.cos(r),n.yaw=-r}else n.x=l+m*t,n.y=u,n.z=d+h*t,n.yaw=g},v=this.walkQ,y=this.walkUp,b=this.warm,x=this.walkO,S=this.walkL,C=ad((a-.35)/.65),w=C*C*(3-2*C),T=3.42+1.3*C*(1-C)*4*.45;for(let t=s;t<c;t++){let s=id(t,r);if(e.skip&&s%e.skip[0]>=e.skip[1])continue;let c=(s+i)%2,l=i+s%2+od(a,c===0),u=Math.floor(l/2),d=(60-(l-u*2)*60)*Y,f=u*2*X+X-uu*Math.sin(d),p=du+uu*Math.cos(d),m=-l*60*Y;_(((s*e.spacing+f-s%2*X)%o+o)%o,x);let h=(s*.618+e.p0[0])%1,g=1+(h-.5)*.1;if(!n.sees(x.x,x.y+2,x.z,4))continue;let C=e.load?((s-i)%e.load+e.load)%e.load:-1;b[3]=0,(C===0||C===1)&&(_((((s-C+w)*e.spacing+i*X+a*X)%o+o)%o,S),S.y+=T,b[0]=S.x,b[1]=S.y,b[2]=S.z,b[3]=1,C===0&&this.loads.add11(S.x,S.y,S.z,1,1,1,0,Math.sin(S.yaw/2),0,Math.cos(S.yaw/2),h)),this.put(`turn`,n,x.x,x.y,x.z,(p-.07*Math.exp(-a*9)*(c===0))*g,v.setFromAxisAngle(y,x.yaw),g,m,1,Math.abs(h),b)}}put(e,t,n,r,i,a,o,s,c,l,u,d=cd){let f=t.far(n,r,i),p=f<24?0:f<240?1:f<2600?2:-1;p<0||!t.sees(n,r+2,i,4)||(this.bodies.get(e)[p].add16(n,r+a,i,o.x,o.y,o.z,o.w,s,c,l,u,d[0],d[1],d[2],d[3],r),f<260&&o.x===0&&o.z===0&&this.shade.add4(n,r+.05,i,2.7*s))}},cd=[0,0,0,0];function ld(e){let t=e.arc?e.arc*e.p1:Math.hypot(...e.p1.map((t,n)=>t-e.p0[n]));return 2*Math.floor(t/e.spacing/2)}function ud(e,t){return new S({uniforms:{...e,...t},transparent:!0,depthWrite:!1,blending:5,blendSrc:208,blendDst:200,polygonOffset:!0,polygonOffsetFactor:-2,polygonOffsetUnits:-2,vertexShader:`
+attribute vec3 iAt;
+attribute float iSize;
+varying vec2 vAt;
+void main() {
+  vAt = position.xz;
+  gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(iAt + position * iSize, 1.0);
+}`,fragmentShader:`
+varying vec2 vAt;
+void main() {
+  float r = length(vAt);
+  float k = 1.0 - 0.72 * pow(1.0 - min(r, 1.0), 0.8);
+  gl_FragColor = vec4(vec3(k), 1.0);
+}`})}var Z=new N(0,820,0),dd={landing:2600,skin:500,tally:1500,rim:1600,rest:700,beat:2600,hammers:9e3},ef=[.25,.5,1,2,4,8,16],tf=new Set([`hammers`,`rest`,`rim`]),nf=1150,rf=1.7,af=46,of=new nt(1,1,1),sf=(e,t,n)=>Math.min(n,Math.max(t,e)),cf=e=>(e.layers.enable(1),e),Q=(e,t,n)=>{let r=Math.min(1,Math.max(0,(n-e)/(t-e)));return r*r*(3-2*r)},lf=[{x:40,z:420,y:500,round:210,speed:14,span:9,count:15},{x:-320,z:-900,y:1040,round:380,speed:16,span:11,count:21},{x:430,z:-1500,y:1150,round:330,speed:17,span:11,count:19},{x:60,z:-2350,y:1010,round:260,speed:15,span:9,count:17},{x:-900,z:400,y:1300,round:640,speed:19,span:14,count:25}].map(e=>({...e,woken:!0}));function $(e,t,n,r=!1){let i=new g(...t).translate(...n).toNonIndexed();if(r){let[e,t,n]=[i.getAttribute(`position`),i.getAttribute(`normal`),i.getAttribute(`uv`)];for(let r=0;r<n.count;r++)n.setXY(r,Math.abs(t.getX(r))>.5?e.getZ(r):e.getX(r),Math.abs(t.getY(r))>.5?e.getZ(r):e.getY(r))}else i.deleteAttribute(`uv`);return i.setAttribute(`aInfo`,new F(new Uint8Array(i.getAttribute(`position`).count*2).map((t,n)=>n%2?128:z(e)),2)),i}function uf(){return c([...[-1,1].map(e=>$(`iron`,[6.4,.7,.5],[0,.35,e],!0)),...[-1.9,1.9].map(e=>$(`rib`,[.6,.4,2.8],[e,.85,0],!0)),$(`hot`,[4.8,1.4,1.5],[0,1.75,0],!0)])}function df(e){return c(e?[$(`iron`,[17,2.5,5.5],[0,1.25,0]),$(`hot`,[13,2.6,3.2],[0,3.5,0])]:[$(`city`,[17,6.5,5.5],[0,3.25,0]),$(`lamp`,[14,.7,5.8],[0,4.6,0])])}var ep=class e{shape;shared;forge;voyager;ties;storks;scenery;pupil=1;moving=new Map;gaze=new sc;scores=new Float32Array(8);direction=new N;placed=new Map;sizes=new Map;city;crowd;sleds;marks=new Map;near=[];pall=new E;cranes;open=NaN;air=null;light=an.eclipse;tmpQ0=new O;tmpQ1=new O;tmpM=new oe;tmpV0=new N;tmpV1=new N;tmpV2=new N;tmpV3=new N;tmpV4=new N;deckPier=new N;deckLanding=new N;deckLip=new N;deckBox=new ee;deckOut={y:0,over:new ee,near:60};constructor(e,t,n,r,i,o,s){this.shape=e,this.shared=t,this.forge=n,this.voyager=i,this.ties=o,this.storks=s;let c=e.info.cables.length*4,l=[`steel`,`iron`,`plate`,`hot`].map(z);this.cranes=tc(new Float32Array(c*3),new Float32Array(c*3),new Float32Array(c*4),new Uint8Array(c*2).map((e,t)=>t%2?117:l[t/2%4])),this.pall.setAttribute(`position`,new F(new Float32Array(1536),3)),this.pall.setIndex(Array.from({length:256},(e,t)=>[2*t,2*((t+1)%256),2*((t+1)%256)+1,2*t,2*((t+1)%256)+1,2*t+1]).flat());let u=new I(this.pall,new h({side:2}));u.customDepthMaterial=u.material,u.layers.set(1),u.frustumCulled=!1;let d=[cl(t,n),ll(t,n)];r.add(u,...d),this.scenery={group:r,shell:d,bounds:new tt(new N(0,500,0),3700),basin:[0,1500,0,30],opens:()=>this.pupil,mirrors:e=>i.mirrored(e)};let f=new T({color:1513243,side:2});for(let e of[-1,1]){let t=new ie(600,20,16,e*Math.PI/2,Math.PI,0,Math.PI*.7);t.translate(0,Z.y,0),this.put(e<0?`ballW`:`ballE`,a(new I(t,f)),!1)}}get info(){return this.shape.info}get files(){return{info:this.shape.info,bin:this.shape.bin}}static async load(t){let n=us.load(),r=n.then(e=>nc.load([...new Set([...e.info.parts.map(e=>e.part),`jaw_leg`,...dc.files(e.info.houses.kinds),...cu])])),[i,a,o]=await Promise.all([n,l.load(t),r]),s={uBeat:{value:0},uWork:{value:1},uWetY:{value:-1e4},uBall:{value:Z.clone()},uGapHalf:{value:new ot(75,600)},uRake:{value:new N},uRakeK:{value:0},uShore:{value:new et},uSeamK:{value:0},uRingK:{value:0},uSkyLit:{value:new nt},uSunWay:{value:new N(0,0,-1)},uWindows:{value:1},uFireCount:{value:0},uFireAt:{value:Array.from({length:8},()=>new et)},uFireCol:{value:Array.from({length:8},()=>new nt)},uRingShow:{value:1},uSunShow:{value:0},uWhite:{value:0}},d=new st,f=H(t,s,`BOX`),p=H(t,s,`MESHED`,2),h={boxes:os(t,s,`BOX`),meshed:os(t,s,`MESHED`)},g=(e,t,n)=>{let r=new I(e,t);return r.customDepthMaterial=n,r},_=sp(i),v=te(t,lf,`bird`,`${D}varying vec3 vP;`,`hazeTo(vec3(0.72, 0.7, 0.66) * (uAmb + uSunCol * 0.3 * abs(dot(n, uSunDir))), cameraPosition, vP)`);d.add(U(v.mesh,t,`water`,`floor`));let y=new e(i,t,s,d,a,_,v),b=new Set([...i.info.sets.map(e=>e.set),...i.info.meshes.map(e=>e.set),...i.info.rings.map(e=>e.set)]);for(let e of b){for(let{geometry:n,falls:r}of i.boxes(e))y.put(e,np(g(n,f,h.boxes),r,t));for(let t of i.meshes(e))y.put(e,g(t,p,h.meshed))}let x=H(t,s,`OUTSIDE`,2);for(let e of i.outside())y.put(`bowl`,g(e,x,h.meshed));let S=new I(tn([{far:8300,high:1500,seed:4.2,pass:.05},{far:12500,high:3e3,seed:.7,pass:.1}]),m(t,{albedo:[.075,.062,.055],hills:{folds:1500,snow:1250}}));S.name=`burnt hills`,d.add(U(S,t,`water`,`floor`));let C=g(y.cranes,f,h.boxes);C.frustumCulled=!1,d.add(U(C,t,`floor`));let w=cf(g(_,f,h.boxes));w.frustumCulled=!1,d.add(U(w,t,`floor`));for(let e of i.info.lamps)y.put(e.set,U(ul(t,s,i.floats(e.at),i.floats(e.look)),t,`floor`),!1);let T=H(t,s,`PART`,2),ee=os(t,s,`PART`);y.city=new dc(d,i,o,t,T,H(t,s,`DISTRICT`),ee),y.crowd=new sd(d,o,t,s,i.info),y.buildTrains(),y.sleds=new G(uf(),T,i.info.sleds.length,oc),d.add(U(y.sleds.mesh,t,`water`));let E=i.info.parts.filter(e=>e.part.startsWith(op));for(let[e,n]of[`hammers`,`ram`].map(e=>[e,new G(c(E.filter(t=>t.set===e).map(e=>o.part(e.part).clone().applyMatrix4(new oe().makeRotationY(e.yaw).setPosition(...e.at)))),T,1)]))y.marks.set(e,n),d.add(U(n.mesh,t,`water`,`floor`));let O=[...i.info.parts.map(e=>e.part).filter(e=>!e.startsWith(op)),...i.info.struts.map(()=>`jaw_leg`)];for(let e of new Set(O)){let n=new G(o.part(e),T,O.filter(t=>t===e).length,oc,ee);n.mesh.name=e,y.placed.set(e,n);let{center:r,radius:i}=o.part(e).boundingSphere;y.sizes.set(e,{ball:r.length()+i,reach:i*160}),i<75?U(n.mesh,t,`water`,`floor`):U(n.mesh,t,`floor`),d.add(i>=75?cf(n.mesh):n.mesh)}return d.add(ru(t,s,i.info.hammers),tu(t,s,i.info.hammers),nu(t,s,i.info.hammers),au(t,s,i.info.steam)),a.detail=`near`,d.add(a.object,u(t),iu(t,s)),y}put(e,t,n=!0){n&&cf(t),t.name=e,this.scenery.group.add(t);let r=this.moving.get(e)??[];r.push(t),this.moving.set(e,r);let i=dd[e],a=t.geometry.boundingSphere;i&&a&&this.near.push({object:t,at:a.center,reach:i+a.radius})}buildTrains(){let e=H(this.shared,this.forge,`TRAIN`),{trains:t,shuttles:n}=this.shape.info;for(let r of[!1,!0]){let i=[],a=[];for(let e of t.filter(e=>e.hot===r))for(let t=0;t<e.cars;t++)i.push(e.a,e.r,e.z),a.push(t,e.way,1);for(let e of n.filter(e=>e.hot===r))for(let t=0;t<e.cars;t++)i.push(e.x,e.z,-e.y),a.push(t,1,0);let o=new C;for(let[e,t]of Object.entries(df(r).attributes))o.setAttribute(e,t);o.setAttribute(`iAt`,new k(new Float32Array(i),3)),o.setAttribute(`iCar`,new k(new Float32Array(a),3)),o.instanceCount=i.length/3;let s=new I(o,e);s.frustumCulled=!1,U(s,this.shared,`water`,`floor`),this.scenery.group.add(s)}}setHour(e,t){this.air=e,this.light=t;let n=this.forge;n.uSunWay.value.set(...r(e.sun)),n.uSkyLit.value.setRGB(...t.skyLit),n.uSeamK.value=t.seam,n.uRingK.value=t.ring,n.uWindows.value=t.windows,this.hang(t.torn),this.storks.wake(t.sun)}hang(e){let t=this.forge.uSunWay.value,n=this.tmpQ0.setFromUnitVectors(ip,t),r=this.pall.getAttribute(`position`),i=this.tmpV0;for(let a=0;a<r.count;a+=2){let o=a/r.count*Math.PI*2,s=Math.min(8900,640+e*(1500+260*Math.sin(o*5+1)+170*Math.sin(o*11)+110*Math.sin(o*23+2)+60*Math.sin(o*47))),c=Math.cos(o),l=Math.sin(o);i.set(c*s+e*300,l*s,0).applyQuaternion(n).addScaledVector(t,2700).add(Z),r.setXYZ(a,i.x,i.y,i.z),i.set(c*9e3,l*9e3,0).applyQuaternion(n).addScaledVector(t,2700).add(Z),r.setXYZ(a+1,i.x,i.y,i.z)}r.needsUpdate=!0}update(e,t){let n=this.forge,r=this.shared,{beat:i}=e,a=e.camera.position,o=this.light.sun>.5?void 0:this.deckUnder(a);o?this.scenery.floor=o:delete this.scenery.floor,n.uWetY.value=o?.y??-1e4,this.gaze.look(e.camera,o?.y??null),n.uBeat.value=i,n.uWork.value=e.work;let s=this.nearLamps(this.gaze.eye,i,e.work);this.see(this.gaze.eye,e.camera.getWorldDirection(this.direction),s);let c=e.voyager,l=this.voyager.object;l.position.set(c.x,c.y,c.z),this.voyager.detail=a.distanceTo(l.position)<100?`near`:`far`,l.rotation.set(c.pitch,c.heading,c.bank,`YXZ`),this.voyager.apply(c.pose);let u=this.light.seam===0&&this.light.torn===0;r.uShafts.value=Q(20,120,e.open)*(u?-this.light.glow:1);let d=e.open!==this.open;d&&this.pull(e.open),this.lay(af*(e.work>.5?1-oi(i):1),i,e.work,t??d),this.hoist(i,e.open,e.work),this.city.cull(this.gaze);let f=this.light.sun>.5;this.crowd.update(i,e.work,f,this.gaze,t=>t===`lip`?f:t!==`beat`||e.open<60),this.sort();for(let e of this.near)e.object.visible=!e.object.userData.gone&&this.gaze.eye.distanceTo(e.at)<e.reach;return d}sort(){for(let e of this.moving.values())for(let t of e){let e=t.geometry.boundingSphere;!e||t.renderOrder>0||(t.renderOrder=W(Math.hypot(e.center.x+t.position.x-this.gaze.eye.x,e.center.y-this.gaze.eye.y,e.center.z-this.gaze.eye.z)-e.radius))}}see(e,t,n){let r=this.forge,i=this.shared,a=this.air,o=this.tmpV0.copy(Z).sub(e),s=o.length();o.divideScalar(s);let c=r.uSunWay.value,l=this.tmpV1.copy(e).sub(Z),u=l.dot(c),d=u>0?1:Q(560,900,l.addScaledVector(c,-u).length()),f=(1-Q(640,1e3,s))*Q(-40,20,u),p=(1-Q(60,110,Math.abs(e.x)))*(1-Q(575,598,s)),m=+(this.light.seam>0);r.uSunShow.value=Math.max(this.light.sun,f),r.uWhite.value=3*p*m,r.uRingShow.value=+(this.light.seam>0);let h=this.tmpV2.crossVectors(o,rp).normalize();r.uRake.value.set(Z.x+h.x*430,Z.y+h.y*430-560,Z.z+h.z*430);let{hammers:g}=this.shape.info,_=e.x-g.at[0],v=e.z-g.at[2],y=Math.min(g.n*g.step,Math.max(0,_*g.along[0]+v*g.along[2])),b=1-Q(70,420,Math.hypot(_-g.along[0]*y,e.y-g.at[1],v-g.along[2]*y)),x=Math.sign(_*g.right[0]+v*g.right[2]),S=g.right[0]*640*x-g.along[0]*260+e.x,C=g.right[2]*640*x-g.along[2]*260+e.z;r.uShore.value.set(S,260,C,.55*m*b),r.uRakeK.value=this.light.rake*d,i.uHazeDir.value.copy(m>0&&f<.5?o:c);let w=1+.6*f+1.2*p;i.uGlint.value.setRGB(1,.98,.95).multiplyScalar(this.light.seam>0?.35*(1-d):0),this.light.seam>0&&i.uSunCol.value.setRGB(a.sun.color[0],a.sun.color[1],a.sun.color[2]).multiplyScalar(1.7*f),m>0?i.uHazeSun.value.setRGB(.125*w,.134*w,.146*w):i.uHazeSun.value.setRGB(a.sun.color[0],a.sun.color[1],a.sun.color[2]).multiplyScalar(this.light.glow*Math.min(1,this.light.torn));let T=1+.75*d*m;i.uAmb.value.setRGB(a.ambient[0]*T,a.ambient[1]*T,a.ambient[2]*T);let ee=Q(-.35,.45,-t.dot(o))*(1-f)*m;this.pupil=(1+.16*d*m+.5*ee-.45*f*m)/(1+.012*n*this.light.windows)}deckUnder(e){let{at:t,along:n,right:r,n:i,step:a}=this.shape.info.hammers,o=e.x-t[0],s=e.y-t[1],c=e.z-t[2],l=sf(o*n[0]+s*n[1]+c*n[2],-100,i*a),u=sf(o*r[0]+s*r[1]+c*r[2],-48,48),d=this.deckPier.set(t[0]+n[0]*l+r[0]*u,t[1]+n[1]*l+r[1]*u,t[2]+n[2]*l+r[2]*u),f=sf(((e.x-11)*41+(e.z-1584)*-284)/82337,0,1),p=this.deckLanding.set(11+41*f,58.75,1584-284*f),m=Math.hypot(e.x,e.z),h=sf(m,3001,3300)/Math.max(m,1),g=this.deckLip.set(e.x*h,900,e.z*h),_,v=8100;if(d.y<e.y){let t=d.distanceToSquared(e);t<v&&(v=t,_=d)}if(p.y<e.y){let t=p.distanceToSquared(e);t<v&&(v=t,_=p)}if(g.y<e.y){let t=g.distanceToSquared(e);t<v&&(v=t,_=g)}if(_)return this.deckBox.min.copy(_),this.deckBox.max.copy(_),this.deckOut.y=_.y,this.deckOut.over=this.deckBox,this.deckOut}nearLamps(e,t,n){let r=this.forge.uFireAt.value,i=this.forge.uFireCol.value,a=t-Math.floor(t),o=n*(1+1.4*ai(t)),s=1-.25*n*Math.exp(-a*7),c=0,l=0;this.scores.fill(0);for(let t of this.shape.info.lights){let[n,a,u]=t.at,d=(n-e.x)**2+(a-e.y)**2+(u-e.z)**2;tf.has(t.set)||(c+=t.watts/(d+20));let f=t.set===`hammers`,p=t.watts/(4*Math.PI*Math.PI)*rf*(f?o:s),m=p/(d+100);if(!p||m<=this.scores[7])continue;let h=Math.sqrt(p*(f?4:1)/.0015);if(!this.gaze.sees(n,a,u,h))continue;let g=Math.min(l,7);for(;g&&this.scores[g-1]<m;)this.scores[g]=this.scores[g-1],r[g].copy(r[g-1]),i[g].copy(i[g-1]),g--;this.scores[g]=m,r[g].set(n,a,u,f?2:1),i[g].setRGB(...t.color).lerp(of,.45).multiplyScalar(p),l<8&&l++}this.forge.uFireCount.value=l;for(let e=l;e<8;e++)r[e].w=0;return c}pull(e){this.open=e;for(let[e,t]of this.moving)for(let n of t)n.position.x=this.outward(e);this.moving.get(`gap`)?.forEach(t=>t.visible=e<60),this.moving.get(`beat`)?.forEach(t=>t.userData.gone=e>=60),this.forge.uGapHalf.value.x=75+e,cp(this.shape,this.ties,e)}outward(e){return e===`ballW`||e===`clawW`?-this.open:e===`ballE`||e===`clawE`?this.open:e===`armW`?-this.housing():e===`armE`?this.housing():0}housing(){return Math.max(nf,780+this.open+60)-nf}lay(e,t,n,r){let i=this.tmpQ0,a=this.tmpQ1;for(let e of this.placed.values())e.clear();for(let t of this.shape.info.parts){if(t.part.startsWith(op)||t.set===`beat`&&this.open>=60)continue;let n=t.at[0]+this.outward(t.set),i=t.at[1]+(t.set===`ram`?e:0),{ball:a,reach:o}=this.sizes.get(t.part),s=Math.max(t.scale[0],t.scale[1],t.scale[2]);!r&&(this.gaze.far(n,i,t.at[2])>o*s||!this.gaze.sees(n,i,t.at[2],a*s))||this.placed.get(t.part).add11(n,i,t.at[2],t.scale[0],t.scale[1],t.scale[2],0,Math.sin(t.yaw/2),0,Math.cos(t.yaw/2),t.at[2]*.37%1)}let o=this.shape.info.hammers.at;for(let[t,n]of this.marks)n.clear(),this.gaze.far(o[0],o[1],o[2])<1600&&n.add11(0,t===`ram`?e:0,0,1,1,1,0,0,0,1,.4),n.send();this.sleds.clear();for(let e of this.shape.info.sleds){let[r,o,s]=e.at;if(this.gaze.far(r,o,s)>900||!this.gaze.sees(r,o,s,5))continue;let c=n>.5?oi(t-e.late):0;i.setFromAxisAngle(rp,e.yaw).multiply(a.setFromAxisAngle(ip,-.11*c)),this.sleds.add11(r-Math.cos(e.yaw)*.7*c,o+.3*c,s+Math.sin(e.yaw)*.7*c,1,1,1,i.x,i.y,i.z,i.w,r*.37%1)}this.sleds.send(),this.legs(this.housing());for(let e of this.placed.values())e.send()}hoist(e,t,n){let r=this.cranes.getAttribute(`iAt`),i=this.cranes.getAttribute(`iSize`),a=this.cranes.getAttribute(`iQuat`),o=n*(17*ai(e)-48*oi(e)),s=this.shape.info.cables;for(let n=0;n<s.length;n++){let{a:c,b:l,side:u,sag:d}=s[n],f=.42+.27*Math.sin(e*.22+n*2.41),p=c[0]+f*(l[0]+u*t-c[0]),m=c[1]+f*(l[1]-c[1])-4*d*f*(1-f),h=c[2]+f*(l[2]-c[2]),g=97+n%3*12-o,_=n*4;r.setXYZ(_,p,m,h),i.setXYZ(_,21,13,15),a.setXYZW(_,0,0,0,1),r.setXYZ(_+1,p,m-g/2,h),i.setXYZ(_+1,1.6,g,1.6),a.setXYZW(_+1,0,0,0,1),r.setXYZ(_+2,p,m-g,h),i.setXYZ(_+2,29,16,13),a.setXYZW(_+2,0,0,0,1),r.setXYZ(_+3,p,m-g-7,h),i.setXYZ(_+3,24,5,14),a.setXYZW(_+3,0,0,0,1)}r.needsUpdate=i.needsUpdate=a.needsUpdate=!0}legs(e){let t=this.tmpM,n=this.tmpQ0,r=this.tmpV0,i=this.tmpV1,a=this.tmpV2,o=this.tmpV3,s=this.tmpV4,c=this.placed.get(`jaw_leg`);for(let l of this.shape.info.struts){r.set(l.a[0]+Math.sign(l.a[0])*e,l.a[1],l.a[2]),i.set(l.b[0],l.b[1],l.b[2]);let u=a.subVectors(i,r).length();a.divideScalar(u),s.crossVectors(a,rp).normalize(),o.crossVectors(s,a),n.setFromRotationMatrix(t.makeBasis(a,o,s)),c.add11(r.x,r.y,r.z,u/600,1,1,n.x,n.y,n.z,n.w,.5)}}},tp={eye:1,water:7,floor:12};function np(e,t,n){let r=e.geometry,i=r.instanceCount,a=new N,o=new N;return e.onBeforeRender=(s,c,l)=>{let u=r.boundingSphere;a.copy(u.center).applyMatrix4(e.matrixWorld);let d=Math.max(0,a.distanceTo(o.setFromMatrixPosition(l.matrixWorld))-u.radius),f=ac(n),p=l.type===`OrthographicCamera`?17:f===`eye`?0:f===`water`?16:24,m=Math.max(p,d/n.uPxPerRad.value*tp[f]),h=i;ef.forEach((e,n)=>{m>e&&(h=t[n])}),r.instanceCount=h,h||(r.drawRange.count=-1)},e.onAfterRender=()=>{r.drawRange.count=1/0,r.instanceCount=i},e}var rp=new N(0,1,0),ip=new N(0,0,1),ap=10,op=`hammer_mark_`;function sp(e){let t=e.info.cables.length*ap,n=z(`iron`),r=tc(new Float32Array(t*3),new Float32Array(t*3),new Float32Array(t*4),new Uint8Array(t*2).map((e,t)=>t%2?t*37%255:n));return cp(e,r,0),r}function cp(e,t,n){let[r,i,a]=[`iAt`,`iSize`,`iQuat`].map(e=>t.getAttribute(e)),o=new N,s=new N,c=new N,l=new O,u=new N(1,0,0),d=0,f=(e,t)=>{c.subVectors(s,o);let n=c.length();l.setFromUnitVectors(u,c.divideScalar(n)),r.setXYZ(d,(o.x+s.x)/2,(o.y+s.y)/2,(o.z+s.z)/2),i.setXYZ(d,n,e,t),a.setXYZW(d,l.x,l.y,l.z,l.w),d++};for(let t of e.info.cables){let e=new N(...t.b);e.x+=t.side*n;let r=new N(...t.a),i=(n,i)=>i.lerpVectors(r,e,n).setY(r.y+(e.y-r.y)*n-4*t.sag*n*(1-n));for(let e=0;e<ap;e++)i(e/ap,o),i((e+1)/ap,s),f(t.r,t.r)}r.needsUpdate=i.needsUpdate=a.needsUpdate=!0}var lp=[`eclipse`,`first-light`,`sun`,`daylight`],up=lp.map(e=>o(rn,e)),dp=async(e,r,i)=>{let a=new t(e,{...n[r],turns:!0,reflection:.29,volume:.2,wakeCells:256,sea:{mirror:9,shade:3}}),[o,s]=await Promise.all([ep.load(a.shared),fetch(`${ls}solids.json`).then(e=>e.json())]),c=function(e){let t=ri(e);return le(t,so(t))}({...o.files,kit:s}),l=i?uo(c,i):co(c);return ut(c,l,ct,se),new tm(c,l,a,o)};function em(e){let t=Math.min(Math.floor(e),lp.length-2),n=Math.min(1,Math.max(0,e-t)),[r,i]=[an[lp[t]],an[lp[t+1]]],a=(e,t)=>e+(t-e)*n;return{seam:a(r.seam,i.seam),ring:a(r.ring,i.ring),rake:a(r.rake,i.rake),glow:a(r.glow,i.glow),windows:a(r.windows,i.windows),sun:a(r.sun,i.sun),torn:a(r.torn,i.torn),skyLit:[a(r.skyLit[0],i.skyLit[0]),a(r.skyLit[1],i.skyLit[1]),a(r.skyLit[2],i.skyLit[2])]}}var tm=class{world;state;pipeline;stage;sights=[on,{x:0,y:1500,z:-1500}];shown=-1;day=!1;shadowOpen=NaN;shadowTorn=NaN;constructor(e,t,n,r){this.world=e,this.state=t,this.pipeline=n,this.stage=r,this.light(t.scene.light)}get ready(){return this.pipeline.ready}light(e){if(this.shown>=0&&Math.abs(e-this.shown)<.004&&!(e>=3&&this.shown<3))return!1;let t=Math.min(Math.floor(e),lp.length-2),n=i(up[t],up[t+1],Math.min(1,e-t)),r=em(e);this.stage.setHour(n,r);let a=this.shown<0;a?(this.day=e>=2.5,this.pipeline.setWorld(this.day?up[3]:n,this.stage.scenery)):this.day?this.pipeline.relight(n):(this.pipeline.relight(e>2?{...n,sky:up[2].sky}:n),e>0&&this.pipeline.turn(up[3].sky,Math.min(1,Math.max(0,e-2)),0));let o=e>=3&&this.shown<3;this.shown=e;let s=r.torn,c=a||o||Math.abs(s-this.shadowTorn)>=.012||(s===0||s===1)&&s!==this.shadowTorn;return c&&(this.shadowTorn=s,this.pipeline.reshadow()),c}draw({camera:t,eye:n,pose:r,dt:i}){let{stage:a,pipeline:o}=this,{voyager:s,scene:c,time:l}=this.state,u=this.light(c.light);e(t,n);let{at:f,lie:p}=s,m=c.open,h=u||Number.isNaN(this.shadowOpen)||Math.abs(m-this.shadowOpen)>=1.8||(m===0||m>=850)&&m!==this.shadowOpen||m>=60!=this.shadowOpen>=60;a.update({time:l,open:m,work:c.work,beat:c.beat,camera:t,voyager:{x:f.x,y:f.y,z:f.z,...d(p),pose:r}},h),h&&(this.shadowOpen=m,o.reshadow()),a.voyager.light(o.renderer,o.scene),o.render(t,l,i,{x:f.x,z:f.z,heading:Math.atan2(p.fwd.z,p.fwd.x),onWater:s.body.touching===`water`,halfLength:2.5})}save(e){return lo(this.state,e)}};export{tm as Helios,dp as open};
