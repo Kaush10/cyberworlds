@@ -1,35 +1,34 @@
 import {
   AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, DoubleSide, Euler, ExtrudeGeometry, Group, InstancedBufferAttribute, InstancedMesh,
-  Matrix4, Mesh, Path, type Points, Quaternion, RingGeometry, type ShaderMaterial, ShaderMaterial as Shader, Shape, SphereGeometry, Vector3,
+  Matrix4, Mesh, MeshBasicMaterial, Path, type Points, Quaternion, RingGeometry, type ShaderMaterial, ShaderMaterial as Shader, Shape, ShapeGeometry, Vector2, Vector3,
 } from 'three';
 import { lampPoints, type Shared, stoneMaterial } from '../../render/matter';
 import { CASTS } from '../../render/pipeline';
-import { DEG, POSE0, type Pose, type Vec3 } from '../../sim/world/space';
+import { full } from '../../sim/people';
+import { POSE0, type Pose, type Vec3 } from '../../sim/world/space';
 import type { Solid } from '../../sim/world/types';
 import type { MeridianPicture } from './picture';
-import { CROWN_LAMP } from './house';
-import { LAKES } from './panes';
-import { DRIVE_AT, LIT_NOW, PINION_EYE, RAMP_PIVOT, SLAT } from './plan';
+import { CROWN_LAMP, DOOR, HOUSE } from './house';
+import { DRIVE_AT, type MeridianPlan, PINION_EYE, SLAT } from './plan';
 import { MULLIONS, tearEnd } from './ring';
-import { shards } from './shards';
 import { brokenBlade, type MeridianStage } from './stage';
-import { Stirred } from './stirred';
-import type { MeridianPlan } from './world';
+import { Plume } from './plume';
 
 /**
- * What the play moves and the stage does not draw: every blade of the lens where the world has it, the shard that tilts,
- * the signal, the crown's lamp, and the air and water that something has stirred. All of it is read from the picture of one
- * instant; it decides nothing.
+ * What the play moves and the stage does not draw: every blade of the lens where the world has it, the drive's wheel, the
+ * crown's lamp and its beam, the lit door under it, and the water a falling blade throws up. All of it is read from the
+ * picture of one instant; it decides nothing.
  */
 
 /** Boxes of the plan the stage has no shape for, and the matter each is of. The rest is the stage's own stone. */
-const MATTER: Record<string, 'iron' | 'stone'> = { walkway: 'iron', shoe: 'iron', 'fallen-lamp': 'iron' };
+const MATTER: Record<string, 'iron' | 'stone'> = { walkway: 'iron', 'fallen-lamp': 'iron' };
 /** The drawn blade is this deep where the solid one is 28: its frame closes the gaps the light would come through. */
 const DRAWN_DEPTH = 32;
 /** How wrong a blade lies until the restart sets it, radians either way. */
 const WRONG = 0.08;
-const SIGNAL = new Color(0.55, 0.9, 1.1);
 const LAMPLIGHT = new Color(9, 4.6, 1.5);
+/** The beam's reach and half its width, metres. */
+const BEAM = { long: 9000, wide: 9 };
 
 interface Blade { part: string; local: Matrix4; seed: number; length: number }
 
@@ -39,26 +38,28 @@ const localOf = (s: Solid) => new Matrix4().compose(new Vector3(s.at.x, s.at.y, 
 const NOWHERE = new Matrix4().makeScale(0, 0, 0);
 const seedOf = (i: number) => (Math.sin(i * 127.1 + 11.7) * 43758.5453) % 1;
 
-/** Light in the air: brightest along the middle of a beam, or at the edge of a sphere, and fading as told. */
-function glowMaterial(edge: boolean, color: Color): ShaderMaterial {
+/** Light in the air: brightest along the middle of a beam, and fading along it. */
+function beamMaterial(color: Color): ShaderMaterial {
   return new Shader({
     uniforms: { uColor: { value: color }, uPower: { value: 0 } },
     vertexShader: /* glsl */ `varying vec3 vN; varying vec3 vW; varying vec2 vUv;
       void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: /* glsl */ `uniform vec3 uColor; uniform float uPower; varying vec3 vN; varying vec3 vW; varying vec2 vUv;
       void main() { float f = abs(dot(normalize(vN), normalize(cameraPosition - vW)));
-        ${edge ? 'float a = 0.05 + pow(1.0 - f, 3.0);' : 'float a = f * f * f * (1.0 - vUv.y) * (1.0 - vUv.y) * smoothstep(15.0, 260.0, distance(cameraPosition, vW));'}
+        float a = f * f * f * (1.0 - vUv.y) * (1.0 - vUv.y) * smoothstep(15.0, 260.0, distance(cameraPosition, vW));
         gl_FragColor = vec4(uColor * uPower * a, 1.0); }`,
     transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending,
   });
 }
 
-/** A ring on the water, soft at both edges. */
-function rippleMaterial(): ShaderMaterial {
-  const m = glowMaterial(true, SIGNAL);
-  m.fragmentShader = /* glsl */ `uniform vec3 uColor; uniform float uPower; varying vec2 vUv; varying vec3 vN; varying vec3 vW;
-    void main() { float r = length(vUv - 0.5) * 2.0; float a = smoothstep(0.86, 0.985, r) * (1.0 - smoothstep(0.985, 1.0, r)); gl_FragColor = vec4(uColor * uPower * a, 1.0); }`;
-  return m;
+/** The door in the house's west end, in ring space: a lit outline of one of their bodies. */
+function doorway(): Mesh {
+  const outline = Array.from({ length: 25 }, (_, i) => -1 + (i / 24) * 2);
+  const face = new Shape([...outline.map((k) => new Vector2(-DOOR.wide * full(k), k * DOOR.half)), ...outline.reverse().map((k) => new Vector2(DOOR.wide * full(k), k * DOOR.half))]);
+  const door = new Mesh(new ShapeGeometry(face), new MeshBasicMaterial({ color: new Color(2.6, 1.5, 0.62), side: DoubleSide }));
+  door.rotation.y = -Math.PI / 2;
+  door.position.set(-HOUSE.x - 0.12, HOUSE.base + DOOR.y, DOOR.z);
+  return door;
 }
 
 /** Radius over the teeth of the drive's wheel, metres, and how many it has. */
@@ -127,20 +128,12 @@ export class MeridianThings {
   private readonly group = new Group();
   private readonly blades: { mesh: InstancedMesh; list: readonly Blade[]; slat: InstancedBufferAttribute }[] = [];
   private readonly boxes: { mesh: InstancedMesh; list: { part: string; local: Matrix4 }[] }[] = [];
-  private readonly keeper: Mesh;
-  private readonly keeperLight: Points;
   private readonly crownLight: Points;
   private readonly beam: Mesh<BufferGeometry, ShaderMaterial>;
-  private readonly carrier: Mesh<BufferGeometry, ShaderMaterial>;
-  private readonly shells: Mesh<BufferGeometry, ShaderMaterial>[];
-  private readonly ripples: Mesh<BufferGeometry, ShaderMaterial>[];
-  private readonly lamps: { discs: InstancedBufferAttribute; halo: Points } | undefined;
-  private readonly ramp: Group;
   private readonly pinion: Group;
-  private readonly ray: Mesh<BufferGeometry, ShaderMaterial>;
-  private readonly stirred: Stirred;
+  private readonly door = doorway();
+  private readonly plume: Plume;
   private readonly poses = new Map<string, number>();
-  private lampsLit = LIT_NOW;
   private set = -1;
 
   constructor(stage: MeridianStage, shared: Shared, plan: MeridianPlan) {
@@ -159,8 +152,7 @@ export class MeridianThings {
     const torn = new Set(plan.slats.filter((s) => tearEnd(s.row) !== null && !MULLIONS.some((m) => Math.abs(m - s.x1) < 9) && s.x1 < 1290).map((s) => s.id));
     // The panes that hang level and those that stand on edge are the stage's to draw, to an eye that is up there. From
     // anywhere else the lens is one closed sheet, so here they lie in it as if they had never moved.
-    const lying = new Set<string>(LAKES.flatMap((l) => l.slat ?? []));
-    for (const s of plan.slats) if (plan.ears.find((e) => e.id === `${s.id}-e`)?.job === 'still') lying.add(s.id);
+    const lying = new Set(plan.slats.filter((s) => s.still).map((s) => s.id));
     for (const s of plan.slats)
       if (lying.has(s.id)) {
         const to = torn.has(s.id) ? lists.broken : lists.whole;
@@ -194,41 +186,19 @@ export class MeridianThings {
       this.add(mesh, true);
     }
 
-    // The rim's lamps, which the stage lights once: here they go out and come back one by one.
-    const rim = root.getObjectByName('rim-lamps');
-    if (rim) this.lamps = { discs: (rim.children[1] as InstancedMesh).geometry.getAttribute('aSlat') as InstancedBufferAttribute, halo: rim.children[2] as Points };
-
-    this.keeper = new Mesh(new BoxGeometry(3.4, 2.4, 2.4), stoneMaterial(shared, { albedo: [0.06, 0.055, 0.05], sheen: 0.2 }));
-    this.add(this.keeper);
-    this.keeperLight = lampPoints(shared, [0, 0, 0], 2.4, new Color(40, 34, 22));
     this.crownLight = lampPoints(shared, [0, 0, 0], 22, LAMPLIGHT, [0]);
-    this.group.add(this.keeperLight, this.crownLight);
-
-    // The one shard that tilts in its shoe, of the same glass as those that lie about it.
-    const [c, k] = [Math.cos(40 * DEG), Math.sin(40 * DEG)];
-    this.ramp = shards(shared, stage.places, [{
-      foot: { x: RAMP_PIVOT.x, y: -0.7, z: RAMP_PIVOT.z }, along: { x: -k, y: 0, z: c }, up: { x: c, y: 0, z: k }, face: { x: 0, y: 1, z: 0 },
-      outline: [[-30, 0], [30, 0], [28.5, 19], [17, 24.5], [9, 28], [-6, 23.5], [-14, 27], [-29, 21]], shod: true, sky: [0.08, 0.4],
-    }]);
-    this.ramp.matrixAutoUpdate = false;
-    this.stirred = new Stirred(shared, plan);
-    this.group.add(this.ramp, this.stirred.group);
+    this.plume = new Plume(shared);
+    this.group.add(this.crownLight, this.plume.mesh);
+    lens.parent!.add(this.door);
 
     this.pinion = pinion(shared);
     this.pinion.traverse((o) => o instanceof Mesh && o.layers.enable(CASTS));
     this.group.add(this.pinion);
 
-    const ray = new CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0);
-    this.beam = new Mesh<BufferGeometry, ShaderMaterial>(ray, glowMaterial(false, new Color(3.2, 2.2, 1.1)));
-    this.carrier = new Mesh<BufferGeometry, ShaderMaterial>(ray, glowMaterial(false, SIGNAL));
-    this.ray = new Mesh<BufferGeometry, ShaderMaterial>(ray, glowMaterial(false, new Color(2.6, 1.5, 0.7)));
-    this.shells = Array.from({ length: 5 }, () => new Mesh<BufferGeometry, ShaderMaterial>(new SphereGeometry(1, 40, 20), glowMaterial(true, SIGNAL)));
-    this.ripples = Array.from({ length: 5 }, () => new Mesh<BufferGeometry, ShaderMaterial>(new RingGeometry(0.8, 1, 96).rotateX(-Math.PI / 2), rippleMaterial()));
-    for (const o of [this.beam, this.carrier, this.ray, ...this.shells, ...this.ripples]) {
-      o.frustumCulled = false;
-      o.renderOrder = 20;
-      this.group.add(o);
-    }
+    this.beam = new Mesh<BufferGeometry, ShaderMaterial>(new CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0), beamMaterial(new Color(3.2, 2.2, 1.1)));
+    this.beam.frustumCulled = false;
+    this.beam.renderOrder = 20;
+    this.group.add(this.beam);
   }
 
   private add(o: Mesh, casts = false): void {
@@ -237,8 +207,8 @@ export class MeridianThings {
     this.group.add(o);
   }
 
-  /** Puts everything where the picture says. `aim` is where a held signal goes. Returns true when something that throws a shadow moved. */
-  update(p: MeridianPicture, aim: Vec3, dt: number): boolean {
+  /** Puts everything where the picture says. Returns true when something that throws a shadow moved. */
+  update(p: MeridianPicture): boolean {
     const m = new Matrix4();
     const t = new Matrix4();
     // A part that stands as it stood needs nothing: only the ones that moved are laid again.
@@ -281,67 +251,23 @@ export class MeridianThings {
       });
       if (any) b.mesh.instanceMatrix.needsUpdate = true;
     }
-    const lit = p.lamps.filter((l) => l.lit).length;
-    if (this.lamps && lit !== this.lampsLit) {
-      this.lampsLit = lit;
-      const { discs, halo } = this.lamps;
-      for (let i = 0; i < discs.count; i++) discs.setX(i, i >= discs.count - lit ? 1 : 0);
-      const power = halo.geometry.getAttribute('lit');
-      for (let i = 0; i < power.count; i++) power.setX(i, i >= power.count - lit ? 1 : 0);
-      discs.needsUpdate = power.needsUpdate = true;
-    }
-
     const ring = p.parts.get('ring') ?? POSE0;
     const q = new Quaternion(ring.q.x, ring.q.y, ring.q.z, ring.q.w);
-    this.keeper.position.set(p.keeper.at.x, p.keeper.at.y, p.keeper.at.z);
-    this.keeper.quaternion.copy(q);
-    this.keeperLight.position.copy(this.keeper.position).add(new Vector3(0, 0, -3.2).applyQuaternion(q));
-    this.keeperLight.geometry.getAttribute('lit').setX(0, 0.25 + p.keeper.blink);
-    this.keeperLight.geometry.getAttribute('lit').needsUpdate = true;
 
     // The crown's lamp stands on the house, and sends along the line the lens sees.
     const crown = new Vector3(CROWN_LAMP.x, CROWN_LAMP.y, CROWN_LAMP.z).applyQuaternion(q).add(new Vector3(ring.p.x, ring.p.y, ring.p.z));
     this.crownLight.position.copy(crown);
     this.crownLight.geometry.getAttribute('lit').setX(0, p.crown.lamp);
     this.crownLight.geometry.getAttribute('lit').needsUpdate = true;
-    this.shine(this.beam, crown, new Vector3(0, 0, 1).applyQuaternion(q), 5, 9000, p.crown.beam);
+    this.beam.visible = p.crown.beam > 0.002;
+    this.beam.position.copy(crown);
+    this.beam.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(0, 0, 1).applyQuaternion(q));
+    this.beam.scale.set(BEAM.wide, BEAM.long, BEAM.wide);
+    this.beam.material.uniforms.uPower!.value = p.crown.beam;
 
-    const tilted = p.parts.get('ramp');
-    if (tilted) {
-      place(this.ramp.matrix, tilted);
-      this.ramp.matrixWorldNeedsUpdate = true;
-    }
     this.pinion.children[0]!.rotation.z = p.pinion;
-    // It throws the low sun across the water onto the drive's ear.
-    const [from, to] = [new Vector3(RAMP_PIVOT.x + 8, 9, RAMP_PIVOT.z + 7), new Vector3(PINION_EYE.x, PINION_EYE.y, PINION_EYE.z)];
-    this.shine(this.ray, from, to.clone().sub(from), 1.6, from.distanceTo(to), 0.5 * p.ray);
-    this.stirred.update({ blows: (id) => !p.lulled.has(id), splashes: p.splashes, leap: p.leap }, dt);
-
-    const v = p.voyager;
-    this.shine(this.carrier, new Vector3(v.at.x, v.at.y, v.at.z), new Vector3(aim.x, aim.y, aim.z), 0.22, 90, v.carrier ? 0.5 + 0.2 * Math.sin(p.time * 9) : 0);
-    const recent = p.waves.filter((w) => !w.carrier || w.age < 1.2);
-    const show = (o: Mesh<BufferGeometry, ShaderMaterial>, w: (typeof recent)[number] | undefined, life: number, power: number, y?: number) => {
-      o.visible = !!w && w.age < life;
-      if (!o.visible) return;
-      const r = w!.medium === 'structure' ? 4 + w!.age * 45 : Math.min(w!.radius, 1800);
-      o.position.set(w!.origin.x, y ?? w!.origin.y, w!.origin.z);
-      o.scale.setScalar(Math.max(r, 0.5));
-      o.material.uniforms.uPower!.value = power * (1 - w!.age / life) ** 2;
-    };
-    const inWater = recent.filter((w) => w.medium === 'water').reverse();
-    const about = recent.filter((w) => w.medium === 'air' || w.medium === 'structure').reverse();
-    this.ripples.forEach((o, i) => show(o, inWater[i], 3, 0.8, 0.12));
-    this.shells.forEach((o, i) => show(o, about[i], 1.6, 0.35));
+    this.plume.update(p.splashes);
     // The hanging blades sway for ever; their shadows are not worth the drawing.
     return [...moved].some((part) => !part.startsWith('hanging'));
-  }
-
-  private shine(o: Mesh<BufferGeometry, ShaderMaterial>, from: Vector3, dir: Vector3, width: number, length: number, power: number): void {
-    o.visible = power > 0.002;
-    if (!o.visible) return;
-    o.position.copy(from);
-    o.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), dir.normalize());
-    o.scale.set(width, length, width);
-    o.material.uniforms.uPower!.value = power;
   }
 }

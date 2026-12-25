@@ -166,6 +166,8 @@ export class Shape {
 
 const sphere = ([x, y, z, r]: Ball) => new Sphere(new Vector3(x, y, z), r);
 const UNIT_BOX = new BoxGeometry(1, 1, 1);
+// BoxGeometry orders each pair positive face first. The vertex shader turns it toward the eye or sun.
+UNIT_BOX.setIndex(Array.from(UNIT_BOX.index!.array).filter((_, i) => i % 12 < 6));
 
 /** One box drawn many times: centre, size, turn, and matter with its own random number. */
 export function boxInstances(at: Float32Array, size: Float32Array, quat: Int16Array | Float32Array, info: Uint8Array): InstancedBufferGeometry {

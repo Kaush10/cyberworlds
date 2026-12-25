@@ -1,78 +1,66 @@
-import { degreeHz, initialVoicing, pitchClass, voiceLead, type Song } from './theory';
-import { bowed, createChannel, createVowelBank, follow, lfo, smooth, type Rig, type Sustain, type Vowel } from './voices';
+import { channel, follow, type Group, lfo, smooth } from './nodes';
+import { type Song, voicing } from './theory';
+
+/** Seconds a chord stands, and how slowly one gives way to the next: 1/e times. */
+const STANDS = [17, 23, 19, 26];
+const COMES = 3.4;
+const GOES = 4.2;
+/** How loud each voice of the chord is, from its root up, and where it sits. */
+const LEVELS = [0.07, 0.062, 0.058, 0.036, 0.028];
+const SIDES = [0, -0.3, 0.3, 0.1, -0.2];
 
 /**
- * What is always there beneath the music: a low drone on the tonic and fifth, and a choir pad that
- * hums the harmony on a closed "oo" while the realm sleeps and opens to "ah" as it wakes.
+ * The music: one warm, wide chord at a time that breathes into the next over ten seconds or so. It has no beat, no melody
+ * and no attack, so nothing in it can ever be heard to repeat or to strike.
  */
-export interface Bed {
-  setScore(score: Song, time: number): void;
-  onChord(score: Song, chord: readonly number[], time: number, hold: number): void;
-  setAwaken(awaken: number, time: number): void;
-  /** Lets every held chord go, for a composed moment to take the stage. */
-  release(time: number): void;
-}
-
-/** Ratio to the tonic, beating offset in Hz, waveform and level of each drone partial. */
-const DRONE: readonly (readonly [number, number, OscillatorType, number])[] = [
-  [1, 0, 'sine', 0.011],
-  [2, 0.13, 'sine', 0.006],
-  [3, -0.11, 'triangle', 0.0035],
-];
-
-const PAD = { lo: 11, hi: 20 } as const;
-
-export function createBed(rig: Rig, out: AudioNode): Bed {
-  const { ctx } = rig;
-  const droneChannel = createChannel(rig, out, 0.25);
-  const droneFilter = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 200, Q: 0.7 });
-  const droneLevel = new GainNode(ctx, { gain: 0 });
-  droneFilter.connect(droneLevel).connect(droneChannel);
-  lfo(ctx, 0.043, 60, droneFilter.frequency);
-  const drone = DRONE.map(([, , type, level]) => {
-    const osc = new OscillatorNode(ctx, { type, frequency: 73 });
-    osc.connect(new GainNode(ctx, { gain: level })).connect(droneFilter);
-    osc.start();
-    return osc;
+export function createBed(ctx: BaseAudioContext, out: Group) {
+  const tone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 850, Q: 0.3 });
+  lfo(ctx, 0.031, 140, tone.frequency);
+  tone.connect(channel(ctx, out, 0.6, 0.75));
+  // Two sets of the same voices take turns.
+  const sets = [0, 1].map((set) => {
+    const level = new GainNode(ctx, { gain: 0 });
+    level.connect(tone);
+    const voices = LEVELS.map((gain, i) => {
+      const swell = new GainNode(ctx, { gain });
+      lfo(ctx, 0.047 + 0.013 * i + 0.006 * set, gain * 0.35, swell.gain);
+      swell.connect(level);
+      // Two of a pitch, a hair apart: one to each ear, so that they widen the voice. In one place they would beat.
+      return (i ? [-1, 1] : [0]).map((side) => {
+        const osc = new OscillatorNode(ctx, { type: i ? 'triangle' : 'sine', detune: 2 * side });
+        osc.connect(new StereoPannerNode(ctx, { pan: SIDES[i]! + 0.7 * side })).connect(swell);
+        osc.start();
+        return osc.frequency;
+      });
+    });
+    return { level: level.gain, voices };
   });
-
-  const padChannel = createChannel(rig, out, 0.48);
-  const padLevel = new GainNode(ctx, { gain: 0.6 });
-  const padClean = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 118, Q: 0.6 });
-  padLevel.connect(padClean).connect(padChannel);
-  // A pad barely wavers: vibrato swept across narrow formants would pulse in the low mids.
-  const pad = createVowelBank(rig, padLevel, 'oo', 2.6, 2.5);
-  const bass = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 260, Q: 0.5 });
-  bass.connect(padChannel);
-
-  let voicing: number[] = [];
-  let held: Sustain[] = [];
-  let vowel: Vowel = 'oo';
+  let song: Song | undefined;
+  let at = 0;
+  let until = 0;
 
   return {
-    setScore(score, time) {
-      voicing = [];
-      DRONE.forEach(([ratio, offset], i) => smooth(drone[i]!.frequency, score.tonic * ratio + offset, time, 1.5));
-      smooth(droneLevel.gain, 1, time, 2);
+    /** What is sounding, Hz, lowest first. */
+    chord: [] as number[],
+    /** Goes over to another key, by the way it goes from any chord to the next. */
+    sing(next: Song): void {
+      if (next === song) return;
+      song = next;
+      at = until = 0;
+      this.chord = voicing(next, next.chords[0]!);
     },
-    onChord(score, chord, time, hold) {
-      const n = score.mode.length;
-      voicing = voicing.length ? voiceLead(voicing, chord, score.mode, PAD.lo, PAD.hi) : initialVoicing(chord, n, 3, PAD.lo);
-      const root = pitchClass(chord[0]!, n);
-      held = voicing.map((d, i) =>
-        bowed(rig, pad.input, time, degreeHz(score, d), 0.022, { attack: 2.4, hold, release: 4, detune: 5, pan: (i - 1) * 0.45, vibrato: pad.vibrato[i % 2]! }),
-      );
-      if (root !== 0) held.push(bowed(rig, bass, time, degreeHz(score, root), 0.014, { attack: 2.5, hold, release: 3, type: 'triangle', detune: 1 }));
-    },
-    setAwaken(awaken, time) {
-      follow(droneFilter.frequency, 180 + 160 * awaken, time, 1.2);
-      follow(padLevel.gain, 0.73 + 0.31 * awaken, time, 1.2);
-      const next = awaken < 0.5 ? 'oo' : 'oh';
-      if (next !== vowel) pad.setVowel((vowel = next), time, 3);
-    },
-    release(time) {
-      held.forEach((voice) => voice.release(time, 0.8));
-      held = [];
+    /** Once a frame. `open` 0..1 is how much light there is in it. */
+    step(open: number): void {
+      const now = ctx.currentTime;
+      follow(tone.frequency, 850 + 550 * open, now, 3);
+      if (!song || now < until) return;
+      const [comes, goes] = at % 2 ? [sets[1]!, sets[0]!] : [sets[0]!, sets[1]!];
+      this.chord = voicing(song, song.chords[at % song.chords.length]!);
+      // The set that comes in has been silent since the chord before last.
+      comes.voices.forEach((pair, i) => pair.forEach((hz) => hz.setValueAtTime(this.chord[i]!, now)));
+      smooth(comes.level, 1, now, COMES);
+      smooth(goes.level, 0, now, GOES);
+      until = now + STANDS[at++ % STANDS.length]!;
     },
   };
 }

@@ -147,7 +147,7 @@ void main() {
   // Thin things: what falls on the back comes through, warmer.
   col += c * vec3(1.05, 0.88, 0.62) * uThrough * (uSunCol * 0.17 * max(-s, 0.0) + uSunCol * 0.10 * pow(max(dot(d, uSunDir), 0.0), 4.0) + sky * 0.3);
   vec3 r = reflect(d, n);
-  float f = pow(1.0 - max(dot(n, -d), 0.0), 5.0);
+  float f = pow(1.0 - clamp(dot(n, -d), 0.0, 1.0), 5.0);
 #ifdef METAL
   col = c * 0.35 * e + panoAt(vec3(r.x, abs(r.y), r.z), 5.0) * mix(c, vec3(1.0), f) * uShine * vShade.g * (0.35 + 0.65 * smoothstep(-0.4, 0.5, r.y));
 #else

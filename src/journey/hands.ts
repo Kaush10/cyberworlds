@@ -1,32 +1,27 @@
 import { Gamepads, PAD } from '../input/gamepad';
-import { clamp } from '../sim/math';
+import { type Action, actionOf, keyOf, PAUSE } from '../input/keys';
+import type { Device } from '../input/shape';
 import type { Glance } from '../sim/follow';
+import { clamp } from '../sim/math';
 import type { Hands } from '../sim/world/voyager';
+import type { Settings } from './settings';
 
-/** Radians of turn for a pixel of the mouse and of a finger, and a second of the right stick at its end. */
-const MOUSE = 0.0024;
+/** Radians of turn for a pixel of a drag, of the free mouse and of a finger, and a second of the right stick at its end. */
+const DRAG = 0.0042;
+const FREE = 0.0022;
 const FINGER = 0.0052;
 const STICK = { yaw: 2.6, pitch: 1.6 };
 
 /** What the player asks for that is no movement. */
-export type Ask = 'atlas' | 'keys' | 'photo';
+export type Ask = 'pause' | 'map' | 'photo' | 'legend' | 'mute';
+const ASKS: readonly Action[] = ['map', 'photo', 'legend', 'mute'];
 
-/** The keys of each act, by where they are on the board. */
-const KEYS = {
-  ahead: ['KeyW', 'ArrowUp'],
-  slow: ['KeyS', 'ArrowDown'],
-  left: ['KeyA', 'ArrowLeft'],
-  right: ['KeyD', 'ArrowRight'],
-  leap: ['Space'],
-  speak: ['ShiftLeft', 'ShiftRight', 'KeyE', 'Mouse'],
-} as const;
-const ASKS: Readonly<Record<string, Ask>> = { KeyM: 'atlas', Escape: 'atlas', KeyH: 'keys', KeyP: 'photo' };
-
-/** What a touch deck gives: a stick, and two instruments held down. */
+/** What a touch deck gives: a stick, and three keys held down. */
 export interface Deck {
   readonly stick: { x: number; y: number };
-  readonly leap: boolean;
-  readonly speak: boolean;
+  readonly rise: boolean;
+  readonly sink: boolean;
+  readonly signal: boolean;
   release(): void;
 }
 
@@ -35,82 +30,107 @@ export interface Deck {
  * press, which is what a browser wants before it lets anything sound.
  */
 export class PlayerHands {
-  /** Off, the hands ask for nothing: something lies over the world. */
+  /** Off, the hands ask for nothing: something lies over the world. What is held down stays held for when they are on again. */
   on = true;
   deck: Deck | undefined;
   /** What the hands touched last. */
-  device: 'keyboard' | 'gamepad' | 'touch' = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keyboard';
-  private pulse = false;
-  private leap = false;
+  device: Device = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keyboard';
+  /** A tap that began and ended between two steps still counts. */
+  private tapped = { rise: false, signal: false };
   private readonly held = new Set<string>();
   readonly pads = new Gamepads((device, deliberate) => deliberate && this.heard(device));
   private readonly turned = { yaw: 0, pitch: 0 };
+  /** Each pointer that drags the view, and where it last was. */
+  private readonly drags = new Map<number, { x: number; y: number }>();
 
-  constructor(private readonly surface: HTMLElement, private readonly asks: (what: Ask) => void, private readonly woke: () => void) {
+  constructor(private readonly surface: HTMLElement, private readonly settings: Settings, private readonly asks: (what: Ask) => void, private readonly woke: () => void) {
     addEventListener('keydown', (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (this.on && ['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
-      if (!e.repeat && ASKS[e.code]) asks(ASKS[e.code]!);
-      if (!this.on) return;
-      this.held.add(e.code);
+      const code = keyOf(e.code);
+      // A key that works what has the focus, in a menu or on the title, belongs to it.
+      if ((code === 'Space' || code === 'Enter') && (e.target as Element).closest?.('button, input')) return;
+      const action = actionOf(settings.keys, code);
+      // Over the world every bound key is the game's; in a menu, only those that leave it.
+      if (this.on && (action || code === PAUSE)) e.preventDefault();
       if (!e.repeat) {
-        this.pulse ||= KEYS.speak.some(k => k === e.code);
-        this.leap ||= e.code === 'Space';
+        this.held.add(code);
+        if (code === PAUSE) return asks('pause');
+        if (action && ASKS.includes(action)) {
+          if (this.on || code !== 'Tab') asks(action as Ask);
+          return;
+        }
+        if (this.on && (action === 'rise' || action === 'signal')) this.tapped[action] = true;
       }
-      this.heard('keyboard');
+      if (action) this.heard('keyboard');
     });
-    addEventListener('keyup', (e) => this.held.delete(e.code));
+    addEventListener('keyup', (e) => this.held.delete(keyOf(e.code)));
     addEventListener('blur', () => this.release());
+
     surface.addEventListener('pointerdown', (e) => {
       this.heard(e.pointerType === 'touch' ? 'touch' : 'keyboard');
-      if (e.pointerType === 'touch') return surface.setPointerCapture(e.pointerId);
-      this.pulse = true;
-      this.held.add('Mouse');
-      if (document.pointerLockElement !== surface) void Promise.resolve(surface.requestPointerLock?.()).catch(() => undefined);
+      if (e.pointerType !== 'touch' && settings.freeLook) return void Promise.resolve(surface.requestPointerLock?.()).catch(() => undefined);
+      surface.setPointerCapture(e.pointerId);
+      this.drags.set(e.pointerId, { x: e.clientX, y: e.clientY });
     });
-    addEventListener('pointerup', () => this.held.delete('Mouse'));
+    surface.addEventListener('lostpointercapture', (e) => this.drags.delete(e.pointerId));
     surface.addEventListener('pointermove', (e) => {
-      if (e.pointerType === 'touch') this.look(-e.movementX * FINGER, -e.movementY * FINGER);
-      else if (document.pointerLockElement === surface) this.look(-e.movementX * MOUSE, -e.movementY * MOUSE);
+      if (document.pointerLockElement === surface) return this.look(e.movementX * FREE, e.movementY * FREE);
+      const drag = this.drags.get(e.pointerId);
+      if (!drag) return;
+      const rate = e.pointerType === 'touch' ? FINGER : DRAG;
+      this.look((e.clientX - drag.x) * rate, (e.clientY - drag.y) * rate);
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+    });
+    // The browser takes the mouse back on Escape and tells the page nothing else.
+    document.addEventListener('pointerlockchange', () => {
+      if (!document.pointerLockElement && this.on) asks('pause');
     });
   }
 
-  private look(yaw: number, pitch: number): void {
-    this.turned.yaw += yaw;
-    this.turned.pitch += pitch;
+  private look(right: number, down: number): void {
+    if (!this.on) return;
+    this.turned.yaw -= right;
+    this.turned.pitch -= down;
   }
 
-  private heard(device: PlayerHands['device']): void {
+  private heard(device: Device): void {
     this.device = device;
     this.woke();
   }
 
-  /** Keep even a tap that ends between simulation steps. */
-  tap(key: 'leap' | 'pulse'): void {
-    this[key] = true;
+  /** From the touch deck: a press of one of its keys, or of its stick. */
+  tap(key?: 'rise' | 'signal'): void {
+    if (key) this.tapped[key] = true;
     this.heard('touch');
   }
 
-  /** One short call, as if the key had been tapped. */
-  call(): void {
-    this.pulse = true;
-  }
-
-  release(): void {
-    this.leap = this.pulse = false;
-    this.held.clear();
+  /** Gives the world up to a menu: the mouse is let go, and no half-made tap is left for later. */
+  yield(): void {
+    this.on = false;
+    this.tapped.rise = this.tapped.signal = false;
+    this.drags.clear();
     this.deck?.release();
     if (document.pointerLockElement === this.surface) document.exitPointerLock();
+  }
+
+  /** Lets go of everything: the page has lost the keyboard and will not hear a key come up. */
+  release(): void {
+    this.held.clear();
+    this.drags.clear();
+    this.tapped.rise = this.tapped.signal = false;
+    this.deck?.release();
   }
 
   /** Once a frame: samples the pad, and turns the eye by all that was asked since. */
   poll(glance: Glance, dt: number): void {
     const { pads, turned } = this;
     pads.poll();
-    if (pads.went(PAD.start)) this.asks('atlas');
-    if (pads.went(PAD.back)) this.asks('photo');
-    if (this.on && pads.went(PAD.y)) this.asks('keys');
+    if (pads.went(PAD.start)) this.asks('pause');
+    if (pads.went(PAD.back)) this.asks('map');
     if (this.on) {
+      if (pads.went(PAD.y)) this.asks('legend');
+      if (pads.went(PAD.up)) this.asks('photo');
       glance.yaw += turned.yaw - pads.right.x * STICK.yaw * dt;
       glance.pitch += turned.pitch + pads.right.y * STICK.pitch * dt;
     }
@@ -119,16 +139,17 @@ export class PlayerHands {
 
   /** What the hands ask for now. */
   read(): Hands {
-    if (!this.on) return { steer: 0, throttle: 0, leap: false, signal: false };
-    const { pads, deck, held } = this;
-    const one = (keys: readonly string[]) => (keys.some((k) => held.has(k)) ? 1 : 0);
+    if (!this.on) return { steer: 0, throttle: 0, rise: false, sink: false, signal: false };
+    const { pads, deck, held, tapped, settings: { keys } } = this;
+    const down = (action: Action) => keys[action].some((k) => held.has(k));
     const hands = {
-      steer: clamp(one(KEYS.right) - one(KEYS.left) + pads.left.x + (deck?.stick.x ?? 0), -1, 1),
-      throttle: clamp(one(KEYS.ahead) - one(KEYS.slow) + pads.left.y - pads.lt + (deck?.stick.y ?? 0), -1, 1),
-      leap: this.leap || !!one(KEYS.leap) || !!pads.held(PAD.a) || !!deck?.leap,
-      signal: this.pulse || !!one(KEYS.speak) || !!pads.held(PAD.x) || !!pads.held(PAD.rt) || !!deck?.speak,
+      steer: clamp(+down('right') - +down('left') + pads.left.x + (deck?.stick.x ?? 0), -1, 1),
+      throttle: clamp(+down('ahead') - +down('back') + pads.left.y + (deck?.stick.y ?? 0), -1, 1),
+      rise: tapped.rise || down('rise') || !!pads.held(PAD.a) || !!pads.held(PAD.rt) || !!deck?.rise,
+      sink: down('sink') || !!pads.held(PAD.b) || pads.lt > 0.3 || !!deck?.sink,
+      signal: tapped.signal || down('signal') || !!pads.held(PAD.x) || !!deck?.signal,
     };
-    this.leap = this.pulse = false;
+    tapped.rise = tapped.signal = false;
     return hands;
   }
 }

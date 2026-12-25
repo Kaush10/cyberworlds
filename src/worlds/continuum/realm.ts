@@ -35,7 +35,7 @@ export const open: OpenRealm = async (renderer, fineness, saved) => {
     draw({ camera, eye, pose, dt }) {
       const { time, scene, voyager: v } = state;
       see(camera, eye);
-      lamps(state);
+      lamps(state, camera.position);
       lights.forEach((light, i) => {
         light.group.visible = scene.run > 0;
         light.update(time, scene.run > PASSAGES[i]! ? 1 : 0, true);

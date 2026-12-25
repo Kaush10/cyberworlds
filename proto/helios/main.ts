@@ -1,10 +1,8 @@
 import { Vector3 } from 'three';
-import { createMaster } from '../../src/audio/master';
 import { atHour } from '../../src/render/hours';
 import { pose } from '../../src/voyager/pose';
 import { FORGE_LIGHT, HELIOS_AIR } from '../../src/worlds/helios/hours';
 import { BEAT } from '../../src/worlds/helios/beat';
-import { beatHeard } from '../../src/worlds/helios/sound';
 import { HeliosStage, type StageState } from '../../src/worlds/helios/stage';
 import { type View, Viewer } from '../shared/viewer';
 import { type Leg, Run } from './run';
@@ -139,10 +137,6 @@ viewer.show({
   entered(view) {
     const own = view in HOURS ? view : HELIOS_AIR.hour;
     if (own !== hour) setHour(own);
-  },
-  sound: (ctx, out) => {
-    const heard = beatHeard(ctx, createMaster(ctx, out, 0x5e11).foley.dry, stage.info);
-    return (from, seconds, when, camera) => hour === 'eclipse' && heard(from, seconds, when, camera);
   },
   key(k) {
     const names = Object.keys(HOURS);

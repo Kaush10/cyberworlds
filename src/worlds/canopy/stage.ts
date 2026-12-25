@@ -133,12 +133,12 @@ export class CanopyStage {
     u.uB1.value.setScalar(room.veil);
     u.uGlow1.value.setRGB(...room.veilGlow);
 
-    // Gold where one looks toward the star's own air, sea-blue among the far trunks.
+    // Gold-green where one looks toward the star's own air, sea-green among the far trunks.
     const lit = new Vector3(sx, 520, sz).sub(eye).normalize();
     u.uCast.value.set(lit.x, lit.y, lit.z, 13);
     const gold = inside * (1 - 0.8 * Math.min(noon, 1));
-    u.uToward.value.setRGB(1 + 6.4 * gold, 1 + 1.35 * gold, 1 - 0.1 * gold);
-    u.uAway.value.setRGB(1 - 0.5 * inside, 1 - 0.14 * inside, 1 + 0.2 * inside);
+    u.uToward.value.setRGB(1 + 6.6 * gold, 1 + 1.9 * gold, 1 + 0.7 * gold);
+    u.uAway.value.setRGB(1 - 0.45 * inside, 1 - 0.1 * inside, 1 + 0.05 * inside);
 
     // The Voyager is lit by the star where it can see it.
     const v = state.voyager;

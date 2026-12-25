@@ -1,5 +1,5 @@
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CatmullRomCurve3, DoubleSide, Float32BufferAttribute, BufferAttribute, BufferGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, type PerspectiveCamera, ShaderMaterial, Vector3 } from 'three';
+import { CatmullRomCurve3, DoubleSide, Float32BufferAttribute, BufferAttribute, BufferGeometry, CustomBlending, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, OneFactor, OneMinusSrcAlphaFactor, type PerspectiveCamera, ShaderMaterial, Vector3 } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { type GreatTree, type Land, lowWood, type XYZ } from './land';
@@ -155,23 +155,27 @@ vec2 ridges(vec2 q, float size, float px) {
   float t = abs(fract(u) - 0.5) * 2.0;
   return vec2(smoothstep(w, w * 0.25, t), i);
 }
+/** How high the bark stands, 0 to 1, and which great ridge it is on. */
+vec2 barkAt(vec2 q, float px) {
+  vec2 big = ridges(q, 7.0, px);
+  float fine = 0.28 * (1.0 - smoothstep(0.25, 1.0, px));
+  return vec2(big.x * (1.0 - fine + fine * ridges(q + vec2(big.y * 3.1, 0.0), 1.6, px).x), big.y);
+}
 void main() {
   vec3 p = vP;
   if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
   vec3 n = normalize(vN);
-  float px = max(length(fwidth(vBark)), 0.02);
-  vec2 big = ridges(vBark, 7.0, px);
-  vec2 small = ridges(vBark + vec2(big.y * 3.1, 0.0), 1.6, px);
-  float fine = 1.0 - smoothstep(0.4, 1.5, px);
-  float crest = mix(big.x, big.x * (0.55 + 0.45 * small.x), fine);
+  float px = clamp(length(fwidth(vBark)), 0.02, 100.0);
+  vec2 bark = barkAt(vBark, px);
+  float crest = bark.x;
   float fibre = noiseAt(vBark * vec2(1.3, 0.07), px * 1.3);
   // The crests stand out from the furrows, which turns the face aside across them.
   vec3 side = normalize(cross(n, vec3(0.0, 1.0, 0.0)) + 1e-4);
-  float slope = (dFdx(crest) * dFdx(vBark.x) + dFdy(crest) * dFdy(vBark.x)) / max(dFdx(vBark.x) * dFdx(vBark.x) + dFdy(vBark.x) * dFdy(vBark.x), 1e-4);
-  n = normalize(n - side * clamp(slope * 2.0, -1.5, 1.5) * (1.0 - smoothstep(1.0, 4.0, px)));
+  float e = max(0.25, px), slope = (barkAt(vBark + vec2(e, 0.0), px).x - crest) / e;
+  n = normalize(n - side * clamp(slope * 0.9, -0.6, 0.6) * (1.0 - smoothstep(0.8, 3.0, px)));
   vec3 albedo = mix(vec3(0.16, 0.12, 0.09), vec3(0.2, 0.17, 0.14), fibre);
   albedo = mix(albedo, vec3(0.19, 0.19, 0.16), smoothstep(0.6, 0.8, noiseAt(vBark * vec2(0.05, 0.02), px * 0.05)) * 0.55);
-  albedo = mix(vec3(0.05, 0.03, 0.022), albedo, 0.25 + 0.75 * crest);
+  albedo = mix(vec3(0.075, 0.055, 0.04), albedo, 0.45 + 0.55 * crest);
   float moss = smoothstep(0.25, 0.75, n.y) * smoothstep(0.3, 0.6, noiseAt(vBark * 0.05, px * 0.05)) + 0.5 * smoothstep(0.62, 0.8, noiseAt(vBark * vec2(0.03, 0.008), px * 0.03)) * (1.0 - crest);
   albedo = mix(albedo, mix(vec3(0.05, 0.085, 0.03), vec3(0.13, 0.15, 0.05), fibre), clamp(moss, 0.0, 1.0));
   // Where the mere has stood, and where it stands.
@@ -179,9 +183,9 @@ void main() {
   float seen = starSeen(p + n * 1.0);
   vec3 lit = starOn(p, n, seen) + airOn(p, n) + skyIn(p) * (0.55 + 0.3 * n.y) + uGround * (0.55 - 0.45 * n.y);
   lit = lit * underBody(p, n) + lampOn(p, n);
-  vec3 col = albedo * lit * (0.35 + 0.65 * crest);
+  vec3 col = albedo * lit * (0.62 + 0.38 * crest);
   // A broken line of pale lichen follows the old high water mark up the ribs.
-  float tide = p.y - 4.0 - big.y * 1.7 - fibre * 0.8;
+  float tide = p.y - 4.0 - bark.y * 1.7 - fibre * 0.8;
   float bloom = (1.0 - smoothstep(0.15, 1.7, abs(tide))) * smoothstep(0.48, 0.8, fibre);
   float speckle = noiseAt(p.xz * 0.094 + p.y * vec2(0.035, 0.026), px * 0.094);
   col += vec3(0.008, 0.016, 0.004) * moss * (0.3 + 0.7 * fibre) * smoothstep(0.25, 0.73, speckle);
@@ -309,8 +313,8 @@ function understory(land: Land, limbs: BufferGeometry[], uniforms: Shared) {
   g.setAttribute('position', new Float32BufferAttribute(blades, 3));
   g.setAttribute('aVein', new Float32BufferAttribute(veins, 3));
   g.setIndex(faces);
-  return new Mesh(g, new ShaderMaterial({
-    uniforms, side: DoubleSide,
+  const leaves = new Mesh(g, new ShaderMaterial({
+    uniforms, side: DoubleSide, alphaToCoverage: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
     vertexShader: `
       attribute vec3 aVein;
       uniform float uTime;
@@ -328,17 +332,24 @@ function understory(land: Land, limbs: BufferGeometry[], uniforms: Shared) {
       void main() {
         bool hangs = vLeaf.z > 9.0;
         float t = vLeaf.x, s = abs(vLeaf.y), own = fract(vLeaf.z * 7.31), thread = 1.0;
+        // How much of the pixel the leaf fills. Threads finer than a pixel become an even veil, so none of them crawls.
+        float u = hangs ? vLeaf.y * 11.0 + own * 9.0 + 0.5 * sin(t * 9.0 + own * 20.0) : (t - s * 0.10) * 19.0;
+        float px = max(fwidth(u), 1e-4), fine = smoothstep(0.35, 1.0, px), f = abs(fract(u) - 0.5) * 2.0, wide, fills;
         if (hangs) {
           // Threads of moss, each as long as it has grown.
-          float u = vLeaf.y * 11.0 + own * 9.0 + 0.5 * sin(t * 9.0 + own * 20.0), f = abs(fract(u) - 0.5) * 2.0, w = fwidth(u) * 1.5;
-          thread = hash12(vec2(floor(u), own));
+          thread = mix(hash12(vec2(floor(u), own)), 0.5, fine);
           float grown = (0.3 + 0.7 * thread) * (1.0 - 0.55 * s * s);
-          if (t > grown || f > mix(0.95, 0.2, t / grown) + w) discard;
+          wide = mix(0.95, 0.2, min(t / grown, 1.0));
+          fills = clamp(0.5 + (grown - t) / max(fwidth(t), 1e-4), 0.0, 1.0);
         } else {
           // Leaflets in pairs off a midrib, close at the foot and open at the tip.
-          float u = (t - s * 0.10) * 19.0, f = abs(fract(u) - 0.5) * 2.0;
-          if (s > 0.09 && f > mix(1.1, 0.45, s) + fwidth(u)) discard;
+          wide = s > 0.09 ? min(mix(1.1, 0.45, s), 1.0) : 1.0;
+          fills = 1.0;
         }
+        if (wide < 1.0) fills *= mix(clamp(0.5 + (wide - f) / (2.0 * px), 0.0, 1.0), wide, fine);
+        // It is laid down by its samples and again by its alpha, so each does the root of the work.
+        fills = sqrt(fills);
+        if (fills < 0.1) discard;
         vec3 to = uStar.xyz - vP;
         // Thin enough for the light behind it to come through.
         float through = pow(max(dot(normalize(vP - cameraPosition), normalize(vec3(uStar.x, 700.0, uStar.z) - vP)), 0.0), 3.0) * exp(-length(vP.xz) / 1500.0);
@@ -349,7 +360,11 @@ function understory(land: Land, limbs: BufferGeometry[], uniforms: Shared) {
         c = mix(c, c * 1.3 + vec3(0.30, 0.25, 0.045) * t * t * (0.5 + 0.8 * own), returning(vP));
         // The threads lie in each other's shade, deepest where they leave the bark.
         if (hangs) c *= (0.25 + 0.75 * thread) * mix(0.12, 0.8, smoothstep(0.02, 0.6, t)) * (0.6 + 0.4 * sin(vLeaf.y * 69.0 + own * 56.0));
-        gl_FragColor = vec4(hazeTo(c, cameraPosition, vP), 1.);
+        gl_FragColor = vec4(hazeTo(c, cameraPosition, vP) * fills, fills);
       }`,
+    // Its soft edges need what is behind them drawn already.
+    userData: { depth: null },
   }));
+  leaves.renderOrder = 1;
+  return leaves;
 }

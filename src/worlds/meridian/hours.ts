@@ -62,7 +62,7 @@ export const MERIDIAN_AIR: AirSettings = {
       haze: { extinction: [1.3e-4, 1.3e-4, 1.33e-4], height: 260, albedo: [0.96, 0.93, 0.93], g: 0.5 },
       sky: { file: 'sky/w1-dusk.jpg', sunU: 0.6049, below: 2, gain: 2.05, tint: [0.85, 1.04, 1.16], grey: 0.08 },
       water: { scatter: [0.005, 0.018, 0.026] },
-      grade: { exposure: 0.84, contrast: 0.45, saturation: 1.04, shadows: [0.82, 1.0, 1.12], highlights: [1.02, 1.0, 0.98], bloom: 0.1, vignette: 0.24, bright: 1.0 },
+      grade: { exposure: 0.84, contrast: 0.45, saturation: 1.04, shadows: [0.82, 1.0, 1.12], highlights: [1.02, 1.0, 0.98], bloom: 0.1, vignette: 0.24 },
     },
     // Grey weather off the sea (sky/w1-overcast.jpg): no sun, the lens dark as a storm, the lit lamps the warmest thing.
     overcast: {
@@ -75,7 +75,7 @@ export const MERIDIAN_AIR: AirSettings = {
       grade: { exposure: 0.8, contrast: 0.4, saturation: 0.8, shadows: [0.95, 1.0, 1.02], highlights: [1.03, 1.0, 0.96] },
     },
   },
-  grade: { exposure: 0.91, contrast: 0.62, saturation: 1.09, shadows: [0.83, 1.0, 1.12], highlights: [1.14, 1.0, 0.87], bloom: 0.068, vignette: 0.27, bright: 0.33 },
+  grade: { exposure: 0.82, contrast: 0.62, saturation: 1.09, shadows: [0.83, 1.0, 1.12], highlights: [1.14, 1.0, 0.87], bloom: 0.068, vignette: 0.27 },
 };
 
 const RISEN = airFor(MERIDIAN_AIR, 'risen', null);

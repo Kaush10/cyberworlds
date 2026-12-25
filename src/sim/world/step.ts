@@ -1,16 +1,16 @@
-import { earState, signalMemory, stepSignal, type SignalMemory } from '../signal/signal';
-import { SOUND } from '../signal/reach';
+import { asksToMove } from '../voyager';
 import { Frame } from './frame';
 import { newVoyager, stepBody, type BodyCtx } from './body';
+import { earState, stepSignal } from './signal';
 import { add, apply, approach, dist, POSE0, qAxis, qEuler, qMul, qRot, scale, sub, unapply, v3, type Vec3 } from './space';
-import type { FreeBody, Line, RunLine, Story, WorldPlan, WorldState } from './types';
+import type { FreeBody, Line, Story, WorldPlan, WorldState } from './types';
 import type { Hands } from './voyager';
 
 /** Past the world's edge, a push back toward its middle that grows the further out it goes: no wall, no way out. */
 function edge(plan: WorldPlan, state: WorldState, dt: number): void {
   const b = plan.bound;
   const v = state.voyager;
-  if (!b || v.mode === 'adrift' || v.mode === 'seat') return;
+  if (!b || v.mode === 'adrift') return;
   const dx = v.at.x - b.at.x;
   const dz = v.at.z - b.at.z;
   const d = Math.hypot(dx, dz);
@@ -20,17 +20,17 @@ function edge(plan: WorldPlan, state: WorldState, dt: number): void {
   v.body.vz -= (dz / d) * push;
 }
 
-/** Where air rises from below, it takes whatever has fallen into it up again, folded or not. */
-function rise({ rises }: WorldPlan, state: WorldState, dt: number): void {
-  const { body, mode } = state.voyager;
-  if (!rises || state.lulled.has(rises.id) || body.y >= rises.top || mode === 'adrift' || mode === 'seat' || mode === 'dive') return;
-  const pace = rises.speed * Math.min(1, (rises.top - body.y) / 120 + 0.15);
-  if (body.vy < pace) body.vy = approach(body.vy, pace, 1.6, dt);
+/** Over a world with no ground, the air bears it up from the lowest it may go. */
+function bearUp({ floor }: WorldPlan, { voyager: { body, mode } }: WorldState, dt: number): void {
+  if (floor === undefined || body.y >= floor || mode === 'adrift') return;
+  body.vy = approach(body.vy, Math.min((floor - body.y) * 0.6, 60), 4, dt);
 }
 
 /** The fixed clock every world runs on. */
 export const HZ = 120;
 export const STEP = 1 / HZ;
+/** The speed of sound, m/s: what happens far off is heard after it is seen. */
+export const SOUND = 340;
 /** Seconds a line of the record stays on screen. */
 export const WORDS_FOR = 6;
 
@@ -39,15 +39,12 @@ export interface World<S> {
   plan: WorldPlan;
   story: Story<S>;
   frame: Frame;
-  lines: Map<string, RunLine>;
-  signal: SignalMemory;
   body: BodyCtx;
 }
 
 export function createWorld<S>(plan: WorldPlan, story: Story<S>): World<S> {
   const frame = new Frame(plan);
-  const lines = new Map(plan.lines.map((l) => [l.id, l]));
-  return { plan, story, frame, lines, signal: signalMemory(), body: { plan, frame, lines } };
+  return { plan, story, frame, body: { plan, frame } };
 }
 
 export function newState<S>(world: World<S>): WorldState<S> {
@@ -59,14 +56,11 @@ export function newState<S>(world: World<S>): WorldState<S> {
     gone: new Set(),
     free: new Map(),
     poses: new Map(),
-    broken: new Set(),
-    waves: [],
     ears: new Map(plan.ears.map((e) => [e.id, earState()])),
     story: { act: 'start', since: 0, beats: new Set() },
     queue: [],
     said: new Set(),
     swells: [],
-    lulled: new Set(),
     travelling: [],
     heard: [],
     inside: new Set(),
@@ -121,8 +115,8 @@ export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt 
 
   stepBody(world.body, state as WorldState, hands, dt);
   edge(plan, state as WorldState, dt);
-  rise(plan, state as WorldState, dt);
-  stepSignal(plan, frame, state as WorldState, world.signal, hands, story as Story<unknown>, dt);
+  bearUp(plan, state as WorldState, dt);
+  stepSignal(plan, state as WorldState, hands, story as Story<unknown>, dt);
 
   // Places.
   for (const place of plan.places) {
@@ -152,12 +146,17 @@ export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt 
   }
 
   story.step(plan, state, hands, dt, frame);
+  // A story may ask to be watched, never insist: any push of the hands gives the eye back, unless it carries the Voyager.
+  if (!state.shot) state.looked = false;
+  else if (state.voyager.mode !== 'adrift') {
+    state.looked ||= asksToMove(hands);
+    if (state.looked) delete state.shot;
+  }
   state.poses = frame.poses(state.angles, state.free, state.poses);
 
   // The record: one line at a time.
   if (state.words && state.time - state.words.at >= WORDS_FOR) delete state.words;
-  // Under water nothing is said: a line waits until the Voyager is up again.
-  if (!state.words && state.queue.length && state.voyager.mode !== 'dive') state.words = { line: state.queue.shift() as Line, at: state.time };
+  if (!state.words && state.queue.length) state.words = { line: state.queue.shift() as Line, at: state.time };
 
   // Sounds cross the air.
   const me = state.voyager.at;

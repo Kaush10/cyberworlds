@@ -217,9 +217,9 @@ void main() {
   // Two sizes of it, each turned its own way, so that no tile of noise is ever seen to come round again.
   vec2 q1 = mat2(0.80, 0.60, -0.60, 0.80) * p.xz, q2 = mat2(0.45, -0.89, 0.89, 0.45) * p.xz;
   float litter = 0.45 * noiseAt(q1 * 0.23, px * 0.23) + 0.3 * noiseAt(q2 * 0.083, px * 0.083) + 0.25 * noiseAt(q1 * 0.71, px * 0.71);
-  float moss = smoothstep(0.38, 0.66, noiseAt(q2 * 0.027, px * 0.027) * 0.6 + noiseAt(q1 * 0.0091, px * 0.0091) * 0.4 + (litter - 0.5) * 0.25);
+  float moss = smoothstep(0.24, 0.52, noiseAt(q2 * 0.027, px * 0.027) * 0.6 + noiseAt(q1 * 0.0091, px * 0.0091) * 0.4 + (litter - 0.5) * 0.25);
   vec3 albedo = mix(vec3(0.085, 0.066, 0.048), vec3(0.11, 0.082, 0.05), litter);
-  albedo = mix(albedo, mix(vec3(0.045, 0.082, 0.03), vec3(0.12, 0.135, 0.045), litter), moss * 0.85);
+  albedo = mix(albedo, mix(vec3(0.050, 0.105, 0.036), vec3(0.150, 0.215, 0.062), litter) * (0.8 + 0.4 * c.w), moss * 0.9);
   albedo = mix(albedo, vec3(0.2, 0.185, 0.165) * (0.85 + 0.3 * litter), 1.0 - smoothstep(170.0, 290.0, r));
   float wet = 1.0 - smoothstep(0.05, 0.9, p.y);
   albedo = mix(albedo, vec3(0.05, 0.045, 0.038), wet * 0.8);
@@ -308,7 +308,7 @@ void main() {
   vec3 through = uStarCol * light.r / max(dot(uStar.xyz - p, uStar.xyz - p), 1.0) * vec3(0.5, 0.75, 0.2) * pow(max(dot(-v, to), 0.0), 3.0) * 0.25;
   vec3 col = albedo * (star + sky) * hollow + albedo * through;
   col += star * 0.06 * pow(max(dot(nl, normalize(v + to)), 0.0), 24.0) * hollow;
-  col += uSky * light.g * 0.02 * pow(1.0 - max(dot(nl, v), 0.0), 4.0);
+  col += uSky * light.g * 0.02 * pow(1.0 - clamp(dot(nl, v), 0.0, 1.0), 4.0);
   gl_FragColor = vec4(throughAir(col), 1.0);
 }
 `;

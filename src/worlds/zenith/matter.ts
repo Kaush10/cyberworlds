@@ -106,7 +106,7 @@ void main() {
   }
   vec3 col = c * vLight * tilt * 0.7;
   // Light that has come through.
-  col += vec3(0.95, 0.8, 0.62) * vLight * 0.12 * pow(1.0 - max(dot(n, v), 0.0), 2.0);
+  col += vec3(0.95, 0.8, 0.62) * vLight * 0.12 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.0);
   gl_FragColor = vec4(throughAir(col), 1.0);
 }
 `;
@@ -347,7 +347,7 @@ void main() {
     w = normalize(n + vec3(g.x, 0.0, g.y) * 0.05);
   }
   vec3 r = reflect(-v, w);
-  float fres = 0.04 + 0.96 * pow(1.0 - max(dot(w, v), 0.0), 5.0);
+  float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(w, v), 0.0, 1.0), 5.0);
   vec3 env = panoAt(vec3(r.x, abs(r.y), r.z), 3.0 + rough * 2.0);
   gl_FragColor = vec4(throughAir(c * e + env * uShine * fres * mix(0.5, 0.33, rough) + uSunCol * uShine * uRings * 0.5 * mix(0.6, 0.12, rough) * pow(max(dot(r, uSunDir), 0.0), mix(420.0, 60.0, rough))), 1.0);
 }

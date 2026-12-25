@@ -113,7 +113,7 @@ export function moodOf(v: Voyager, woke: number, sight: Sight | null, towering: 
   if (sight?.urgent) return 'curious';
   const speed = speedOf(v);
   if (speed > 40 || (was === 'swift' && speed > 32)) return 'swift';
-  if (towering > 0.6 && (speed < 8 || v.mode === 'lift') && v.mode !== 'run') return 'awe';
+  if (towering > 0.6 && speed < 8) return 'awe';
   if (v.idle > 10) return 'resting';
   if (v.idle > 2.5 && sight?.wound) return 'grieving';
   if (v.idle > 2.5 && sight) return 'curious';
@@ -175,12 +175,12 @@ export function stepShell(s: Shell, v: Voyager, steer: number, sights: readonly 
   s.pose.mood = mood;
   const posture = POSTURES[mood];
 
-  // The form the moment asks for: a hull on water and on a run, wings in the air, a seed folded or at rest.
+  // The form the moment asks for: a hull on a surface, wings in the air, a seed at rest.
   const still = v.support > 0.8 && speed < 0.8 && v.idle > 1.2;
-  const wing = v.mode === 'lift' ? clamp(v.glide.value, 0, 1) : 0;
-  const rest = Math.max(v.mode === 'fold' || still ? 1 : 0, posture.rest ?? 0);
+  const wing = clamp(v.glide.value, 0, 1);
+  const rest = Math.max(still ? 1 : 0, posture.rest ?? 0);
   const target = { water: (1 - wing) * (1 - rest), flight: wing * (1 - rest), rest };
-  const rate = v.mode === 'fold' ? 12 : still ? (mood === 'resting' ? 1.1 : 1.6) : 7;
+  const rate = still ? (mood === 'resting' ? 1.1 : 1.6) : 7;
   for (const f of FORMS) stepSpring(s.form[f], target[f], rate, dt);
   const shared = valuesOf(s.form);
   const sum = shared.water + shared.flight + shared.rest || 1;
@@ -194,9 +194,8 @@ export function stepShell(s: Shell, v: Voyager, steer: number, sights: readonly 
   const a = [v.ax * -fz + v.az * fx, v.ay, -(v.ax * fx + v.az * fz)];
   const load = clamp((Math.hypot(v.ax, v.ay, v.az) / GRAVITY) * 0.5 + speed / 80 + (mood === 'afraid' ? 0.6 : 0), 0, 2);
   const breath = (mood === 'resting' ? 0.02 : 0.03) * Math.sin(v.time * (mood === 'resting' ? 0.55 : 1.1)) * (0.3 + shared.rest);
-  const dip = v.dip > 0 ? 1 : 0;
-  const skids = clamp(v.engage.value, 0, 1);
-  const flare = clamp(v.flare.value, 0, 1) * (1 - v.support * 0.5);
+  // Spread wide as it comes down onto a surface.
+  const flare = clamp(-v.vy / 14, 0, 1) * wing * v.support;
   const pace = mood === 'resting' ? 0.7 : mood === 'swift' || mood === 'afraid' ? 1.3 : 1;
 
   PARTS.forEach((part, i) => {
@@ -204,21 +203,14 @@ export function stepShell(s: Shell, v: Voyager, steer: number, sights: readonly 
     for (const f of FORMS) stepSpring(own[f], target[f], Math.min(rate, OMEGA[part] * 0.9) * (part === 'lowerKeel' && rest > 0.5 ? 0.6 : 1), dt);
     const mine = valuesOf(own);
     const petal = part === 'portPetal' || part === 'starboardPetal';
-    const keel = part === 'upperKeel' || part === 'lowerKeel';
-    // Toward the core: +x for the port petal, -x for the starboard one.
+      // Toward the core: +x for the port petal, -x for the starboard one.
     const inward = part === 'portPetal' ? 1 : part === 'starboardPetal' ? -1 : 0;
     const p = part === 'core' ? posture.core : petal ? posture.petals : posture.keels;
     const springs = s.springs[part];
     KEYS.forEach((k, j) => {
       let t = (p?.[k] ?? 0) * (petal && (k === 'x' || k === 'roll') ? inward : 1);
-      // On a run the petals close on the line as skids.
-      if (petal && k === 'y') t -= skids * 0.35;
-      if (petal && k === 'x') t += inward * skids * 0.4;
       // Flared to land: the petals' leading edges rise.
       if (petal && k === 'pitch') t += flare * 0.4;
-      // The dip before a leap: the core sinks into the parts and they gather.
-      if (part === 'core' && k === 'y') t -= dip * 0.2;
-      if (keel && k === 'y') t += dip * 0.1;
       if (k === 'y') t += breath * (part === 'core' ? -1 : 1);
       // Lag: the parts float, so they trail what the body does.
       if (j < 3) t -= clamp(a[j]! * LAG[part], -0.3, 0.3);

@@ -73,7 +73,7 @@ const MATTER: Readonly<Record<string, Matter>> = {
   chrome: rust(0, [400, 400], 3, [0.42, 0.4, 0.37], [0.42, 0.4, 0.37], 1),
   slot: { ...rust(0, [90, 90], 1), glow: { kind: 'slot' } },
   cell: { ...rust(0, [90, 90], 1), glow: { kind: 'cell' } },
-  lamp: { ...rust(0, [90, 90], 1), glow: { kind: 'flat', color: [160, 128, 80] } },
+  lamp: { ...rust(0, [90, 90], 1), glow: { kind: 'flat', color: [2.4, 1.6, 0.8] } },
   lamp3: { ...rust(0, [90, 90], 1), glow: { kind: 'flat', color: [2.6, 1.3, 0.36] } },
   foot: rust(0.5, [8.4, 16], 1, [0.026, 0.023, 0.021], [0.15, 0.062, 0.03], 0.3),
   saltiron: rust(0.16, [3.1, 9.3], 0.14, [0.07, 0.073, 0.074], [0.1, 0.055, 0.035], 0.1),
@@ -158,7 +158,8 @@ vec3 baked(vec2 at) {
   vec3 a = texture(uLightA, at).rgb;
   vec3 e = a * a * a;
   if (uAfter > 0.0) { vec3 b = texture(uLightB, at).rgb; e = mix(e, b * b * b, uAfter); }
-  return e * 16.0 * uBake;
+  // No wall falls to black: what the clouds send down gets into every corner a little.
+  return e * 16.0 * uBake + vec3(0.13, 0.12, 0.125) * (1.0 - uAfter * 0.5);
 }
 `;
 

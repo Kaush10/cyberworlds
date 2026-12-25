@@ -19,10 +19,10 @@ float turns(vec2 q, float t) { return (sqrt(9.81 * 6.2832 / LONG) * t - 6.2832 /
 float bunch(vec2 q, float t) { return rng(n3(vec3((q - COMES * t * 11.0) * 0.0013, 5.0)), 0.36, 0.62, 0.35, 1.3); }
 /** Height of the trains, metres. Crests are sharper than troughs. */
 float surge(vec2 q, float t) {
-  float a = 0.5 + 0.5 * cos(6.2832 * turns(q, t));
+  float a = max(0.5 + 0.5 * cos(6.2832 * turns(q, t)), 0.0);
   float bend = (n3(vec3(q * 0.0017, 9.0)) - 0.5) * 14.0;
-  float b = 0.5 + 0.5 * cos(0.0331 * dot(vec2(-0.17, -0.985), q) - 0.570 * t + bend);
-  float c = 0.5 + 0.5 * cos(0.0571 * dot(vec2(0.58, -0.814), q) - 0.748 * t - bend * 1.3);
+  float b = max(0.5 + 0.5 * cos(0.0331 * dot(vec2(-0.17, -0.985), q) - 0.570 * t + bend), 0.0);
+  float c = max(0.5 + 0.5 * cos(0.0571 * dot(vec2(0.58, -0.814), q) - 0.748 * t - bend * 1.3), 0.0);
   float high = (pow(a, 2.4) - 0.34) * 31.0 * bunch(q, t) + (pow(b, 1.8) - 0.4) * 11.0 + (pow(c, 1.5) - 0.42) * 4.5;
   return high * mix(1.0, 0.5, uCalm);
 }
@@ -121,12 +121,11 @@ void main() {
   float body = smoothstep(-0.05, mix(0.10, 0.22, age), n - mix(0.47, 0.545, age) + whole) * smoothstep(1.0, 0.62, r);
   float a = body * vLook.y * mix(0.72, 0.24, sqrt(age));
   if (a < 0.004) discard;
-  // Red water beaten white: grey sky on it from above, the red of the sea through it, the city's lamps from below as it comes down.
+  // Beaten white: the grey sky on it from above, the city's lamps from below as it comes down.
   float under = clamp((620.0 - vP.y + uSunk) / 260.0, 0.0, 1.0) * smoothstep(-160.0, 120.0, vP.z);
   float thick = smoothstep(0.42, 0.62, n + whole * 0.4);
-  // Cloud light, most of its blue taken by the iron in the water.
-  vec3 grey = mix(vec3(dot(uAmb, vec3(0.3, 0.55, 0.15))), uAmb, 0.3) * 2.8 + 0.10;
-  vec3 col = mix(vec3(0.34, 0.075, 0.065), vec3(0.64, 0.55, 0.52), thick * (1.0 - 0.5 * age)) * grey + vec3(0.05, 0.006, 0.008) * (1.0 - thick) + uCity * 0.16 * under;
+  vec3 grey = mix(vec3(dot(uAmb, vec3(0.3, 0.55, 0.15))), uAmb, 0.6) * 2.4 + 0.07;
+  vec3 col = mix(vec3(0.36, 0.42, 0.46), vec3(0.66, 0.68, 0.70), thick * (1.0 - 0.5 * age)) * grey + uCity * 0.16 * under;
   // Lit by the rift in the cloud on its upper side.
   col *= 0.72 + 0.5 * clamp(vUv.y * 0.6 + 0.4 + (n - 0.5) * 2.0, 0.0, 1.0);
   gl_FragColor = vec4(airPath(col, vP) * a, a);

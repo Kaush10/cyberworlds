@@ -124,7 +124,7 @@ export class HeliosStage {
     cover.frustumCulled = false;
     const sky = [ringOfLight(shared, forge), sunItself(shared, forge)];
     group.add(cover, ...sky);
-    this.scenery = { group, shell: sky, bounds: new Sphere(new Vector3(0, 500, 0), 3700), basin: [0, 1500, 0, 30], opens: () => this.pupil, unmetered: true, singlePass: true };
+    this.scenery = { group, shell: sky, bounds: new Sphere(new Vector3(0, 500, 0), 3700), basin: [0, 1500, 0, 30], opens: () => this.pupil, singlePass: true };
     // The shell's 64-pixel sky needs the eclipse, even when all six faces are drawn together.
     const iron = new MeshBasicMaterial({ color: 0x17171b, side: DoubleSide });
     for (const side of [-1, 1]) {
@@ -298,7 +298,7 @@ export class HeliosStage {
     const s = this.shared as Record<string, IUniform>;
     const { beat } = state;
     const eye = state.camera.position;
-    const floor = this.light.sun > 0 ? undefined : this.deckUnder(eye);
+    const floor = this.light.sun > 0.5 ? undefined : this.deckUnder(eye);
     if (floor) this.scenery.floor = floor;
     else delete this.scenery.floor;
     f.uWetY!.value = floor?.y ?? -1e4;
@@ -321,7 +321,7 @@ export class HeliosStage {
     this.lay(RAM * (state.work > 0.5 ? 1 - stroke(beat) : 1), (late) => (state.work > 0.5 ? stroke(beat - late) : 0), moved);
     this.hoist(beat, state.open, state.work);
     this.city.cull(this.gaze);
-    const after = this.light.sun > 0;
+    const after = this.light.sun > 0.5;
     this.crowd.update(beat, state.work, after, this.gaze, (set) => (set === 'lip' ? after : set === 'beat' ? state.open < 60 : true));
     this.sort();
     for (const n of this.near) n.object.visible = !n.object.userData.gone && this.gaze.eye.distanceTo(n.at) < n.reach;
@@ -373,12 +373,12 @@ export class HeliosStage {
     (s.uGlint!.value as Color).setRGB(1, 0.98, 0.95).multiplyScalar(this.light.seam > 0 ? 0.35 * (1 - clear) : 0);
     if (this.light.seam > 0) (s.uSunCol!.value as Color).setRGB(...air.sun.color).multiplyScalar(1.7 * lit);
     if (eclipse > 0) (s.uHazeSun!.value as Color).setRGB(glow[0]!, glow[1]!, glow[2]!);
-    else (s.uHazeSun!.value as Color).setRGB(...air.sun.color).multiplyScalar(this.light.torn > 0 ? this.light.glow : 0);
+    else (s.uHazeSun!.value as Color).setRGB(...air.sun.color).multiplyScalar(this.light.glow * Math.min(1, this.light.torn));
     const dark = 1 + 0.75 * clear * eclipse;
     (s.uAmb!.value as Color).setRGB(air.ambient[0] * dark, air.ambient[1] * dark, air.ambient[2] * dark);
-    // Turned from the white, it opens to the lamps and what they light.
+    // Turned from the white, it opens a little to the lamps and what they light.
     const turned = smooth(-0.35, 0.45, -gaze.dot(way)) * (1 - lit) * eclipse;
-    this.pupil = (1 + 0.16 * clear * eclipse + 1.5 * turned - 0.45 * lit * eclipse) / (1 + 0.012 * lamp * this.light.windows);
+    this.pupil = (1 + 0.16 * clear * eclipse + 0.5 * turned - 0.45 * lit * eclipse) / (1 + 0.012 * lamp * this.light.windows);
   }
 
   /** The wet deck the eye is over, if there is one near: the hammers' pier, the landing under the great view, or the lip. */

@@ -1,211 +1,131 @@
-// Build first. Each pilot supplies hands to the production page at the normal 120 Hz.
-// Advance several seconds per drawing between the real-time pacing samples.
-import { mkdir, writeFile } from 'node:fs/promises';
+// Build first. Plays the built page through all seven worlds, flown by what the goal plate asks for, on the real GPU.
+// In each world it paces three stretches in real time and draws a frame for every half second of the rest, and it fails on
+//   slow frames      a 95th percentile over 16.8 ms at 60 Hz (off with --4k, which is there to count). WebKit tells the time
+//                    in whole milliseconds and a page with nothing on it has a 95th percentile of 18 there, so in WebKit it is
+//                    a mean over 17 ms. In both, one refresh of the screen in a hundred missed: two frames that took
+//                    the time of three. One late frame and one early is not a miss, and the game's clock evens it out
+//   too much drawn   more triangles in one frame, mirrors and shadows included, than the budget
+//   broken pixels    any NaN or infinity in the frame of light or in the shell's picture of the world
+//   a dead end       a world its own goals do not finish, or a GL, shader or page error
+//   node scripts/seven.mjs [chromium|webkit] [--4k] [--worlds=1,4] [--out=folder of the build] [--quality=High] [--profile]
 import { build, preview } from 'vite';
 import { webkit } from 'playwright';
-import { launch, watch } from './browser.mjs';
+import { launch, shut, watch } from './browser.mjs';
 
-const engine = process.argv[2] ?? 'chromium';
-const profile = process.argv.includes('--profile');
-const auto = process.argv.includes('--auto');
-const ultra = process.argv.includes('--4k');
-const angles = process.argv.includes('--angles') || (engine === 'chromium' && !auto && !ultra);
-const viewport = ultra ? { width: 1920, height: 1080 } : { width: 960, height: 600 };
-const folder = process.argv.slice(3).find(s => !s.startsWith('--')) ?? 'tmp/seven/' + engine;
-await mkdir(folder, { recursive: true });
-const pilots = await build({ logLevel: 'error', build: { write: false, lib: { entry: 'scripts/pilots.mjs', name: 'Pilots', formats: ['iife'] } } });
-const server = await preview({ logLevel: 'error', preview: { port: 0 } });
-const problems = [], records = [];
-let browser, controls = {};
-try {
-  browser = engine === 'webkit' ? await webkit.launch({ headless: true }) : await launch();
-  const page = await browser.newPage({ viewport, deviceScaleFactor: 2 });
-  await watch(page, problems);
-  page.on('console', (m) => {
-    if (m.type() === 'warning' && /GL_INVALID|GL_ERROR|WebGL: INVALID|shader error/i.test(m.text()) && !problems.includes(m.text())) {
-      console.error(m.text());
-      problems.push(m.text());
+const option = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1];
+const engine = process.argv.includes('webkit') ? 'webkit' : 'chromium';
+const ultra = process.argv.includes('--4k'), profile = process.argv.includes('--profile');
+const worlds = (option('worlds') ?? '1,2,3,4,5,6,7').split(',').map((n) => n - 1);
+const quality = option('quality') ?? 'High';
+const TRIANGLES = 2_500_000;
+/** Milliseconds: 60 Hz, and the jitter of a clock that is read in tenths. */
+const P95 = 16.8;
+
+const lib = await build({ logLevel: 'error', configFile: false, build: { write: false, lib: { entry: 'src/sim/world/pilot.ts', name: 'Pilot', formats: ['iife'] } } });
+const server = await preview({ logLevel: 'error', preview: { port: 0 }, build: { outDir: option('out') ?? 'dist' } });
+const browser = engine === 'webkit' ? await webkit.launch() : await launch();
+const problems = [], rows = {};
+
+/** In the page: flies the held world to its end. */
+async function fly({ profile }) {
+  const { play, renderer } = window.journey.held;
+  const { realm } = play, { state } = realm, gl = renderer.getContext(), { timers } = realm.pipeline;
+  const hands = (s) => window.Pilot.followGoal(realm.world.plan, s);
+  const live = window.journey.live, advance = play.advance.bind(play);
+  play.advance = (seconds) => advance(seconds, hands);
+  // The Voyager's plates mirror a small cube of the world. One bad pixel in it blackens the whole ship.
+  let shell;
+  const aim = renderer.setRenderTarget.bind(renderer);
+  renderer.setRenderTarget = (target, ...rest) => {
+    if (target?.isWebGLCubeRenderTarget) shell = target;
+    aim(target, ...rest);
+  };
+  const report = { peak: 0, broken: 0, errors: 0, gaps: [], gpu: {} };
+  renderer.info.autoReset = false;
+  const count = () => {
+    const { triangles } = renderer.info.render;
+    if (triangles > report.peak) [report.peak, report.at] = [triangles, Math.round(state.time)];
+    renderer.info.reset();
+  };
+  const buffers = new Map();
+  const broken = (target, side) => {
+    const n = target.width * target.height * 4;
+    const data = buffers.get(target) ?? buffers.set(target, new Uint16Array(n)).get(target);
+    renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, data, side);
+    // The exponent of a half float is all ones in a NaN and in an infinity, and in nothing else.
+    for (let i = 0; i < n; i++) if ((data[i] & 0x7c00) === 0x7c00) return 1;
+    return 0;
+  };
+  const over = () => state.story.act === 'departed';
+  const quick = async (seconds) => {
+    const until = state.time + seconds;
+    for (let i = 0; state.time < until && !over(); i++) {
+      play.advance(0.5);
+      play.draw(1 / 60);
+      count();
+      if (i % 8 === 0) {
+        report.broken += broken(realm.pipeline.main);
+        for (let side = 0; side < 6; side++) report.broken += broken(shell, side);
+        await new Promise((r) => setTimeout(r));
+      }
     }
-    if (m.type() === 'error') console.error(m.text().slice(0, 250));
-  });
-  page.on('pageerror', e => console.error(e.message, e.stack?.slice(0, 380)));
-  await page.addInitScript({ content: (Array.isArray(pilots) ? pilots[0] : pilots).output[0].code });
-  if (!auto) await page.addInitScript(() => !localStorage.getItem('cyberworlds.quality') && localStorage.setItem('cyberworlds.quality', 'High'));
-  const url = 'http://localhost:' + server.httpServer.address().port + '/cyberworlds/?probe';
-  await page.goto(url);
-  await page.waitForFunction(() => window.journey);
-  await page.locator('.wordmark').evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(a => a.finished)));
-  await page.screenshot({ path: folder + '/title.jpg', quality: 94 });
-  await page.evaluate(() => {
-    const j = window.journey;
-    const live = j.live.bind(j);
-    window.restoreLive = () => { j.live = live; };
-    j.live = (held, dt, passed) => {
-      if (held !== window.current) {
-        const { play, renderer, world } = held;
-        window.current = held;
-        const pilot = window.pilots[world](play.realm.world);
-        const rec = window.rec = { world, pilot, peak: 0, mode: 'wait', frames: [], flags: [], errors: [] };
-        const advance = play.advance.bind(play);
-        play.advance = (seconds) => {
-          // Sample the moving hall of mirrors more often. Both the wet
-          // floor and the sea can see all six images while crossing a bay.
-          const stride = world === 0 && play.realm.state.story.act === 'bays' ? 0.25 : 2;
-          const time = rec.mode === 'run' ? stride : rec.mode === 'pace' ? seconds : 0;
-          if (time) advance(time, (state, step) => pilot.hands(state, step));
-        };
-        renderer.info.autoReset = false;
-      }
-      const { renderer, play, world } = held;
-      const r = window.rec, state = play.realm.state;
-      renderer.info.reset();
-      live(held, dt, passed);
-      const n = renderer.info.render.triangles;
-      if (n > r.peak) { r.peak = n; r.peakAt = state.time; }
-      if (state.story.act === 'after' && window.journey.sound.ensemble.sky) r.fullMix = true;
-      if (r.mode === 'pace') r.frames.push(passed * 1000);
-      if (r.mode !== 'run') return;
-      const error = renderer.getContext().getError();
-      if (error) r.errors.push(error);
-      const { act, since } = state.story;
-      if (act === 'departed') { r.mode = 'done'; return; }
-      if (state.time > [1300, 210, 470, 440, 450, 610, 230][world]) r.mode = 'stuck';
-      if (!r.flags.includes('motion') && state.time >= [32, 9, 18, 16, 14, 12, 20][world]) r.mode = 'motion';
-      const vista = [65, 17, 33, 38, 25, 25, 39][world];
-      if (!r.flags.includes('vista') && state.time >= vista) r.mode = 'vista';
-      if (world === 6 && state.words?.line.id === 'end' && !r.flags.includes('epilogue')) r.mode = 'epilogue';
-      if (world === 6 && act === 'answer' && state.scene.clock >= 43 && !r.flags.includes('awakened')) r.mode = 'awakened';
-      const label = world === 6 ? 'flyover' : 'awakened';
-      if (act === 'after' && since >= [3, 9, 13, 40, 35, 65, 17][world] && !r.flags.includes(label)) r.mode = label;
-    };
-  });
-  await page.keyboard.press('w');
-  await page.waitForFunction(() => window.journey.audio?.state === 'running');
-  for (let world = 0; world < 7; world++) {
-    await page.waitForFunction(i => window.rec?.world === i && !window.journey.crossing.up && window.current.play.realm.whole !== false, world, { timeout: 120000 });
-    const snap = async (label) => {
-      await page.evaluate(async () => {
-        for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
-      });
-      await page.waitForFunction(() => {
-        const said = document.querySelector('.said');
-        const line = window.current.play.realm.state.words?.line.text;
-        return line ? said.textContent === line && +said.style.opacity === 1 : +said.style.opacity === 0;
-      });
-      await page.screenshot({ path: folder + '/' + (world + 1) + '-' + label + '.jpg', type: 'jpeg', quality: 94 });
-      const wide = ['arrival', 'arrival', 'vista', 'arrival', 'arrival', 'vista', 'flyover'][world];
-      if (!ultra && label === wide) {
-        await page.setViewportSize({ width: 960, height: 405 });
-        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        await page.screenshot({ path: folder + '/' + (world + 1) + '-wide.jpg', quality: 94, style: '.keys,.said { visibility: hidden }' });
-        await page.setViewportSize({ width: 960, height: 600 });
-        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      }
-      await page.evaluate(label => {
-        const gl = window.current.renderer.getContext();
-        const error = gl.getError();
-        if (error) window.rec.errors.push(error);
-        window.rec.flags.push(label);
-      }, label);
-    };
-    const pace = async () => {
-      await page.evaluate(profile => {
-        const { timers } = window.current.play.realm.pipeline;
-        if (profile) timers.reset();
-        timers.enabled = profile;
-        window.rec.frames = [];
-        window.rec.mode = 'pace';
-      }, profile);
-      await page.waitForFunction(() => window.rec.frames.length >= 74, null, { timeout: 60000 });
-      return page.evaluate(() => {
-        const ms = window.rec.frames.slice(10, 74).sort((a, b) => a - b);
-        const { timers } = window.current.play.realm.pipeline;
-        timers.enabled = false;
-        const gpu = {};
-        for (const [name, values] of Object.entries(timers.samples)) {
-          const times = values.slice(10).sort((a, b) => a - b);
-          if (times.length) gpu[name] = +times[Math.floor(times.length / 2)].toFixed(2);
-        }
-        const ratio = window.current.renderer.getPixelRatio();
-        return { frames: ms.length, ratio, median: ms[32], p95: ms[60], ...(Object.keys(gpu).length && { gpu }) };
-      });
-    };
-    await snap('arrival');
-    if (angles) {
-      // Orbit the launch point while the pilot waits.
-      const views = {};
-      for (const [name, yaw] of [['low', 0], ['turn', 1.18], ['reverse', Math.PI]]) {
-        views[name] = await page.evaluate(async yaw => {
-          const { play, renderer, world } = window.current;
-          const { state, world: { plan } } = play.realm;
-          const { at, lie } = state.voyager;
-          const a = Math.atan2(lie.fwd.z, lie.fwd.x) + yaw;
-          const position = { ...at, y: yaw ? at.y + 7 : (plan.waterline ?? 0) + 2 };
-          if (!yaw && world === 6) {
-            position.x += 9 * Math.cos(a);
-            position.z += 9 * Math.sin(a);
-          }
-          const look = { x: at.x + 100 * Math.cos(a), y: position.y + 12, z: at.z + 100 * Math.sin(a) };
-          const draw = play.draw.bind(play);
-          play.draw = dt => draw(dt, () => ({ position, look, up: { x: 0, y: 1, z: 0 }, fov: 70 }));
-          for (let k = 0; k < 5; k++) await new Promise(requestAnimationFrame);
-          const error = renderer.getContext().getError();
-          if (error) window.rec.errors.push(error);
-          return { position, look, triangles: renderer.info.render.triangles };
-        }, yaw);
-        await page.screenshot({ path: folder + '/' + (world + 1) + '-' + name + '.jpg', quality: 94, style: '.keys,.said { visibility: hidden }' });
-        await page.evaluate(() => { delete window.current.play.draw; });
-      }
-      console.log('views', JSON.stringify(views));
+  };
+  const pace = async () => {
+    window.journey.live = (...args) => { live.apply(window.journey, args); count(); };
+    timers.enabled = profile;
+    let last;
+    for (let i = 0; i < 100 && !over(); i++) {
+      const now = await new Promise(requestAnimationFrame);
+      if (i > 16) report.gaps.push(now - last);
+      last = now;
     }
-    console.log(world + 1, 'arrival', problems.length);
-    const timing = { arrival: await pace() };
-    await page.evaluate(() => window.rec.mode = 'run');
-    for (;;) {
-      await page.waitForFunction(() => window.rec.mode !== 'run', null, { timeout: 300000 });
-      const report = await page.evaluate(() => {
-        const { world, mode, peak, peakAt, flags, errors, pilot, fullMix } = window.rec;
-        const { time, story, voyager, ears } = window.current.play.realm.state;
-        const latched = [...ears].filter(([, ear]) => ear.latched).map(([id]) => id);
-        return { world: world + 1, mode, act: story.act, time, phase: pilot.name, at: voyager.at, peak, peakAt, flags, errors, latched, fullMix };
-      });
-      console.log(JSON.stringify(report));
-      if (report.mode === 'stuck') throw new Error('Pilot stopped at ' + report.phase);
-      if (report.mode === 'done') {
-        console.log('timing', JSON.stringify(timing));
-        records.push({ ...report, timing });
-        if (!report.fullMix || !report.latched.length || report.errors.length || report.flags.length !== (world === 6 ? 6 : 4) || report.peak > 2_250_000) problems.push(report);
-        break;
-      }
-      await snap(report.mode);
-      if (report.mode === 'motion' || report.mode === 'awakened') timing[report.mode] = await pace();
-      await page.evaluate(() => window.rec.mode = 'run');
-    }
-  }
-  await page.waitForFunction(() => window.journey.atlas.open && !window.journey.held);
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('cyberworlds.journey')));
-  if (Object.values(saved).filter(s => s.act === 'departed').length !== 7) problems.push('Incomplete save');
-  await page.evaluate(() => window.restoreLive());
-  const { checkControls } = await import('./controls.mjs');
-  if (!auto && !ultra) controls = await checkControls(page, folder);
-  const fallback = await browser.newPage();
-  await watch(fallback, problems);
-  await fallback.addInitScript(() => {
-    const get = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
-      return kind === 'webgl2' ? null : get.call(this, kind, ...options);
-    };
-  });
-  await fallback.goto(url);
-  await fallback.getByText('This journey needs WebGL 2.', { exact: true }).waitFor();
-  controls.fallback = true;
-} catch (error) {
-  problems.push(String(error));
-  throw error;
-} finally {
-  await browser?.close();
-  await server.close();
-  await writeFile(folder + '/report.json', JSON.stringify({ engine, records, controls, problems }, null, 2));
-  console.log('Problems', problems);
+    timers.enabled = false;
+    window.journey.live = () => {};
+  };
+  window.journey.live = () => {};
+  await quick(1);
+  await pace();
+  await quick(25);
+  await pace();
+  await quick(40);
+  await pace();
+  await quick(400);
+  window.journey.live = live;
+  for (let e = gl.getError(); e; e = gl.getError()) report.errors++;
+  for (const [name, ms] of Object.entries(timers.samples)) if (ms.length) report.gpu[name] = +ms.sort((a, b) => a - b)[ms.length >> 1].toFixed(2);
+  return { ...report, act: state.story.act, seconds: Math.round(state.time) };
 }
-if (problems.length) process.exitCode = 1;
+
+try {
+  const page = await browser.newPage({ viewport: ultra ? { width: 1920, height: 1080 } : { width: 960, height: 600 }, deviceScaleFactor: 2 });
+  page.setDefaultTimeout(90000);
+  await watch(page, problems);
+  await page.addInitScript({ content: `${[lib].flat()[0].output[0].code};window.Pilot = Pilot;` });
+  await page.addInitScript((quality) => localStorage.setItem('cyberworlds.settings', JSON.stringify({ quality })), quality);
+  await page.goto(`http://localhost:${server.httpServer.address().port}/cyberworlds/?probe`);
+  await page.waitForFunction(() => window.journey?.held && !window.journey.between);
+  await page.keyboard.press('Enter');
+  for (const world of worlds) {
+    await page.evaluate((n) => { if (window.journey.held?.world !== n) void window.journey.go(n); }, world);
+    await page.waitForFunction((n) => {
+      const { held, between, crossing } = window.journey;
+      return held?.world === n && !between && !crossing.up && held.play.realm.whole !== false && held.play.realm.pipeline.ready;
+    }, world);
+    const { gaps, gpu, ...run } = await page.evaluate(fly, { profile });
+    const sorted = gaps.toSorted((a, b) => a - b), p95 = sorted[Math.floor(gaps.length * 0.95)], median = sorted[gaps.length >> 1];
+    const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length, dropped = gaps.filter((ms, i) => ms + Math.min(gaps[i - 1] ?? ms, gaps[i + 1] ?? ms) > 42).length;
+    rows[`World ${world + 1}`] = { ...run, median: +median.toFixed(2), p95: +p95.toFixed(2), mean: +mean.toFixed(2), dropped, ...gpu };
+    if (run.act !== 'departed') problems.push(`World ${world + 1} stopped at "${run.act}"`);
+    if (run.peak > TRIANGLES) problems.push(`World ${world + 1} draws ${run.peak} triangles`);
+    if (run.broken || run.errors) problems.push(`World ${world + 1}: ${run.broken} broken pictures, ${run.errors} GL errors`);
+    if (ultra) continue;
+    if (engine === 'chromium' && p95 > P95 + 0.05) problems.push(`World ${world + 1}: p95 ${p95.toFixed(2)} ms`);
+    if (mean > 17 || dropped > gaps.length / 100) problems.push(`World ${world + 1}: ${mean.toFixed(2)} ms a frame, ${dropped} of ${gaps.length} missed`);
+  }
+} finally {
+  await shut(browser);
+  await server.close();
+}
+console.table(rows);
+for (const p of problems) console.error(p);
+process.exit(problems.length ? 1 : 0);

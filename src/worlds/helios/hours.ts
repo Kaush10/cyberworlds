@@ -14,7 +14,7 @@ export interface ForgeLight {
   /** How much of the sun's light the smoke scatters, where the sun is out. */
   glow: number;
   windows: number;
-  /** Whether everyone sees the sun. */
+  /** How far the sun stands free for everyone, 0 to 1. */
   sun: number;
   /** How far the pall over the bowl has torn, 0 whole, 1 torn wide, 5 gone from over the bowl. */
   torn: number;
@@ -46,7 +46,7 @@ export const HELIOS_AIR: AirSettings = {
   hours: {
     // The jaws have pulled the halves 550 m apart; the first slab of day comes down through the smoke.
     'first-light': {
-      sun: { color: [46, 44, 41] },
+      sun: { color: [12, 11.5, 10.7] },
       ambient: [0.36, 0.375, 0.395],
       sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.5 },
       haze: { extinction: [1.5e-4, 1.52e-4, 1.56e-4], g: 0.12 },
@@ -76,7 +76,7 @@ export const HELIOS_AIR: AirSettings = {
 
 export const FORGE_LIGHT: Readonly<Record<string, ForgeLight>> = {
   eclipse: { seam: 1.05e6, ring: 0.2e6, glow: 0, rake: 1.2e7, skyLit: [0.42, 0.45, 0.49], windows: 1, sun: 0, torn: 0 },
-  'first-light': { seam: 0, ring: 0, glow: 1.5, rake: 0, skyLit: [0.42, 0.45, 0.49], windows: 1, sun: 0, torn: 0 },
+  'first-light': { seam: 0, ring: 0, glow: 2.5, rake: 0, skyLit: [0.42, 0.45, 0.49], windows: 1, sun: 0, torn: 0 },
   sun: { seam: 0, ring: 0, glow: 0.42, rake: 0, skyLit: [1.45, 1.46, 1.46], windows: 0.24, sun: 1, torn: 1 },
   daylight: { seam: 0, ring: 0, glow: 0.8, rake: 0, skyLit: [0.75, 0.86, 0.98], windows: 0.04, sun: 1, torn: 5 },
 };

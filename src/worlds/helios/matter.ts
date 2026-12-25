@@ -169,7 +169,7 @@ Lit light(vec3 p, vec3 n, vec3 v, float rough, float open) {
     float ndh = max(dot(n, h), 0.0);
     float den = ndh * ndh * (a2 - 1.0) + 1.0;
     // Low light skids: at a graze even rough iron is a mirror.
-    o.g = 0.3 * sun * smoothstep(0.0, 0.14, dot(n, uSunDir)) * pow(1.0 - max(dot(v, h), 0.0), 5.0) * a2 / (4.0 * den * den * max(dot(n, v), 0.12));
+    o.g = 0.3 * sun * smoothstep(0.0, 0.14, dot(n, uSunDir)) * pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0) * a2 / (4.0 * den * den * max(dot(n, v), 0.12));
   }
   return o;
 }
@@ -271,12 +271,19 @@ void main() {
   // What is thinner than a pixel is drawn a pixel wide. Lights are drawn two, and dimmer, or they would jump from sample
   // to sample as the eye moves.
   vec3 mid = (modelMatrix * vec4(iAt, 1.0)).xyz;
+  // Only one face of each opposing pair can show. A half turn preserves winding,
+  // including in the reflected scene. For a shadow the rays are parallel.
+  vec3 toward = isOrthographic ? uSunDir : cameraPosition - mid;
+  if (dot(mat3(modelMatrix) * turn(iQuat, n), toward) < 0.0) {
+    l *= 2.0 * n.zxy - 1.0;
+    n = -n;
+  }
   if (uReflect > 0.5) mid.y = 2.0 * uPlane - mid.y;
   float px = (vMat >= ${matter('lamp')} ? 2.2 : 0.9) * distance(mid, cameraPosition) / uPxPerRad;
   size = max(size, vec3(px));
   vThin = sqrt(min(1.0, (iSize.x * iSize.y * iSize.z) / (size.x * size.y * size.z)));
   // The box's own axes are along, across, up; the unit box here is x, y, z, turned as its maker turned it.
-  l = position * size;
+  l *= size;
   vec3 b = vec3(iSize.x, iSize.z, iSize.y);
   vUv = onFace(vec3(l.x, l.z, l.y), vec3(n.x, n.z, n.y), b) + floor(vRnd * 255.0) * 5.0;
   l = turn(iQuat, l) + iAt;
@@ -456,7 +463,7 @@ vec3 outside(vec3 p, vec3 n, float foot, inout vec3 albedo) {
     albedo *= mix(0.62, 1.5, pier) * (1.0 - 0.6 * edge * (1.0 - pier)) * (1.0 - 0.45 * string_);
     vec3 win = windows(vec2(round_, h), vec2(9.6, 13.0), 0.37, 0.10 + 0.5 * awake(p)) * step(24.0, h) * (1.0 - pier);
     albedo = mix(albedo, vec3(0.005), win.y * 0.8);
-    vec3 flood = vec3(1.0, 0.56, 0.24) * exp(-pow(bay / 17.0, 2.0)) * (exp(-h / 58.0) * 1.5 + 0.12);
+    vec3 flood = vec3(1.0, 0.56, 0.24) * exp(-pow(abs(bay) / 17.0, 2.0)) * (exp(-h / 58.0) * 1.5 + 0.12);
     float cornice = smoothstep(3.0 + foot, 0.0, abs(h - 200.0));
     return (mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.78, 0.54), win.z) * win.x * 4.2 + albedo * flood * 7.0 + vec3(1.0, 0.62, 0.3) * cornice * 0.5) * uWindows;
   }
@@ -682,7 +689,7 @@ void main() {
 #endif
   o.e /= 1.0 + 0.3 * wet * o.e.g;   // pale stone right under a lamp keeps its grain
   vec3 f0 = mix(vec3(0.04), albedo, metal);
-  float fres = pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  float fres = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
   vec3 r = reflect(-v, n);
   float ru = dot(r, uSunWay) * 0.5 + 0.5;
   vec3 back = mix(uGround, mix(uAmb, uSkyLit, ru * ru * ru), smoothstep(-0.2, 0.4, r.y)) * open;

@@ -107,7 +107,7 @@ float healed(vec2 at, float own, inout vec3 col, inout float h) {
   float grain = noise2(at * vec2(7.0, 19.0) + own) * 0.6 + noise2(at * 31.0 + own) * 0.4;
   vec3 grown = mix(vec3(0.25, 0.17, 0.12), vec3(0.4, 0.335, 0.27), clamp(sheet * 0.3 + 0.1, 0.0, 1.0)) * (0.3 + 0.4 * step_ + 0.45 * grain);
   col = mix(col, grown, fresh * 0.94);
-  float lip = exp(-pow((d - 1.02) / 0.09, 2.0)) * (0.25 + smoothstep(0.3, 0.75, noise2(way * 1.7 + own * 9.0)));
+  float lip = exp(-pow(abs((d - 1.02) / 0.09), 2.0)) * (0.25 + smoothstep(0.3, 0.75, noise2(way * 1.7 + own * 9.0)));
   col = mix(col, vec3(0.06, 0.043, 0.032), min(lip, 1.0) * 0.75);
   h += lip * 0.016 - fresh * (0.004 + 0.004 * clamp(1.0 - d, 0.0, 1.0)) + fresh * sheet * 0.004;
   return fresh;
@@ -187,7 +187,7 @@ void main() {
   col = mix(col, vec3(0.3, 0.25, 0.2), scar * 0.7);
   col = mix(col, vec3(0.52, 0.51, 0.48), salt * 0.8);
   // The cord that carries the lamp has been worn so long that it has worn its own way into the shell.
-  float cut = exp(-pow((o.x - 1.47 - 0.02 * sin(th * 2.0 + seed * 9.0)) / 0.05, 2.0));
+  float cut = exp(-pow(abs((o.x - 1.47 - 0.02 * sin(th * 2.0 + seed * 9.0)) / 0.05), 2.0));
   col *= 1.0 - 0.35 * cut;
   h -= cut * 0.012;
   // A few were broken once, and have healed. The keeper has been broken and healed all its life.
@@ -278,7 +278,7 @@ void main() {
   vec3 spec;
   vec3 lamp = lampLight(p, n, v, gloss, uLampN, spec);
   vec3 c = col * (uSunCol * max(dot(n, uSunDir), 0.0) * vis + sky + lamp);
-  float F = 0.04 + 0.96 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  float F = 0.04 + 0.96 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
   vec3 r = reflect(-v, n);
   // What a wet shell mirrors: the sky, where it looks up past the dark walls and the glass.
   // Where it looks down it is the same sky once more, given back by the wet stone or the sea.

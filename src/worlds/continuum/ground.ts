@@ -132,7 +132,7 @@ void main() {
   vec3 v = toEye();
   vec3 nw = normalize(mix(n, vec3(0.0, 1.0, 0.0) + (n - n0) * 0.10, film));
   vec3 r = reflect(-v, nw);
-  float F = mix(0.03, 0.02, film) + (1.0 - 0.02) * pow(1.0 - max(dot(nw, v), 0.0), 5.0) * mix(0.16, 0.9, film);
+  float F = mix(0.03, 0.02, film) + (1.0 - 0.02) * pow(1.0 - clamp(dot(nw, v), 0.0, 1.0), 5.0) * mix(0.16, 0.9, film);
   vec3 seen = softSky(bearing(normalize(vec3(r.x, abs(r.y) + 0.03, r.z)))) * sky;
   if (uReflect < 0.5 && film > 0.01 && far < 400.0) {
     vec4 q = uMirrorVP * vec4(r.x, -abs(r.y), r.z, 0.0);

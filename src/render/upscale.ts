@@ -1,7 +1,7 @@
 /**
  * The finished picture drawn larger. Each pixel is made from the twelve about it, weighed by a kernel drawn out along
- * the edge that runs there and narrowed across it, so that a slanting edge stays a line and not a stair. The picture is
- * already as the eye will see it: in plain light the bright side of an edge would outweigh the dark.
+ * the edge that runs there, so that a slanting edge stays a line and not a stair. No weight is under zero: an edge gets
+ * no halo, and nothing in the picture is brighter or darker than what was drawn.
  */
 export const UPSCALE = /* glsl */ `
 uniform sampler2D uPicture;
@@ -17,18 +17,7 @@ void main() {
   const ivec2 O[12] = ivec2[12](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1), ivec2(0, -1), ivec2(1, -1), ivec2(-1, 0), ivec2(2, 0), ivec2(-1, 1), ivec2(2, 1), ivec2(0, 2), ivec2(1, 2));
   vec3 c[12];
   float l[12];
-  for (int i = 0; i < 4; i++) {
-    c[i] = texelFetch(uPicture, clamp(at + O[i], ivec2(0), size - 1), 0).rgb;
-    l[i] = dot(c[i], LUMA);
-  }
-  float grain = tri(gl_FragCoord.xy) / 255.0;
-  vec3 low = min(min(c[0], c[1]), min(c[2], c[3])), high = max(max(c[0], c[1]), max(c[2], c[3]));
-  vec3 differ = high - low;
-  if (max(differ.r, max(differ.g, differ.b)) < 0.025) {  // nothing runs here: most of the sky
-    gl_FragColor = vec4(mix(mix(c[0], c[1], f.x), mix(c[2], c[3], f.x), f.y) + grain, 1.0);
-    return;
-  }
-  for (int i = 4; i < 12; i++) {
+  for (int i = 0; i < 12; i++) {
     c[i] = texelFetch(uPicture, clamp(at + O[i], ivec2(0), size - 1), 0).rgb;
     l[i] = dot(c[i], LUMA);
   }
@@ -46,12 +35,11 @@ void main() {
   for (int i = 0; i < 12; i++) {
     vec2 d = vec2(O[i]) - f;
     vec2 k = vec2(dot(d, across), dot(d, along) * (1.0 - 0.5 * edge));
-    float r = min(dot(k, k), 4.0);
-    float w = 1.0 - 0.25 * r;
-    w *= w * (1.0 - r) * (r > 1.0 ? 0.45 : 1.0);
+    float w = max(1.0 - dot(k, k), 0.0);
+    w *= w;
     sum += c[i] * w;
     all += w;
   }
-  gl_FragColor = vec4(clamp(sum / all, low, high) + grain, 1.0);
+  gl_FragColor = vec4(sum / all + tri(gl_FragCoord.xy) / 255.0, 1.0);
 }
 `;

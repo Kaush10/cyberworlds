@@ -18,7 +18,6 @@ import {
   Vector3,
 } from 'three';
 import type { Shared } from '../../render/matter';
-import type { Vec3 } from '../../sim/world/space';
 import { LEVEL } from './floor';
 import { feltMaterial, type Gardens, gardens, harpMaterial, NearGarden, type Plants } from './garden';
 import { STRENGTH } from './hours';
@@ -41,15 +40,6 @@ const GLOW = 18 * STRENGTH;
 const LAMP: Lamp['color'] = [24 * STRENGTH, 14.9 * STRENGTH, 7.2 * STRENGTH];
 
 const CALL: Lamp['color'] = [40 * STRENGTH, 33 * STRENGTH, 23 * STRENGTH];
-/** Where the lamps of what listens are. */
-export interface Listening {
-  wells: readonly Vec3[];
-  row: readonly Vec3[];
-}
-
-/** How bright each of them is. */
-export type Lit = Record<keyof Listening, readonly number[]>;
-
 /** The rings of a town's wall that are drawn: every so many storeys, every so many corners. */
 interface Rings {
   rows: number[];
@@ -263,7 +253,7 @@ export const TOUCH = 23.75;
 
 export class City {
   readonly group = new Group();
-  /** All that hangs on the one thread, and leans with it. */
+  /** All that hangs on the one thread. */
   private readonly hangs = new Group();
   private readonly towns: Town[] = [];
   /** The crown cut into eight, each drawn as finely as it is near. */
@@ -276,8 +266,8 @@ export class City {
   /** Where the town that is let go hangs, in the engine's places. */
   readonly mouth = new Vector3();
   readonly signal = { value: 0 };
-  /** The lamps of what listens: one at each well, and the row at the stop. */
-  private readonly calls: { mesh: Mesh; all: Lamp[] }[];
+  /** The row of lamps at the stop. */
+  private readonly row: { mesh: Mesh; all: Lamp[] };
   private readonly jolt = { value: 0 };
   private readonly near: Near;
   private readonly walks: Walks;
@@ -286,7 +276,7 @@ export class City {
   private readonly garden: NearGarden;
   private readonly shoals: Shoals;
 
-  constructor(shared: Shared, world: World, near: NearKit, traffic: number, { wells, row }: Listening) {
+  constructor(shared: Shared, world: World, near: NearKit, traffic: number, row: readonly { x: number; y: number; z: number }[]) {
     const { info } = world, all: Shared = { ...shared, uSignal: this.signal, uJolt: this.jolt };
     const atlas = wallLights(world);
     const kits = Object.fromEntries(
@@ -307,7 +297,6 @@ export class City {
       }),
     ) as Record<Kind, Kit>;
     this.garden = new NearGarden(near);
-    this.hangs.matrixAutoUpdate = false;
     this.hangs.add(this.garden.group);
     this.group.add(this.hangs);
     const necks = info.held.map(([k]) => (0.4 * info.kinds[kindOf(k)].A) / 94);
@@ -352,11 +341,9 @@ export class City {
     this.group.add(wires(all, strung.still));
     this.hangs.add(wires(all, strung.wires), lamps(all, [...strung.lamps, ...this.walks.lamps.map((at): Lamp => ({ at, radius: 0.2, color: LAMP }))]));
 
-    this.calls = ([[this.hangs, wells, 1.5], [this.group, row, 1.9]] as const).map(([on, places, radius]) => {
-      const some = places.map(({ x, y, z }): Lamp => ({ at: new Vector3(x, y, z), radius, color: CALL })), mesh = lamps(all, some);
-      on.add(mesh);
-      return { mesh, all: some };
-    });
+    const all8 = row.map(({ x, y, z }): Lamp => ({ at: new Vector3(x, y, z), radius: 1.9, color: CALL }));
+    this.row = { mesh: lamps(all, all8), all: all8 };
+    this.group.add(this.row.mesh);
 
     // The great town of the lot, and how it lies some seconds into its fall, as the design has it.
     const [, , cost] = info.props.find(([v]) => v === 'cost')!;
@@ -406,7 +393,7 @@ export class City {
 
   /** At 64 pixels the lit walls and the lamps carry the image. Leaves and ironwork fall below a pixel. */
   get shell() {
-    return [...this.towns, this.falling].flatMap((t) => t.rooms).concat(this.calls.map((c) => c.mesh));
+    return [...this.towns, this.falling].flatMap((t) => t.rooms).concat(this.row.mesh);
   }
 
   /** The four other cities, thin, each lit in its own place. */
@@ -511,13 +498,10 @@ export class City {
     return { wires: out, still, lamps: lights };
   }
 
-  /** Moves everything to the moment. deep is how far the cloud below has opened, 0 to 1; leans, how the city lies on its thread. */
-  update(from: Vector3, time: number, lot: Lot, deep: number, craft: { x: number; y: number; z: number }, leans: Matrix4, lit: Lit) {
-    this.hangs.matrix.copy(leans);
-    this.hangs.matrixWorldNeedsUpdate = true;
-    this.calls.forEach(({ mesh, all }, i) => shine(mesh, all, i ? lit.row : lit.wells));
-    // All in it is placed as in a level city, and seen from where the eye would be then.
-    const level = new Matrix4().copy(leans).invert(), eye = from.clone().applyMatrix4(level), voyager = new Vector3(craft.x, craft.y, craft.z).applyMatrix4(level);
+  /** Moves everything to the moment. deep is how far the cloud below has opened, 0 to 1. */
+  update(eye: Vector3, time: number, lot: Lot, deep: number, craft: { x: number; y: number; z: number }, lit: readonly number[]) {
+    shine(this.row.mesh, this.row.all, lit);
+    const voyager = new Vector3(craft.x, craft.y, craft.z);
     // Letting go of a town sets all the others swinging.
     this.jolt.value = lot === 'gone' || lot < 0 ? 0 : 5 * Math.min(lot / 2, 1) * Math.exp(-lot / 30);
     for (const t of this.towns) t.update(eye, time, 1 + this.jolt.value, deep > 0 ? 0.35 : 1);

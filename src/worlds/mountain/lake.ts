@@ -1,4 +1,4 @@
-import { Mesh, PlaneGeometry, ShaderMaterial, type Texture } from 'three';
+import { LatheGeometry, Mesh, ShaderMaterial, type Texture, Vector2 } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { GRAIN } from './grain';
@@ -64,9 +64,15 @@ void main() {
 }
 `;
 
+/**
+ * Radii of the rings the lake is cut into about the eye, metres. In two triangles as wide as the horizon, the card loses
+ * the depth of the water when it clips them at the eye, and the rock under the lake shows for a frame.
+ */
+const RINGS = [200000, 30000, 6000, 1200, 240, 50, 10, 0];
+
 export function lake(shared: Shared, grain: Texture, rock: Shared): Mesh {
   const m = new Mesh(
-    new PlaneGeometry(400000, 400000).rotateX(-Math.PI / 2),
+    new LatheGeometry(RINGS.map((r) => new Vector2(r, 0)), 48),
     new ShaderMaterial({
       uniforms: { ...shared, uGrid: rock.uGrid!, uShore: rock.uShore!, uGrain: { value: grain } },
       vertexShader: 'varying vec3 vP; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',

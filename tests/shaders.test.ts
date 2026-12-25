@@ -23,6 +23,24 @@ it('never hands a shader a smoothstep with falling edges, which GLSL leaves unde
   expect(falling).toEqual([]);
 });
 
+/** The first argument of each pow() in a source, brackets and all. */
+function powered(source: string): string[] {
+  return [...source.matchAll(/(?<![\w.])pow\(/g)].map(({ index }) => {
+    let depth = 0;
+    let i = index + 4;
+    const from = i;
+    for (; depth > 0 || source[i] !== ','; i++) depth += '(['.includes(source[i]!) ? 1 : ')]'.includes(source[i]!) ? -1 : 0;
+    return source.slice(from, i);
+  });
+}
+
+it('never raises to a power what rounding can bring under zero: that is no number, and one such pixel blackens whatever mirrors it', () => {
+  const all = import.meta.glob<string>('../src/**/*.ts', { query: '?raw', import: 'default', eager: true });
+  const risky = (base: string) => /^1\.0 - (max|abs|dot)\(/.test(base) || /^0\.5 \+ 0\.5 \* /.test(base) || /^1\.0 \+ \w+\.[xyz]$/.test(base);
+  const found = Object.entries(all).flatMap(([file, source]) => powered(source).filter(risky).map((base) => `${file}: pow(${base}`));
+  expect(found).toEqual([]);
+});
+
 it('never declares again, in a shader that takes the shared air, a uniform the air already has: that shader would not compile, and only the world it belongs to would show it', () => {
   const all = import.meta.glob<string>('../src/**/*.ts', { query: '?raw', import: 'default', eager: true });
   const uniforms = (source: string) => [...source.matchAll(/uniform\s+(?:highp\s+|mediump\s+)?\w+\s+(\w+)/g)].map(([, name]) => name!);

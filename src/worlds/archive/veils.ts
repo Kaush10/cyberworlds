@@ -123,7 +123,7 @@ void main() {
     float edge = rng(length(vUv), 1.0, 0.1);
     float a2 = rng(n2, 0.43, 0.62) * 0.8 * edge * vNear * mix(1.0, uPower, 0.7);
     if (a2 < 0.004) discard;
-    vec3 c2 = vec3(0.50, 0.30, 0.32) * 0.30 + uAmb * 0.9;
+    vec3 c2 = vec3(0.05, 0.06, 0.07) + uAmb * 0.8;
     gl_FragColor = vec4(airPath(c2, vP) * a2, a2);
     return;
   }
@@ -132,7 +132,7 @@ void main() {
   float n = n3(q) * 0.62 + m3(q * 2.3) * 0.38;
   float a = mix(rng(n, 0.42, 0.66) * 0.7, rng(n, 0.36, 0.66) * uPower, k) * rng(length(vUv), 1.0, 0.1) * vNear;
   if (a < 0.004) discard;
-  vec3 col = mix(vec3(0.55, 0.30, 0.16) * 0.62, vec3(1.0, 0.16, 0.16) * 0.42, k);
+  vec3 col = mix(vec3(0.34, 0.186, 0.10), vec3(0.17, 0.13, 0.11), k);
   gl_FragColor = vec4(airPath(col, vP) * a, a);
 }
 `;
@@ -183,7 +183,9 @@ void main() {
   if (uReflect > 0.5 && vP.y < 0.0) discard;
   float f = abs(dot(normalize(vN), eyeTo()));
   float st = rng(n3(vec3(vUv.x * 20.0 - uTime * 0.25, vUv.y * 9.0, 0.0)), 0.3, 0.7, 0.6, 1.25);
-  gl_FragColor = vec4(uBeam * pow(f, 1.6) * pow(max(1.0 - vUv.x, 0.0), 1.5) * st, 1.0);
+  // An eye in the light itself sees the air round it, not a wall of it.
+  float near = smoothstep(20.0, 420.0, distance(vP, cameraPosition));
+  gl_FragColor = vec4(uBeam * near * pow(f, 1.6) * pow(max(1.0 - vUv.x, 0.0), 1.5) * st, 1.0);
 }
 `;
 

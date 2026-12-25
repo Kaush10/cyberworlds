@@ -34,7 +34,7 @@ import {
 import { seenByShell } from '../voyager/light';
 import { arrive, greatView, onArrival, plainThings, theRest } from './arrivals';
 import { chopTexture } from './chop';
-import { type AirSettings, BRIGHT, type Quality, sunVector } from './hours';
+import { type AirSettings, type Quality, sunVector } from './hours';
 import { DUST, type Shared } from './matter';
 import { noise2D } from './noise';
 import { AIR, GRADE } from './optics';
@@ -44,18 +44,6 @@ import { SHORE, type Shore, survey } from './shore';
 import { UPSCALE } from './upscale';
 import { WeatherLayer } from './weather';
 
-/** Metered once a frame, at the corners: how bright the whole frame is. */
-const METER_VERT = /* glsl */ `
-uniform sampler2D uMeter;
-varying vec2 vUv;
-flat out float vMet;
-void main() {
-  vUv = uv;
-  vMet = 0.0;
-  for (int i = 0; i < 24; i++) vMet += min(dot(textureLod(uMeter, vec2(float(i % 6) + 0.5, float(i / 6) + 0.5) / vec2(6.0, 4.0), 0.0).rgb, vec3(0.2126, 0.7152, 0.0722)), 2.0) / 24.0;
-  gl_Position = vec4(position.xy, 0.0, 1.0);
-}
-`;
 const FULL_VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
 /** A full-screen pass. */
@@ -63,8 +51,8 @@ class Pass {
   readonly scene = new Scene();
   readonly material: ShaderMaterial;
   private static camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  constructor(fragmentShader: string, uniforms: Shared, vertexShader = FULL_VERT) {
-    this.material = new ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false });
+  constructor(fragmentShader: string, uniforms: Shared) {
+    this.material = new ShaderMaterial({ uniforms, vertexShader: FULL_VERT, fragmentShader, depthTest: false, depthWrite: false });
     const quad = new Mesh(new PlaneGeometry(2, 2), this.material);
     quad.frustumCulled = false;
     this.scene.add(quad);
@@ -430,7 +418,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
     vec2 at = waveAt(W.xz);
     // It breaks along its lip, and the broken water runs down its face and lies in streaks behind it.
     float lace = fbm2(vec2(dot(W.xz, vec2(-uWave.w, uWave.z)) * 0.16, at.x * 0.05 + uTime * 0.7));
-    float lip = exp(-pow((at.x - 3.0) / 5.0, 2.0)), face = (1.0 - smoothstep(4.0, 26.0, at.x)) * step(0.0, at.x), wash = smoothstep(-90.0, -4.0, at.x) * step(at.x, 0.0) * smoothstep(4.0, 60.0, tW);
+    float lip = exp(-pow(abs((at.x - 3.0) / 5.0), 2.0)), face = (1.0 - smoothstep(4.0, 26.0, at.x)) * step(0.0, at.x), wash = smoothstep(-90.0, -4.0, at.x) * step(at.x, 0.0) * smoothstep(4.0, 60.0, tW);
     foam = clamp((lip * 1.25 + face * 0.55 + wash * 0.36) * smoothstep(0.62 - 0.35 * lip, 0.86, lace + 0.24 * lip), 0.0, 1.0) * at.y * uWaveSize.z;
   }
   vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
@@ -509,7 +497,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
     float ndh = max(dot(n, h), 0.0);
     float den = ndh * ndh * (a2 - 1.0) + 1.0;
     float D = a2 / (PI * den * den);
-    float Fh = 0.02 + 0.98 * pow(1.0 - max(dot(h, v), 0.0), 5.0);
+    float Fh = 0.02 + 0.98 * pow(1.0 - clamp(dot(h, v), 0.0, 1.0), 5.0);
     spec = min(uSunCol * D * Fh / (4.0 * ndv + 2.0 * a), uSunCol * uSunDisc * 0.4) * vis * smoothstep(-0.02, 0.03, L.y) * (1.0 - uShelter.a);
   }
 
@@ -756,24 +744,20 @@ uniform sampler2D uBloom;
 uniform float uBloomMix;
 uniform vec4 uGlare;         // the sun on the screen, the shape of the frame, how much it dazzles
 uniform float uExposure;
-uniform float uBright;
-flat in float vMet;
 uniform float uContrast;
 uniform float uSat;
 uniform vec3 uShadowTint;
 uniform vec3 uHighTint;
 uniform float uVignette;
 uniform float uFilm;
-uniform vec2 uRes;
 varying vec2 vUv;
 float tri(vec2 p) { float a = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); float b = fract(sin(dot(p + 0.37, vec2(39.3468, 11.135))) * 24634.6345); return a + b - 1.0; }
 void main() {
   vec3 c = texture(uHdr, vUv).rgb;
   vec3 b = texture(uBloom, vUv).rgb;
-  // Exposed for the light: looking into the sunset the whole frame is stopped down, so the sky keeps its colour.
   // Near the sun its light spills over every edge, and fades with distance from it.
   float glare = uGlare.w * exp(-length((vUv - uGlare.xy) * vec2(uGlare.z, 1.0)) / 0.11);
-  c = (mix(c, b, uBloomMix) + b * glare) * uExposure * pow(min(uBright / max(vMet, 1e-3), 1.0), 1.5);
+  c = (mix(c, b, uBloomMix) + b * glare) * uExposure;
   vec2 q = vUv - 0.5;
   c *= 1.0 - uVignette * dot(q, q) * 1.6;
   c = uFilm > 0.0 ? agx(c, uFilm) : neutral(max(c, 0.0));
@@ -818,7 +802,7 @@ class Timers {
     this.open = null;
   }
   poll() {
-    if (!this.ext) return;
+    if (!this.waiting) return;
     const disjoint = this.gl.getParameter(this.ext.GPU_DISJOINT_EXT);
     while (this.pending.length) {
       const { name, query } = this.pending[0]!;
@@ -869,8 +853,6 @@ export interface Scenery {
   cover?: Cover;
   /** Islands and walls the sea breaks on. */
   shore?: Shore;
-  /** The world opens and narrows the eye by itself: no frame is stopped down for being bright. */
-  unmetered?: boolean;
   /** A scene sorted front to back can let the depth buffer reject hidden fragments in one pass. */
   singlePass?: boolean;
 }
@@ -1126,16 +1108,13 @@ export class Pipeline {
       uBloomMix: { value: 0.05 },
       uGlare: { value: new Vector4() },
       uExposure: { value: 1 },
-      uBright: { value: BRIGHT },
-      uMeter: { value: null },
       uContrast: { value: 0.3 },
       uSat: { value: 1 },
       uShadowTint: { value: new Color(1, 1, 1) },
       uHighTint: { value: new Color(1, 1, 1) },
       uVignette: { value: 0.3 },
       uFilm: { value: 0 },
-      uRes: { value: new Vector2() },
-    }, METER_VERT);
+    });
     this.upscale = new Pass(UPSCALE, { uPicture: { value: null } });
     this.wake = new Wake(quality.wakeCells, quality.wakeCells === 512 ? 384 : 256);
   }
@@ -1726,7 +1705,6 @@ export class Pipeline {
     f.uVignette!.value = gr.vignette;
     f.uFilm!.value = gr.film ?? 0;
     f.uHdr!.value = frame;
-    f.uBright!.value = this.scenery?.unmetered ? 1e6 : (gr.bright ?? BRIGHT);
     f.uBloom!.value = small;
     f.uGlare!.value.set(0, 0, 1, 0);
     if (camera) {
@@ -1736,7 +1714,6 @@ export class Pipeline {
       sun.applyMatrix4(camera.projectionMatrix);
       f.uGlare!.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5, camera.aspect, ahead * 0.1);
     }
-    f.uMeter!.value = this.downs[this.downs.length - 1]!.texture;
     this.final.render(r, this.picture);
     if (this.picture) {
       this.upscale.u.uPicture!.value = this.picture.texture;

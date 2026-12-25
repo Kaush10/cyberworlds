@@ -182,12 +182,14 @@ float under(vec3 p, float t, float lod, float o, out float cave) {
   float b = torn * (1.0 - smoothstep(4000.0, 13000.0, t));
   if (b > 0.0) {
     float m = textureLod(uBillow, (q.zxy + n * 90.0) / 270.0 + 0.3, max(log2(px * ${(CUBE / 270).toFixed(5)}), 0.0)).r - 0.47;
-    d += m * 96.0 * b; cave -= m * 0.75 * b;
+    d += m * 60.0 * b; cave -= m * 0.55 * b;
     float c = torn * (1.0 - smoothstep(900.0, 3600.0, t));
-    if (c > 0.0) { float w = textureLod(uBillow, (q.yzx + m * 40.0) / 74.0, max(log2(px * ${(CUBE / 74).toFixed(5)}), 0.0)).r - 0.47; d += w * 24.0 * c; cave -= w * 0.5 * c;
-      // Beside the eye it comes apart into tufts.
-      float f = torn * (1.0 - smoothstep(260.0, 1100.0, t));
-      if (f > 0.0) { float tuft = textureLod(uBillow, (q.xzy + w * 26.0) / 23.0, max(log2(px * ${(CUBE / 23).toFixed(5)}), 0.0)).r - 0.47; d += tuft * 11.0 * f; cave -= tuft * 0.55 * f; }
+    if (c > 0.0) {
+      vec2 fine = textureLod(uBillow, (q.yzx + m * 40.0) / 96.0, max(log2(px * ${(CUBE / 96).toFixed(5)}), 0.0)).rg;
+      float w = fine.r - 0.47;
+      d += w * 14.0 * c;
+      // Keep the fine folds visible even where a sunlit crest reaches full brightness.
+      cave = max(cave - w * 0.3 * c, -0.24) + (fine.g - 0.5) * 0.6 * c;
     }
   }
   return depth + d;
@@ -309,6 +311,9 @@ void main() {
   vec3 sum = vec3(0.0);
   float open = 1.0, before = 0.0, t0 = 0.0, at = 0.0;
   float slope = 1.0 / (1.25 * length(dir.xz) + max(-dir.y, 0.0) + 0.02);
+  // Grazing rays can spend the whole march skimming one bank. Cross the clear air
+  // faster beyond the eye and refine the next crossing with the same surface solve.
+  float horizon = 380.0 * (1.0 - smoothstep(0.12, 0.36, abs(dir.y)));
   float last = t, stride = 0.0, was = -1.0;
   bool within = false;
   for (int i = 0; i < STEPS; i++) {
@@ -349,7 +354,8 @@ void main() {
     if (uHole.w > 0.0) clear = max(clear, (uHole.z * uHole.w - 4700.0 * min(uHole.w * 2.0, 1.0) - 900.0 - distance(p.xz, uHole.xy)) * 0.8);
     // The sides of the splash are steeper than any heap.
     bool steep = uSplash.w > 0.0 && distance(p.xz, uSplash.xy) < 1500.0;
-    t += max(clear * slope * (steep ? 0.45 : 1.0), max((steep ? 11.0 : 15.0 + t * 0.003), -depth * 0.35 * slope));
+    float stepSize = steep ? 11.0 : 15.0 + t * 0.003 + horizon * smoothstep(0.0, 2200.0, t) * smoothstep(60.0, 330.0, -depth);
+    t += max(clear * slope * (steep ? 0.45 : 1.0), max(stepSize, -depth * 0.35 * slope));
   }
   // Past what was walked the floor runs on to the horizon.
   if (dir.y < 0.0 && open > 0.0 && t < (${(LEVEL - 1500).toFixed(1)} - o.y) / dir.y) {
@@ -373,7 +379,7 @@ void main() {
   float beneath = 1.0 - smoothstep(100.0, 2100.0, o.y);
   all.rgb += vec3(0.009, 0.013, 0.024) * all.a * beneath;
   // And the evening comes in under its edge, all round the horizon and most of all where the sun is.
-  float toward = pow(0.5 + 0.5 * dot(normalize(dir.xz + 1e-5), normalize(uSunDir.xz + 1e-5)), 3.0), rim = exp(-max(dir.y, 0.0) * mix(11.0, 5.0, toward));
+  float toward = pow(max(0.5 + 0.5 * dot(normalize(dir.xz + 1e-5), normalize(uSunDir.xz + 1e-5)), 0.0), 3.0), rim = exp(-max(dir.y, 0.0) * mix(11.0, 5.0, toward));
   all.rgb += mix(vec3(0.055, 0.045, 0.085), vec3(0.44, 0.2, 0.1), toward) * all.a * beneath * rim * mix(1.0, 0.3, uDusk);
   color = all;
   float ta = (fall.a * tp + mist.a * tv) / max(fall.a + mist.a, 1e-4);

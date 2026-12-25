@@ -4,11 +4,6 @@ import { PARTS, pose, type VoyagerPose } from '../src/voyager/pose';
 
 const calm = pose({ water: 1 });
 const DT = 1 / 60;
-const run = (life: Life, moment: Parameters<Life['step']>[1], seconds: number): VoyagerPose => {
-  let p = calm;
-  for (let i = 0; i < Math.round(seconds / DT); i++) p = life.step(calm, moment, DT);
-  return p;
-};
 /** How far one pose holds the body from another, summed over the forms, the parts and the lean. */
 const apart = (a: VoyagerPose, b: VoyagerPose): number => {
   const d = between(a, b, 1);
@@ -40,21 +35,13 @@ describe('Voyager life', () => {
     }
   });
 
-  it('shows a brace even though the dip that calls for it lasts four frames', () => {
-    const life = new Life();
-    run(life, 'brace', 0.06);
-    const crouched = run(life, null, 0.1);
-    expect(crouched.lean!.y).toBeLessThan(-0.2);
-    expect(apart(run(life, null, 3), calm)).toBeLessThan(0.01);
-  });
-
   it('answers what the movement and the world report, and what threatens it first', () => {
-    expect(momentOf({ mood: 'afraid', dip: 0 })).toBe('afraid');
-    expect(momentOf({ mood: 'grieving', dip: 0 })).toBe('mourn');
-    expect(momentOf({ mood: 'resting', dip: 0 })).toBe('breathe');
-    expect(momentOf({ mood: 'curious', dip: 0.05 })).toBe('brace');
-    expect(momentOf({ mood: 'calm', dip: 0, warmth: 1 })).toBe('heat');
-    expect(momentOf({ mood: 'calm', dip: 0, warmth: -1 })).toBe('cold');
-    expect(momentOf({ mood: 'swift', dip: 0 })).toBeNull();
+    expect(momentOf({ mood: 'afraid' })).toBe('afraid');
+    expect(momentOf({ mood: 'grieving' })).toBe('mourn');
+    expect(momentOf({ mood: 'resting' })).toBe('breathe');
+    expect(momentOf({ mood: 'curious' })).toBe('look');
+    expect(momentOf({ mood: 'calm', warmth: 1 })).toBe('heat');
+    expect(momentOf({ mood: 'calm', warmth: -1 })).toBe('cold');
+    expect(momentOf({ mood: 'swift' })).toBeNull();
   });
 });

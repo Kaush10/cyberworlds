@@ -5,7 +5,7 @@ import type { Glance } from '../../sim/follow';
 import type { Eye } from '../../sim/world/eye';
 import { step, STEP } from '../../sim/world/step';
 import { type Hands, NO_HANDS } from '../../sim/world/voyager';
-import { beacon } from '../relays';
+import { beacon, givesWay } from '../relays';
 import { ARCHIVE_AIR } from './hours';
 import { type ArchiveState, archiveState, type ArchiveWorld, createArchive, restoreArchive, saveArchive } from './play';
 import { ArchiveStage, type Organs } from './stage';
@@ -86,11 +86,11 @@ export class Archive implements Realm {
       const { x, y, z } = target.at;
       group.position.set(x, y - scene.risen + 13, z);
       group.quaternion.copy(camera.quaternion);
-      group.scale.setScalar(1 + Math.min(2, camera.position.distanceTo(group.position) / 870));
+      group.scale.setScalar((1 + Math.min(2, camera.position.distanceTo(group.position) / 870)) * Math.max(1e-3, givesWay(camera.position, group.position, 9)));
       this.pilot.update(scene.clock, 0, true);
     }
     pipeline.turn(CALM.sky, stage.city, 1 - 0.7 * stage.city);
-    stage.voyager.light(pipeline.renderer, pipeline.scene);
+    stage.light(pipeline);
     pipeline.render(camera, scene.clock, dt, { x: at.x, z: at.z, heading: Math.atan2(lie.fwd.z, lie.fwd.x), onWater: v.body.touching === 'water', halfLength: 2.5 });
   }
 

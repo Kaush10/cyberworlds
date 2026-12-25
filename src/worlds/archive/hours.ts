@@ -4,9 +4,9 @@ const deg = Math.PI / 180;
 
 /** Rain in streaks round the eye, only as bright as what stands behind it: near drops, and a finer curtain further off. */
 const RAIN: readonly Fall[] = [
-  { kind: 'rain', density: 0.34, speed: 12, wind: [3.4, -0.8], streak: 0.022, size: 0.006, box: [16, 11, 16], behind: 0.7 },
-  { kind: 'rain', density: 0.2, speed: 15, wind: [2, -0.4], streak: 0.035, size: 0.0042, box: [44, 34, 44], behind: 1 },
-  { kind: 'rain', density: 0.045, speed: 17, wind: [2.2, -0.5], streak: 0.06, size: 0.008, box: [110, 60, 110], behind: 1 },
+  { kind: 'rain', density: 0.045, speed: 12, wind: [3.4, -0.8], streak: 0.022, size: 0.006, box: [16, 11, 16], behind: 0.7 },
+  { kind: 'rain', density: 0.034, speed: 15, wind: [2, -0.4], streak: 0.035, size: 0.0042, box: [44, 34, 44], behind: 1 },
+  { kind: 'rain', density: 0.01, speed: 17, wind: [2.2, -0.5], streak: 0.06, size: 0.008, box: [110, 60, 110], behind: 1 },
 ];
 
 /** Column of the stored skies that stands at the sun's azimuth: the design turns the photograph 215 degrees. */
@@ -21,8 +21,8 @@ export const ARCHIVE_AIR: AirSettings = {
   name: 'The Rust-Tide Archive',
   hour: 'storm',
   sun: { azimuth: -140 * deg, elevation: 38 * deg, color: [0.05, 0.07, 0.11], size: 0.1, disc: 0, hidden: true },
-  ambient: [0.1, 0.14, 0.23],
-  ground: [0.06, 0.03, 0.014],
+  ambient: [0.2, 0.27, 0.4],
+  ground: [0.14, 0.09, 0.06],
   haze: { extinction: [1 / 2600, 1 / 2600, 1 / 2600], height: 150, albedo: [0, 0, 0], g: 0, glow: [0.075, 0.032, 0.013], cast: { way: [0, 0.05, 1], toward: [1.5, 1.1, 0.86], away: [0.72, 0.95, 1.2], close: 3 } },
   veil: { extinction: [1 / 6500, 1 / 6500, 1 / 6500], glow: [0.024, 0.042, 0.066], rim: 0.16 },
   sky: { file: 'sky/w4-storm.jpg', sunU: turned(-140), below: 2, gain: 0.215 },
@@ -69,7 +69,7 @@ export const PLACES: readonly Place[] = [
   // The Cut: teal fog between two black walls.
   { box: { min: [-60, -10, 2440], max: [70, 330, 3420], soft: 90 }, low: [0.075, 0.11, 0.115], high: [0.15, 0.29, 0.32], k0: 1 / 1700, k1: 1 / 2300, height: 260, shelter: [0.028, 0.022, 0.015, 0.95] },
   // The canal at the wall's foot.
-  { box: { min: [900, -10, 372], max: [2300, 70, 472], soft: 60 }, low: [0.05, 0.032, 0.02], high: [0.05, 0.085, 0.1], k0: 1 / 1700, k1: 1 / 5000, height: 260, shelter: [0.05, 0.03, 0.014, 0.9] },
+  { box: { min: [900, -10, 372], max: [2300, 70, 472], soft: 60 }, low: [0.09, 0.066, 0.05], high: [0.06, 0.1, 0.12], k0: 1 / 1100, k1: 1 / 4000, height: 260, shelter: [0.2, 0.17, 0.16, 0.9] },
   // Out over the red sea.
   { box: { min: [-9000, 440, -9000], max: [9000, 3000, -520], soft: 420 }, high: [0.044, 0.048, 0.06], k0: 1 / 2300, k1: 1 / 7000, height: 150, shelter: [0, 0, 0, 0] },
 ];

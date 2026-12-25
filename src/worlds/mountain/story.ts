@@ -1,9 +1,8 @@
-import { type Guide, lead, newGuide, type Next } from '../../sim/world/guide';
-import { add, approach, clamp, cross, dist, len, lerpV, norm, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
+import type { Goal } from '../../sim/world/guide';
+import { add, approach, clamp, dist, lerpV, norm, smooth, v3, type Vec3 } from '../../sim/world/space';
 import { eased } from '../../sim/world/shot';
 import { say, sound } from '../../sim/world/step';
 import type { Shot, Story, WorldState } from '../../sim/world/types';
-import type { Hands } from '../../sim/world/voyager';
 import { LANE, lifted, MOUNTAIN, type MountainPlan, RISE } from './plan';
 import { FLOOR } from './rock';
 
@@ -22,10 +21,8 @@ export interface MountainScene {
   after: number;
   /** Lamps lifted to see who tapped: where, and when. */
   answers: { at: Vec3; born: number }[];
-  guide: Guide;
   shots?: [Shot, Shot];
-  /** Seconds the Voyager has waited in the light, and when the light took it, and from where. */
-  stood: number;
+  /** When the light took the Voyager, and from where. */
   left?: { when: number; from: Vec3 };
 }
 
@@ -36,43 +33,8 @@ const MOST = 5;
 const LIFTS = 1.1;
 const SETTLES = 0.45;
 /** Seconds from the latch until it stands at its height. */
-const RISES = 42;
-/** Fastest the Voyager is carried in, m/s, and slowest at the end of it. */
-const COMES = 78;
-
+const RISES = 26;
 const once = (state: WorldState<MountainScene>, beat: string): boolean => !state.story.beats.has(beat) && !!state.story.beats.add(beat);
-
-/** Low over the salt beside the Voyager as it is carried in, the mountain ahead; nearer, up, so the lamps under it show. */
-function comingIn(plan: MountainPlan, at: Vec3, vel: Vec3): Shot {
-  const fwd = norm(v3(vel.x, 0, vel.z));
-  const side = cross(fwd, v3(0, 1, 0));
-  const near = smooth(1 - dist(at, plan.comes.to) / 2400);
-  const position = add(at, add(scale(fwd, -22 + 6 * near), add(scale(side, 7), v3(0, 3.5 + 9 * near, 0))));
-  const toward = v3(-700, 240 + 120 * near, 0);
-  return { position, gaze: norm(sub(toward, position)), fov: 54 + 6 * near };
-}
-
-/** Carries the Voyager in over the salt, low and fast, slowing at the end; then the hands have it, on the water. Whether it is still on its way. */
-function carried(plan: MountainPlan, state: WorldState<MountainScene>, dt: number): boolean {
-  const v = state.voyager;
-  if (state.story.beats.has('landed')) return false;
-  const to = sub(plan.comes.to, v.at);
-  const left = len(to);
-  if (left > 1.5) {
-    const pace = Math.min(COMES, 22 + left * 0.12);
-    v.mode = 'adrift';
-    v.vel = scale(to, Math.min(pace, left / dt) / left);
-    v.at = add(v.at, scale(v.vel, dt));
-    v.yaw = Math.atan2(-to.x, -to.z);
-    return true;
-  }
-  state.story.beats.add('landed');
-  const b = v.body;
-  Object.assign(b, { x: v.at.x, y: 0.4, z: v.at.z, vx: v.vel.x, vy: 0, vz: v.vel.z, yaw: v.yaw, mode: 'skim', touching: 'water', support: 1 });
-  v.mode = 'skim';
-  v.since = 0;
-  return false;
-}
 
 /** The mountain as the drums and the creep have it: the rules lift it by turning it about its far line. */
 function moves(plan: MountainPlan, state: WorldState<MountainScene>, dt: number): void {
@@ -94,61 +56,49 @@ function moves(plan: MountainPlan, state: WorldState<MountainScene>, dt: number)
   s.flow = s.flow.map((f, i) => approach(f, i === 6 && state.ears.get('sluice')?.hearing ? 0 : 1 - given, 0.6, dt));
   if (s.creep - s.drop > 6 && once(state, 'up')) say(plan, state, 'up');
   if (s.creep > 1 && state.inside.has('slit') && once(state, 'lent')) say(plan, state, 'lent');
-  if (s.flow[6]! < 0.25 && act === 'visit' && once(state, 'sluice')) say(plan, state, 'sluice');
+  if (state.ears.get('sluice')!.latched && once(state, 'sluice')) say(plan, state, 'sluice');
   if (s.after > 0.45 && once(state, 'dry')) say(plan, state, 'dry');
   if (s.after >= 1 && once(state, 'through')) (say(plan, state, 'through'), say(plan, state, 'chose'));
 }
 
-/** A tap on the stone under the roof: the people about it lift their lamps to see who it was. */
+/** A call under the roof: the people about it lift their lamps to see who it was. */
 function answer(plan: MountainPlan, state: WorldState<MountainScene>): void {
   const s = state.scene;
   for (const e of state.events) {
-    if (e.kind !== 'signal' || e.carrier || e.medium !== 'structure' || !state.inside.has('slit')) continue;
+    if (e.kind !== 'signal' || !state.inside.has('slit')) continue;
     s.answers = [...s.answers.filter((a) => state.time - a.born < 12), { at: { ...state.voyager.at }, born: state.time }];
     sound(state, 'answer', state.voyager.at, 311, 0.6);
     if (once(state, 'people')) say(plan, state, 'people');
   }
 }
 
-/** Seconds after the latch before a hand on the controls takes the eye back, and the views the rise is watched from. */
-const WATCHES = 6;
+/** The views the rise is watched from. */
 /** In under the roof by the crown, looking west down the slit to where the light comes in. */
 const WEST = { position: v3(-1060, FLOOR + 22, 60), gaze: norm(v3(-1, 0.04, -0.05)), fov: 62 };
 /** Out on the salt to the south-west, low: the whole mountain, the gap under it, and the falls going thin. */
 const WHOLE = { cut: 1, position: v3(-1650, 26, 4300), gaze: norm(v3(1250, 300, -4300)), fov: 52 };
 
-function watched(state: WorldState<MountainScene>, hands: Hands): Shot | undefined {
-  const { act, since, beats } = state.story;
-  const moving = Math.abs(hands.steer) + Math.abs(hands.throttle) > 0.05 || !!hands.leap;
-  if (act === 'visit') return (state.ears.get('crown')?.held ?? 0) > 1.2 ? WEST : undefined;
-  if (act !== 'after' || beats.has('free') || state.scene.after >= 1 || (since > WATCHES && moving)) {
-    if (act === 'after') beats.add('free');
-    return undefined;
-  }
-  return since < 9 ? WEST : WHOLE;
+function watched({ story: { act, since }, scene, ears }: WorldState<MountainScene>): Shot | undefined {
+  if (act === 'visit') return ears.get('crown')!.held > 1.2 ? WEST : undefined;
+  return act !== 'after' || scene.after >= 1 ? undefined : since < 9 ? WEST : WHOLE;
 }
 
-/** How near the light's line it takes hold, seconds it waits for the hands before it takes the Voyager itself, and until it is gone. */
-const TAKES = { near: 90, waits: 6, gone: 16 };
+/** How near the light's line it takes hold, and seconds until it is gone. */
+const TAKES = { near: 90, gone: 16 };
 /** The nearest point of the light's line through the slit. */
 const onLane = (at: Vec3): Vec3 => v3(clamp(at.x, -2000, 2100), LANE.y, LANE.z);
 
 /** The way out: whoever comes into the light running through the open slit is taken along it, east, and out over the salt. */
-function leaves(state: WorldState<MountainScene>, hands: Hands, dt: number): void {
+function leaves(state: WorldState<MountainScene>): void {
   const s = state.scene;
   const v = state.voyager;
   if (!s.left) {
-    if (s.after < 1 || dist(v.at, onLane(v.at)) > TAKES.near) return void (s.stood = 0);
-    s.stood += dt;
-    const goes = !v.run && s.stood > 1 && (hands.leap || hands.throttle > 0.1);
-    if (!goes && s.stood < TAKES.waits) return;
+    if (s.after < 1 || dist(v.at, onLane(v.at)) > TAKES.near) return;
     s.left = { when: state.time, from: { ...v.at } };
   }
   const t = state.time - s.left.when;
   v.mode = 'adrift';
   delete v.on;
-  delete v.run;
-  delete v.ride;
   // Into the light, then along it, faster and faster to 120 m/s, under the roof and out of the east mouth, and low over
   // the salt for as long as the next world takes.
   const gone = t < 15 ? 4 * t * t : 900 + 120 * (t - 15);
@@ -172,46 +122,36 @@ function leaving(state: WorldState<MountainScene>): Shot {
 }
 
 /** The one next thing: the sluice, then the crown, and at the end the light. */
-function next(plan: MountainPlan, state: WorldState<MountainScene>): Next | undefined {
+function next(plan: MountainPlan, state: WorldState<MountainScene>): Goal | undefined {
   const { act, beats } = state.story;
-  if (state.voyager.mode === 'adrift' || state.shot) return undefined;
-  if (act === 'after') return beats.has('free') && state.scene.after >= 1 ? { id: 'out', at: onLane(state.voyager.at) } : undefined;
+  if (state.voyager.mode === 'adrift') return undefined;
+  if (act === 'after') return state.scene.after >= 1 ? { id: 'out', label: 'Fly into the light under the mountain', at: onLane(state.voyager.at) } : undefined;
   if (act !== 'visit') return undefined;
-  const id = beats.has('sluice') ? 'crown' : 'sluice';
-  return { id, ear: id, at: plan.ears.find((e) => e.id === id)!.at };
+  const [id, label] = beats.has('sluice') ? ['crown', 'Turn the great drum'] as const : ['sluice', 'Open the sluice'] as const;
+  return { id, label, ear: id, at: plan.ears.find((e) => e.id === id)!.at };
 }
 
 export function mountainStory(plan: MountainPlan): Story<MountainScene> {
   return {
-    scene: () => ({ drop: 0, creep: 0, turn: 0, pull: 0.08, flow: plan.rock.info.falls.map(() => 1), after: 0, answers: [], guide: newGuide(), stood: 0 }),
+    scene: () => ({ drop: 0, creep: 0, turn: 0, pull: 0.08, flow: plan.rock.info.falls.map(() => 1), after: 0, answers: [] }),
     deaf: (state) => state.story.act !== 'visit',
-    step(_p, state, hands, dt) {
-      const v = state.voyager;
+    step(_p, state, _hands, dt) {
       const s = state.scene;
-      if (state.time > 1.5 && once(state, 'woke')) say(plan, state, 'instructions');
       if (state.story.act === 'start') {
-        if (state.time > 22 && once(state, 'seen')) say(plan, state, 'gap');
-        if (carried(plan, state, dt)) state.shot = comingIn(plan, v.at, v.vel);
-        else {
-          state.story = { ...state.story, act: 'visit', since: 0 };
-          delete state.shot;
-        }
+        state.story = { ...state.story, act: 'visit', since: 0 };
+        say(plan, state, 'instructions');
+        say(plan, state, 'gap');
       }
       if (state.inside.has('slit') && once(state, 'under')) say(plan, state, 'slit');
       if (state.events.some((e) => e.kind === 'latched' && e.ear === 'crown')) state.story = { ...state.story, act: 'after', since: 0 };
       moves(plan, state, dt);
       answer(plan, state);
-      leaves(state, hands, dt);
-      if (state.story.act !== 'start') {
-        const shot = s.left ? leaving(state) : watched(state, hands);
-        if (shot?.cut !== undefined && shot.cut !== state.shot?.cut) (state.shot = shot), delete s.shots;
-        else if (shot) state.shot = shot.cut !== undefined ? shot : eased(s, shot, dt);
-        else {
-          delete state.shot;
-          delete s.shots;
-        }
-      }
-      lead(plan, state, s.guide, next(plan, state), dt);
+      leaves(state);
+      const shot = s.left ? leaving(state) : watched(state);
+      if (shot?.cut !== undefined && shot.cut !== state.shot?.cut) (state.shot = shot), delete s.shots;
+      else if (shot) state.shot = shot.cut !== undefined ? shot : eased(s, shot, dt);
+      else delete state.shot, delete s.shots;
+      state.goal = next(plan, state);
     },
   };
 }

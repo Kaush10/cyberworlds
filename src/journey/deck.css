@@ -1,4 +1,4 @@
-/* Touch instruments: fine ivory engraving over the world, never filled pads. */
+/* Touch instruments: clear glass with an ivory edge, readable over any sky. */
 .deck {
   --ink: 246 238 221;
   --glow: 255 226 168;
@@ -20,8 +20,6 @@
   stroke-width: 1.3;
   stroke-linecap: round;
   stroke-linejoin: round;
-  /* A soft dark halo keeps the hairlines legible against bright fog without a filled disc. */
-  filter: drop-shadow(0 0 1.2px rgb(10 22 24 / 0.55)) drop-shadow(0 0 5px rgb(10 22 24 / 0.22));
 }
 
 .deck .limb {
@@ -48,43 +46,49 @@
   stroke-dasharray: 1.5 3;
 }
 
-.deck-key,
-.deck-menu {
+.deck-key {
   position: absolute;
-  display: grid;
-  place-items: center;
+  width: 76px;
+  height: 76px;
   padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
   pointer-events: auto;
   touch-action: none;
 }
 
+.deck-key .limb {
+  fill: rgb(22 20 30 / 0.46);
+  stroke: rgb(var(--ink) / 0.5);
+}
+
+.deck-key .mark {
+  stroke-width: 2.4;
+}
+
+.deck-key span {
+  position: absolute;
+  inset: auto 0 11px;
+  font: 13px / 1 var(--text);
+  color: rgb(var(--ink));
+}
+
 .deck-key svg {
-  width: 100%;
-  height: 100%;
-  transition:
-    transform 0.12s ease,
-    filter 0.18s ease;
+  transition: transform 0.12s ease;
 }
 
 .deck-key[data-on] svg {
   transform: scale(0.94);
-  stroke: rgb(var(--glow) / 1);
-  filter: drop-shadow(0 0 1.2px rgb(10 22 24 / 0.55)) drop-shadow(0 0 7px rgb(var(--glow) / 0.55));
 }
 
-.deck-key[data-on] .limb,
-.deck-key[data-on] .scale {
-  stroke: rgb(var(--glow) / 0.9);
+.deck-key[data-on] .limb {
+  fill: rgb(var(--glow) / 0.34);
+  stroke: rgb(var(--glow));
 }
 
-.deck-key[data-on] .dot {
-  fill: rgb(var(--glow) / 1);
+.deck-stick .limb:first-child {
+  fill: rgb(22 20 30 / 0.3);
 }
 
-/* Right thumb: leap above, speak below it and inboard. */
+/* The left thumb has that side of the screen; the right has three keys along the edge. */
 .deck-pad {
   position: absolute;
   inset: 28% 54% 0 0;
@@ -95,32 +99,21 @@
 .deck-key {
   --edge: max(env(safe-area-inset-right), 14px);
   --floor: max(env(safe-area-inset-bottom), 14px);
-  width: 72px;
-  height: 72px;
 }
 
-.deck-key.leap {
-  right: calc(var(--edge) + 10px);
-  bottom: calc(var(--floor) + 118px);
+.deck-key.rise {
+  right: var(--edge);
+  bottom: calc(var(--floor) + 102px);
 }
 
-.deck-key.speak {
-  width: 82px;
-  height: 82px;
-  right: calc(var(--edge) + 88px);
-  bottom: calc(var(--floor) + 64px);
+.deck-key.sink {
+  right: var(--edge);
+  bottom: calc(var(--floor) + 14px);
 }
 
-.deck-menu {
-  top: max(env(safe-area-inset-top), 10px);
-  right: max(env(safe-area-inset-right), 10px);
-  width: 56px;
-  height: 56px;
-}
-
-.deck-menu svg {
-  width: 40px;
-  height: 40px;
+.deck-key.signal {
+  right: calc(var(--edge) + 90px);
+  bottom: calc(var(--floor) + 58px);
 }
 
 .deck-stick {
@@ -134,6 +127,7 @@
 .deck-stick.rest {
   left: calc(max(env(safe-area-inset-left), 14px) + 14px);
   bottom: calc(max(env(safe-area-inset-bottom), 14px) + 6px);
+  opacity: 0.54;
 }
 
 .deck-stick.live {
@@ -142,35 +136,12 @@
   transition-duration: 0.18s;
 }
 
-.deck-stick.rest {
-  opacity: 0.32;
-}
-
 .deck[data-steering] .deck-stick.rest {
   opacity: 0;
 }
 
 .deck[data-steering] .deck-stick.live {
   opacity: 1;
-}
-
-/*
- * Held upright, the Voyager stands in the lower middle of the screen, right where an inboard key would sit. The right
- * thumb's instruments stand in a shallow arc along the edge instead, and the resting stick keeps to the corner.
- */
-@media (max-aspect-ratio: 4/5) {
-  .deck-key.leap {
-    bottom: calc(var(--floor) + 120px);
-  }
-
-  .deck-key.speak {
-    right: calc(var(--edge) + 4px);
-    bottom: calc(var(--floor) + 22px);
-  }
-
-  .deck-stick.rest {
-    left: calc(max(env(safe-area-inset-left), 14px) - 6px);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

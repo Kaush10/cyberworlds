@@ -24,7 +24,7 @@ float sunOn(vec3 p, vec3 n) {
 /** A net of light, as water throws it: thin bright seams that run and part. */
 float net(vec2 q) {
   float a = noise2(q + vec2(0.21, 0.13) * uTime), b = noise2(q.yx * 1.27 + 4.1 - vec2(0.17, 0.19) * uTime);
-  return exp(-pow(a - b, 2.0) * 110.0);
+  return exp(-pow(abs(a - b), 2.0) * 110.0);
 }
 vec3 daylight(vec3 p, vec3 n, float open, float vis) {
   float lam = max(dot(n, uSunDir), 0.0);
@@ -41,7 +41,7 @@ vec3 daylight(vec3 p, vec3 n, float open, float vis) {
     float along = abs(n.x) > abs(n.z) ? p.z : p.x;
     vec2 q = mix(vec2(along, p.y * 0.55), p.xz, step(0.7, abs(n.y))) * 0.17;
     float a = noise2(q + 0.2 * uTime), b = noise2(q.yx * 1.27 + 4.1 - 0.17 * uTime);
-    e += uSunCol * vec3(0.85, 1.0, 0.92) * exp(-pow(a - b, 2.0) * 60.0) * near * near * open * (0.09 + 0.09 * (1.0 - n.y)) * step(n.y, 0.6);
+    e += uSunCol * vec3(0.85, 1.0, 0.92) * exp(-pow(abs(a - b), 2.0) * 60.0) * near * near * open * (0.09 + 0.09 * (1.0 - n.y)) * step(n.y, 0.6);
   }
   // Under the sea the light has come down through it, and the waves gather it.
   if (p.y < 0.0) {
@@ -102,7 +102,7 @@ void main() {
     float beat = 0.88 + 0.12 * sin(uTime * (1.3 + vOwnTone) + vOwnTone * 40.0);
     col = mix(vec3(2.1, 0.86, 0.26), vec3(5.2, 2.5, 0.86), tone) * beat * mix(vec3(1.0), vec3(0.9, 1.15, 1.2), uRise);
     float lit = uKindled - dot(p.xz - vec2(${WAY.from.x.toFixed(1)}, ${WAY.from.z.toFixed(1)}), vec2(${WAY.along.x}, ${WAY.along.z}));
-    col *= 0.22 + 0.78 * smoothstep(0.0, 90.0, lit) + ${FLARE.toFixed(1)} * exp(-pow((lit - 170.0) / 130.0, 2.0));
+    col *= 0.22 + 0.78 * smoothstep(0.0, 90.0, lit) + ${FLARE.toFixed(1)} * exp(-pow(abs((lit - 170.0) / 130.0), 2.0));
   } else if (is == 5) {
     // Needles let a low sun through.
     vec3 leaf = mix(vec3(0.055, 0.092, 0.044), vec3(0.23, 0.225, 0.08), tone * 0.7 + 0.3 * vOwnTone);
@@ -147,7 +147,7 @@ void main() {
     col = albedo * daylight(p, n, open, vis);
     vec3 r = reflect(-v, n);
     if (gloss > 0.0 || metal.r > 0.0) {
-      float f = pow(1.0 - max(dot(n, v), 0.0), 5.0);
+      float f = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
       vec3 F = metal.r > 0.0 ? metal : vec3((0.035 + 0.6 * f) * gloss);
       vec3 seen = min(panoAt(vec3(r.x, abs(r.y), r.z), 4.5), vec3(3.0)) * (r.y < 0.0 ? 0.45 : 1.0);
       float cover = 1.0 - 0.9 * roofCover(p, r);
@@ -243,7 +243,7 @@ void main() {
   float wet = smoothstep(2.0, 0.4, p.y + mid) * smoothstep(-0.2, 0.1, p.y) * smoothstep(0.8, 0.95, n.y);
   if (wet > 0.0) {
     vec3 r = reflect(-v, normalize(n + vec3(0.0, 2.0, 0.0)));
-    col = mix(col * mix(1.0, 0.6, wet), panoAt(vec3(r.x, abs(r.y), r.z), 4.0), wet * (0.06 + 0.7 * pow(1.0 - max(v.y, 0.0), 5.0)));
+    col = mix(col * mix(1.0, 0.6, wet), panoAt(vec3(r.x, abs(r.y), r.z), 4.0), wet * (0.06 + 0.7 * pow(1.0 - clamp(v.y, 0.0, 1.0), 5.0)));
   }
   col += rim(n, v, vis) * (0.4 + 0.6 * wall);
   gl_FragColor = vec4(airPath(col, p), 1.0);
