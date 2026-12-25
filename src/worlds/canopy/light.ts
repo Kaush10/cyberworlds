@@ -1,5 +1,6 @@
 import { AddEquation, ClampToEdgeWrapping, CustomBlending, OneFactor, ZeroFactor, DataTexture, FloatType, LinearFilter, LinearMipmapLinearFilter, RedFormat, RGFormat, type Texture, UnsignedByteType, Vector3, Vector4 } from 'three';
 import type { Shared } from '../../render/matter';
+import { smoothstep } from '../../sim/math';
 import { CANOPY_AIR } from './hours';
 import { type Grid, type Land, onWoven } from './land';
 
@@ -200,14 +201,17 @@ vec3 skyIn(vec3 p) {
 }
 `;
 
-/** The same on the CPU, for what is lit as a whole: the Voyager, and the air round the eye. */
+/** The same on the CPU, for what is lit as a whole: the Voyager, and the air round the eye. Every edge is as soft as the
+ * star is wide, or all the water would light up at once as the Voyager crossed one. */
 export function starSeenAt(land: Land, open: number, x: number, y: number, z: number): number {
   const { info } = land;
   const [sx, sy, sz] = info.star.at;
-  if (y >= info.grids.nest.base) return Math.hypot(x - sx, z - sz) < info.floor.edge + 40 ? 1 : 0;
+  if (y >= info.grids.nest.base) return 1 - smoothstep(info.floor.edge + 40, info.floor.edge + 160, Math.hypot(x - sx, z - sz));
   const [qx, qz] = onWoven(info, x, y, z);
-  let seen = land.woven.at(qx, qz, 1);
-  seen = Math.max(seen, Math.hypot(qx - sx, qz - sz) < open ? 1 : 0);
+  const wide = info.star.radius * (info.grids.nest.base - y) / Math.max(sy - y, 1);
+  let through = 0;
+  for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) through += land.woven.at(qx + i * wide, qz + k * wide, 1) / 9;
+  let seen = Math.max(through, 1 - smoothstep(open - wide, open + wide, Math.hypot(qx - sx, qz - sz)));
   for (const t of info.great) {
     const dx = x - sx, dz = z - sz;
     const cx = t.at[0] - sx, cz = t.at[1] - sz;
@@ -215,7 +219,8 @@ export function starSeenAt(land: Land, open: number, x: number, y: number, z: nu
     const hy = sy + (y - sy) * s;
     if (hy > t.fork || hy < -10) continue;
     const ax = t.at[0] + t.lean[0] * (hy / t.fork), az = t.at[1] + t.lean[1] * (hy / t.fork);
-    if (Math.hypot(sx + dx * s - ax, sz + dz * s - az) < t.radius * 0.95) return 0;
+    const edge = t.radius * 0.95, soft = info.star.radius * (1 - s) * 2 + 2;
+    seen *= smoothstep(edge - soft, edge + soft, Math.hypot(sx + dx * s - ax, sz + dz * s - az));
   }
   return seen;
 }
