@@ -47,7 +47,7 @@ export class Play {
   constructor(readonly realm: Realm, world: number, saved?: Partial<WorldSave>) {
     const { trail, hues } = WORLDS[world]!;
     this.run = new Resonance(trail, saved);
-    this.landmarks = landmarks(realm.pipeline.mirror, this.run, world, hues[0]);
+    this.landmarks = landmarks(realm.pipeline.mirror, this.run, world, hues[0], realm.pipeline.shared);
     this.air = drift(realm.pipeline, realm.world.plan);
     this.body = bodyWorld(realm.world.body);
     this.feels = new Feels(realm.world, realm.feels && (() => realm.feels!()));

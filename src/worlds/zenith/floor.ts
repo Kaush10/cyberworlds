@@ -184,7 +184,11 @@ float under(vec3 p, float t, float lod, float o, out float cave) {
     float m = textureLod(uBillow, (q.zxy + n * 90.0) / 270.0 + 0.3, max(log2(px * ${(CUBE / 270).toFixed(5)}), 0.0)).r - 0.47;
     d += m * 96.0 * b; cave -= m * 0.75 * b;
     float c = torn * (1.0 - smoothstep(900.0, 3600.0, t));
-    if (c > 0.0) { float w = textureLod(uBillow, (q.yzx + m * 40.0) / 74.0, max(log2(px * ${(CUBE / 74).toFixed(5)}), 0.0)).r - 0.47; d += w * 24.0 * c; cave -= w * 0.5 * c; }
+    if (c > 0.0) { float w = textureLod(uBillow, (q.yzx + m * 40.0) / 74.0, max(log2(px * ${(CUBE / 74).toFixed(5)}), 0.0)).r - 0.47; d += w * 24.0 * c; cave -= w * 0.5 * c;
+      // Beside the eye it comes apart into tufts.
+      float f = torn * (1.0 - smoothstep(260.0, 1100.0, t));
+      if (f > 0.0) { float tuft = textureLod(uBillow, (q.xzy + w * 26.0) / 23.0, max(log2(px * ${(CUBE / 23).toFixed(5)}), 0.0)).r - 0.47; d += tuft * 11.0 * f; cave -= tuft * 0.55 * f; }
+    }
   }
   return depth + d;
 }
@@ -197,14 +201,14 @@ float thick(vec3 p, float t, float depth, float o, float cave) {
 }
 
 /** through: how much of the sun comes to p through the cloud beside it, 0 to 1. */
-vec3 lightOn(vec3 p, float lod, float depth, float cave, float through) {
+vec3 lightOn(vec3 p, vec3 dir, float lod, float depth, float cave, float through) {
   vec2 uv = cloudUv(p.xz);
   vec3 day = textureLod(uCloudDay, uv, lod).rgb;
   vec3 e = day * day * day * 0.4;
   // The stored light is that of a smooth skin: a heap this rough keeps less in its folds.
   float mid = dot(e, vec3(0.3333));
   float x = clamp(mid / 0.095, 0.05, 4.0);
-  e = mix(e, vec3(mid), 0.5) * 0.60 * (x < 1.0 ? pow(x, 1.95) : pow(x, 0.7)) * mix(vec3(1.22, 1.24, 1.66), vec3(1.10, 0.96, 0.96), smoothstep(0.30, 1.0, x));
+  e = mix(e, vec3(mid), 0.5) * 0.60 * (x < 1.0 ? pow(x, 1.6) : pow(x, 0.7)) * mix(vec3(1.34, 1.18, 1.56), vec3(1.14, 0.95, 0.90), smoothstep(0.30, 1.0, x));
   // Between the heaps the eye comes down on a lower, smoother sheet of mist.
   float low = smoothstep(${(LEVEL - 330).toFixed(1)}, ${(LEVEL - 480).toFixed(1)}, topAt(p.xz, lod)) * (1.0 - uDusk);
   if (low > 0.0) e = mix(e, mix(vec3(0.017, 0.016, 0.023), vec3(0.060, 0.047, 0.047), smoothstep(0.36, 0.62, textureLod(uBillow, vec3(p.xz / 3600.0, 0.7), 0.0).g)) * 1.3, low);
@@ -223,9 +227,12 @@ vec3 lightOn(vec3 p, float lod, float depth, float cave, float through) {
     e += vec3(0.115, 0.058, 0.021) * exp(-d * d / (2.0 * 300.0 * 300.0)) * smoothstep(-5.0, 3.0, t) * exp(-max(t - 3.0, 0.0) / 7.0) * smoothstep(-0.1, 0.25, cave + 0.15);
   }
   // Folds too small for the stored light, and what lies deep: the light thins out and turns blue. Thin edges let the sun through.
-  float shade = exp(-max(cave, 0.0) * 1.7 - max(depth, 0.0) * 0.0040);
+  float shade = exp(-max(cave, -0.24) * 1.7 - max(depth, 0.0) * 0.0040);
   e *= mix(vec3(shade * shade, shade, sqrt(shade)), vec3(shade), mix(0.45, 0.85, uDusk));
-  return e * mix(0.60, 1.12, through) + uSunCol * vec3(0.056, 0.043, 0.039) * through * through * (1.0 - uDusk * 0.8);
+  // A little of the whole sky comes into every fold, and toward the sun the thin crests are lined with its fire.
+  e += uAmb * vec3(0.085, 0.066, 0.092) * (1.0 - uDusk);
+  float toward = max(dot(dir, uSunDir), 0.0);
+  return e * mix(0.60, 1.12, through) + uSunCol * vec3(0.056, 0.043, 0.039) * through * through * (1.0 + 2.4 * toward * toward * toward) * (1.0 - uDusk * 0.8);
 }
 
 vec4 over(vec4 front, vec4 back) { return front + (1.0 - front.a) * back; }
@@ -331,7 +338,7 @@ void main() {
       float pass_ = exp(-od), took = open * (1.0 - pass_), c;
       float through = 0.0;
       if (took > 0.01) { vec3 q = p + uSunDir * 130.0; through = exp(-max(under(q, t, lod, 1e6, c), 0.0) / 60.0); }
-      sum += took * hazeCloud(lightOn(p, lod, depth, cave, through), dir, t);
+      sum += took * hazeCloud(lightOn(p, dir, lod, depth, cave, through), dir, t);
       if (open > 0.9 && open * pass_ <= 0.9) t0 = t;
       at += took * t;
       open *= pass_;
@@ -349,7 +356,7 @@ void main() {
     float far = max((${(LEVEL - 100).toFixed(1)} - o.y) / dir.y, t);
     vec3 p = o + dir * min(far, 9e4);
     float took = open * leftAt(outside(p.xz));
-    sum += took * hazeCloud(lightOn(p, 4.0, 0.0, 0.0, 0.3), dir, far);
+    sum += took * hazeCloud(lightOn(p, dir, 4.0, 0.0, 0.0, 0.3), dir, far);
     at += took * far;
     open -= took;
   }
