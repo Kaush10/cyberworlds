@@ -79,7 +79,8 @@ void main() {
   vec3 col = uAmb * 1.5 + uSunCol * 0.1 * hg(mu, 0.7);
   if (uBehindK > 0.0) {
     // One drop against the lens would be a pillar across the frame.
-    alpha *= smoothstep(5.0, 14.0, distance(vP, cameraPosition));
+    // A moving streak has soft ends. Its brightest point stays well below the light it bends.
+    alpha *= (1.0 - vUv.y * vUv.y) * 0.64 * smoothstep(5.0, 14.0, distance(vP, cameraPosition));
     gl_FragColor = vec4((texture(uBehind, gl_FragCoord.xy / uRes).rgb * uBehindK + uAmb * 0.12) * alpha, 0.0);
     return;
   }

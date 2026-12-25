@@ -20,7 +20,7 @@ const DAWN = {
 /** World V to be played, from its beginning or where a save left it. */
 export const open: OpenRealm<Mountain> = async (renderer, fineness, saved) => {
   // Nothing here throws a live shadow, and the haze is thin and even: the passes that march them are kept at next to nothing.
-  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, volume: 0.02, shadowMap: 16, turns: true, reflection: 0.4 });
+  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], shaftSteps: 0, volume: 0.02, shadowMap: 16, turns: true, reflection: 0.35, surface: 3 });
   const rock = await loadRock();
   const world = createMountain(rock);
   const stage = await MountainStage.load(pipeline.shared, rock);

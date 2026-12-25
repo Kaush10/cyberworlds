@@ -36,7 +36,7 @@ export function createMaster(ctx: BaseAudioContext, destination: AudioNode, seed
   const soft = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 7500, Q: 0.4 });
   const limiter = new DynamicsCompressorNode(ctx, { threshold: -9, knee: 6, ratio: 12, attack: 0.004, release: 0.25 });
   const ceiling = new WaveShaperNode(ctx, { curve: ceilingCurve() });
-  const volume = ctx.createGain();
+  const volume = new GainNode(ctx, { gain: 0 });
   sum.connect(highpass).connect(soft).connect(limiter).connect(ceiling).connect(volume).connect(destination);
   return { ambience, effects, volumes: { master: volume.gain, ambience: ambience.volume, effects: effects.volume } };
 }

@@ -182,7 +182,11 @@ export function stepVoyager(v: Voyager, asked: Hands, w: World, t: Tuning, dt: n
   const target = go * along;
   if (v.backs > 0) u = damp(u, -POCKET.pace, 4, dt);
   else if (go > 0.05 && target > u) u += Math.min((target - u) * 1.3, 26) * dt;
-  else u = damp(u, hands.throttle < -0.1 ? -6 : target, hands.throttle < -0.1 ? 1.9 : go > 0.05 ? 0.8 : lerp(0.55, 0.8, v.support), dt);
+  else {
+    // Coast through quick changes of hand, then settle instead of drifting for several ship lengths.
+    const coast = lerp(0.55 + 1.9 * smoothstep(1, 2, v.idle), 0.8, v.support);
+    u = damp(u, hands.throttle < -0.1 ? -6 : target, hands.throttle < -0.1 ? 1.9 : go > 0.05 ? 0.8 : coast, dt);
+  }
   side *= Math.exp(-lerp(3, 5, v.support) * dt);
   v.vx = fx * u + sx * side;
   v.vz = fz * u + sz * side;

@@ -22,7 +22,7 @@ import { LEVEL } from './floor';
 import { feltMaterial, type Gardens, gardens, harpMaterial, NearGarden, type Plants } from './garden';
 import { STRENGTH } from './hours';
 import { boneMaterial, plainMaterial, roomsMaterial } from './matter';
-import { Copies, type Kit as NearKit, ONCE } from './kit';
+import { Copies, type Kit as NearKit } from './kit';
 import { type Mouth, NECK, Near, openMouth, ROOT, shutMouth } from './near';
 import { Shoals } from './shoal';
 import { Walks, WALKS } from './walks';
@@ -382,7 +382,6 @@ export class City {
         return m;
       };
       const rooms = roomsMaterial(all, kit.box, own), bone = boneMaterial(all, kit.box, near.bone);
-      rooms.userData = bone.userData = ONCE;
       standing(kit.walls[1]!, rooms);
       this.sunk.push([1, 2].map((i) => standing(world.lit(kit.bone[i]!.shape, `bone${light}`, kit.bone[i]!.near), bone)));
     }
@@ -426,7 +425,6 @@ export class City {
     walls.setAttribute('aTown', new BufferAttribute(new Float32Array(town), 2));
     const box: Box = { lo: new Vector3(), size: new Vector3(1, 1, 1) };
     const boneLook = boneMaterial(shared, box, near.bone), roomLook = roomsMaterial(shared, box, { uGlow: { value: GLOW }, uShape: { value: [1, 1, 0, 1] }, uTown: { value: [0, 1] }, uTile: { value: [0, 0, 1, 1] }, uWallDay: { value: null }, uWallDusk: { value: null } }, true);
-    for (const look of [boneLook, roomLook]) look.userData = ONCE;
     return info.cities.flatMap((rows, c) =>
       ([[bone, boneLook, 'bone'], [walls, roomLook, 'wall']] as const).map(([g, look, name]) => {
         const own = world.lit(g, `far${c}/${name}`);

@@ -362,8 +362,6 @@ function understory(land: Land, limbs: BufferGeometry[], uniforms: Shared) {
         if (hangs) c *= (0.25 + 0.75 * thread) * mix(0.12, 0.8, smoothstep(0.02, 0.6, t)) * (0.6 + 0.4 * sin(vLeaf.y * 69.0 + own * 56.0));
         gl_FragColor = vec4(hazeTo(c, cameraPosition, vP) * fills, fills);
       }`,
-    // Its soft edges need what is behind them drawn already.
-    userData: { depth: null },
   }));
   leaves.renderOrder = 1;
   return leaves;

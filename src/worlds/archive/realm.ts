@@ -10,7 +10,6 @@ import { ARCHIVE_AIR } from './hours';
 import { type ArchiveState, archiveState, type ArchiveWorld, createArchive, restoreArchive, saveArchive } from './play';
 import { ArchiveStage, type Organs } from './stage';
 import { Steady } from './steady';
-import { next } from './story';
 
 const CALM = airFor(ARCHIVE_AIR, 'after', null);
 /** The signal's true speed through iron and brick, slowed so an eye can follow it over the wall. */
@@ -56,7 +55,7 @@ export class Archive implements Realm {
 
   stepped(eye: Eye, _hands: Hands, _glance: Glance, dt: number): Eye {
     if (this.lifted !== this.moved) (this.lifted = this.moved), (this.steady = new Steady());
-    this.steady.step(eye, this.state.voyager, !!this.state.shot, dt);
+    this.steady.step(eye, this.world.frame, this.state.voyager, !!this.state.shot, dt);
     return eye;
   }
 
@@ -79,12 +78,12 @@ export class Archive implements Realm {
     see(camera, eye, stage.lift - scene.risen);
     stage.update({ time: scene.clock, after: scene.after, organs: this.organs(), voyager: { x: at.x, y: at.y - scene.risen, z: at.z, ...turnOf(lie), pose } }, camera);
     see(camera, eye, stage.lift - scene.risen);
-    const target = next(this.world.plan, this.state);
+    const target = this.state.goal;
     const { group } = this.pilot;
     group.visible = !!target;
     if (target) {
       const { x, y, z } = target.at;
-      group.position.set(x, y - scene.risen + 13, z);
+      group.position.set(x, y - scene.risen, z);
       group.quaternion.copy(camera.quaternion);
       group.scale.setScalar((1 + Math.min(2, camera.position.distanceTo(group.position) / 870)) * Math.max(1e-3, givesWay(camera.position, group.position, 9)));
       this.pilot.update(scene.clock, 0, true);

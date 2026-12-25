@@ -124,7 +124,7 @@ export class HeliosStage {
     cover.frustumCulled = false;
     const sky = [ringOfLight(shared, forge), sunItself(shared, forge)];
     group.add(cover, ...sky);
-    this.scenery = { group, shell: sky, bounds: new Sphere(new Vector3(0, 500, 0), 3700), basin: [0, 1500, 0, 30], opens: () => this.pupil, singlePass: true };
+    this.scenery = { group, shell: sky, bounds: new Sphere(new Vector3(0, 500, 0), 3700), basin: [0, 1500, 0, 30], opens: () => this.pupil };
     // The shell's 64-pixel sky needs the eclipse, even when all six faces are drawn together.
     const iron = new MeshBasicMaterial({ color: 0x17171b, side: DoubleSide });
     for (const side of [-1, 1]) {

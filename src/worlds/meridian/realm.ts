@@ -18,7 +18,7 @@ import { createMeridian, meridianState, type MeridianState, type MeridianWorld, 
 export const open: OpenRealm<Meridian> = async (renderer, fineness, saved) => {
   const world = createMeridian();
   const state = saved ? restoreMeridian(world, saved) : meridianState(world);
-  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], turns: true, reflection: 0.42 });
+  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], turns: true, reflection: 0.35, anisotropy: 4, volume: 0.2, sea: { mirror: 7, shade: 2 } });
   pipeline.shared.uSunPath!.value = 1;
   const stage = await MeridianStage.load(pipeline.shared);
   return new Meridian(world, state, pipeline, stage, saved && saved.act !== 'arrival' ? 1 : 0);

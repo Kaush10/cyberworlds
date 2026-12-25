@@ -8,6 +8,9 @@ export async function recording(ctx: BaseAudioContext, file: string): Promise<Au
  * the first pass as well as every repeat, even after resampling. */
 export function loop(ctx: BaseAudioContext, to: AudioNode, buffer: AudioBuffer, start: number, pad: number, duration: number): void {
   const source = new AudioBufferSourceNode(ctx, { buffer, loop: true, loopStart: pad, loopEnd: pad + duration });
-  source.connect(to);
+  // A slow download can arrive with the wind or wash already at full gain.
+  const fade = new GainNode(ctx, { gain: 0 });
+  fade.gain.setTargetAtTime(1, start, 0.06);
+  source.connect(fade).connect(to);
   source.start(start, pad);
 }

@@ -135,11 +135,16 @@ function hold(button: HTMLButtonElement, now: (down: boolean) => void): void {
     button.toggleAttribute('data-on', down);
     now(down);
   };
+  const fingers = new Set<number>();
   button.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     button.setPointerCapture(e.pointerId);
-    set(true);
+    fingers.add(e.pointerId);
+    if (fingers.size === 1) set(true);
   });
-  button.onlostpointercapture = () => set(false);
+  button.onlostpointercapture = (e) => {
+    fingers.delete(e.pointerId);
+    if (!fingers.size) set(false);
+  };
   button.addEventListener('contextmenu', (e) => e.preventDefault());
 }

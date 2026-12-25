@@ -106,6 +106,7 @@ export class Kit {
   private readonly drawn = new Map<string, Drawn>();
   private readonly still: { row: Float32Array; at: [number, number, number]; near: string; far?: string; speck?: string; reach: readonly [number, number, number?]; hour: Placed['hour'] }[] = [];
   private readonly fleet;
+  private readonly fixed: string[];
   private readonly sorted = { x: Infinity, y: 0, z: 0, after: false, way: new Vector3(), up: new Vector3(), angle: 0, scale: 1 };
   /** The share of the kit's distances that this frame's own fineness can show. */
   private scale = 1;
@@ -162,6 +163,7 @@ export class Kit {
       const radius = Math.hypot(...part.min.map((lo, k) => Math.max(Math.abs(lo), Math.abs(lo + part.step[k]! * 65535))));
       this.drawn.set(name, { mesh, data, geometry: g, count: 0, radius });
     }
+    this.fixed = [...this.drawn.keys()].filter((n) => !MOVING.includes(n));
     for (const [name, d] of this.drawn) {
       if (name.startsWith('craft') || name.endsWith('_speck')) continue;
       const far = this.drawn.get(`${name.replace('_far', '')}_speck`) ?? this.drawn.get(`${name}_far`);
@@ -180,11 +182,10 @@ export class Kit {
     const { sight, sorted } = this;
     sight.eye.copy(eye);
     camera.getWorldDirection(sight.way);
-    const up = Math.tan((camera.fov * Math.PI) / 360);
     sight.up.setFromMatrixColumn(camera.matrixWorld, 1);
     sight.right.setFromMatrixColumn(camera.matrixWorld, 0);
-    sight.v = Math.atan(up);
-    sight.h = Math.atan(up * camera.aspect);
+    sight.v = (camera.fov * Math.PI) / 360;
+    sight.h = Math.atan(Math.tan(sight.v) * camera.aspect);
     const moved = Math.hypot(eye.x - sorted.x, eye.y - sorted.y, eye.z - sorted.z);
     const late = after > 0.5;
     this.scale = Math.min(1, Math.max(COARSE, this.pxPerRad.value / FINE));
@@ -198,22 +199,21 @@ export class Kit {
     this.move(eye, time);
   }
 
-  /** Whether something of that radius there can be in the frame, or in the water under it. */
-  private seen(x: number, y: number, z: number, radius: number, d: number, spare: number): boolean {
+  /** Work out the side planes once per batch. Leave room for the eye to move and turn until the next sort. */
+  private visible(spare: number) {
     const { eye, way, right, up, h, v } = this.sight;
-    // Leave room for the eye to move and turn until the next sort.
-    const r = radius + (spare ? SORTS : 0);
-    if (d < r) return true;
-    const dx = x - eye.x, dz = z - eye.z;
-    const flat = dx * way.x + dz * way.z;
-    const inFrame = (dy: number) => {
-      const depth = flat + dy * way.y;
-      const side = dx * right.x + dy * right.y + dz * right.z;
-      if (Math.abs(side) * Math.cos(h + spare) > depth * Math.sin(h + spare) + r) return false;
-      const rise = dx * up.x + dy * up.y + dz * up.z;
-      return Math.abs(rise) * Math.cos(v + spare) <= depth * Math.sin(v + spare) + r;
+    const ch = Math.cos(h + spare), sh = Math.sin(h + spare);
+    const cv = Math.cos(v + spare), sv = Math.sin(v + spare);
+    const inFrame = (x: number, y: number, z: number, r: number) => {
+      const depth = x * way.x + y * way.y + z * way.z;
+      if (Math.abs(x * right.x + y * right.y + z * right.z) * ch > depth * sh + r) return false;
+      return Math.abs(x * up.x + y * up.y + z * up.z) * cv <= depth * sv + r;
     };
-    return inFrame(y - eye.y) || (eye.y < MIRRORED + SORTS && inFrame(-y - eye.y));
+    return (x: number, y: number, z: number, radius: number, d: number) => {
+      const r = radius + (spare ? SORTS : 0);
+      const dx = x - eye.x, dz = z - eye.z;
+      return d < r || inFrame(dx, y - eye.y, dz, r) || (eye.y < MIRRORED + SORTS && inFrame(dx, -y - eye.y, dz, r));
+    };
   }
 
   /** The water is too rough to show anybody, or what hangs on a wall, or the torn ends a mile off, and shows the rest in its far shape. */
@@ -250,27 +250,28 @@ export class Kit {
   }
 
   private sort(eye: Vector3, late: boolean) {
-    const names = [...this.drawn.keys()].filter((n) => !MOVING.includes(n));
-    this.begin(names);
+    const seen = this.visible(TURNS * 1.6);
+    this.begin(this.fixed);
     for (const s of this.still) {
       if (s.hour !== 'both' && (s.hour === 'after') !== late) continue;
       const d = Math.hypot(s.at[0] - eye.x, s.at[1] - eye.y, s.at[2] - eye.z);
       if (d > s.reach[1] * this.scale) continue;
       const name = s.speck && d > s.reach[2]! * this.scale ? s.speck : s.far && d > s.reach[0] * this.scale ? s.far : s.near;
-      if (this.seen(...s.at, this.drawn.get(name)!.radius * Math.max(s.row[8]!, s.row[9]!, s.row[10]!) + (s.row[11] === WALKS ? s.row[12]! : 0), d, TURNS * 1.6)) this.put(name, s.row);
+      if (seen(...s.at, this.drawn.get(name)!.radius * Math.max(s.row[8]!, s.row[9]!, s.row[10]!) + (s.row[11] === WALKS ? s.row[12]! : 0), d)) this.put(name, s.row);
     }
-    this.end(names);
+    this.end(this.fixed);
   }
 
   private readonly row = new Float32Array(WIDE);
   private move(eye: Vector3, time: number) {
+    const seen = this.visible(0);
     this.begin(MOVING);
     const { row, scale } = this;
     row[11] = FLIES;
     this.lanes.each(time, (x, y, z, fx, fy, fz, size, seed) => {
       if (size < 0.02) return;
       const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
-      if (d > SPARK * scale || !this.seen(x, y, z, 14, d, 0)) return;
+      if (d > SPARK * scale || !seen(x, y, z, 14, d)) return;
       const s = size / 1.25;
       // Turned about the plumb line, then its nose up or down.
       const yaw = Math.atan2(-fz, fx) / 2, pitch = Math.asin(Math.max(-1, Math.min(1, fy))) / 2;

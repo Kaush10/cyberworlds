@@ -21,7 +21,7 @@ export interface Settings {
   keys: Bindings;
 }
 
-export function parseSettings(text: string | null): Settings {
+export function parseSettings(text: string | null, oldQuality: string | null = null): Settings {
   let raw: Partial<Record<keyof Settings, unknown>> = {};
   try {
     raw = Object(JSON.parse(text ?? '{}'));
@@ -32,12 +32,12 @@ export function parseSettings(text: string | null): Settings {
     ambience: share(raw.ambience, 0.8),
     effects: share(raw.effects, 0.8),
     muted: raw.muted === true,
-    quality: QUALITIES.find((q) => q === raw.quality) ?? 'Auto',
+    quality: QUALITIES.find((q) => q === raw.quality) ?? QUALITIES.find((q) => q === oldQuality) ?? 'Auto',
     freeLook: raw.freeLook === true,
     legend: raw.legend !== false,
     keys: parseKeys(raw.keys),
   };
 }
 
-export const loadSettings = (): Settings => parseSettings(read(KEY));
+export const loadSettings = (): Settings => parseSettings(read(KEY), read('cyberworlds.quality'));
 export const saveSettings = (settings: Settings): void => write(KEY, JSON.stringify(settings));

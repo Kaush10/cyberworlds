@@ -377,6 +377,7 @@ export class Journey {
     if (!this.title) return;
     if (!this.held || this.between) {
       this.title = 'called';
+      this.hands.on = true;
       return;
     }
     this.title = undefined;
@@ -398,6 +399,8 @@ export class Journey {
   /** A deliberate press: a browser lets nothing sound before the first. */
   private wake(): void {
     if (!this.audio) this.listen();
+    // A pad can start the flight before the browser receives an unlock gesture.
+    else if (this.audio.state === 'suspended' && this.hands.device !== 'gamepad') void this.audio.resume().catch(() => undefined);
     if (!this.over) this.endTitle();
   }
 

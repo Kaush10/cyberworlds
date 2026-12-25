@@ -22,41 +22,19 @@ const LIGHT: Record<Kind, string> = {
 /** What a mirror keeps in its alpha, past one, for each unit of added light a metre off. */
 export const NEARNESS = 1024;
 
-/**
- * A shader cut short where it knows that a point is there: before anything, or after the last of its discards. Null for
- * one that decides elsewhere.
- */
-export function endsEarly(shade: string): string | null {
-  const last = shade.lastIndexOf('discard;');
-  if (last < shade.indexOf('void shade()')) return last < 0 ? shade.replace(/void shade\(\)\s*\{/, '$& if (uFirst > 0.5) return;') : null;
-  return `${shade.slice(0, last)}discard; if (uFirst > 0.5) return;${shade.slice(last + 8)}`;
-}
-
-/**
- * Teaches every material it meets, three's own or a world's, to store toned light while `begin` holds, and to lay down
- * its depth alone, so that the frame then works out only the stone that shows.
- *
- * A material may say itself how its depth is laid down, in `userData.depth`: by another, lighter material, or, with null,
- * not at all. A long shader wants that: the browser's compiler on Windows can crash on one that is cut short.
- */
+/** Store toned light in the main picture and plain light in its mirrors. */
 export class Samples {
   private toned: IUniform<number> = { value: 0 };
-  private first: IUniform<number> = { value: 0 };
   private known = new WeakSet<Material>();
-  private solid = new WeakSet<Material>();
   private glows = new WeakSet<Material>();
-  private readonly shown: Material[] = [];
   private readonly small: Material[] = [];
   private materials = new Set<Material>();
   private added = new Set<Material>();
-  /** What brings its own material for its depth. */
-  private lighter = new Map<Mesh, [Material, Material]>();
 
   /** Call before anything of the frame is drawn, so that no material is built twice. */
   adopt(scene: Object3D) {
     this.added.clear();
     this.materials.clear();
-    this.lighter.clear();
     scene.traverse(this.visit);
     this.end();
   }
@@ -64,12 +42,11 @@ export class Samples {
   private readonly visit = (o: Object3D) => {
     const m = (o as Mesh).material;
     if (Array.isArray(m)) {
-      for (const part of m) this.register(o as Mesh, part);
-    } else if (m) this.register(o as Mesh, m);
+      for (const part of m) this.register(part);
+    } else if (m) this.register(m);
   };
 
-  private register(o: Mesh, m: Material) {
-    if (m.userData.depth) this.lighter.set(o, [m, m.userData.depth as Material]);
+  private register(m: Material) {
     if (this.materials.has(m)) return;
     if (!this.known.has(m)) this.teach(m);
     this.materials.add(m);
@@ -85,12 +62,8 @@ export class Samples {
     m.onBeforeCompile = (shader, renderer) => {
       build.call(m, shader, renderer);
       shader.uniforms.uToned = this.toned;
-      shader.uniforms.uFirst = this.first;
       const shade = shader.fragmentShader.replace(/void\s+main\s*\(\s*(void)?\s*\)/, 'void shade()');
-      const early = m.userData.depth !== undefined || m.transparent || !m.depthWrite || !m.depthTest || m.alphaTest > 0 ? null : endsEarly(shade);
-      if (early || m.userData.depth) this.solid.add(m);
-      shader.fragmentShader = `uniform float uFirst;
-${early ?? shade}
+      shader.fragmentShader = `${shade}
 uniform float uToned;
 ${TONED}
 void main() {
@@ -105,30 +78,6 @@ ${kind === 'added' ? `  else gl_FragColor = vec4(c.rgb * c.a, min(dot(c.rgb, vec
     m.customProgramCacheKey = () => `${key} toned ${kind}`;
     m.needsUpdate = true;
     this.known.add(m);
-  }
-
-  /** Draws the depth of all that is solid, and then with `draw` again only what lies on it. */
-  depthFirst(draw: (first: boolean) => void) {
-    const { shown } = this;
-    shown.length = 0;
-    this.first.value = 1;
-    for (const m of this.materials) if (m.visible) {
-      shown.push(m);
-      if (this.solid.has(m)) m.colorWrite = false;
-      else m.visible = false;
-    }
-    for (const [o, [, light]] of this.lighter) o.material = light;
-    draw(true);
-    for (const [o, [own]] of this.lighter) o.material = own;
-    this.first.value = 0;
-    for (const m of shown) {
-      if (this.solid.has(m)) {
-        m.colorWrite = true;
-        m.depthWrite = false;
-      } else m.visible = true;
-    }
-    draw(false);
-    for (const m of shown) if (this.solid.has(m)) m.depthWrite = true;
   }
 
   /** Draws a mirror without what is too small to be made out in it. */

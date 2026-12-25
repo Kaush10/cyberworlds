@@ -52,7 +52,6 @@ export class ZenithStage {
   ) {
     this.scenery = {
       group,
-      singlePass: true,
       shell: city.shell,
       bounds: new Sphere(new Vector3(0, LEVEL + 3000, 0), 6000),
       basin: [0, 1e9, 0, 30],

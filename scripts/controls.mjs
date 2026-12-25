@@ -8,7 +8,7 @@ import { preview } from 'vite';
 import { launch, shut, watch } from './browser.mjs';
 
 const engine = process.argv.includes('webkit') ? 'webkit' : 'chromium';
-const shots = process.argv.find((a) => a.startsWith('--shots='))?.slice(8);
+const shots = process.argv.find((a) => a.startsWith('--shots='))?.slice(8) ?? process.env.CONTROL_SHOTS;
 if (shots) await mkdir(shots, { recursive: true });
 const server = await preview({ logLevel: 'error', preview: { port: 0 } });
 const url = `http://localhost:${server.httpServer.address().port}/cyberworlds/?probe`;
@@ -66,6 +66,14 @@ async function desk() {
       await keyboard.up(code);
       assert.equal((await hands(page))[what], typeof value === 'number' ? 0 : false, `${code} let go`);
     }
+  });
+  await check('either Shift keeps the dive held while the other comes up', async () => {
+    await keyboard.down('ShiftLeft');
+    await keyboard.down('ShiftRight');
+    await keyboard.up('ShiftLeft');
+    assert.ok((await hands(page)).sink);
+    await keyboard.up('ShiftRight');
+    assert.ok(!(await hands(page)).sink);
   });
   await check('Space climbs and Shift comes down', async () => {
     const height = () => page.evaluate(() => window.journey.held.play.realm.state.voyager.at.y);
@@ -126,8 +134,27 @@ async function desk() {
     }
     assert.equal(await clock(), at);
   });
+  await button('Controls').click();
+  await check('Esc returns focus, and clearing or filling a spare preserves the last binding', async () => {
+    const rise = page.locator('[data-slot=rise0]');
+    const spare = page.locator('[data-slot=rise1]');
+    await rise.click();
+    await keyboard.press('Escape');
+    assert.equal(await page.locator(':focus').getAttribute('data-slot'), 'rise0');
+    await rise.click();
+    await keyboard.press('Backspace');
+    assert.equal(await rise.innerText(), 'Space');
+    await spare.click();
+    await keyboard.press('KeyV');
+    assert.equal(await page.locator('[data-slot=mute0]').innerText(), 'V');
+    await spare.click();
+    await keyboard.press('KeyF');
+    assert.equal(await spare.innerText(), 'F');
+    await spare.click();
+    await keyboard.press('Backspace');
+    assert.equal(await spare.innerText(), '+');
+  });
   await check('a key can be put elsewhere, takes the place of the one it meets, and is kept', async () => {
-    await button('Controls').click();
     await page.locator('[data-slot=rise0]').click();
     await keyboard.press('KeyE');
     assert.equal(await page.locator('[data-slot=rise0]').innerText(), 'E');
@@ -163,6 +190,14 @@ async function desk() {
     }
     await set(9, true);
     await until(page, () => window.journey.menu.shown);
+    await set(9, false);
+    await set(1, true);
+    await until(page, () => !window.journey.menu.shown);
+    assert.equal((await hands(page)).sink, false, 'B closes Pause without diving');
+    await set(1, false);
+    await until(page, () => !window.journey.hands.pads.held(1));
+    await set(1, true);
+    await until(page, () => window.journey.hands.read().sink);
   });
   await page.context().close();
 }
@@ -193,6 +228,13 @@ async function phone() {
     await page.locator('.menu').getByRole('button', { name: 'World map' }).tap();
     await until(page, () => window.journey.atlas.open);
     await shot(page, 'phone-map');
+    await button('Close').tap();
+    await button('Pause').tap();
+    await button('Photo mode').tap();
+    await button('Grid').tap();
+    await shot(page, 'phone-photo');
+    await button('Close').tap();
+    await until(page, () => window.journey.hands.on);
   });
   await page.context().close();
 }

@@ -94,15 +94,20 @@ async function fly() {
     if (flash > worst.flash) Object.assign(worst, { flash, at: state.time - 0.1 });
     if (means.length % 30 === 0) await new Promise((r) => setTimeout(r));
   }
+  if (state.story.act !== 'departed') throw new Error(`${plan.id} stopped at ${state.story.act}`);
   return worst;
 }
 
 /** The game in a page of its own, its clock taken over before any world has come, so that every pass flies from the same first instant. */
-async function open(browser, size) {
+async function open(browser, size, depth) {
   const page = await browser.newPage({ viewport: size, deviceScaleFactor: 1 });
   page.setDefaultTimeout(150_000);
   await watch(page, failures);
   await page.addInitScript({ content: `${[pilot].flat()[0].output[0].code};window.Pilot = Pilot;` });
+  if (depth === 'standard') await page.addInitScript(() => {
+    const real = WebGL2RenderingContext.prototype.getExtension;
+    WebGL2RenderingContext.prototype.getExtension = function (name) { return name === 'EXT_clip_control' ? null : real.call(this, name); };
+  });
   return page;
 }
 async function start(page) {
@@ -110,22 +115,24 @@ async function start(page) {
   await page.evaluate(() => { window.journey.live = () => {}; });
   await page.waitForFunction(() => window.journey.held && !window.journey.between);
 }
-async function enter(page, world) {
+async function enter(page, world, depth) {
   await page.evaluate((n) => { if (window.journey.held.world !== n) void window.journey.go(n); }, world);
   await page.waitForFunction((n) => {
     const { held, between, crossing } = window.journey;
     return held?.world === n && !between && !crossing.up && held.play.realm.whole !== false && held.play.realm.pipeline.ready;
   }, world);
+  const reversed = await page.evaluate(() => window.journey.held.renderer.capabilities.reversedDepthBuffer);
+  if (reversed !== (depth === 'reversed')) failures.push(`${depth}: the page draws with ${reversed ? 'reversed' : 'standard'} depth`);
 }
 
-async function flight(some) {
+async function flight(depth, some) {
   const browser = await launch();
   try {
-    const page = await open(browser, { width: 400, height: 250 });
+    const page = await open(browser, { width: 400, height: 250 }, depth);
     await start(page);
     for (const world of some) {
-      await enter(page, world);
-      flights.set(world, await page.evaluate(fly));
+      await enter(page, world, depth);
+      flights.set(`${world + 1} ${depth}`, await page.evaluate(fly));
     }
   } finally {
     await shut(browser);
@@ -135,16 +142,10 @@ async function flight(some) {
 async function pass(depth, some) {
   const browser = await launch();
   try {
-    const page = await open(browser, { width: WIDE, height: HIGH });
-    if (depth === 'standard') await page.addInitScript(() => {
-      const real = WebGL2RenderingContext.prototype.getExtension;
-      WebGL2RenderingContext.prototype.getExtension = function (name) { return name === 'EXT_clip_control' ? null : real.call(this, name); };
-    });
+    const page = await open(browser, { width: WIDE, height: HIGH }, depth);
     await start(page);
     for (const world of some) {
-      await enter(page, world);
-      const reversed = await page.evaluate(() => window.journey.held.renderer.capabilities.reversedDepthBuffer);
-      if (reversed !== (depth === 'reversed')) failures.push(`${depth}: the page draws with ${reversed ? 'reversed' : 'standard'} depth`);
+      await enter(page, world, depth);
       await page.evaluate(look, { frames: 40 });
       const turn = await page.evaluate(look, { frames: 110 });
       const press = await page.evaluate(look, { frames: 110, press: true });
@@ -163,7 +164,7 @@ async function pass(depth, some) {
 try {
   const [some, rest] = [worlds.filter((_, i) => i % 2 === 0), worlds.filter((_, i) => i % 2)];
   await Promise.all([some, rest].filter((w) => w.length).flatMap((w) => [pass('reversed', w), pass('standard', w)]));
-  await Promise.all([0, 1, 2].map((lane) => worlds.filter((_, i) => i % 3 === lane)).filter((w) => w.length).map(flight));
+  for (const depth of ['reversed', 'standard']) await Promise.all([0, 1, 2].map((lane) => worlds.filter((_, i) => i % 3 === lane)).filter((w) => w.length).map((w) => flight(depth, w)));
 } finally {
   await server.httpServer.close();
 }
@@ -179,10 +180,9 @@ console.table(Object.fromEntries([...rows].sort(([a], [b]) => a.localeCompare(b)
   for (const [what, most] of Object.entries(LIMIT)) if (row[what] > most) failures.push(`world ${name}: ${what} ${row[what].toFixed(3)} over ${most}`);
   return [name, Object.fromEntries(Object.entries(row).map(([k, v]) => [k, +v.toFixed(3)]))];
 })));
-console.table(Object.fromEntries(worlds.map((world) => {
-  const { flash, at } = flights.get(world);
-  if (flash > FLASH) failures.push(`world ${world + 1}: the screen flashes by ${flash.toFixed(1)} of 255 at ${at.toFixed(1)} s`);
-  return [world + 1, { flash: +flash.toFixed(2), at: +at.toFixed(1) }];
+console.table(Object.fromEntries([...flights].sort(([a], [b]) => a.localeCompare(b)).map(([name, { flash, at }]) => {
+  if (flash > FLASH) failures.push(`world ${name}: the screen flashes by ${flash.toFixed(1)} of 255 at ${at.toFixed(1)} s`);
+  return [name, { flash: +flash.toFixed(2), at: +at.toFixed(1) }];
 })));
 for (const f of failures) console.error(f);
 process.exit(failures.length && !process.argv.includes('--report') ? 1 : 0);

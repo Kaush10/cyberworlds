@@ -15,6 +15,7 @@ const LONGEST = 90;
 function follow({ world }: Played, state: WorldState<any>, eye?: WorldEye) {
   const body = bodyWorld(world.body);
   const blind: string[] = [];
+  const orbit = eye && new WorldEye(state, FRAMING);
   const asked: { label: string; save: WorldSave }[] = [];
   const through: string[] = [];
   let since = 0, id = '';
@@ -24,9 +25,14 @@ function follow({ world }: Played, state: WorldState<any>, eye?: WorldEye) {
     since += STEP;
     const hit = mode !== 'adrift' && state.voyager.mode !== 'adrift' ? world.frame.ray(was, state.voyager.at) : undefined;
     if (hit) through.push(`${state.time.toFixed(1)} s through ${hit.part}`);
-    eye?.step(state, body, { yaw: 0, pitch: 0 }, STEP);
-    const wall = eye && world.frame.nearest(eye.view.position, 1);
-    if (wall && wall.t < 0) blind.push(`${state.time.toFixed(1)} s in ${wall.part}`);
+    if (eye && orbit) {
+      eye.step(state, body, { yaw: 0, pitch: 0 }, STEP);
+      orbit.step(state, body, { yaw: 1.9 * STEP, pitch: 1.1 * STEP * Math.sin(state.time) }, STEP);
+      for (const camera of [eye, orbit]) {
+        const wall = world.frame.nearest(camera.view.position, 1);
+        if (wall.t < 0.6) blind.push(`${state.time.toFixed(1)} s at ${wall.part}, ${wall.t.toFixed(2)} m`);
+      }
+    }
     if (!state.goal || state.goal.id === id) continue;
     id = state.goal.id;
     since = 0;

@@ -42,12 +42,13 @@ export const isFree = (code: string): boolean => !!code && code !== PAUSE && !/^
 
 /** Puts a key on an action. Another action that had it takes the key this one gives up. */
 export function rebind(keys: Bindings, action: Action, slot: 0 | 1, code: string): Bindings {
+  const old = keys[action][slot];
+  const other = actionOf(keys, code);
+  // Clearing a slot or filling a spare must never strand a control.
+  if (!code && !keys[action][1 - slot]) return keys;
+  if (other && other !== action && !old && !keys[other].every(Boolean)) return keys;
   const next = Object.fromEntries(ACTIONS.map(({ id }) => [id, [...keys[id]]])) as Bindings;
-  const old = next[action][slot];
-  for (const { id } of ACTIONS) {
-    const at = code ? next[id].indexOf(code) : -1;
-    if (at >= 0) next[id][at] = old;
-  }
+  if (other) next[other][next[other].indexOf(code)] = old;
   next[action][slot] = code;
   return next;
 }

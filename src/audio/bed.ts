@@ -37,6 +37,7 @@ export function createBed(ctx: BaseAudioContext, out: Group) {
   });
   let song: Song | undefined;
   let at = 0;
+  let incoming = 0;
   let until = 0;
 
   return {
@@ -54,9 +55,11 @@ export function createBed(ctx: BaseAudioContext, out: Group) {
       const now = ctx.currentTime;
       follow(tone.frequency, 850 + 550 * open, now, 3);
       if (!song || now < until) return;
-      const [comes, goes] = at % 2 ? [sets[1]!, sets[0]!] : [sets[0]!, sets[1]!];
+      // A new world starts on its first chord, but the outgoing voices must keep their pitch.
+      const comes = sets[incoming]!;
+      incoming = 1 - incoming;
+      const goes = sets[incoming]!;
       this.chord = voicing(song, song.chords[at % song.chords.length]!);
-      // The set that comes in has been silent since the chord before last.
       comes.voices.forEach((pair, i) => pair.forEach((hz) => hz.setValueAtTime(this.chord[i]!, now)));
       smooth(comes.level, 1, now, COMES);
       smooth(goes.level, 0, now, GOES);
