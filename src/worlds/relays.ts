@@ -1,6 +1,10 @@
-import { Color, Group, type Object3D, Mesh, MeshBasicMaterial, OctahedronGeometry, ShaderMaterial, TorusGeometry } from 'three';
+import { Color, Group, type Object3D, type Vector3, Mesh, MeshBasicMaterial, OctahedronGeometry, ShaderMaterial, TorusGeometry } from 'three';
+import { smoothstep } from '../sim/math';
 import type { Vec3 } from '../sim/world/space';
 import type { Ear, WorldState } from '../sim/world/types';
+
+/** How much of its size a relay keeps as the eye comes up to it: it folds away before the eye goes through, or its glow would fill the screen. */
+export const givesWay = (eye: Vector3, at: Vector3, radius: number): number => smoothstep(radius * 1.1, radius * 2.4, eye.distanceTo(at));
 
 /** A pair of brass hoops, a lit edge and a suspended seed. The inner hoop turns as the call takes hold. */
 export function beacon(at: Vec3, radius: number, hue: string) {
@@ -47,28 +51,30 @@ export function beacon(at: Vec3, radius: number, hue: string) {
       first = false;
       caught = power >= 1;
       const age = time - lit;
-      const pulse = Math.exp(-age * 1.6);
+      const pulse = Math.min(1, age * 2) * Math.exp(-age * 1.6);
       inner.rotation.y = (1 - power) * 1.2 + pulse * Math.sin(age * 4) * 0.42;
       inner.scale.setScalar(1 + pulse * Math.sin(age * 3) * 0.13);
       seed.rotation.y = time * 0.7;
       seed.visible = power < 1;
-      light.color.copy(colour).multiplyScalar(power * 3.6 + pulse * 9 + (active ? 2 + Math.sin(time * 2) : 0.28));
+      light.color.copy(colour).multiplyScalar(power * 3.6 + pulse * 3 + (active ? 2 + Math.sin(time * 2) : 0.28));
     },
   };
 }
 
 export function relays(parent: Object3D, ears: Ear[], hue: string) {
+  const radius = 8;
   const lamps = ears.map((ear) => {
-    const lamp = beacon(ear.at, 8, hue);
+    const lamp = beacon(ear.at, radius, hue);
     parent.add(lamp.group);
     return lamp;
   });
-  return (state: WorldState) => {
+  return (state: WorldState, eye: Vector3) => {
     const next = ears.findIndex((e) => !state.ears.get(e.id)!.latched);
     lamps.forEach((lamp, i) => {
       const ear = ears[i]!, heard = state.ears.get(ear.id)!;
       const v = state.voyager.at;
       lamp.group.rotation.y = Math.atan2(v.x - ear.at.x, v.z - ear.at.z);
+      lamp.group.scale.setScalar(Math.max(1e-3, givesWay(eye, lamp.group.position, radius)));
       lamp.update(state.time, heard.latched ? 1 : heard.held / ear.latchSeconds!, next === i);
     });
   };

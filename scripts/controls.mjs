@@ -187,10 +187,10 @@ async function phone() {
   await check('the pause, its controls and the map fit a phone', async () => {
     await button('Pause').tap();
     await shot(page, 'phone-pause');
-    await button('Controls').tap();
+    await page.locator('.menu').getByRole('button', { name: 'Controls' }).tap();
     await shot(page, 'phone-controls');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await button('World map').tap();
+    await page.locator('.menu').getByRole('button', { name: 'World map' }).tap();
     await until(page, () => window.journey.atlas.open);
     await shot(page, 'phone-map');
   });

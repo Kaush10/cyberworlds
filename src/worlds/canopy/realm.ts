@@ -28,7 +28,7 @@ export const open: OpenRealm = async (renderer, fineness, saved) => {
     draw({ camera, eye, pose, dt }) {
       const { time, scene, voyager: v } = state;
       see(camera, eye);
-      light(state);
+      light(state, camera.position);
       gate.group.visible = scene.open > 0;
       gate.group.scale.setScalar(scene.open / OPEN);
       gate.update(time, 1, true);

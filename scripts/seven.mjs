@@ -1,6 +1,8 @@
 // Build first. Plays the built page through all seven worlds, flown by what the goal plate asks for, on the real GPU.
 // In each world it paces three stretches in real time and draws a frame for every half second of the rest, and it fails on
-//   slow frames      a 95th percentile over 16.8 ms at 60 Hz (off with --4k, which is there to count)
+//   slow frames      a 95th percentile over 16.8 ms at 60 Hz (off with --4k, which is there to count). WebKit tells the time
+//                    in whole milliseconds and a page with nothing on it has a 95th percentile of 18 there, so in WebKit it is
+//                    a mean over 16.8 ms, or one frame in a hundred dropped
 //   too much drawn   more triangles in one frame, mirrors and shadows included, than the budget
 //   broken pixels    any NaN or infinity in the frame of light or in the shell's picture of the world
 //   a dead end       a world its own goals do not finish, or a GL, shader or page error
@@ -111,12 +113,14 @@ try {
     const { gaps, gpu, ...run } = await page.evaluate(fly, { profile });
     gaps.sort((a, b) => a - b);
     const p95 = gaps[Math.floor(gaps.length * 0.95)], median = gaps[gaps.length >> 1];
-    rows[`World ${world + 1}`] = { ...run, median: +median.toFixed(2), p95: +p95.toFixed(2), ...gpu };
+    const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length, dropped = gaps.filter((ms) => ms > 25).length;
+    rows[`World ${world + 1}`] = { ...run, median: +median.toFixed(2), p95: +p95.toFixed(2), mean: +mean.toFixed(2), dropped, ...gpu };
     if (run.act !== 'departed') problems.push(`World ${world + 1} stopped at "${run.act}"`);
     if (run.peak > TRIANGLES) problems.push(`World ${world + 1} draws ${run.peak} triangles`);
     if (run.broken || run.errors) problems.push(`World ${world + 1}: ${run.broken} broken pictures, ${run.errors} GL errors`);
-    // WebKit's clock is read in whole milliseconds: a steady 60 Hz is 17, 17, 16.
-    if (!ultra && p95 > (engine === 'webkit' ? 17 : P95) + 0.05) problems.push(`World ${world + 1}: p95 ${p95.toFixed(2)} ms`);
+    if (ultra) continue;
+    if (engine === 'chromium' && p95 > P95 + 0.05) problems.push(`World ${world + 1}: p95 ${p95.toFixed(2)} ms`);
+    if (mean > P95 || dropped > gaps.length / 100) problems.push(`World ${world + 1}: ${mean.toFixed(2)} ms a frame, ${dropped} of ${gaps.length} dropped`);
   }
 } finally {
   await shut(browser);

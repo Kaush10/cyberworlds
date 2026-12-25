@@ -1,5 +1,5 @@
-import { RIDE } from '../../sim/voyager';
-import { placeVoyager } from '../../sim/world/body';
+import { asksToMove, RIDE } from '../../sim/voyager';
+import { placeVoyager, release } from '../../sim/world/body';
 import type { WorldSave } from '../../sim/world/save';
 import { add, dist, lerpV, norm, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
 import { createWorld, newState, say, type World } from '../../sim/world/step';
@@ -44,9 +44,12 @@ export function garden(land: Land) {
   return createWorld<Garden>(plan, {
     scene: () => ({ open: 0 }),
     deaf: (state, id) => plan.ears.find((e) => !state.ears.get(e.id)!.latched)?.id !== id,
-    step(plan, state) {
+    step(plan, state, hands) {
       const { voyager: v, story, scene: s } = state;
       const t = story.since;
+      const next = plan.ears.findIndex((e) => !state.ears.get(e.id)!.latched);
+      const seed = plan.ears[next];
+      if (!s.open) state.goal = seed && { id: seed.id, label: `Wake the ${['first', 'second', 'last'][next]} seed`, at: seed.at, ear: seed.id };
       if (story.act === 'start') {
         say(plan, state, 'arrive');
         const start = plan.start.at;
@@ -66,8 +69,13 @@ export function garden(land: Land) {
         Object.assign(v.body, v.at, { vx: v.vel.x, vy: v.vel.y, vz: v.vel.z, yaw: 0.76 * landing });
         const position = add(v.at, v3(6 + 10 * landing, 5, 29 - 6 * landing));
         state.shot = { position, gaze: norm(lerpV(v3(-0.07 + 0.28 * bend, 0.17, -1), v3(-0.7, -0.1, -1), landing)), fov: 58 };
-        if (u < 1) return;
-        placeVoyager(v, FIRST, 0.76);
+        // Whoever wants to fly may do so at once, from where the way in has brought them.
+        const taken = t > 1 && asksToMove(hands);
+        if (u < 1 && !taken) return;
+        if (taken) {
+          v.yaw = Math.atan2(-v.vel.x, -v.vel.z);
+          release(v, Math.hypot(v.vel.x, v.vel.z));
+        } else placeVoyager(v, FIRST, 0.76);
         delete state.shot;
         story.act = 'visit';
         story.since = 0;
@@ -78,9 +86,6 @@ export function garden(land: Land) {
           story.beats.add(event.ear);
           say(plan, state, event.ear);
         }
-        const next = plan.ears.findIndex((e) => !state.ears.get(e.id)!.latched);
-        const seed = plan.ears[next];
-        state.goal = seed && { id: seed.id, label: `Wake the ${['first', 'second', 'last'][next]} seed`, at: seed.at, ear: seed.id };
         if (seed) return;
         story.act = 'after';
         story.since = 0;

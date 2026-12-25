@@ -7,7 +7,7 @@ export const ACTIONS = [
   { id: 'rise', does: 'Boost and climb', pad: 'A or RT', touch: 'Climb' },
   { id: 'sink', does: 'Glide down, skim low', pad: 'B or LT', touch: 'Low' },
   { id: 'signal', does: 'Interact', pad: 'X', touch: 'Interact' },
-  { id: 'map', does: 'World map', pad: 'Back', touch: 'Pause menu' },
+  { id: 'map', does: 'World map', pad: 'Back', touch: 'Map button' },
   { id: 'photo', does: 'Photo mode', pad: 'D-pad up', touch: 'Pause menu' },
   { id: 'legend', does: 'Show or hide controls', pad: 'Y', touch: '?' },
   { id: 'mute', does: 'Mute', pad: '', touch: 'Speaker' },
