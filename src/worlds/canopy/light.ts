@@ -176,6 +176,13 @@ float starSeen(vec3 p) {
   return 1.0 - smoothstep(uCup.z - 120.0, uCup.z, length(p.xz - uStar.xz));
 }
 
+/** What the lit air round the star lays on whatever faces it, so a trunk is round even where no blade falls. */
+vec3 airOn(vec3 p, vec3 n) {
+  vec3 to = vec3(uStar.x, 620.0, uStar.z) - p;
+  float d = length(to);
+  return vec3(0.115, 0.102, 0.05) * pow(max(0.5 + 0.5 * dot(n, to / d), 0.0), 2.6) * exp(-d / 1150.0) * (1.0 - smoothstep(uCup.x, uCup.x + 60.0, p.y));
+}
+
 vec3 starOn(vec3 p, vec3 n, float seen) {
   vec3 to = uStar.xyz - p;
   float d2 = max(dot(to, to), uStar.w * uStar.w);

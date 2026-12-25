@@ -13,6 +13,17 @@ export interface Layer {
   g: number;
   /** Light it gives of itself, as radiance where it is thick: a lit city under fog. */
   glow?: RGB;
+  cast?: Cast;
+}
+
+/** What haze and veil are multiplied by as one looks toward the light and away from it. */
+export interface Cast {
+  /** Which way it is; the sun's own when left out. */
+  way?: RGB;
+  toward: RGB;
+  away: RGB;
+  /** 1 fades evenly all round; more keeps the light's side narrow. */
+  close: number;
 }
 
 /** A thin veil at every height, far rain or dust, that eats contrast; the stored sky sinks into it at the horizon. */

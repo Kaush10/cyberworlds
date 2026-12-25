@@ -27,7 +27,7 @@ export const CANOPY_AIR: AirSettings = {
     rain: 0,
   },
   bake: 0,
-  grade: { exposure: 1.56, contrast: 0.14, saturation: 1.1, shadows: [0.96, 1.02, 0.98], highlights: [1.04, 1.0, 0.9], bloom: 0.098, vignette: 0.22, film: 1.2 },
+  grade: { exposure: 1.8, contrast: 0.2, saturation: 1.14, shadows: [0.96, 1.02, 0.98], highlights: [1.04, 1.0, 0.9], bloom: 0.098, vignette: 0.22, film: 1.2 },
 };
 
 /** The air one breathes in a part of the garden, as the eye passes from one to the next. */
@@ -48,4 +48,4 @@ export interface Room {
 /** Over the roof: thin and cold. */
 export const OVER: Room = { k: 1 / 9000, height: 700, glow: [0.002, 0.0026, 0.003], ambient: CANOPY_AIR.ambient, shelter: [0, 0, 0, 0], veil: 0, veilGlow: [0, 0, 0] };
 /** Under it: green and nearly dark, mist lying on the mere. */
-export const UNDER: Room = { k: 1 / 345, height: 56, glow: [0.012, 0.034, 0.035], ambient: [0.057, 0.087, 0.06], shelter: [0.008, 0.033, 0.035, 0.91], veil: 1 / 1800, veilGlow: [0.036, 0.066, 0.059] };
+export const UNDER: Room = { k: 1 / 400, height: 64, glow: [0.0125, 0.026, 0.0335], ambient: [0.06, 0.088, 0.066], shelter: [0.009, 0.028, 0.034, 0.91], veil: 1 / 1800, veilGlow: [0.034, 0.058, 0.064] };

@@ -573,11 +573,14 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
     if (thick > 0.01) white = max(white, froth(W.xz, foot, thick));
   }
 #else
-  // Shallows use the unbent depth: refracted edges would put foam on the dry stone.
-  float shore = (1.0 - smoothstep(0.0, 1.3, (tScene - tW) * max(-dir.y, 0.09))) * (1.0 - smoothstep(180.0, 520.0, tW));
-  if (shore > 0.0) {
+  // Shallows use the unbent depth: refracted edges would put foam on the dry stone. A thin lip laps at what stands
+  // in the water and draws back, and leaves a broken line behind it; the shoals themselves stay clear.
+  float shoal = (tScene - tW) * max(-dir.y, 0.09);
+  if (shoal < 0.6 && tW < 420.0) {
     float lace = noiseAt(W.xz * 1.65 + vec2(0.0, 0.17) * uTime, foot * 1.65);
-    white = max(white, shore * smoothstep(0.28, 0.81, lace + 0.16 * sin(1.8 * uTime + W.x)));
+    float lap = 0.13 + 0.08 * sin(0.9 * uTime + 7.0 * noiseAt(W.xz * 0.11, foot * 0.11));
+    float left = 1.0 - smoothstep(0.0, 0.07, abs(shoal - lap - 0.16));
+    white = max(white, (1.0 - smoothstep(140.0, 420.0, tW)) * max(0.6 * (1.0 - smoothstep(0.0, lap, shoal)) * smoothstep(0.25, 0.75, lace), 0.32 * left * smoothstep(0.45, 0.8, lace)));
   }
 #endif
   if (white > 0.0) {
@@ -1018,6 +1021,9 @@ export class Pipeline {
       uGlow0: { value: new Color(0, 0, 0) },
       uB1: { value: new Vector3() },
       uGlow1: { value: new Color(0, 0, 0) },
+      uCast: { value: new Vector4(0, 1, 0, 1) },
+      uToward: { value: new Color(1, 1, 1) },
+      uAway: { value: new Color(1, 1, 1) },
       uSkyRim: { value: 0 },
       uShelter: { value: new Vector4(0, 0, 0, 0) },
       uTime: { value: 0 },
@@ -1311,6 +1317,11 @@ export class Pipeline {
     s.uGlow0!.value.setRGB(...(air.haze.glow ?? [0, 0, 0]));
     s.uB1!.value.set(...(air.veil?.extinction ?? [0, 0, 0]));
     s.uGlow1!.value.setRGB(...(air.veil?.glow ?? [0, 0, 0]));
+    const cast = air.haze.cast;
+    if (cast?.way) s.uCast!.value.set(...cast.way, cast.close);
+    else s.uCast!.value.set(...sunVector(sun), cast?.close ?? 1);
+    s.uToward!.value.setRGB(...(cast?.toward ?? [1, 1, 1]));
+    s.uAway!.value.setRGB(...(cast?.away ?? [1, 1, 1]));
     s.uSkyRim!.value = air.veil?.rim ?? 0;
     s.uAbsorb!.value.set(...air.water.absorb);
     s.uBake!.value = air.bake;
