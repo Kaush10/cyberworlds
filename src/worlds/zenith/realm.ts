@@ -1,6 +1,7 @@
 import { type OpenRealm, type Realm, see, type Sight, turnOf } from '../../journey/realm';
 import { airFor, QUALITY } from '../../render/hours';
 import { type Lantern, lanterns } from '../../render/lanterns';
+import { lowSun } from '../../render/low-sun';
 import { Pipeline } from '../../render/pipeline';
 import { hash2 } from '../../sim/math';
 import { clamp, v3 } from '../../sim/world/space';
@@ -40,6 +41,7 @@ const FADES = 1.1;
 export class Zenith implements Realm {
   readonly sights;
   private readonly kindle;
+  private readonly sun;
 
   constructor(
     readonly world: ZenithWorld,
@@ -48,6 +50,7 @@ export class Zenith implements Realm {
     private readonly stage: ZenithStage,
   ) {
     this.sights = [world.plan.thread, bareTop];
+    this.sun = lowSun(pipeline, 3200, stage.scenery.cover);
     this.kindle = lanterns(pipeline, RISING, { tint: '#ffb35c', far: 16000, sway: 14, goes: { by: v3(0, 4600, 0), speed: 38 } });
   }
 
@@ -68,6 +71,7 @@ export class Zenith implements Realm {
     const { voyager: v, scene, time, gone } = this.state;
     see(camera, eye);
     stage.update({ time, focus: this.state.goal?.at ?? eye.look, after: scene.after, lot: gone.has(LOT) ? 'gone' : (scene.lot ?? -99), lit: this.lit(), voyager: { ...v.at, ...turnOf(v.lie), pose } }, camera.position);
+    this.sun(stage.fire);
     this.kindle([3000 * scene.after]);
     pipeline.turn(DUSK.sky, stage.dusk, 1);
     stage.voyager.light(pipeline.renderer, pipeline.scene);

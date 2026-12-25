@@ -272,6 +272,8 @@ export class City {
   private readonly falling: Town;
   private readonly from = { at: new Vector3(), turn: new Quaternion(), tilted: new Quaternion() };
   private readonly marsh: Object3D[] = [];
+  /** What is kept out of the marsh's mirror while it is drawn. */
+  private readonly away: Object3D[] = [];
   /** The bone of the towns below, at two distances: from the city's height they are as far off as a town of another city. */
   private readonly sunk: Mesh[][] = [];
   /** Where the town that is let go hangs, in the engine's places. */
@@ -512,6 +514,13 @@ export class City {
     }
     lights.push(...points(world.numbers('lamps'), 0.55, LAMP));
     return { wires: out, still, lamps: lights };
+  }
+
+  /** Leaves only what stands in the marsh to be drawn, or gives all the rest back. */
+  mirrored(on: boolean) {
+    if (on) for (const o of this.group.children) if (o.visible && !this.marsh.includes(o)) this.away.push(o);
+    for (const o of this.away) o.visible = !on;
+    if (!on) this.away.length = 0;
   }
 
   /** Moves everything to the moment. deep is how far the cloud below has opened, 0 to 1. */
