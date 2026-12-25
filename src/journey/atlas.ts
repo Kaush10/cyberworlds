@@ -113,6 +113,8 @@ const ACTS: Record<Exclude<Standing, 'sealed'>, string> = { open: 'Cross over', 
 export class Atlas {
   readonly node = el('section', 'atlas');
   private readonly sheet = el('div', 'atlas-sheet');
+  /** A picture of each world, behind the chart while that world is chosen. */
+  private readonly views = el('div', 'atlas-views');
   private readonly chart = svg('svg', { class: 'atlas-chart', 'aria-hidden': 'true' });
   private readonly stations = el('div', 'atlas-stations');
   private readonly legend = el('div', 'atlas-legend');
@@ -136,7 +138,7 @@ export class Atlas {
     title.append(el('h2', '', 'Realm Atlas'), el('p', '', 'The seven worlds of the way'));
     this.foot.append(...foot);
     sheet.append(chart, title, stations, legend);
-    node.append(sheet, this.foot);
+    node.append(this.views, sheet, this.foot);
     new ResizeObserver(() => this.layout()).observe(node);
     stations.addEventListener('keydown', (e) => {
       const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
@@ -170,6 +172,7 @@ export class Atlas {
       return b;
     });
     this.stations.replaceChildren(...this.buttons);
+    this.views.replaceChildren(...charted.worlds.map(() => el('div', 'atlas-view')));
     this.node.hidden = false;
     this.move(charted.here ?? charted.standing.findLastIndex((s) => s !== 'sealed'));
   }
@@ -237,6 +240,12 @@ export class Atlas {
       b.tabIndex = i === index ? 0 : -1;
       b.setAttribute('aria-selected', String(i === index));
     });
+    // A sealed world keeps its veil: nothing of it is shown before it is reached.
+    [...this.views.children].forEach((v, i) => {
+      const seen = i === index && standing !== 'sealed';
+      if (seen) (v as HTMLElement).style.backgroundImage = `url(${import.meta.env.BASE_URL}atlas/${world.id}.webp)`;
+      v.classList.toggle('is-shown', seen);
+    });
     const row = el('div', 'legend-act');
     if (standing === 'sealed') row.append(el('p', 'legend-sealed', SEALED));
     else {
@@ -244,7 +253,7 @@ export class Atlas {
       if (standing !== 'open') row.append(button('From its beginning', 'act act-minor', () => this.enter(true)));
     }
     legend.replaceChildren(el('span', 'legend-numeral', world.numeral), el('h2', 'legend-name', world.name), el('p', 'legend-line', world.line), row);
-    if (standing === 'told') legend.append(el('p', 'memory', 'Memory · ' + world.memory));
+    if (standing === 'told') legend.append(el('p', 'memory', world.memory));
     if (standing !== 'sealed') {
       const save = charted.saves[index];
       const drawer = el('details', 'memories');
@@ -256,7 +265,9 @@ export class Atlas {
         this.layout();
         if (drawer.open) drawer.scrollIntoView({ block: 'nearest' });
       });
-      legend.append(drawer, el('p', 'run-status', 'Resonance Ring Run · ' + (save?.ringRun ? 'Complete' : 'Four rings in order')));
+      const finds = el('div', 'legend-finds');
+      finds.append(drawer, el('p', 'run-status', 'Ring run · ' + (save?.ringRun ? 'Complete' : 'Four rings in order')));
+      legend.append(finds);
     }
     legend.style.setProperty('--hue', world.hues[0]);
     this.layout();
