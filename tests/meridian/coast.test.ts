@@ -26,9 +26,9 @@ describe('the coast', () => {
     expect(nearest).toBeGreaterThan(8);
   });
 
-  it('is close by all the way over the water, until the climb to the ring', () => {
+  it('is close by all the way over the water, until the bay opens', () => {
     const stands = COAST.sites.flatMap((s) => s.placed);
-    const low = way.slice(0, way.findIndex((p) => p.y > 150));
+    const low = way.filter((p) => p.z > 250);
     expect(low.length).toBeGreaterThan(28);
     const furthest = Math.max(...low.map((p) => Math.min(...stands.map(({ at }) => Math.hypot(at.x - p.x, at.y - p.y, at.z - p.z)))));
     expect(furthest).toBeLessThan(200);

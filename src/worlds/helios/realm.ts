@@ -30,7 +30,7 @@ function lightAt(k: number): ForgeLight {
   const [a, b] = [FORGE_LIGHT[HOURS[i]!]!, FORGE_LIGHT[HOURS[i + 1]!]!];
   const mix = (x: number, y: number) => x + (y - x) * t;
   return {
-    seam: mix(a.seam, b.seam), ring: mix(a.ring, b.ring), rake: mix(a.rake, b.rake), glow: mix(a.glow, b.glow), windows: mix(a.windows, b.windows), sun: t < 0.5 ? a.sun : b.sun, torn: mix(a.torn, b.torn),
+    seam: mix(a.seam, b.seam), ring: mix(a.ring, b.ring), rake: mix(a.rake, b.rake), glow: mix(a.glow, b.glow), windows: mix(a.windows, b.windows), sun: mix(a.sun, b.sun), torn: mix(a.torn, b.torn),
     skyLit: [mix(a.skyLit[0], b.skyLit[0]), mix(a.skyLit[1], b.skyLit[1]), mix(a.skyLit[2], b.skyLit[2])],
   };
 }
@@ -67,8 +67,9 @@ export class Helios implements Realm {
     } else if (this.day) this.pipeline.relight(air);
     else {
       // The pall's sky stays up, its gain where the sun's hour has it, and the day's is run in over it.
+      // It is asked for as the jaws begin to move, so that it is there before it is seen.
       this.pipeline.relight(k > 2 ? { ...air, sky: AIRS[2]!.sky } : air);
-      if (k > 2) this.pipeline.turn(AIRS[3]!.sky, Math.min(1, k - 2), 0);
+      if (k > 0) this.pipeline.turn(AIRS[3]!.sky, Math.min(1, Math.max(0, k - 2)), 0);
     }
     this.pipeline.reshadow();
     this.shown = k;

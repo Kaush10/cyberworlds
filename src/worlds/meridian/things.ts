@@ -58,7 +58,7 @@ function doorway(): Mesh {
   const face = new Shape([...outline.map((k) => new Vector2(-DOOR.wide * full(k), k * DOOR.half)), ...outline.reverse().map((k) => new Vector2(DOOR.wide * full(k), k * DOOR.half))]);
   const door = new Mesh(new ShapeGeometry(face), new MeshBasicMaterial({ color: new Color(2.6, 1.5, 0.62), side: DoubleSide }));
   door.rotation.y = -Math.PI / 2;
-  door.position.set(HOUSE.mid - HOUSE.x - HOUSE.wall - 0.12, HOUSE.base + DOOR.y, DOOR.z);
+  door.position.set(-HOUSE.x - 0.12, HOUSE.base + DOOR.y, DOOR.z);
   return door;
 }
 

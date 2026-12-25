@@ -1,5 +1,5 @@
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CatmullRomCurve3, DoubleSide, Float32BufferAttribute, BufferAttribute, BufferGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, type PerspectiveCamera, ShaderMaterial, Vector3 } from 'three';
+import { CatmullRomCurve3, DoubleSide, Float32BufferAttribute, BufferAttribute, BufferGeometry, CustomBlending, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, OneFactor, OneMinusSrcAlphaFactor, type PerspectiveCamera, ShaderMaterial, Vector3 } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { type GreatTree, type Land, lowWood, type XYZ } from './land';
@@ -313,8 +313,8 @@ function understory(land: Land, limbs: BufferGeometry[], uniforms: Shared) {
   g.setAttribute('position', new Float32BufferAttribute(blades, 3));
   g.setAttribute('aVein', new Float32BufferAttribute(veins, 3));
   g.setIndex(faces);
-  return new Mesh(g, new ShaderMaterial({
-    uniforms, side: DoubleSide,
+  const leaves = new Mesh(g, new ShaderMaterial({
+    uniforms, side: DoubleSide, alphaToCoverage: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
     vertexShader: `
       attribute vec3 aVein;
       uniform float uTime;
@@ -332,17 +332,24 @@ function understory(land: Land, limbs: BufferGeometry[], uniforms: Shared) {
       void main() {
         bool hangs = vLeaf.z > 9.0;
         float t = vLeaf.x, s = abs(vLeaf.y), own = fract(vLeaf.z * 7.31), thread = 1.0;
+        // How much of the pixel the leaf fills. Threads finer than a pixel become an even veil, so none of them crawls.
+        float u = hangs ? vLeaf.y * 11.0 + own * 9.0 + 0.5 * sin(t * 9.0 + own * 20.0) : (t - s * 0.10) * 19.0;
+        float px = max(fwidth(u), 1e-4), fine = smoothstep(0.35, 1.0, px), f = abs(fract(u) - 0.5) * 2.0, wide, fills;
         if (hangs) {
           // Threads of moss, each as long as it has grown.
-          float u = vLeaf.y * 11.0 + own * 9.0 + 0.5 * sin(t * 9.0 + own * 20.0), f = abs(fract(u) - 0.5) * 2.0, w = fwidth(u) * 1.5;
-          thread = hash12(vec2(floor(u), own));
+          thread = mix(hash12(vec2(floor(u), own)), 0.5, fine);
           float grown = (0.3 + 0.7 * thread) * (1.0 - 0.55 * s * s);
-          if (t > grown || f > mix(0.95, 0.2, t / grown) + w) discard;
+          wide = mix(0.95, 0.2, min(t / grown, 1.0));
+          fills = clamp(0.5 + (grown - t) / max(fwidth(t), 1e-4), 0.0, 1.0);
         } else {
           // Leaflets in pairs off a midrib, close at the foot and open at the tip.
-          float u = (t - s * 0.10) * 19.0, f = abs(fract(u) - 0.5) * 2.0;
-          if (s > 0.09 && f > mix(1.1, 0.45, s) + fwidth(u)) discard;
+          wide = s > 0.09 ? min(mix(1.1, 0.45, s), 1.0) : 1.0;
+          fills = 1.0;
         }
+        if (wide < 1.0) fills *= mix(clamp(0.5 + (wide - f) / (2.0 * px), 0.0, 1.0), wide, fine);
+        // It is laid down by its samples and again by its alpha, so each does the root of the work.
+        fills = sqrt(fills);
+        if (fills < 0.1) discard;
         vec3 to = uStar.xyz - vP;
         // Thin enough for the light behind it to come through.
         float through = pow(max(dot(normalize(vP - cameraPosition), normalize(vec3(uStar.x, 700.0, uStar.z) - vP)), 0.0), 3.0) * exp(-length(vP.xz) / 1500.0);
@@ -353,7 +360,11 @@ function understory(land: Land, limbs: BufferGeometry[], uniforms: Shared) {
         c = mix(c, c * 1.3 + vec3(0.30, 0.25, 0.045) * t * t * (0.5 + 0.8 * own), returning(vP));
         // The threads lie in each other's shade, deepest where they leave the bark.
         if (hangs) c *= (0.25 + 0.75 * thread) * mix(0.12, 0.8, smoothstep(0.02, 0.6, t)) * (0.6 + 0.4 * sin(vLeaf.y * 69.0 + own * 56.0));
-        gl_FragColor = vec4(hazeTo(c, cameraPosition, vP), 1.);
+        gl_FragColor = vec4(hazeTo(c, cameraPosition, vP) * fills, fills);
       }`,
+    // Its soft edges need what is behind them drawn already.
+    userData: { depth: null },
   }));
+  leaves.renderOrder = 1;
+  return leaves;
 }

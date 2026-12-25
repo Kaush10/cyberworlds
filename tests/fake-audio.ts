@@ -203,6 +203,12 @@ export class FakeContext {
   createGain() {
     return new Gain(this);
   }
+  createConstantSource() {
+    return new Constant(this);
+  }
+  async decodeAudioData() {
+    return new FakeBuffer(2, this.sampleRate, this.sampleRate);
+  }
   createBuffer(channels: number, length: number, rate: number) {
     return new FakeBuffer(channels, length, rate);
   }

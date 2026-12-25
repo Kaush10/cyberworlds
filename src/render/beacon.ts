@@ -76,12 +76,12 @@ export class Beacon {
       const away = Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z);
       const turn = Math.atan2(eye.x - at.x, eye.z - at.z);
       const wide = Math.max(2.4, away * SHARE);
-      // Close to, it draws back so as never to stand in the way of what it marks.
+      // Close to, it draws back so as never to stand in the way of what it marks; the shaft does at any height.
       const near = smoothstep(18, 90, away);
       shaft.position.copy(at);
       shaft.rotation.y = turn;
       shaft.scale.set(wide * 1.6, TALL + away * 0.12, 1);
-      shaft.material.uniforms.uPower!.value = this.power * 0.9 * near;
+      shaft.material.uniforms.uPower!.value = this.power * 0.9 * smoothstep(18, 90, Math.hypot(at.x - eye.x, at.z - eye.z));
       mark.position.copy(at);
       mark.lookAt(eye.x, eye.y, eye.z);
       mark.scale.setScalar(wide * 1.5 * (1 + 0.03 * Math.sin(time * 1.7)));

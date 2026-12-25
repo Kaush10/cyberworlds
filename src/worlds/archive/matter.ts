@@ -158,7 +158,8 @@ vec3 baked(vec2 at) {
   vec3 a = texture(uLightA, at).rgb;
   vec3 e = a * a * a;
   if (uAfter > 0.0) { vec3 b = texture(uLightB, at).rgb; e = mix(e, b * b * b, uAfter); }
-  return e * 16.0 * uBake;
+  // No wall falls to black: what the clouds send down gets into every corner a little.
+  return e * 16.0 * uBake + vec3(0.13, 0.12, 0.125) * (1.0 - uAfter * 0.5);
 }
 `;
 

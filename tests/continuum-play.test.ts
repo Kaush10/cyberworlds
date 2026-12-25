@@ -1,13 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { Box3, Triangle, Vector3 } from 'three';
-import { expect, test, vi } from 'vitest';
-import { WORLDS } from '../src/journey/worlds';
-import { capture } from '../src/sim/world/save';
-import { step, STEP } from '../src/sim/world/step';
-import { continuumPilot } from '../src/worlds/continuum/pilot';
+import { test, vi } from 'vitest';
 import { Shape } from '../src/worlds/continuum/shape';
-import { passage, sanctuary, sanctuaryState } from '../src/worlds/continuum/play';
-import { BASIN } from '../src/worlds/continuum/weir';
+import { passage } from '../src/worlds/continuum/play';
 
 test('the final turn clears the broken arc at full bank and lift', async () => {
   const bytes = new Uint8Array(readFileSync('public/continuum/world.bin.gz'));

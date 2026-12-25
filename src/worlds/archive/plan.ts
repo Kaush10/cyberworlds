@@ -36,6 +36,8 @@ function redFace(): Solid[] {
 export const BREAKER = { at: v3(30, 618, 30), tall: 40, hinge: 9 } as const;
 /** The first pump's wheel at the wall's foot, and how far about it the living go dark when it drinks. */
 export const PUMP = { at: v3(1104, 15, 445), radius: 21, draws: 520 } as const;
+/** The wheels of the four pumps as they stop a body: each a slab as wide as the wheel, square to its axle, however far it has turned. */
+const WHEELS: Solid[] = Array.from({ length: 4 }, (_, k) => ({ at: add(PUMP.at, v3(114 * k, 0, 0)), size: v3(38, 38, 5), rot: v3(0, Math.atan2(-0.5524, -0.8336), 0), is: 'wheel' }));
 
 export interface ArchivePlan extends WorldPlan {
   info: WorldInfo;
@@ -57,7 +59,7 @@ export function buildArchive(files: ArchiveFiles): ArchivePlan {
   const solids = solidsOf(files);
   const fleet = barges(info.boats);
   const parts: Part[] = [
-    { id: CITY, pivot: { at: v3(0, 0, -AXIS), axis: v3(-1, 0, 0) }, angle: 0, solids: solids.city },
+    { id: CITY, pivot: { at: v3(0, 0, -AXIS), axis: v3(-1, 0, 0) }, angle: 0, solids: solids.city.concat(WHEELS) },
     { id: FLOODED, solids: [] },
     { id: 'feet', parent: CITY, solids: solids.feet },
     { id: 'arm', parent: CITY, solids: solids.arm },

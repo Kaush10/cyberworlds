@@ -1,4 +1,7 @@
 import { expect, it } from 'vitest';
+import { FRAMING } from '../../src/sim/tunings';
+import { bodyWorld } from '../../src/sim/world/body';
+import { WorldEye } from '../../src/sim/world/eye';
 import { followGoal } from '../../src/sim/world/pilot';
 import { capture, type WorldSave } from '../../src/sim/world/save';
 import { step, STEP } from '../../src/sim/world/step';
@@ -9,7 +12,9 @@ import { PLAYED, type Played } from './worlds';
 const LONGEST = 90;
 
 /** Plays with nothing but the goal on the screen and the keys: what it was asked, each with a save made as it was asked. */
-function follow({ world }: Played, state: WorldState<any>) {
+function follow({ world }: Played, state: WorldState<any>, eye?: WorldEye) {
+  const body = bodyWorld(world.body);
+  const blind: string[] = [];
   const asked: { label: string; save: WorldSave }[] = [];
   const through: string[] = [];
   let since = 0, id = '';
@@ -19,12 +24,15 @@ function follow({ world }: Played, state: WorldState<any>) {
     since += STEP;
     const hit = mode !== 'adrift' && state.voyager.mode !== 'adrift' ? world.frame.ray(was, state.voyager.at) : undefined;
     if (hit) through.push(`${state.time.toFixed(1)} s through ${hit.part}`);
+    eye?.step(state, body, { yaw: 0, pitch: 0 }, STEP);
+    const wall = eye && world.frame.nearest(eye.view.position, 1);
+    if (wall && wall.t < 0) blind.push(`${state.time.toFixed(1)} s in ${wall.part}`);
     if (!state.goal || state.goal.id === id) continue;
     id = state.goal.id;
     since = 0;
     if (state.goal.label !== asked.at(-1)?.label) asked.push({ label: state.goal.label, save: capture(state, 1) });
   }
-  return { asked, through };
+  return { asked, through, blind };
 }
 
 /** One world, played by whoever does just what the screen says. Each has a file of its own, so that they run side by side. */
@@ -33,10 +41,11 @@ export function playsToItsEnd(id: string, labels: string[]): void {
 
   it('is finished by whoever does just what the screen says, from its beginning and from a save made at each thing asked', () => {
     const state = played.begin();
-    const { asked, through } = follow(played, state);
+    const { asked, through, blind } = follow(played, state, new WorldEye(state, FRAMING));
     expect(asked.map((a) => a.label)).toEqual(labels);
     expect(state.story.act).toBe('departed');
     expect(through).toEqual([]);
+    expect(blind).toEqual([]);
     // Let go of, it comes back to the last thing asked.
     asked.push({ label: labels.at(-1)!, save: capture(state, 1) });
     for (const [i, { label, save }] of asked.entries()) {

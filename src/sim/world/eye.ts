@@ -1,7 +1,8 @@
 import { Follow, type Framing, type Glance } from '../follow';
-import { clamp, spring, stepSpring } from '../math';
+import { clamp, smoothstep, spring, stepSpring } from '../math';
+import { newHit } from '../solids';
 import type { World as BodyWorld } from '../voyager';
-import { add, cross, norm, qAxis, qRot, scale, sub, v3, type Quat, type Vec3 } from './space';
+import { add, cross, dot, len, lerpV, norm, qAxis, qRot, scale, sub, v3, type Quat, type Vec3 } from './space';
 import type { WorldState } from './types';
 
 /** What to draw from: where the eye is, what it looks at, which way is up in the frame, and the lens in degrees. */
@@ -26,6 +27,17 @@ const STAGES = 0.9;
 const GIVES = 2.2;
 /** Seconds the hand's own look is kept on what a story shows, and how far it reaches, radians. */
 const HAND_HOLDS = 1.5;
+/** Farther than this from the player's own eye, metres, a view the story lets go of is cut from: no eye can fly that. */
+const CUTS = 120;
+/** Metres of room the eye has before anything solid, the nearest it is ever drawn in, and how fast it goes out again, 1/s. */
+const ROOM = 0.8;
+const NEAREST = 4.5;
+const LETS = 1.4;
+/** Metres from the Voyager within which a wall holds the eye to its own side. */
+const WALL = 5;
+/** 1/s: how firmly it does. */
+const SLIDES = 30;
+const hit = newHit();
 
 /** The eye on the Voyager in any world: the chase, and whatever the story asks to be watched from. */
 export class WorldEye {
@@ -37,15 +49,42 @@ export class WorldEye {
   private readonly staged = spring(0);
   private shot?: Hold;
   private telling: number | undefined;
+  /** What share of the way out from the Voyager to where the eye would be is clear. */
+  private clear = 1;
+  /** How far a wall holds it off to the side, eased. */
+  private aside = v3();
 
   constructor(state: WorldState, framing: Framing) {
     this.follow = new Follow(state.voyager.body, framing);
   }
 
   step(state: WorldState, world: BodyWorld, glance: Glance, dt: number): void {
+    this.hold(state, world, glance, dt);
+    const { view } = this;
+    const { at } = state.voyager;
+    const back = sub(view.position, at);
+    if (len(back) > CUTS) return;
+    // Along a wall it slides with the Voyager, on the same side.
+    const wall = world.solid(at.x, at.y, at.z, hit);
+    const n = v3(wall.nx, wall.ny, wall.nz);
+    const into = Math.max(0, ROOM - wall.distance - dot(back, n)) * (1 - smoothstep(WALL / 2, WALL, wall.distance));
+    this.aside = lerpV(this.aside, scale(n, into), 1 - Math.exp(-SLIDES * dt));
+    const out = add(back, this.aside);
+    // Nothing solid ever stands between it and the Voyager: it is drawn in at once, and goes out again slowly.
+    this.clear = Math.min(open(world, at, out), 1 - (1 - this.clear) * Math.exp(-LETS * dt));
+    const position = add(at, scale(out, this.clear));
+    view.look = add(view.look, sub(position, view.position));
+    view.position = position;
+  }
+
+  /** Where the eye would be if there were nothing in its way. */
+  private hold(state: WorldState, world: BodyWorld, glance: Glance, dt: number): void {
     const { shot, voyager } = state;
     const { view, follow, hand } = this;
-    follow.step(voyager.body, world, shot ? { yaw: 0, pitch: 0 } : glance, dt);
+    // While the story carries the Voyager its body rests; the eye goes with what is seen.
+    const { at, vel, yaw } = voyager;
+    const body = voyager.mode === 'adrift' ? { ...voyager.body, ...at, vx: vel.x, vy: vel.y, vz: vel.z, yaw, yawRate: 0 } : voyager.body;
+    follow.step(body, world, shot ? { yaw: 0, pitch: 0 } : glance, dt);
     Object.assign(view, { position: { ...follow.view.position }, look: { ...follow.view.look }, up: UP, fov: follow.view.fov });
 
     // The hand still looks about on what the story shows.
@@ -62,6 +101,7 @@ export class WorldEye {
     stepSpring(this.staged, shot ? 1 : 0, shot ? STAGES : GIVES, dt);
     // A cut is taken at once.
     if (shot && shot.cut !== this.telling && shot.cut !== undefined) this.staged.value = 1;
+    if (!shot && this.shot && len(sub(add(at, this.shot.from), view.position)) > CUTS) this.staged.value = this.staged.velocity = 0;
     this.telling = shot?.cut;
     if (shot) this.shot = { from: sub(shot.position, voyager.at), gaze: shot.gaze, up: UP, fov: shot.fov };
     const w = this.staged.value;
@@ -73,6 +113,18 @@ export class WorldEye {
     Object.assign(view, { position: add(voyager.at, seen.from), up: seen.up, fov: seen.fov });
     view.look = add(view.position, scale(seen.gaze, 60));
   }
+}
+
+/** The share of the way `out` from the Voyager that is clear. */
+function open(world: BodyWorld, at: Vec3, out: Vec3): number {
+  const far = len(out);
+  for (let t = NEAREST; t < far; ) {
+    const k = t / far;
+    world.solid(at.x + out.x * k, at.y + out.y * k, at.z + out.z * k, hit);
+    if (hit.distance < ROOM) return Math.max(NEAREST, t - ROOM) / far;
+    t += Math.max(hit.distance - ROOM * 0.5, 0.4);
+  }
+  return 1;
 }
 
 /**

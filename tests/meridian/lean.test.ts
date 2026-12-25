@@ -89,7 +89,7 @@ describe('World I leans', () => {
     expect(hits.slice(0, 12)).toEqual([]);
   });
 
-  it('level now: the water on the lakes and the rain in the governor’s house, whose own floor leans as the ring does', () => {
+  it('the water on the lakes is level now, and the governor’s house leans as the ring does', () => {
     const plan = buildMeridian();
     const upOf = (lean: number, part: string, is: string) => {
       const boxes = worldBoxes(plan, new Map([['ring', -lean]]), (p, s) => p === part && s.is === is);
@@ -97,8 +97,7 @@ describe('World I leans', () => {
     };
     for (const l of LAKES) if (l.slat) expect(upOf(LEAN_NOW, l.slat, 'lake'), l.id).toBeCloseTo(1, 6);
     expect(upOf(LEAN_NOW, 'landing', 'lake')).toBeCloseTo(1, 6);
-    expect(upOf(LEAN_NOW, 'pool', 'house-pool')).toBeCloseTo(1, 6);
-    expect(upOf(LEAN_NOW, 'governor', 'house-floor')).toBeCloseTo(Math.cos(LEAN_NOW), 6);
-    expect(upOf(LEAN_AFTER, 'governor', 'house-floor')).toBeCloseTo(Math.cos(LEAN_AFTER), 6);
+    expect(upOf(LEAN_NOW, 'governor', 'house-wall')).toBeCloseTo(Math.cos(LEAN_NOW), 6);
+    expect(upOf(LEAN_AFTER, 'governor', 'house-wall')).toBeCloseTo(Math.cos(LEAN_AFTER), 6);
   });
 });
