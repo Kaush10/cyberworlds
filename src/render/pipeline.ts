@@ -197,6 +197,7 @@ uniform vec4 uHulls[3];       // place and heading of each hull under way; no he
 uniform float uReflSize;   // height of the mirror, pixels
 uniform float uStreak;     // screen heights per radian
 uniform float uSea;        // 0 where the world draws its own water
+uniform float uSampled;    // 1 where a pixel of the scene is the mean of several samples
 uniform float uFar;        // 1 where the whole structure is seen from outside, kilometres off
 uniform vec4 uWave;        // one great swell: a place on its crest, and the way it runs
 uniform vec3 uWaveSize;    // how high it stands now, half its width, how much it breaks
@@ -620,6 +621,36 @@ vec3 shaftsByDepth(float here) {
   return sum / all;
 }
 
+/** One over the way to what stands at that depth, near enough to tell an edge by. */
+float nearness(float z) { return uReversed > 0.5 ? z : 1.0 - z; }
+bool apart(float a, float b) { return max(a, b) > 1.1 * min(a, b); }
+
+/**
+ * At the outline of what stands before drowned ground a pixel's samples hold both, and the sea would lie over all of it or
+ * none. What is clear of the edge to either side tells how much is which: the ground is taken out, for the sea to fill.
+ */
+void parted(inout vec4 scene, inout float tScene, inout float tBed, vec3 dir, float z) {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  float here = nearness(z);
+  for (int i = 0; i < 4; i++) {
+    ivec2 o = ivec2(i < 2 ? i * 2 - 1 : 0, i < 2 ? 0 : i * 2 - 5);
+    float zN = texelFetch(uDepth, at + o, 0).r;
+    if (!apart(here, nearness(zN)) || isOpen(zN) || apart(here, nearness(texelFetch(uDepth, at - o, 0).r))) continue;
+    float tN = distance(worldAt(vUv, zN), uCam);
+    float front = min(tScene, tN), back = max(tScene, tN);
+    if (uCam.y + dir.y * front <= 0.0 || uCam.y + dir.y * back > 0.0) continue;
+    if (tN < tScene) o = -o;
+    vec3 ground = texelFetch(uScene, at + o, 0).rgb, across = texelFetch(uScene, at - o, 0).rgb - ground;
+    // The depth is that of one sample, so at least a quarter is of its kind; and it is all there is to go by where the two look alike.
+    float low = tScene > front ? 0.0 : 0.25;
+    float share = clamp((dot(scene.rgb - ground, across) + 0.004 * (low + 0.375)) / (dot(across, across) + 0.004), low, low + 0.75);
+    scene = vec4(max(scene.rgb - ground * (1.0 - share), 0.0), share);
+    tScene = front;
+    tBed = back;
+    return;
+  }
+}
+
 void main() {
 #ifndef COVER
   // The lake and the sanctuary already have water and atmosphere in the scene.
@@ -632,6 +663,8 @@ void main() {
   vec3 dir = normalize(worldAt(vUv, 1.0 - uReversed) - uCam);
   float tScene = isOpen(z) ? 1e9 : distance(worldAt(vUv, z), uCam);
   vec4 scene = texture(uScene, vUv);
+  float tBed = tScene;
+  if (uSampled * uSea > 0.5 && uCam.y > 0.0 && dir.y < 0.0 && !isOpen(z)) parted(scene, tScene, tBed, dir, z);
   vec3 col = scene.rgb;
 #ifdef COVER
   // What hangs before the scene hides it here, and hides what is behind the scene below.
@@ -661,7 +694,11 @@ void main() {
     } else if (!isOpen(z)) {
       float above = uCam.y + dir.y * tScene;
       float px = tScene * uPx;
-      if (above < px * 0.5) { cover = clamp(above / px + 0.5, 0.0, 1.0); col *= cover; }
+      if (above < px * 0.5) {
+        float dry = clamp(above / px + 0.5, 0.0, 1.0);
+        cover *= dry;
+        col *= dry;
+      }
     } else if (cover > 0.002) {
       // A sliver of something drowned is no part of the picture.
       float drowned = 0.0, dry = 0.0;
@@ -674,12 +711,12 @@ void main() {
     }
 #ifdef COVER
     if (cover < 0.998) {
-      vec3 sea = all.a > 0.995 ? vec3(0.0) : water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015), tScene);
+      vec3 sea = all.a > 0.995 ? vec3(0.0) : water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015), tBed);
       col += toned(sea * (1.0 - all.a) + all.rgb) * (1.0 - cover);
     }
 #else
     // What the scene holds past its cover is added light, and the sea goes under that as a screen.
-    if (cover < 0.998) col += toned(water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015), tScene)) * (1.0 - cover) * (1.0 - clamp(col - cover, 0.0, 1.0));
+    if (cover < 0.998) col += toned(water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015), tBed)) * (1.0 - cover) * (1.0 - clamp(col - cover, 0.0, 1.0));
 #endif
   }
   col = untoned(col);
@@ -1109,6 +1146,7 @@ export class Pipeline {
       uReflSize: { value: 1 },
       uStreak: { value: 1 },
       uFar: { value: 0 },
+      uSampled: { value: 0 },
     });
     this.composite.material.defines = this.sea;
     this.tall = new Pass(TALL, { uSrc: { value: null }, uTexel: { value: 1 } });
@@ -1204,6 +1242,7 @@ export class Pipeline {
     // At native 4K a four-sample colour and depth target alone takes nearly 400 MB.
     this.main = new WebGLRenderTarget(this.width, this.height, { ...hf, samples: this.width * this.height > 5_000_000 ? 0 : this.quality.msaa, depthBuffer: true });
     const spread = this.main.samples ? 0 : 0.23;
+    this.composite.u.uSampled!.value = this.main.samples ? 1 : 0;
     this.final.u.uFootprint!.value.set(spread / this.width, spread / this.height);
     this.main.depthTexture = new DepthTexture(this.width, this.height, FloatType);
     const reflection = Math.min(this.quality.reflection, 640 / this.height);

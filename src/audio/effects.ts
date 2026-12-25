@@ -37,6 +37,13 @@ export function createEffects(ctx: BaseAudioContext, noise: AudioBuffer, out: Gr
       tone.frequency.setTargetAtTime(bright, now, 0.2);
       lift(chord.gain, level, { ...SWELL, stands });
     },
+    /** A world wakes: the whole chord opens over several seconds and rings on in the hall. */
+    wake(hz: readonly number[]): void {
+      const now = ctx.currentTime;
+      voices.forEach((f, i) => f.setTargetAtTime(hz[i + 1]!, now, 0.03));
+      tone.frequency.setTargetAtTime(1500, now, 1.6);
+      lift(chord.gain, 0.2, { comes: 1.3, stands: 5, goes: 3.2 });
+    },
     /** Something very large moves, a long way off. */
     rumble(level: number): void {
       lift(deep.level, 0.2 * Math.min(1, level), { comes: 0.7, stands: 2.4, goes: 1.8 });

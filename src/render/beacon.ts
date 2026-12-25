@@ -32,7 +32,7 @@ export class Beacon {
   private readonly shaft: Mesh<PlaneGeometry, ShaderMaterial>;
   private readonly mark: Mesh<PlaneGeometry, ShaderMaterial>;
   private readonly ring: Mesh<RingGeometry, ShaderMaterial>;
-  private readonly group = new Group();
+  readonly group = new Group();
   private readonly at = new Vector3();
   private id = '';
   private power = 0;

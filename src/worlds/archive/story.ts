@@ -68,8 +68,9 @@ function watched(state: WorldState<ArchiveScene>): Shot | undefined {
   if (s.after >= 1) return undefined;
   if (s.after > 0.7) return lifted(SEAWARD, s.risen);
   // Back from the breaker, as it falls, until the wall it held up is all in sight.
-  const away = smooth((since - 2) / 12);
-  const arc = v3(0, 160 * Math.sin(Math.PI * away), 0);
+  // It goes up over the breaker's stacks before it goes along the wall.
+  const away = smooth((since - 4.5) / 11);
+  const arc = v3(0, 130 * smooth((since - 1.5) / 4.5) * (1 - away) + 160 * Math.sin(Math.PI * away), 0);
   return lifted({ position: add(lerpV(HELD_AT.position, WHOLE.position, away), arc), gaze: norm(lerpV(HELD_AT.gaze, WHOLE.gaze, smooth(away * 1.3))), fov: HELD_AT.fov + (WHOLE.fov - HELD_AT.fov) * away }, s.risen);
 }
 

@@ -92,6 +92,8 @@ export class Play {
     const { realm, camera, feels, view } = this;
     const pose = this.life.step(fromShell(this.shell.pose), feels.moment, dt, feels.about && towardIt(realm.state, feels.about));
     this.beacon.update(realm.world.plan, realm.state, view.position, dt);
+    // A photograph is of the place, not of the way through it.
+    this.beacon.group.visible = !frame;
     realm.draw({ camera, eye: frame ? frame(view) : view, pose, dt });
   }
 }

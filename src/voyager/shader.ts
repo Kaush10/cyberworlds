@@ -41,15 +41,15 @@ attribute vec4 aShell;    // nearness to the lip, then how open to the light it 
 attribute vec2 aUv;
 uniform vec3 uForm;
 varying float vPart;
-varying float vLip;
+centroid varying float vLip;
 varying float vOpen;
-varying vec3 vLocal;      // in the part's own space
-varying vec3 vBody;       // in the body's, where the slit shines
-varying vec3 vBodyN;
-varying vec3 vP;          // in the world, the right way up even in a mirror
-varying vec3 vN;
-varying vec3 vSeen;       // where it is drawn, which a mirror turns over
-varying vec2 vVoyUv;
+centroid varying vec3 vLocal;      // in the part's own space
+centroid varying vec3 vBody;       // in the body's, where the slit shines
+centroid varying vec3 vBodyN;
+centroid varying vec3 vP;          // in the world, the right way up even in a mirror
+centroid varying vec3 vN;
+centroid varying vec3 vSeen;       // where it is drawn, which a mirror turns over
+centroid varying vec2 vVoyUv;
 void main() {
   // The two tangents mix as the places do, and the normal is square to both (tangents.ts).
   vec3 acrossIt = normal;
@@ -108,15 +108,15 @@ uniform vec3 uSlitWay;
 uniform float uSlitLamp;
 uniform vec3 uCamCore;
 varying float vPart;
-varying float vLip;
+centroid varying float vLip;
 varying float vOpen;
-varying vec3 vLocal;
-varying vec3 vBody;
-varying vec3 vBodyN;
-varying vec3 vP;
-varying vec3 vN;
-varying vec3 vSeen;
-varying vec2 vVoyUv;
+centroid varying vec3 vLocal;
+centroid varying vec3 vBody;
+centroid varying vec3 vBodyN;
+centroid varying vec3 vP;
+centroid varying vec3 vN;
+centroid varying vec3 vSeen;
+centroid varying vec2 vVoyUv;
 
 // each part's band of the uv atlas, and metres per unit of (u, band)
 const vec2 VOY_BAND[5] = vec2[5](vec2(0.94, 1.0), vec2(0.0, 0.34), vec2(0.34, 0.64), vec2(0.64, 0.80), vec2(0.80, 0.94));
