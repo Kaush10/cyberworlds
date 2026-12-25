@@ -20,7 +20,7 @@ export interface Way {
  * them costs the page nothing. `shade` says what colour reaches the eye: it sees vP, where the wing is, and n, its face.
  */
 export function flock(uniforms: Record<string, IUniform>, ways: readonly Way[], kind: Wings, head: string, shade: string): { mesh: Mesh; wake: (risen: number) => void } {
-  const g = wings(kind);
+  const g = wings(kind, 2);
   const random = rng(15), round: number[] = [], flies: number[] = [];
   for (const { x, z, y, round: r, speed, span, count, woken } of ways) for (let i = 0; i < count; i++) {
     // A loose wedge, never quite even.

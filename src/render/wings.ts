@@ -44,11 +44,13 @@ const ROUND = 6;
 /**
  * One pair of wings a metre across, nose to -z, to be drawn many times over. `aLook` says where on it a place is: the
  * share of the way out, the share from the leading edge back, and 1 on its back, -1 on its belly, 0 on a bird's body.
+ * Those that never come near are cut `coarser`, that many times.
  */
-export function wings(kind: Wings): InstancedBufferGeometry {
+export function wings(kind: Wings, coarser = 1): InstancedBufferGeometry {
   const at: number[] = [], look: number[] = [], index: number[] = [];
   const put = (x: number, y: number, z: number, ...l: [number, number, number]) => (at.push(x, y, z), look.push(...l), at.length / 3 - 1);
-  const { along, chord, sheets, nose, tail, high, thick } = PLAN[kind];
+  const { sheets, nose, tail, high, thick } = PLAN[kind], cut = (n: number) => Math.floor(n / coarser);
+  const along = cut(PLAN[kind].along), chord = cut(PLAN[kind].chord), round = cut(ROUND);
   for (const up of sheets) {
     const first = at.length / 3;
     for (let i = -along; i <= along; i++) for (let j = 0; j <= chord; j++) {
@@ -62,10 +64,10 @@ export function wings(kind: Wings): InstancedBufferGeometry {
   }
   if (kind === 'bird') {
     const first = at.length / 3;
-    for (const [z, r] of BODY) for (let j = 0; j < ROUND; j++) put(r * Math.cos((j / ROUND) * 2 * Math.PI), r * Math.sin((j / ROUND) * 2 * Math.PI), z, 0, 0.5, 0);
-    for (let i = 0; i < BODY.length - 1; i++) for (let j = 0; j < ROUND; j++) {
-      const k = first + i * ROUND + j, n = first + i * ROUND + ((j + 1) % ROUND);
-      index.push(k, n, k + ROUND, n, n + ROUND, k + ROUND);
+    for (const [z, r] of BODY) for (let j = 0; j < round; j++) put(r * Math.cos((j / round) * 2 * Math.PI), r * Math.sin((j / round) * 2 * Math.PI), z, 0, 0.5, 0);
+    for (let i = 0; i < BODY.length - 1; i++) for (let j = 0; j < round; j++) {
+      const k = first + i * round + j, n = first + i * round + ((j + 1) % round);
+      index.push(k, n, k + round, n, n + round, k + round);
     }
     const fan = [put(0, 0.004, 0.09, 0, 0.5, 0), put(-0.052, 0.002, 0.235, 0, 1, 0), put(-0.018, 0.004, 0.252, 0, 1, 0), put(0.018, 0.004, 0.252, 0, 1, 0), put(0.052, 0.002, 0.235, 0, 1, 0)];
     for (let i = 1; i < 4; i++) index.push(fan[0]!, fan[i]!, fan[i + 1]!);
