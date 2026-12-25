@@ -1,5 +1,5 @@
-import { createBank, type Bank, type DrumStroke } from './bank';
-import { createRng } from './theory';
+import { createBank, type Bank, type DrumStroke, type Pitched } from './bank';
+import { createRng, degreeHz, minorThird, type Song } from './theory';
 
 /** Shared synthesis resources, and where this group's reverb send goes. */
 export interface Rig {
@@ -129,10 +129,18 @@ export function panner(rig: Rig, pan: number): StereoPannerNode {
   return new StereoPannerNode(rig.ctx, { pan: Math.max(-1, Math.min(1, pan)) });
 }
 
-/** One rendered note from the bank: harp, bell or chime. The buffer carries its own attack and decay. */
-export function struck(rig: Rig, out: AudioNode, t: number, kind: 'pluck' | 'bell' | 'chime', hz: number, vel: number, pan = 0): void {
+/** One rendered note from the bank: harp, bell or steel. The buffer carries its own attack and decay. */
+export function struck(rig: Rig, out: AudioNode, t: number, kind: Pitched, hz: number, vel: number, pan = 0): void {
   const { buffer, rate } = rig.bank.pitched(kind, hz);
   play(rig, out, t, buffer, rate, vel, pan);
+}
+
+/** Which bell a degree of a song asks for: its tierce is the song's own third. */
+export const bellOn = (song: Song, degree: number): Pitched => (minorThird(song, degree) ? 'knell' : 'bell');
+
+/** A bell on a degree of a song. */
+export function toll(rig: Rig, out: AudioNode, t: number, song: Song, degree: number, vel: number, pan = 0): void {
+  struck(rig, out, t, bellOn(song, degree), degreeHz(song, degree), vel, pan);
 }
 
 export function drum(rig: Rig, out: AudioNode, t: number, stroke: DrumStroke, hz: number, vel: number, pan = 0): void {

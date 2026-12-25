@@ -91,6 +91,11 @@ export class PlayerHands {
     this.heard('touch');
   }
 
+  /** One short call, as if the key had been tapped. */
+  call(): void {
+    this.pulse = true;
+  }
+
   release(): void {
     this.leap = this.pulse = false;
     this.held.clear();

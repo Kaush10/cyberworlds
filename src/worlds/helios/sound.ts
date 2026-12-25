@@ -62,11 +62,11 @@ export function beatHeard(ctx: BaseAudioContext, out: AudioNode, info: Pick<Worl
       if (t < 0) continue;
       const d = middle.distanceTo(eye);
       // All eleven at once, wherever one stands in the bowl; and the one beside the ear, if there is one.
-      if (hammer) playTake(out, hammer, t, 0.31 * Math.min(1, (900 / Math.max(d, 1)) ** 0.5), pan(middle), clamp(9000 * Math.exp(-d / 2200), 1500, 7000));
+      if (hammer) playTake(out, hammer, t, 0.31 * Math.min(1, (900 / Math.max(d, 1)) ** 0.5), pan(middle), clamp(5200 * Math.exp(-d / 2200), 1100, 4200));
       const one = at.reduce((a, b) => (a.distanceToSquared(eye) < b.distanceToSquared(eye) ? a : b));
       const e = one.distanceTo(eye);
       if (e < 500) {
-        if (hammer) playTake(out, hammer, t, 0.23 * Math.min(1, 50 / e), pan(one), 9000);
+        if (hammer) playTake(out, hammer, t, 0.23 * Math.min(1, 50 / e), pan(one), 4800);
         hiss(rig, out, t + 0.12 * BEAT, 0.1 * Math.min(1, 60 / e), pan(one));
       }
       const feet = files.reduce((m, f) => Math.min(m, near(f)), 1e9);
@@ -79,7 +79,7 @@ export function beatHeard(ctx: BaseAudioContext, out: AudioNode, info: Pick<Worl
 /** The ram let up again on its steam. */
 function hiss(rig: Rig, out: AudioNode, t: number, level: number, where: number) {
   const { ctx } = rig;
-  const band = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 2600, Q: 0.5 });
+  const band = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 1300, Q: 0.4 });
   const amp = new GainNode(ctx, { gain: 0 });
   amp.gain.setValueAtTime(0, t);
   amp.gain.linearRampToValueAtTime(level, t + 0.12);

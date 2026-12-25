@@ -35,6 +35,9 @@ interface AirUniforms {
   uSunCol: { value: { setRGB(r: number, g: number, b: number): void } };
   uShelter: { value: Vector4 };
   uCanopyFront: { value: number };
+  uCast: { value: Vector4 };
+  uToward: { value: { setRGB(r: number, g: number, b: number): void } };
+  uAway: { value: { setRGB(r: number, g: number, b: number): void } };
   uB1: { value: Vector3 };
   uGlow1: { value: { setRGB(r: number, g: number, b: number): void } };
 }
@@ -121,7 +124,7 @@ export class CanopyStage {
     // The newly exposed star reaches the low mist before it reaches the mere.
     const noon = Math.max(0, (state.open - 155) / 265);
     const light = inside * noon * noon * 5;
-    u.uGlow0.value.setRGB(room.glow[0] + light * 0.064, room.glow[1] + light * 0.033, room.glow[2]);
+    u.uGlow0.value.setRGB(room.glow[0] + light * 0.034, room.glow[1] + light * 0.024, room.glow[2]);
     u.uAmb.value.setRGB(...room.ambient);
     u.uShelter.value.fromArray(room.shelter);
     u.uCanopyFront.value = state.open * 5 - 85;
@@ -129,6 +132,13 @@ export class CanopyStage {
     u.uShelter.value.y += light * 0.009;
     u.uB1.value.setScalar(room.veil);
     u.uGlow1.value.setRGB(...room.veilGlow);
+
+    // Gold where one looks toward the star's own air, sea-blue among the far trunks.
+    const lit = new Vector3(sx, 520, sz).sub(eye).normalize();
+    u.uCast.value.set(lit.x, lit.y, lit.z, 13);
+    const gold = inside * (1 - 0.8 * Math.min(noon, 1));
+    u.uToward.value.setRGB(1 + 6.4 * gold, 1 + 1.35 * gold, 1 - 0.1 * gold);
+    u.uAway.value.setRGB(1 - 0.5 * inside, 1 - 0.14 * inside, 1 + 0.2 * inside);
 
     // The Voyager is lit by the star where it can see it.
     const v = state.voyager;

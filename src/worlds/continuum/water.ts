@@ -69,6 +69,7 @@ uniform sampler2D uMirrorTaller;
 uniform mat4 uMirrorVP;
 uniform float uPxPerRad;
 uniform float uChop;
+uniform float uStars;
 uniform vec3 uAbsorb7;
 uniform vec3 uScatter7;
 /** Slope of small waves running along way, in metres; what is too fine to see goes to lost. */
@@ -144,7 +145,7 @@ void main() {
   float path = depth * (1.0 + 1.0 / max(sqrt(1.0 - (1.0 - v.y * v.y) / 1.77), 0.3));
   vec3 through = exp(-uAbsorb7 * path);
   // Only the sun reaches deep enough to bring much of that green back up.
-  vec3 body = uScatter7 / uAbsorb7 * (1.0 - through) * (light + fire * 0.7) * mix(0.3, 1.0, step(1e-4, uSunCol.r));
+  vec3 body = uScatter7 / uAbsorb7 * (1.0 - through) * (light + fire * 0.7) * mix(0.62, 1.0, step(1e-4, uSunCol.r));
 
   // Foam. It is made under the fall and at the shore, and goes with the current until it is gone.
   float foam = 0.0, froth = 1.0;
@@ -170,6 +171,8 @@ void main() {
   // At the very edge it thins to nothing.
   float skin = smoothstep(0.0, 0.05, depth);
   vec3 col = mix(seen * F + body * (1.0 - F), vec3(0.62, 0.68, 0.70) * (light + fire) * froth, foam);
+  // On a night with stars, whatever stirs the water lights it.
+  col += vec3(0.010, 0.105, 0.118) * uStars * (foam * froth + 0.05 * near_ * churn);
   if (uSunCol.r > 0.0) {
     vec3 h = normalize(v + uSunDir);
     float s2 = lost * 2.0 + 0.0006;
@@ -226,8 +229,10 @@ void main() {
   vec3 n = normalize(vec3(vN.x, 0.25, vN.z) + vec3(0.0, (s - 0.5) * 1.5, 0.0));
   vec3 light = skyLit(n) * 0.75 + skyLit(vec3(0.0, 1.0, 0.0)) * 0.35 + uStarLit * 0.6 + hearthLit(p, vec3(0.0, 1.0, 0.0));
   if (uSunCol.r > 0.0) light += uSunCol * (0.25 + 0.4 * abs(dot(n, uSunDir))) * shadowVis(p) / PI;
-  vec3 col = vec3(0.62, 0.68, 0.70) * light * 0.75;
-  gl_FragColor = vec4(airPath(col), dens);
+  // Across the basin its own spray stands before it, and it sinks into the dusk.
+  float across = ease(far, 500.0, 2600.0);
+  vec3 col = vec3(0.62, 0.68, 0.70) * light * mix(0.75, 0.42, across);
+  gl_FragColor = vec4(airPath(col), dens * (1.0 - 0.35 * across * (1.0 - d)));
 }
 `;
 

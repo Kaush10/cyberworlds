@@ -15,7 +15,7 @@ export const MOUNTAIN_AIR: AirSettings = {
   sun: { azimuth: -152 * deg, elevation: -4 * deg, color: [0.2, 0.12, 0.13], size: 0.0047, disc: 0, hidden: true },
   ambient: [0.2, 0.21, 0.32],
   ground: [0.16, 0.15, 0.2],
-  haze: { extinction: [1 / 26000, 1 / 22000, 1 / 17000], height: 420, albedo: [0.75, 0.75, 0.8], g: 0.5, glow: [0.0035, 0.0032, 0.0055] },
+  haze: { extinction: [1 / 21000, 1 / 18000, 1 / 14500], height: 460, albedo: [0.62, 0.52, 0.58], g: 0.5, glow: [0.0035, 0.0032, 0.0055], cast: { toward: [2.1, 1.25, 0.95], away: [0.98, 0.86, 1.02], close: 3 } },
   sky: { file: 'sky/w3-dusk.jpg', sunU: 0.5, below: 2, gain: 0.62, tint: [0.93, 0.93, 1.08] },
   water: {
     absorb: [0.55, 0.34, 0.3],

@@ -1,8 +1,9 @@
 import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, type Object3D, Quaternion, Sphere, SphereGeometry, Vector2, Vector3, Vector4, type IUniform, type ShaderMaterial, type WebGLRenderer, type Camera } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type AirSettings, sunVector } from '../../render/hours';
-import type { Shared } from '../../render/matter';
+import { type Shared, stoneMaterial } from '../../render/matter';
 import { CASTS, type Scenery } from '../../render/pipeline';
+import { ranges } from '../../render/ranges';
 import { onlyForShell, shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
@@ -183,6 +184,13 @@ export class HeliosStage {
       for (const { geometry, falls } of shape.boxes(set)) stage.put(set, thinned(drawn(geometry, boxes, shades.boxes), falls, shared));
       for (const geometry of shape.meshes(set)) stage.put(set, drawn(geometry, meshed, shades.meshed));
     }
+    // The wall and the spoil have a shader of their own: added to the one for everything else, they made all of it slow.
+    const outside = forgeMaterial(shared, forge, 'OUTSIDE', DoubleSide);
+    for (const geometry of shape.outside()) stage.put('bowl', drawn(geometry, outside, shades.meshed));
+    // The burnt hills that shut the forge in.
+    const hills = new Mesh(ranges([{ far: 8300, high: 1500, seed: 4.2, pass: 0.05 }, { far: 12500, high: 3000, seed: 0.7, pass: 0.1 }]), stoneMaterial(shared, { albedo: [0.05, 0.045, 0.045] }));
+    hills.name = 'burnt hills';
+    group.add(unseenBy(hills, shared, 'water', 'floor'));
     const loads = drawn(stage.cranes, boxes, shades.boxes);
     loads.frustumCulled = false;
     group.add(unseenBy(loads, shared, 'floor'));

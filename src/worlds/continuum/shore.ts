@@ -19,23 +19,36 @@ export function shore(realm: Realm, fires: Hearth[], folk: Person[]) {
     const top = BASIN + 1.65;
     const n = 23;
     const first = vertices.length / 3;
-    // Broken basalt undercuts, a ledge of pale stone, then a ridge against the wind.
-    for (const [k, [width, height]] of ([[1.13, -5], [1, 0], [0.94, 1.65], [0.64, 1.65], [0.46, 3], [0.32, h * 0.63], [0.17, h]] as const).entries()) {
+    // Broken basalt undercuts, then a ledge of pale stone, worn level.
+    for (const [k, [width, height]] of ([[1.13, -5], [1, 0], [0.94, 1.65], [0.1, 1.65]] as const).entries()) {
       for (let i = 0; i < n; i++) {
         const a = i * 2 * Math.PI / n;
-        const ridge = k > 3;
         const d = r * width * (1 + 0.07 * Math.sin(a * 5) + 0.05 * random());
-        const [u, v] = point(Math.cos(a) * d - (ridge ? 0.18 * r : 0), Math.sin(a) * d * 0.72);
-        vertices.push(u, BASIN + height * (ridge ? 0.55 + 0.54 * random() : 1), v);
+        const [u, v] = point(Math.cos(a) * d, Math.sin(a) * d * 0.72);
+        vertices.push(u, BASIN + height, v);
         if (!k) continue;
         const j = first + k * n + i, next = first + k * n + (i + 1) % n;
         triangles.push(j - n, j, next, j - n, next, next - n);
       }
     }
-    const [cx, cz] = point(-0.18 * r, 0);
-    const cap = vertices.length / 3;
-    vertices.push(cx, BASIN + h * 0.73, cz);
-    for (let i = 0; i < n; i++) triangles.push(cap - n + i, cap, cap - n + (i + 1) % n);
+    // The ridge against the wind: beds of rock that broke back one above another, sheer to weather and stepped to lee.
+    const [long, wide] = [36, 22], peaks = Array.from({ length: 4 }, (_, k) => [-0.27 + 0.19 * k + 0.07 * random(), 0.5 + 0.5 * random(), 0.09 + 0.05 * random()] as const);
+    const bed = h / (5 + Math.round(h / 14)), seed = random() * 20;
+    const grid = vertices.length / 3;
+    for (let j = 0; j <= wide; j++) for (let i = 0; i <= long; i++) {
+      const u = (i / long - 0.5) * 1.02, v = (j / wide - 0.5) * 0.74;
+      const spine = 0.05 * Math.sin(u * 11 + seed), side = v - spine;
+      const crest = Math.max(0.3, ...peaks.map(([at, high, w]) => high * Math.exp(-(((u - at) / w) ** 2) / 2)));
+      const rough = 0.055 * Math.sin(u * 47 + seed) * Math.cos(v * 39 + seed * 2) + 0.03 * Math.sin(u * 97 + v * 71);
+      const fall = Math.abs(side) / (side > 0 ? 0.3 : 0.19) + rough * 2.4;
+      const raw = h * crest * (1 - fall ** 1.35) * Math.min(1, (0.51 - Math.abs(u)) * 7) + rough * h * 0.5;
+      const step = Math.floor(raw / bed), part = raw / bed - step;
+      const [a, b] = point((u - 0.06) * r, v * r);
+      vertices.push(a, BASIN + (raw > 1 ? bed * (step + Math.min(1, part * 3.2) ** 2) + 0.12 * raw : -1), b);
+      if (!i || !j) continue;
+      const q = grid + j * (long + 1) + i;
+      triangles.push(q - long - 2, q - 1, q - long - 1, q - long - 1, q - 1, q);
+    }
     for (const a of [-0.91, 0.04, 0.87]) {
       const [u, v] = point(0.8 * r * Math.cos(a), 0.57 * r * Math.sin(a));
       const hearth = { x: u, y: top, z: v, size: 1.2 + random(), now: 0 };
@@ -58,5 +71,5 @@ export function shore(realm: Realm, fires: Hearth[], folk: Person[]) {
   g.setAttribute('position', new Float32BufferAttribute(vertices, 3));
   g.setIndex(triangles);
   g.computeVertexNormals();
-  return { mesh: new Mesh(g, stone(realm, BASIN)), boats };
+  return { mesh: new Mesh(g, stone(realm, BASIN, true)), boats };
 }

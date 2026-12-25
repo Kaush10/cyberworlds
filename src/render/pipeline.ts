@@ -40,6 +40,7 @@ import { noise2D } from './noise';
 import { AIR, GRADE } from './optics';
 import { Wake } from './ripples';
 import { NEARNESS, Samples, TONED } from './samples';
+import { SHORE, type Shore, survey } from './shore';
 import { UPSCALE } from './upscale';
 import { WeatherLayer } from './weather';
 
@@ -214,6 +215,9 @@ uniform vec3 uWaveSize;    // how high it stands now, half its width, how much i
 varying vec2 vUv;
 #ifdef COVER
 COVER_GLSL
+#endif
+#ifdef SHORE
+SHORE_GLSL
 #endif
 
 vec3 worldAt(vec2 uv, float z) { vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, clipZ(z), 1.0); return w.xyz / w.w; }
@@ -542,6 +546,9 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
   float cosE = sqrt(max(1.0 - dir.y * dir.y, 0.0));
   float cosT = sqrt(max(1.0 - (cosE / 1.333) * (cosE / 1.333), 0.05));
   float bed = bedDepth(W.xz + dir.xz / max(cosT, 0.2) * 2.0, foot);
+#ifdef SHORE
+  vec2 strand = shoreAt(W.xz);
+#endif
   float down = min(max(tR - tW, 0.0) * max(-dir.y, 0.1), bed);
   vec3 floorCol = down < bed - 0.01 ? untoned(textureLod(uScene, uvR, 0.0).rgb) : bedLight(W.xz, foot, bed, vis, sky);
   vec3 Tw = exp(-uAbsorb * min(down / cosT, 1e4));
@@ -549,23 +556,37 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
   vec3 body = uScatter * (sky + 0.35 * uAmb * roofCover(W, vec3(0.0, 1.0, 0.0)) + uSunCol * max(L.y, 0.0) * vis) / max(uAbsorb, vec3(0.01));
   vec3 under = mix(floorCol * Tw + body * (1.0 - Tw), 0.55 * (sky + 0.5 * uAmb + uSunCol * 0.3 * vis), hulls.y * 0.6);
   // Moving folds of sunlight just under the clear water of the Meridian.
-  if (uSunPath > 0.0 && tW < 250.0) {
-    vec2 q = W.xz * 0.28 + g * 3.5;
+#ifdef SHORE
+  if (strand.x > -12.0 && tW < 250.0) {
+    vec2 q = W.xz * 0.36 + g * 3.5;
     float ridge = abs(noiseAt(q + uTime * 0.13, foot * 0.28) - noiseAt(q.yx * 1.3 - uTime * 0.09, foot * 0.36));
-    float net = 1.0 - smoothstep(0.0, 0.055, ridge);
-    under += vec3(0.048, 0.095, 0.084) * net * vis * (1.0 - smoothstep(50.0, 250.0, tW));
+    float net = exp(-ridge * ridge * 420.0);
+    under += vec3(0.036, 0.075, 0.068) * net * vis * (1.0 - smoothstep(50.0, 250.0, tW)) * smoothstep(-12.0, -3.0, strand.x);
   }
+#endif
   // Steep lips of the travelling wake entrain air. The old ripples keep their reflection.
-  // Shallows use the unbent depth: refracted edges would put foam on the dry stone.
-  float shore = (1.0 - smoothstep(0.0, 1.3 + 1.9 * uSunPath, (tScene - tW) * max(-dir.y, 0.09))) * (1.0 - smoothstep(180.0, 520.0 + 660.0 * uSunPath, tW));
-  if (wl > 0.026 || shore > 0.0) {
+  float white = 0.0;
+  if (wl > 0.026) white = smoothstep(0.026, 0.175, wl) * smoothstep(0.13, 0.70, noiseAt(W.xz * 1.65 + vec2(0.0, 0.17) * uTime, foot * 1.65));
+#ifdef SHORE
+  if (strand.x > -6.0 || strand.y > 0.0) {
+    float thick = breaking(W.xz, -strand.x, strand.y, foot);
+    if (thick > 0.01) white = max(white, froth(W.xz, foot, thick));
+  }
+#else
+  // Shallows use the unbent depth: refracted edges would put foam on the dry stone. A thin lip laps at what stands
+  // in the water and draws back, and leaves a broken line behind it; the shoals themselves stay clear.
+  float shoal = (tScene - tW) * max(-dir.y, 0.09);
+  if (shoal < 0.6 && tW < 420.0) {
     float lace = noiseAt(W.xz * 1.65 + vec2(0.0, 0.17) * uTime, foot * 1.65);
-    float froth = smoothstep(0.026, 0.175, wl) * smoothstep(0.13, 0.70, lace);
-    lace += uSunPath * 0.33 * noiseAt(W.xz * 0.18 - vec2(0.05, 0.09) * uTime, foot * 0.18);
-    froth = max(froth, shore * smoothstep(0.28, 0.81, lace + 0.16 * sin(1.8 * uTime + W.x)));
-    refl = mix(refl, (sky + uAmb + uSunCol * 0.19 * vis) * 0.72, froth);
-    spec *= 1.0 - froth;
-    under *= 1.0 - froth;
+    float lap = 0.13 + 0.08 * sin(0.9 * uTime + 7.0 * noiseAt(W.xz * 0.11, foot * 0.11));
+    float left = 1.0 - smoothstep(0.0, 0.07, abs(shoal - lap - 0.16));
+    white = max(white, (1.0 - smoothstep(140.0, 420.0, tW)) * max(0.6 * (1.0 - smoothstep(0.0, lap, shoal)) * smoothstep(0.25, 0.75, lace), 0.32 * left * smoothstep(0.45, 0.8, lace)));
+  }
+#endif
+  if (white > 0.0) {
+    refl = mix(refl, (sky + uAmb + uSunCol * 0.19 * vis) * 0.72, white);
+    spec *= 1.0 - white;
+    under *= 1.0 - white;
   }
   // The low sun shines through the swell's thin top, and lies white on what has broken.
   if (stands > 0.05) {
@@ -835,7 +856,7 @@ export interface Scenery {
   ownSky?: boolean;
   /** A wet floor, the height it lies at, the ground it covers, and from how near (in metres) it gets a mirror of its own. */
   floor?: { y: number; over: Box3; near: number };
-  /** Called with true before the sea's mirror is drawn and with false after: a world may leave out what water is too rough to show. */
+  /** Called with true before a mirror in water is drawn and with false after: a world may leave out what the water is too rough to show. */
   mirrors?: (on: boolean) => void;
   /** The water is so rough that where mirrors take turns its own may rest every second frame. */
   rough?: boolean;
@@ -846,6 +867,8 @@ export interface Scenery {
   /** How far the eye opens where it stands, 1 for the hour's own exposure. */
   opens?: (eye: Vector3) => number;
   cover?: Cover;
+  /** Islands and walls the sea breaks on. */
+  shore?: Shore;
   /** The world opens and narrows the eye by itself: no frame is stopped down for being bright. */
   unmetered?: boolean;
   /** A scene sorted front to back can let the depth buffer reject hidden fragments in one pass. */
@@ -925,6 +948,8 @@ export class Pipeline {
   /** The finished picture, where it is drawn smaller than the screen. */
   private picture: WebGLRenderTarget | null = null;
   private scenery: Scenery | null = null;
+  /** The plan of its shore, from above. */
+  private plan: WebGLRenderTarget | null = null;
   private grade: AirSettings['grade'] | null = null;
   /** How finely the sea is worked out. */
   private readonly sea: { TAPS: number; SHADES: number };
@@ -996,6 +1021,9 @@ export class Pipeline {
       uGlow0: { value: new Color(0, 0, 0) },
       uB1: { value: new Vector3() },
       uGlow1: { value: new Color(0, 0, 0) },
+      uCast: { value: new Vector4(0, 1, 0, 1) },
+      uToward: { value: new Color(1, 1, 1) },
+      uAway: { value: new Color(1, 1, 1) },
       uSkyRim: { value: 0 },
       uShelter: { value: new Vector4(0, 0, 0, 0) },
       uTime: { value: 0 },
@@ -1212,12 +1240,15 @@ export class Pipeline {
     this.scenery?.cover?.setSize(this.width, this.height);
   }
 
-  /** Teaches the composite a world's own cover, or takes it out again. */
-  private coverWith(cover: Cover | undefined) {
+  /** Teaches the composite a world's own cover and shore, or takes them out again. */
+  private teach({ cover, shore }: Scenery) {
     const m = this.composite.material;
     if (cover) Object.assign(m.uniforms, cover.uniforms);
-    m.defines = { ...this.sea, ...(cover && { COVER: 1 }) };
-    m.fragmentShader = COMPOSITE.replace('COVER_GLSL', cover?.glsl ?? '');
+    this.plan?.dispose();
+    this.plan = shore ? survey(this.renderer, shore) : null;
+    if (shore) Object.assign(m.uniforms, { uShore: { value: this.plan!.texture }, uShoreOver: { value: new Vector3(...shore.over) } });
+    m.defines = { ...this.sea, ...(cover && { COVER: 1 }), ...(shore && { SHORE: 1 }) };
+    m.fragmentShader = COMPOSITE.replace('COVER_GLSL', cover?.glsl ?? '').replace('SHORE_GLSL', shore ? SHORE : '');
     m.needsUpdate = true;
     cover?.setSize(this.width, this.height);
   }
@@ -1225,7 +1256,7 @@ export class Pipeline {
   /** Puts a world in at an hour; call again with the same scenery whenever the hour or weather changes. */
   setWorld(air: AirSettings, scenery: Scenery) {
     if (this.scenery) this.mirror.remove(this.scenery.group);
-    if (this.scenery?.cover !== scenery.cover) this.coverWith(scenery.cover);
+    if (this.scenery?.cover !== scenery.cover || this.scenery?.shore !== scenery.shore) this.teach(scenery);
     this.scenery = scenery;
     this.shared.uSea!.value = scenery.waterline === undefined ? 1 : 0;
     if (scenery.ownSky) this.sky.removeFromParent();
@@ -1286,6 +1317,11 @@ export class Pipeline {
     s.uGlow0!.value.setRGB(...(air.haze.glow ?? [0, 0, 0]));
     s.uB1!.value.set(...(air.veil?.extinction ?? [0, 0, 0]));
     s.uGlow1!.value.setRGB(...(air.veil?.glow ?? [0, 0, 0]));
+    const cast = air.haze.cast;
+    if (cast?.way) s.uCast!.value.set(...new Vector3(...cast.way).normalize().toArray(), cast.close);
+    else s.uCast!.value.set(...sunVector(sun), cast?.close ?? 1);
+    s.uToward!.value.setRGB(...(cast?.toward ?? [1, 1, 1]));
+    s.uAway!.value.setRGB(...(cast?.away ?? [1, 1, 1]));
     s.uSkyRim!.value = air.veil?.rim ?? 0;
     s.uAbsorb!.value.set(...air.water.absorb);
     s.uBake!.value = air.bake;
@@ -1541,7 +1577,9 @@ export class Pipeline {
       this.flip(floor.y);
       r.setRenderTarget(this.floor);
       r.clear(true, true, false);
+      this.scenery!.mirrors?.(true);
       r.render(this.scene, f);
+      this.scenery!.mirrors?.(false);
       this.smear(this.floor, this.floorTalls[0]!);
       this.smear(this.floorTalls[0]!, this.floorTalls[1]!);
       (this.floorEye ??= new Matrix4()).copy(camera.matrixWorld);

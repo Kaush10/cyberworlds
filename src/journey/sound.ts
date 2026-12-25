@@ -8,9 +8,9 @@ import { currents } from '../audio/recordings';
 import { createScheduler } from '../audio/scheduler';
 import { createBand } from '../audio/stems';
 import { BARS_PER_CHORD, BEATS_PER_BAR, chordAtBar, CODA_CHORDS } from '../audio/theme';
-import { createRng, degreeHz, scoreSeed, type Song } from '../audio/theory';
+import { createRng, degreeHz, nearestDegree, rising, scoreSeed, type Song } from '../audio/theory';
 import { sounds } from '../audio/things';
-import { createRig, follow, glass, hasRoom, smooth, withSend } from '../audio/voices';
+import { bellOn, createChannel, createRig, follow, glassBow, hasRoom, smooth, struck, toll, withSend } from '../audio/voices';
 import { apply, dist, POSE0, type Vec3 } from '../sim/world/space';
 import type { WorldState } from '../sim/world/types';
 import type { VoyagerState } from '../sim/world/voyager';
@@ -27,7 +27,9 @@ const SEED = 0x5eed;
 const AHEAD = 2.5;
 /** The air in the cloud, and how one goes there. */
 const CLOUD: Air = { low: 0.12, wind: 0.45, fine: 0.1 };
-const FLOWN: Going = { speed: 38, on: 'air', calls: 0 };
+const FLOWN: Going = { speed: 38, on: 'air', calls: 0, rush: 0.42 };
+/** Seconds after the first press at which the lights down the fairway answer it. */
+const KINDLED = [0.5, 1.15, 1.8, 2.5, 3.2, 4, 4.9];
 /** How many beats of a world's story have gone before each of its instruments comes in. */
 const JOINS = { water: 2, resonance: 4 };
 const ALONE: Ensemble = { water: false, resonance: false, sky: false, finale: false };
@@ -37,7 +39,7 @@ const CARRIES = 420;
 /** Under water nothing above this gets to the ears, Hz. */
 const UNDER = 700;
 /** Line trims in dB, measured across the six-second run in scripts/listen.mjs. */
-const LINE: Record<string, number> = { meridian: 0, canopy: 3, zenith: 1.3, archive: -4.4, mountain: 1.2, helios: 0, continuum: 4.4 };
+const LINE: Record<string, number> = { meridian: 0, canopy: 4, zenith: 1.3, archive: -4.4, mountain: 1.2, helios: 0, continuum: 4.4 };
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
@@ -61,8 +63,11 @@ export class Sound {
   private ensemble = ALONE;
   /** The theme is being walked home, until this time. */
   private home = 0;
+  /** The song that takes over when it is. */
+  private next: Song | undefined;
+  /** Where great stones and lights ring: well back in the hall. */
+  private readonly hall;
   private spoke = false;
-  private readonly chime: Promise<AudioBuffer | undefined>;
   /** Instruments still to be made, one a frame. */
   private unmade: (() => void)[] = [];
 
@@ -78,8 +83,7 @@ export class Sound {
     this.currents = currents(this.rig, foley.dry);
     this.body = createBody(this.rig, foley.dry, this.rng);
     this.air = createAir(this.rig, foley.dry);
-    this.chime = fetch(import.meta.env.BASE_URL + 'resonance.mp3')
-      .then((r) => r.arrayBuffer()).then((data) => ctx.decodeAudioData(data)).catch(() => undefined);
+    this.hall = createChannel(this.rig, foley.dry, 0.6, 0.8);
   }
 
   set on(on: boolean) {
@@ -90,8 +94,18 @@ export class Sound {
   towards({ song }: Sings): void {
     const now = this.ctx.currentTime;
     this.music(1);
-    if (now < this.home || song === this.song) return;
-    this.begin(song);
+    if (now < this.home) this.next = song;
+    else if (song !== this.song) this.begin(song);
+  }
+
+  /** The first press of all: a low bell under the bay, and each light down the fairway a step higher and further off. */
+  kindles({ song }: Sings): void {
+    const { rig, hall } = this;
+    const now = this.ctx.currentTime + 0.06;
+    toll(rig, hall, now, song, 7, 0.16);
+    glassBow(rig, hall, now, degreeHz(song, 14), 0.02, 3.6, -0.2);
+    glassBow(rig, hall, now + 0.9, degreeHz(song, 18), 0.014, 3.4, 0.2);
+    KINDLED.forEach((after, i) => struck(rig, hall, now + after, 'steel', degreeHz(song, rising(i)), 0.17 * 0.84 ** i, (i % 2 ? 0.55 : -0.55) * 0.9 ** i));
   }
 
   /** In a world, until its voice is stopped. */
@@ -109,37 +123,43 @@ export class Sound {
     if (own?.scored) out.connect(new GainNode(ctx, { gain: 0.22 })).connect(master.foley.send);
     follow(master.colour, 2300 + 3500 * air.wind + 1500 * air.fine, ctx.currentTime, 1.5);
     if (own?.scored) this.rest();
-    else if (this.song !== song || this.home) this.begin(song);
+    else this.towards({ song, air });
     const ears = new Map(world.plan.ears.map((e) => [e.id, e]));
     let fell = 0;
     let gone = false;
     return {
-      ready: Promise.all([shore.ready, own?.ready, this.chime]),
+      ready: Promise.all([shore.ready, own?.ready]),
       resonate: (strike) => {
-        void this.chime.then((buffer) => {
-          if (!buffer || gone) return;
-          const hit = new AudioBufferSourceNode(ctx, { buffer, playbackRate: strike ? 1 + strike * 0.18 : 1 });
-          hit.connect(out);
-          hit.start();
-        });
+        const { rig, hall } = this;
+        const now = ctx.currentTime;
+        const ring = (step: number, after: number, vel: number) => struck(rig, hall, now + after, 'steel', degreeHz(song, rising(step)), vel, 0.3 * Math.sin(step * 2));
+        if (strike) {
+          // Each ring of a run is a step up from the last, with its octave just after.
+          ring(strike - 1, 0, 0.25);
+          ring(strike + 2, 0.09, 0.085);
+          return;
+        }
+        toll(rig, hall, now, song, 7, 0.24);
+        [0, 2, 3, 4, 5].forEach((step, i) => ring(step, 0.05 + 0.17 * i, 0.26 * 0.84 ** i));
+        glassBow(rig, hall, now + 0.5, degreeHz(song, 18), 0.022, 3);
       },
       step: () => {
         const now = ctx.currentTime;
         const v = state.voyager;
         own?.step?.();
-        for (const s of state.heard) if (hasRoom(this.rig, 8)) sounds(this.rig, master.foley.dry, now, { kind: s.kind, pitch: s.pitch, gain: (s.gain ?? 1) / (1 + dist(s.at, v.at) / CARRIES), pan: side(v, s.at) }, this.rng);
+        for (const s of state.heard) if (hasRoom(this.rig, 8)) sounds(this.rig, master.foley.dry, now, { kind: s.kind, pitch: s.pitch, gain: (s.gain ?? 1) / (1 + dist(s.at, v.at) / CARRIES), pan: side(v, s.at) }, this.rng, song);
         for (const e of state.events) {
           if (e.kind === 'signal' && !e.carrier) {
-            shore.signal();
-            this.currents.strike(0.48);
-            this.body.speaks(degreeHz(song, 21), now);
-          } else if (e.kind === 'latched') this.currents.strike(0.76);
+            this.currents.strike(0.24, song);
+            this.body.speaks(song, now);
+          } else if (e.kind === 'latched') this.currents.strike(0.7, song);
           else if (e.kind === 'landed') this.body.lands(e.medium === 'water' ? 'water' : 'ground', clamp01(0.15 + fell / 24), now);
           else if (e.kind === 'lit' && hasRoom(this.rig, 24)) {
             const ear = ears.get(e.ear)!;
             const at = apply(state.poses.get(ear.part) ?? POSE0, ear.at);
             shore.lit(side(v, at));
-            glass(this.rig, master.foley.dry, now, ear.tone ?? degreeHz(song, 21), 0.036 / (1 + dist(at, v.at) / CARRIES), { attack: 0.014, bright: 0.28, decay: 0.78, pan: side(v, at) });
+            const note = ear.tone ? nearestDegree(song, ear.tone) : 21;
+            struck(this.rig, this.hall, now, 'steel', degreeHz(song, note), 0.1 / (1 + dist(at, v.at) / CARRIES), side(v, at));
           }
         }
         fell = Math.max(0, -v.vel.y);
@@ -148,18 +168,18 @@ export class Sound {
         const now = ctx.currentTime;
         const { voyager: v, story } = state;
         const under = v.mode === 'dive';
-        this.body.tune(degreeHz(song, 14), now);
         const speed = Math.hypot(v.vel.x, v.vel.y, v.vel.z);
         const on = under ? 'under' : v.mode === 'run' ? 'line' : v.mode !== 'skim' ? 'air' : v.touch.medium === 'water' ? 'water' : 'ground';
         const cover = shore.frame(speed, on === 'water');
-        this.currents.move(speed, v.at.y - (world.plan.waterline ?? 0), on === 'water', on === 'air', cover);
+        const going: Going = { speed, on, calls: v.signal.carrier ? 1 : 0, rush: Math.min(1, speed / 90 + Math.max(0, -v.vel.y) / 110) };
+        this.currents.move(going, v.at.y - (world.plan.waterline ?? 0), cover);
         const quiet = world.plan.id === 'continuum' && story.act === 'answer';
         if (listening !== quiet) {
           this.music(quiet ? 0.24 : 1);
           listening = quiet;
         }
         follow(master.travel, on === 'line' ? running : LEVEL, now, 0.32);
-        this.body.goes({ speed, on, calls: v.signal.carrier ? 1 : 0 }, now);
+        this.body.goes(going, song, now);
         this.air(cover ? { ...air, wind: air.wind * (1 - cover) } : air, now);
         follow(master.tone, under ? UNDER : OPEN, now, 0.12);
         this.band.soar = v.body.glide.value;
@@ -172,11 +192,11 @@ export class Sound {
         smooth(out.gain, 0, now, 0.8);
       },
       stop: () => {
-        smooth(coastOut.gain, 0, ctx.currentTime, 0.4);
+        smooth(coastOut.gain, 0, ctx.currentTime, 0.7);
         follow(master.travel, LEVEL, ctx.currentTime, 0.32);
-        smooth(out.gain, 0, ctx.currentTime, 0.4);
+        smooth(out.gain, 0, ctx.currentTime, 0.7);
         follow(master.tone, OPEN, ctx.currentTime, 0.3);
-        setTimeout(() => (own?.stop(), out.disconnect(), coastOut.disconnect()), 3000);
+        setTimeout(() => (own?.stop(), out.disconnect(), coastOut.disconnect()), 5000);
       },
     };
   }
@@ -184,17 +204,18 @@ export class Sound {
   /** In the cloud, once a frame. */
   flies(signal: boolean): void {
     const now = this.ctx.currentTime;
-    if (this.song) this.body.tune(degreeHz(this.song, 14), now);
-    if (signal && !this.spoke && this.song) this.body.speaks(degreeHz(this.song, 21), now);
+    const going = { ...FLOWN, calls: signal ? 1 : 0 };
+    if (signal && !this.spoke && this.song) this.body.speaks(this.song, now);
     this.spoke = signal;
-    this.body.goes({ ...FLOWN, calls: signal ? 1 : 0 }, now);
-    this.currents.move(FLOWN.speed, 240, false, true);
+    if (this.song) this.body.goes(going, this.song, now);
+    this.currents.move(going, 240);
     this.air(CLOUD, now);
   }
 
   /** Once a frame, wherever one is. */
   frame(): void {
     this.unmade.shift()?.();
+    if (this.next && this.ctx.currentTime >= this.home) this.begin(this.next);
     this.scheduler.pump(this.ctx.currentTime);
   }
 
@@ -202,7 +223,8 @@ export class Sound {
   private rest(): void {
     this.scheduler.stop();
     this.bed.release(this.ctx.currentTime);
-    this.song = undefined;
+    this.song = this.next = undefined;
+    this.home = 0;
     this.music(0);
   }
 
@@ -212,19 +234,25 @@ export class Sound {
   }
 
   private begin(song: Song): void {
-    const { ctx, bed, band, rig, scheduler } = this;
-    const start = ctx.currentTime + 1;
-    const seed = scoreSeed(song);
-    const beat = 60 / song.tempo;
+    const { ctx, bed, band, rig } = this;
     this.song = song;
+    this.next = undefined;
     this.home = 0;
     this.ensemble = ALONE;
     bed.setAwaken(0, ctx.currentTime);
     band.setLevels([0, 0, 0], ctx.currentTime);
     bed.release(ctx.currentTime);
     bed.setScore(song, ctx.currentTime);
-    this.unmade = song.mode.flatMap((_, degree) => (['pluck', 'bell'] as const).map((kind) => () => void rig.bank.pitched(kind, degreeHz(song, degree + 14))));
+    this.unmade = song.mode.flatMap((_, degree) => ['pluck' as const, 'steel' as const, bellOn(song, degree)].map((kind) => () => void rig.bank.pitched(kind, degreeHz(song, degree + 14))));
     this.unmade.push(...(['doum', 'tak', 'ghost'] as const).map((stroke) => () => void rig.bank.drum(stroke, song.tonic)));
+    this.sing(song, ctx.currentTime + 1);
+  }
+
+  /** From the top of the theme. */
+  private sing(song: Song, start: number): void {
+    const { bed, band, scheduler } = this;
+    const seed = scoreSeed(song);
+    const beat = 60 / song.tempo;
     scheduler.start(start, beat * BEATS_PER_BAR, (bar, time) => {
       const chord = chordAtBar(bar);
       if (bar % BARS_PER_CHORD === 0) bed.onChord(song, chord, time, beat * BEATS_PER_BAR * BARS_PER_CHORD - 1.2);
@@ -241,7 +269,7 @@ export class Sound {
     this.song = song;
     this.home = start + CODA_CHORDS.length * bars;
     this.music(1);
-    band.setLevels([1, 1, 1], ctx.currentTime);
+    band.setLevels([0.8, 0.8, 0.8], ctx.currentTime);
     bed.release(start);
     scheduler.start(start, bars, (bar, time) => {
       const chord = CODA_CHORDS[bar];
@@ -257,11 +285,15 @@ export class Sound {
     const all = story.act === 'after';
     const [water, resonance] = [all || story.beats.size >= JOINS.water, all || story.beats.size >= JOINS.resonance];
     if (water === this.ensemble.water && resonance === this.ensemble.resonance && all === this.ensemble.sky) return;
-    if (all) this.currents.strike(0.82);
-    this.ensemble = all ? ALL : { ...ALONE, water, resonance };
     const now = this.ctx.currentTime;
+    this.ensemble = all ? ALL : { ...ALONE, water, resonance };
+    // The great thing has happened: every instrument takes the theme from its first note, whatever bar it had come to.
+    if (all && this.song) {
+      this.currents.strike(0.8, this.song);
+      this.sing(this.song, this.scheduler.nextBeat(now + 0.1, BEATS_PER_BAR));
+    }
     // Leave room for the last stem to rise above the two already playing.
-    this.band.setLevels(all ? [0.84, 0.9, 1] : [Number(water), Number(resonance), 0], now);
+    this.band.setLevels(all ? [0.92, 1, 1] : [Number(water), Number(resonance), 0], now);
     this.bed.setAwaken(all ? 1 : resonance ? 0.6 : water ? 0.3 : 0, now);
   }
 }

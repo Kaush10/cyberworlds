@@ -52,6 +52,24 @@ export function degreeHz(score: Pick<Song, 'tonic' | 'mode'>, degree: number): n
   return score.tonic * 2 ** (degreeSemitones(score.mode, degree) / 12);
 }
 
+/** The tonic, the ninth and the fifth: every mode has them, and they ring over every chord of the theme. */
+const OPEN = [0, 1, 4];
+
+/** The degree so many steps up the open tones from the tonic above middle C: what rings and lights climb by. */
+export const rising = (step: number): number => 14 + OPEN[step % 3]! + 7 * Math.floor(step / 3);
+
+/** The degree of the song nearest to a pitch, so that no bell in a world is out of its key. */
+export function nearestDegree({ tonic, mode }: Song, hz: number): number {
+  const semitones = 12 * Math.log2(hz / tonic);
+  const from = Math.floor(semitones / 12) * mode.length;
+  let best = from;
+  for (let d = from; d <= from + mode.length; d++) if (Math.abs(degreeSemitones(mode, d) - semitones) < Math.abs(degreeSemitones(mode, best) - semitones)) best = d;
+  return best;
+}
+
+/** Whether the third over a degree is minor in this mode. */
+export const minorThird = ({ mode }: Song, degree: number): boolean => degreeSemitones(mode, degree + 2) - degreeSemitones(mode, degree) === 3;
+
 export function isChordTone(degree: number, chord: readonly number[], modeSize: number): boolean {
   const pc = pitchClass(degree, modeSize);
   return chord.some((c) => pitchClass(c, modeSize) === pc);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BANK_RATE, bellSamples, createBank, drumSamples, pluckSamples } from '../src/audio/bank';
+import { BANK_RATE, bellSamples, createBank, drumSamples, pluckSamples, steelSamples } from '../src/audio/bank';
 import { FakeContext } from './fake-audio';
 
 const rms = (data: Float32Array, from: number, to: number) => {
@@ -31,6 +31,14 @@ describe('the instrument bank', () => {
     expect(rms(string, 0.9, 1)).toBeLessThan(rms(string, 0, 0.1) / 30);
     expect(Math.abs(mean(string))).toBeLessThan(1e-4);
     expect(Math.max(...string.map(Math.abs))).toBeLessThanOrEqual(0.9 + 1e-6);
+  });
+
+  it('sounds a steel bowl at its pitch, softly struck and long in dying', () => {
+    const bowl = steelSamples(293.66, 1);
+    expect(pitch(bowl)).toBeGreaterThan(290);
+    expect(pitch(bowl)).toBeLessThan(298);
+    expect(rms(bowl, 0.3, 0.4)).toBeGreaterThan(rms(bowl, 0, 0.1) / 30);
+    expect(Math.max(...bowl.map(Math.abs))).toBeLessThanOrEqual(0.9 + 1e-6);
   });
 
   it('strikes a bell whose hum outlasts its strike', () => {

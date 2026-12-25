@@ -170,11 +170,15 @@ vec4 clumps(vec2 xz, float size) {
 
 /** Heights the ground's vertices and pixels agree on: the finest grid that holds a place, and stones and roots on it. */
 const EARTH_AT = /* glsl */ `
-float earthAt(vec2 xz) {
+float groundLies(vec2 xz) {
   float out1 = max(abs(xz.x), abs(xz.y));
   float h = textureLod(uFar, xz / (2.0 * uLands.z) + 0.5, 0.0).r;
   if (out1 < uLands.y) h = mix(textureLod(uMiddle, xz / (2.0 * uLands.y) + 0.5, 0.0).r, h, smoothstep(uLands.y - 400.0, uLands.y - 100.0, out1));
   if (out1 < uLands.x) h = mix(textureLod(uEarth, xz / (2.0 * uLands.x) + 0.5, 0.0).r, h, smoothstep(uLands.x - 200.0, uLands.x - 40.0, out1));
+  return h;
+}
+float earthAt(vec2 xz) {
+  float h = groundLies(xz);
   // Banks heave a little; walls break into crags.
   float n1 = textureLod(uNoise2, xz * (0.125 / 23.0), 0.0).r, n2 = textureLod(uNoise2, xz * (0.125 / 6.1), 0.0).r;
   float crag = smoothstep(15.0, 120.0, h);
@@ -200,16 +204,22 @@ void main() {
   vec3 p = vP;
   if (uReflect > 0.5 && p.y < uPlane - 0.05) discard;
   float px = max(length(fwidth(p.xz)), 0.05);
-  float e = max(px, 0.6);
-  vec3 n = normalize(vec3(earthAt(p.xz - vec2(e, 0.0)) - earthAt(p.xz + vec2(e, 0.0)), 2.0 * e, earthAt(p.xz - vec2(0.0, e)) - earthAt(p.xz + vec2(0.0, e))));
+  // The slope of the land over one cell of its grid, or the cells' edges show; the heaves on it, finely.
+  float cell = max(px, 2.0 * uLands.x / float(textureSize(uEarth, 0).x));
+  vec2 slope = vec2(groundLies(p.xz - vec2(cell, 0.0)) - groundLies(p.xz + vec2(cell, 0.0)), groundLies(p.xz - vec2(0.0, cell)) - groundLies(p.xz + vec2(0.0, cell))) / (2.0 * cell);
+  float e = max(px, 0.6), heaves = mix(0.35, 6.0, smoothstep(15.0, 120.0, p.y));
+  slope += heaves * vec2(noiseAt((p.xz - vec2(e, 0.0)) / 6.1, e / 6.1) - noiseAt((p.xz + vec2(e, 0.0)) / 6.1, e / 6.1), noiseAt((p.xz - vec2(0.0, e)) / 6.1, e / 6.1) - noiseAt((p.xz + vec2(0.0, e)) / 6.1, e / 6.1)) / (2.0 * e);
+  vec3 n = normalize(vec3(slope.x, 1.0, slope.y));
   float r = length(p.xz);
   float steep = 1.0 - smoothstep(0.55, 0.85, n.y);
   // Silt where the mere has lain, wet at its edge; leaf litter and moss above it, and nothing at all on the floor under the star.
   vec4 c = clumps(p.xz, 2.6);
-  float litter = noiseAt(p.xz * 0.21, px * 0.21);
-  float moss = smoothstep(0.45, 0.7, noiseAt(p.xz * 0.031, px * 0.031) * 0.7 + litter * 0.3);
+  // Two sizes of it, each turned its own way, so that no tile of noise is ever seen to come round again.
+  vec2 q1 = mat2(0.80, 0.60, -0.60, 0.80) * p.xz, q2 = mat2(0.45, -0.89, 0.89, 0.45) * p.xz;
+  float litter = 0.45 * noiseAt(q1 * 0.23, px * 0.23) + 0.3 * noiseAt(q2 * 0.083, px * 0.083) + 0.25 * noiseAt(q1 * 0.71, px * 0.71);
+  float moss = smoothstep(0.38, 0.66, noiseAt(q2 * 0.027, px * 0.027) * 0.6 + noiseAt(q1 * 0.0091, px * 0.0091) * 0.4 + (litter - 0.5) * 0.25);
   vec3 albedo = mix(vec3(0.085, 0.066, 0.048), vec3(0.11, 0.082, 0.05), litter);
-  albedo = mix(albedo, vec3(0.06, 0.075, 0.04), moss * 0.7);
+  albedo = mix(albedo, mix(vec3(0.045, 0.082, 0.03), vec3(0.12, 0.135, 0.045), litter), moss * 0.85);
   albedo = mix(albedo, vec3(0.2, 0.185, 0.165) * (0.85 + 0.3 * litter), 1.0 - smoothstep(170.0, 290.0, r));
   float wet = 1.0 - smoothstep(0.05, 0.9, p.y);
   albedo = mix(albedo, vec3(0.05, 0.045, 0.038), wet * 0.8);
@@ -221,7 +231,7 @@ void main() {
   albedo = mix(albedo, vec3(0.035, 0.05, 0.03) * (0.6 + 0.8 * woods.w) * (1.15 - 0.6 * woods.x), beyond * (1.0 - steep * 0.6));
 
   float seen = starSeen(p + n * 0.5);
-  vec3 lit = starOn(p, n, seen) + skyIn(p) * (0.55 + 0.45 * n.y) + uGround * (0.5 - 0.5 * n.y);
+  vec3 lit = starOn(p, n, seen) + airOn(p, n) + skyIn(p) * (0.55 + 0.45 * n.y) + uGround * (0.5 - 0.5 * n.y);
   lit = lit * underBody(p, n) + lampOn(p, n);
   vec3 col = albedo * lit;
   // Wet silt gives back a little of what lights it.

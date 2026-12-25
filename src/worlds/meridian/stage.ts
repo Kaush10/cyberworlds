@@ -35,6 +35,7 @@ import { shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
 import { RIBS, ROUTE_RIB } from './bay';
+import { Coast, divisions, headlands } from './coast-picture';
 import { Curtain } from './curtain';
 import { Bays } from './bays';
 import { Lakes } from './lakes';
@@ -43,7 +44,6 @@ import { PeoplePicture } from './people';
 import { rowAt } from './ring';
 import { shards } from './shards';
 import { anyNear, lensGlass, type Places } from './starglass';
-import { Tideworks } from './tideworks';
 import { bar, wornIron, wornStone } from './worn';
 
 /** What ring.py writes beside the bake: the plan's numbers, the module copies and their atlas tiles. */
@@ -238,9 +238,9 @@ function rimLamps(info: RingInfo, shared: Shared, metal: Material): Group {
   const aW = Math.PI - aE;
   const at: number[] = [];
   for (let a = aW; a > aE; a -= 14 / r) at.push(a);
-  const frameGeo = new CylinderGeometry(2.6, 2.6, 1.4, 24, 1, true).rotateX(Math.PI / 2);
+  const frameGeo = new CylinderGeometry(2.6, 2.6, 1.4, 16, 1, true).rotateX(Math.PI / 2);
   const frames = new InstancedMesh(frameGeo, metal, at.length);
-  const glass = new InstancedMesh(new CircleGeometry(2.0, 20).rotateY(Math.PI), discMaterial(shared, LAMP), at.length);
+  const glass = new InstancedMesh(new CircleGeometry(2.0, 16).rotateY(Math.PI), discMaterial(shared, LAMP), at.length);
   const lit = new Float32Array(at.length * 3);
   const m = new Matrix4();
   const q = new Quaternion();
@@ -265,6 +265,9 @@ function rimLamps(info: RingInfo, shared: Shared, metal: Material): Group {
   return lamps;
 }
 
+/** Metres down the fairway by which its last light burns and the ring takes it up. */
+const RING_CATCHES = 2500;
+
 /**
  * World I as a picture: the traced ring and its cradles, the glass, the lamps and the Voyager. It reads
  * the bake's own files (ring.json, three GLBs, five lightmaps), so a new bake drops in unchanged. It decides nothing:
@@ -275,7 +278,8 @@ export class MeridianStage {
   private ears: Points;
   private readonly curtain: Curtain;
   private readonly life: Life;
-  private readonly tideworks: Tideworks;
+  private readonly divisions: ReturnType<typeof divisions>;
+  private flare = 0;
   private lean = NaN;
 
   private constructor(
@@ -293,13 +297,15 @@ export class MeridianStage {
     readonly places: Places,
     private readonly lakes: Lakes,
     readonly bays: Bays,
+    private readonly coast: Coast,
     deep: RingInfo['deep'],
   ) {
     this.ears = lampPoints(shared, [], 3, EAR);
     group.add((this.curtain = new Curtain(shared)).object);
     this.life = new Life(shared);
-    this.tideworks = new Tideworks(shared, ring);
-    group.add(this.ears, this.life.group, this.tideworks.group);
+    this.divisions = divisions(shared);
+    ring.add(this.divisions.ticks);
+    group.add(this.ears, this.life.group, coast.group, headlands(shared));
     this.scenery = {
       group,
       // The quay can show the ring in both the sea and the wet paving in the same frame.
@@ -308,6 +314,8 @@ export class MeridianStage {
       bounds: new Sphere(new Vector3(0, 600, -400), 2300),
       basin: [deep.x - (deep.south + deep.north) / 2, (deep.south + deep.north) / 2, (deep.south - deep.north) / 2, SHALLOWS],
       floor: QUAY,
+      shore: coast.shore,
+      mirrors: (on) => (coast.mirrored(on), harbour.mirrored(on)),
       // Among the fallen panes the sea lies nearly still.
       calm: { x: 700, z: -780, half: [620, 320], share: 0.72 },
       meet: (eye) => {
@@ -321,7 +329,7 @@ export class MeridianStage {
   /** Loads the bake, the harbour and the Voyager, and builds the set. */
   static async load(shared: Shared): Promise<MeridianStage> {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    const [moduleGltf, feetGltf, crownGltf, harbour, info, lmRing, lmRing10, lmFeet, lmFeet10, lmCrown, voyager] = await Promise.all([
+    const [moduleGltf, feetGltf, crownGltf, harbour, info, lmRing, lmRing10, lmFeet, lmFeet10, lmCrown, voyager, coast] = await Promise.all([
       loader.loadAsync(BASE + 'module.glb'),
       loader.loadAsync(BASE + 'feet.glb'),
       loader.loadAsync(BASE + 'crown.glb'),
@@ -333,6 +341,7 @@ export class MeridianStage {
       lightmap('lm-feet-10.webp', true),
       lightmap('lm-crown.webp'),
       Voyager.load(shared),
+      Coast.load(shared),
     ]);
     const look = (name: string, bake: NonNullable<Stone['bake']>) =>
       stoneMaterial(shared, { albedo: ALBEDO[name] ?? ALBEDO.stone!, sheen: name === 'metal' ? 0.25 : 0, emit: name === 'glow' ? [2.2, 1.4, 0.55] : undefined, grain: name === 'metal' ? 0 : 0.8, bake });
@@ -384,7 +393,7 @@ export class MeridianStage {
       casts(o);
     });
     group.add(feetGltf.scene);
-    for (const part of [harbour.group, harbour.rods]) part.traverse((o) => o instanceof Mesh && !(o instanceof InstancedMesh) && casts(o));
+    harbour.rods.traverse(casts);
     // The roof beams lie along the lens and rise with it out of the clamps that held them.
     harbour.rods.rotation.x = info.lean * DEG;
     harbour.rods.position.z = -ROD_DROP;
@@ -395,7 +404,7 @@ export class MeridianStage {
     const sea = shellSea(shared);
     shell.push(sea);
     group.add(voyager.object, people.group, sea);
-    return new MeridianStage(group, shell, voyager, people, ring, ringInv, glow, shared, harbour, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean, risen: info.leanRestart }, places, lakes, bays, info.deep);
+    return new MeridianStage(group, shell, voyager, people, ring, ringInv, glow, shared, harbour, { sun: new Vector3(info.sun[0], info.sun[2], -info.sun[1]).normalize(), lean: info.lean, risen: info.leanRestart }, places, lakes, bays, coast, info.deep);
   }
 
   setHour(air: AirSettings) {
@@ -409,7 +418,15 @@ export class MeridianStage {
   seenFrom(camera: PerspectiveCamera, people: Parameters<PeoplePicture['update']>[0]): void {
     this.voyager.detail = camera.position.distanceTo(this.voyager.object.position) < 100 ? 'near' : 'far';
     this.harbour.seenFrom(camera.position);
+    this.coast.seenFrom(camera);
     this.people.update(people, camera);
+  }
+
+  /** The lights catch one after another down the fairway, `metres` of it so far, and last of all the ring's divisions. */
+  kindle(metres: number): void {
+    this.coast.kindle(metres);
+    this.flare = Math.exp(-(((metres - RING_CATCHES) / 420) ** 2));
+    this.divisions.kindle(this.shared.uRise!.value as number, this.flare);
   }
 
   /** Puts the picture at the state. Returns true when the structure moved, so its shadow must be drawn again. */
@@ -430,12 +447,12 @@ export class MeridianStage {
       const rise = Math.min(Math.max((this.bake.lean - state.lean) / (this.bake.lean - this.bake.risen), 0), 1);
       this.shared.uRise!.value = rise;
       this.harbour.setRisen(rise);
+      this.divisions.kindle(rise, this.flare);
       // As the ring stands up its panes come true and the lens is one sheet again.
       this.places.uStill.value = MathUtils.smoothstep(state.lean, this.bake.lean - 6, this.bake.lean - 2);
       this.ringInv.setFromMatrix4(this.ring.matrixWorld).transpose();
       (this.shared.uRoof!.value as Vector4).setX(Math.sin(state.lean * DEG)).setY(Math.cos(state.lean * DEG));
     }
-    this.tideworks.update(state.time, this.shared.uRise!.value);
     this.curtain.update(state.lean, state.curtain);
     o.updateMatrixWorld(true);
     this.bays.meet(this.voyager, this.ring.matrixWorld);

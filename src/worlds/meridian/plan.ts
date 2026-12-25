@@ -3,12 +3,12 @@ import type { Wind } from '../../sim/world/airs';
 import type { Ear, Link, Part, Place, RunLine, Solid, WorldPlan } from '../../sim/world/types';
 import { curved } from '../../sim/world/path';
 import { BAY, bayPoint, baySolids, beamEnd, LANDING_X, QUAY, ribLines, RIBS, ROUTE_RIB, uOfX, type Way } from './bay';
+import { COAST } from './coast';
 import { DeepDive } from './dive';
 import { STANDING, standingSolids } from './harbour';
 import { FOLD, GLASS, HOUSE, houseSolids, inHouse, LEANT, poolSolid, wayIn, wayToSeat } from './house';
 import { BAYS, bayAngle, HALF, type Lake, LAKES, LEVEL, onLake, RAINS, type Shard, SHARDS, shoreOf, waterOf } from './panes';
 import { innerHalf, MULLIONS, onRing, RING, ringOf, rowAt, TEAR, tearEnd, TILT_NOW } from './ring';
-import { STRAND } from './strand';
 
 export { LEAN_AFTER, LEAN_NOW, levelAt, MULLIONS, onRing, RING, ringOf, ROW_PITCH, TILT_AFTER, TILT_NOW } from './ring';
 
@@ -151,7 +151,7 @@ function lakeSolids(l: Lake, middle: Vec3): Solid[] {
 }
 
 export function buildMeridian(): WorldPlan & { slats: SlatInfo[] } {
-  const parts: Part[] = [{ id: 'tide-works', solids: STRAND.solids }];
+  const parts: Part[] = [{ id: 'coast', solids: COAST.solids, shapes: COAST.shapes }];
   const links: Link[] = [];
   const lines: RunLine[] = [];
   const ears: Ear[] = [];
@@ -402,7 +402,7 @@ export const WINDS: Wind[] = [
     [800, 430, -372, 70, 130], [690, 446, -548, 62, 120], [575, 424, -706, 60, 130], [420, 370, -800, 60, 140], [265, 296, -800, 58, 150], [160, 212, -720, 54, 150], [128, 126, -625, 46, 150], [165, 52, -545, 32, 140], [250, 4, -486, 12, 120],
   ]),
   wind('round', [
-    [2620, 58, 1755, 40, 420], [2380, 70, 1180, 60, 420], [2140, 90, 620, 66, 420], [2010, 110, 60, 66, 330], [1890, 120, -420, 62, 300], [1560, 110, -640, 58, 300], [1180, 90, -600, 52, 280], [820, 60, -520, 42, 240], [560, 20, -470, 24, 200], [420, 4, -450, 10, 150],
+    [2620, 58, 1755, 40, 420], [2380, 70, 1180, 60, 420], [2120, 92, 620, 66, 420], [1975, 116, 60, 66, 330], [1880, 122, -420, 62, 300], [1560, 110, -640, 58, 300], [1180, 90, -600, 52, 280], [820, 60, -520, 42, 240], [560, 20, -470, 24, 200], [420, 4, -450, 10, 150],
   ]),
 ];
 /** The swell the fallen blade raises: from where it falls, past the drive, along the whole bay, and in toward the landing, before the one rib that leads up. */

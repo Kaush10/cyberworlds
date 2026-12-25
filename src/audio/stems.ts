@@ -1,6 +1,6 @@
 import type { Note, Part } from './arrange';
 import { degreeHz, type Song } from './theory';
-import { bowed, createChannel, createFlute, createVowelBank, drum, glassBow, hasRoom, smooth, struck, type Rig } from './voices';
+import { bowed, createChannel, createFlute, createVowelBank, drum, glassBow, hasRoom, smooth, struck, toll, type Rig } from './voices';
 
 /**
  * The band: plays arranged notes on physical-sounding instruments. The solo flute is always present;
@@ -48,7 +48,7 @@ export function createBand(rig: Rig, out: AudioNode): Band {
           if (hasRoom(rig, 6)) struck(rig, to, t, 'pluck', hz, 0.2 * n.vel, n.pan);
           break;
         case 'bell':
-          if (hasRoom(rig, 4)) struck(rig, to, t, 'bell', hz, 0.2 * n.vel, n.pan);
+          if (hasRoom(rig, 4)) toll(rig, to, t, score, n.degree, 0.2 * n.vel, n.pan);
           break;
         case 'glass':
           if (hasRoom(rig, 10)) glassBow(rig, to, t, hz, 0.05 * n.vel, seconds, n.pan);

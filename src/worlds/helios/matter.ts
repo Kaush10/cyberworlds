@@ -365,7 +365,11 @@ varying vec3 vN;
 varying vec2 vUv;
 varying float vFoot;
 varying float vThin;
+#ifdef OUTSIDE
+const int vMat = ${matter('tread')};   // known here, so nothing of the other surfaces is left in the shader
+#else
 flat varying int vMat;
+#endif
 flat varying float vRnd;
 varying float vHeat;
 #ifdef BODY
@@ -437,6 +441,41 @@ vec3 windows(vec2 uv, vec2 cell, float seed, float lit) {
   if (f.x * f.y > 0.0) o += pane(uv, fw, c * 2.0, id + 17.0, lit) * f.x * f.y;
   return o;
 }
+
+#ifdef OUTSIDE
+/**
+ * The forge from outside. Its wall stands on buttresses, floodlit from their feet, with the galleries of the watch
+ * between them; from under it the slag runs down the spoil, still glowing, past the lights of whoever lives on it.
+ */
+vec3 outside(vec3 p, vec3 n, float foot, inout vec3 albedo) {
+  float r = length(p.xz), round_ = atan(p.z, p.x) * 3300.0;
+  if (r < 3312.0) {
+    float bay = abs(fract(round_ / 86.4) - 0.5) * 86.4, h = p.y - 690.0;
+    float pier = smoothstep(9.0 + foot, 6.0 - foot, bay), edge = smoothstep(4.0 + foot, 0.0, abs(bay - 8.0));
+    float string_ = smoothstep(2.2 + foot, 0.6, abs(fract(h / 52.0) - 0.5) * 52.0);
+    albedo *= mix(0.62, 1.5, pier) * (1.0 - 0.6 * edge * (1.0 - pier)) * (1.0 - 0.45 * string_);
+    vec3 win = windows(vec2(round_, h), vec2(9.6, 13.0), 0.37, 0.10 + 0.5 * awake(p)) * step(24.0, h) * (1.0 - pier);
+    albedo = mix(albedo, vec3(0.005), win.y * 0.8);
+    vec3 flood = vec3(1.0, 0.56, 0.24) * exp(-pow(bay / 17.0, 2.0)) * (exp(-h / 58.0) * 1.5 + 0.12);
+    float cornice = smoothstep(3.0 + foot, 0.0, abs(h - 200.0));
+    return (mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.78, 0.54), win.z) * win.x * 4.2 + albedo * flood * 7.0 + vec3(1.0, 0.62, 0.3) * cornice * 0.5) * uWindows;
+  }
+  float a = atan(p.z, p.x), out_ = r - 3300.0;
+  albedo *= 0.45 + 0.9 * noise2(vec2(a * 260.0, r * 0.004));
+  // Each run wanders as it goes, and has crusted over in plates.
+  float bed = abs(noise2(vec2(a * 21.0 + 0.6 * noise2(vec2(r * 0.0017, a * 9.0)), r * 0.00042)) - 0.5);
+  float wide = 0.010 * smoothstep(-40.0, 900.0, out_) + 0.004, soft = foot * 0.0011 + 0.002;
+  float run = 1.0 - smoothstep(wide - soft, wide + soft, bed), crust = noise2(p.xz * 0.031 - vec2(cos(a), sin(a)) * uTime * 0.02) * 0.6 + noise2(p.xz * 0.011) * 0.4;
+  float heat = run * smoothstep(0.62, 0.34, crust) * exp(-out_ / 2600.0) * smoothstep(0.0, 60.0, out_);
+  float near = exp(-bed * 26.0) * exp(-out_ / 2200.0);
+  vec3 glow = (mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.52, 0.16), heat) * heat * 5.5 + albedo * vec3(1.0, 0.27, 0.07) * near * 5.0) * (0.35 + 0.65 * uWork) * min(uWindows, 1.0);
+  float hamlet = smoothstep(0.55, 0.72, noise2(p.xz * 0.0021 + 7.0)) * (1.0 - run) * smoothstep(150.0, 500.0, out_);
+  // Lanes that bend with the ground, and small lamps along them.
+  vec2 lane = vec2(0.82 * p.x - 0.57 * p.z, 0.57 * p.x + 0.82 * p.z) + 90.0 * vec2(noise2(p.xz * 0.004), noise2(p.zx * 0.004 + 5.0));
+  vec3 fires = windows(lane, vec2(8.0, 19.0), 0.61, 0.42 * hamlet);
+  return glow + mix(vec3(1.0, 0.46, 0.15), vec3(1.0, 0.76, 0.5), fires.z) * fires.x * 2.8 * uWindows;
+}
+#endif
 
 void main() {
   vec3 p = vP;
@@ -558,6 +597,9 @@ void main() {
       vec3 tx = normalize(cross(vec3(0.0, 1.0, 0.0) + n.yzx * 0.01, n));
       n = normalize(n - (tx * slope.x + cross(n, tx) * slope.y) * 0.16 * near);
     }
+#ifdef OUTSIDE
+    glow = outside(p, n, max(length(dFdx(p.xz)), length(dFdy(p.xz))), albedo);
+#endif
     if (vMat >= ${matter('city')} && abs(vN.y) < 0.4) {
       float busy = 0.05 + 0.95 * awake(p);
       bool slot = ${is('slot')};
@@ -660,8 +702,8 @@ export function forgeShadow(shared: Shared, forge: Forge, kind: Kind): ShaderMat
 }
 
 /** The one material of the forge's iron, stone, windows and lamps; matter and random number ride on the geometry. */
-export function forgeMaterial(shared: Shared, forge: Forge, kind: Kind | 'DISTRICT', side: Side = FrontSide): ShaderMaterial {
-  return new ShaderMaterial({ defines: kind === 'DISTRICT' ? { PART: 1, DISTRICT: 1 } : { [kind]: 1 }, uniforms: { ...shared, ...forge } as Record<string, IUniform>, vertexShader: VERT, fragmentShader: FRAG, side });
+export function forgeMaterial(shared: Shared, forge: Forge, kind: Kind | 'DISTRICT' | 'OUTSIDE', side: Side = FrontSide): ShaderMaterial {
+  return new ShaderMaterial({ defines: kind === 'DISTRICT' ? { PART: 1, DISTRICT: 1 } : kind === 'OUTSIDE' ? { MESHED: 1, OUTSIDE: 1 } : { [kind]: 1 }, uniforms: { ...shared, ...forge } as Record<string, IUniform>, vertexShader: VERT, fragmentShader: FRAG, side });
 }
 
 /**

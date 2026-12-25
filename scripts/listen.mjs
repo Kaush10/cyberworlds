@@ -56,6 +56,7 @@ async function render({ base, world, RATE, SECONDS, after }) {
       state.heard = [];
       state.events = [];
       if (t < 11) sound.flies(t > 5 && t < 6);
+      if (world === 1) when(11.2, t, () => sound.kindles(sings));
       when(11, t, () => (voice = sound.enter(realm, sings)));
       state.time = ctx.currentTime;
       v.vel.z = -(t < 30 ? 30 : t < 45 ? 60 : 20);
@@ -140,6 +141,7 @@ const one = async (world) => {
   const after = world === 1 ? 186 : world === 7 ? 120 : 68;
   const SECONDS = after + 54;
   const page = await browser.newPage();
+  page.setDefaultTimeout(180000);
   const problems = [];
   await watch(page, problems);
   // The live mix tolerates a lost recording. A partial mix cannot pass the audit.
@@ -151,7 +153,7 @@ const one = async (world) => {
   await page.route(url, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><link rel="icon" href="icon.svg">' }));
   await page.goto(url);
   const [download] = await Promise.all([
-    page.waitForEvent('download', { timeout: 120000 }),
+    page.waitForEvent('download'),
     page.evaluate(render, { base, world, RATE, SECONDS, after }),
   ]);
   if (problems.length) throw new Error(problems.join('\n'));
@@ -178,7 +180,11 @@ const one = async (world) => {
 };
 try {
   const runs = [];
-  for (const world of worlds) runs.push(await one(world));
+  // Three at a time: each world renders in a page of its own.
+  const left = [...worlds];
+  await Promise.all([0, 1, 2].map(async () => {
+    for (let world = left.shift(); world; world = left.shift()) runs[worlds.indexOf(world)] = await one(world);
+  }));
   const spread = Math.max(...runs) - Math.min(...runs);
   console.log('Six-second runs (LUFS)', runs.join(' / '), 'spread', spread.toFixed(1), 'LU');
   if (spread > 2) throw new Error('Running levels differ by more than 2 LU');

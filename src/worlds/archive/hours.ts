@@ -23,7 +23,7 @@ export const ARCHIVE_AIR: AirSettings = {
   sun: { azimuth: -140 * deg, elevation: 38 * deg, color: [0.05, 0.07, 0.11], size: 0.1, disc: 0, hidden: true },
   ambient: [0.1, 0.14, 0.23],
   ground: [0.06, 0.03, 0.014],
-  haze: { extinction: [1 / 2600, 1 / 2600, 1 / 2600], height: 150, albedo: [0, 0, 0], g: 0, glow: [0.075, 0.032, 0.013] },
+  haze: { extinction: [1 / 2600, 1 / 2600, 1 / 2600], height: 150, albedo: [0, 0, 0], g: 0, glow: [0.075, 0.032, 0.013], cast: { way: [0, 0.05, 1], toward: [1.5, 1.1, 0.86], away: [0.72, 0.95, 1.2], close: 3 } },
   veil: { extinction: [1 / 6500, 1 / 6500, 1 / 6500], glow: [0.024, 0.042, 0.066], rim: 0.16 },
   sky: { file: 'sky/w4-storm.jpg', sunU: turned(-140), below: 2, gain: 0.215 },
   water: {

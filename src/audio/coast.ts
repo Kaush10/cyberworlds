@@ -9,7 +9,7 @@ import { follow } from './voices';
 const echoes = ['glass', 'drop', 'vault', 'piston', 'rift', 'hammer'] as const;
 type Take = 'spray' | typeof echoes[number];
 const takes: Record<string, readonly Take[]> = {
-  meridian: ['spray', 'glass'], canopy: ['drop'], zenith: ['vault'], archive: ['piston', 'hammer', 'spray'],
+  meridian: ['spray'], canopy: ['drop'], zenith: ['vault'], archive: ['piston', 'hammer', 'spray'],
   mountain: ['rift'], continuum: echoes,
 };
 
@@ -55,29 +55,24 @@ export function coast(realm: Realm, out: AudioNode, send: AudioNode) {
   let gap: AudioBufferSourceNode | undefined;
   return {
     ready,
-    signal() {
-      if (id === 'meridian') hear('glass', 0.59, -0.21, 6900, 0.95, 0.12, true);
-    },
     lit(pan: number) {
-      if (id === 'meridian') hear('glass', 0.64, pan, 8800, 1.05, 0.32, true);
-      if (id === 'canopy') {
-        hear('drop', 0.82, pan, 8100, 1.23, 0.07);
-        hear('drop', 0.51, -pan, 3200, 0.83, 0.49, true);
-      }
+      if (id !== 'canopy') return;
+      hear('drop', 0.82, pan, 4200, 1.06, 0.07);
+      hear('drop', 0.51, -pan, 2400, 0.79, 0.49, true);
     },
     frame(speed: number, water: boolean) {
       const now = ctx.currentTime;
       const side = count % 2 ? -1 : 1;
       const v = state.voyager;
       if (id === 'meridian' && water && speed > 12 && now >= next) {
-        hear('spray', 0.32 * Math.min(speed / 50, 1), side * 0.55, 11600, 0.95 + side * 0.08);
+        hear('spray', 0.32 * Math.min(speed / 50, 1), side * 0.55, 3400, 0.76 + side * 0.07);
         next = now + 2.15 + 18 / speed;
         count++;
       } else if (id === 'canopy' && now >= next) {
         const roof = count % 3 === 0;
         const high = clamp(v.at.y / 250, 0, 1);
         const near = roof ? high : 1 - high;
-        hear('drop', 0.26 + 0.43 * near, side * (roof ? 0.84 : 0.35), 1900 + near * 7000, roof ? 0.74 : 1.04, 0, roof);
+        hear('drop', 0.26 + 0.43 * near, side * (roof ? 0.84 : 0.35), 1700 + near * 2900, roof ? 0.7 : 0.94, 0, roof);
         next = now + 1.6 + 1.1 * (1 + Math.cos(++count * 4));
       } else if (id === 'zenith') {
         const cover = shelter(realm);
@@ -93,10 +88,10 @@ export function coast(realm: Realm, out: AudioNode, send: AudioNode) {
         if (stroke !== pulse) hear('hammer', 0.23, stroke % 2 ? -0.57 : 0.57, 540, 0.79);
         pulse = stroke;
         const moving = (gaze > 0 && gaze < 1) || (state.angles.get('blade') ?? 0) > 0;
-        if (moving && !arm) hear('piston', 0.69, gaze > 0 ? 0.61 : -0.61, 7200);
+        if (moving && !arm) hear('piston', 0.69, gaze > 0 ? 0.61 : -0.61, 2900, 0.82);
         arm = moving;
         if (now >= next) {
-          hear('spray', 0.14, side * 0.79, 9500, 1.32);
+          hear('spray', 0.16, side * 0.79, 3200, 0.9);
           next = now + 2.3 + 0.7 * Math.cos(++count * 1.9);
         }
       } else if (id === 'mountain') {
@@ -111,7 +106,7 @@ export function coast(realm: Realm, out: AudioNode, send: AudioNode) {
       } else if (id === 'continuum' && state.story.act === 'answer') {
         const { clock } = state.scene as { clock: number };
         if (answer < ANSWERS.length && clock >= ANSWERS[answer]!) {
-          hear(echoes[answer]!, [0.96, 1.1, 0.54, 0.61, 0.45, 0.31][answer]!, (answer - 2.5) * 0.29, 6700, 1, 0, true);
+          hear(echoes[answer]!, [1.1, 1.1, 0.54, 0.66, 0.45, 0.31][answer]!, (answer - 2.5) * 0.29, 3000, answer ? 1 : 0.5, 0, true);
           answer++;
         }
       }

@@ -27,7 +27,7 @@ export const ZENITH_AIR: AirSettings = {
   ambient: scaled([1.0, 0.92, 1.12], STRENGTH),
   ground: scaled([0.55, 0.47, 0.55], STRENGTH),
   haze: { extinction: [0, 0, 0], height: 1000, albedo: [0, 0, 0], g: 0 },
-  sky: { file: 'sky/w3-sunset.jpg', sunU: 0.5, below: 2, gain: 4 * 0.9 * STRENGTH },
+  sky: { file: 'sky/w3-sunset.jpg', sunU: 0.5, below: 2, gain: 4 * 0.84 * STRENGTH, tint: [1.04, 0.95, 0.93] },
   water: {
     absorb: [2, 1.8, 1.7],
     scatter: [0.0006, 0.0006, 0.0006],

@@ -21,12 +21,14 @@ import {
   Vector3,
 } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { type Arrival, arrive } from './arrivals';
 import { type AirSettings } from './hours';
 import { type Lamp, LampField, LAMPLIGHT } from './lamplight';
 import { lampPoints, PATH, type Shared, SURFACE_VERT, WET_FLOOR } from './matter';
 import { AIR } from './optics';
+import { CASTS } from './pipeline';
 
 /**
  * World I's harbour: the bay of ribs under the leaning ring, x 440 to 1,390 along the north shore of the basin.
@@ -469,6 +471,8 @@ export interface Harbour {
   lamps: LampField;
   /** Its great shapes and its lamps: all of it that a small picture of the bay can show. */
   great: Object3D[];
+  /** A mirror in water is drawn, or has been: it takes the plain shapes, which alone throw the shadows. */
+  mirrored(on: boolean): void;
   /** How far the ring has risen, 0 at its first lean of 50 degrees, 1 at 10. */
   setRisen(r: number): void;
   /** `tended`: how brightly the lamps burn that someone looks after, by their number in the harbour's list. */
@@ -506,6 +510,18 @@ function litAt(time: number, lit: Float32Array) {
 const BAKE_SKY = 0.467;
 
 /** Loads the bay from `base` (public/harbour/) and builds it with its materials. `worn`: where along it, in metres, the one worn way up is. */
+/** Metres by which the plain bay may miss the true one: less than a texel of the sun's shadow map. */
+const MISSES = 0.12;
+
+/** The same points with the small steps between them left out, for shadows and for the pictures in water. */
+function plainer(mesh: Mesh): BufferGeometry {
+  const { geometry } = mesh, at = geometry.getAttribute('position'), plain = new BufferGeometry();
+  const points = Float32Array.from({ length: at.count * 3 }, (_, i) => at.getComponent(Math.floor(i / 3), i % 3));
+  const [index] = MeshoptSimplifier.simplify(new Uint32Array(geometry.index!.array), points, 3, 0, MISSES / mesh.getWorldScale(new Vector3()).x, ['ErrorAbsolute', 'Prune']);
+  for (const [name, attribute] of Object.entries(geometry.attributes)) plain.setAttribute(name, attribute);
+  return plain.setIndex(new BufferAttribute(index, 1));
+}
+
 export async function loadHarbour(base: string, shared: Shared, worn: number): Promise<Harbour> {
   const tex = (name: string, srgb = false, late: Arrival = {}) => arrive(base + name, { anisotropy: 4, srgb, ...late }).texture;
   const [gltf, meta, lm0, lm1, colour, grain, tracks] = await Promise.all([
@@ -516,6 +532,7 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
     tex('albedo.webp', true),
     tex('grain.webp', false, { late: true, blank: 128 }),
     tex('tracks.webp'),
+    MeshoptSimplifier.ready,
   ]);
   grain.anisotropy = 2;  // read many times over; the maps read once keep their sharpness
   grain.wrapS = grain.wrapT = RepeatWrapping;
@@ -553,13 +570,22 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
   const rods = new Group();
   const parts: Mesh[] = [];
   const great: Object3D[] = [];
+  const plain: Mesh[] = [];
   gltf.scene.traverse((o) => o instanceof Mesh && parts.push(o));
   for (const mesh of parts) {
     const name = (mesh.material as Material).name;
     mesh.material = material(PARTS[name] ?? {});
     if (name === 'rod') rods.attach(mesh);
+    else plain.push(new Mesh(plainer(mesh), mesh.material));
     if (name === 'wall' || name === 'paving') great.push(mesh);
   }
+
+  const fine = parts.filter((mesh) => mesh.parent !== rods);
+  fine.forEach((mesh, i) => {
+    plain[i]!.layers.set(CASTS);
+    plain[i]!.applyMatrix4(mesh.matrix);
+    mesh.parent!.add(plain[i]!);
+  });
 
   const lamps = meta.lamps;
   const lit = new Float32Array(lamps.length);
@@ -588,6 +614,10 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
     grain,
     lamps: field,
     great,
+    mirrored(on) {
+      for (const mesh of fine) mesh.visible = !on;
+      for (const { layers } of plain) if (on) layers.enable(0); else layers.disable(0);
+    },
     setRisen(r) {
       const up = (own.uRisen!.value = Math.min(Math.max(r, 0), 1));
       const glass = glassAt(up);

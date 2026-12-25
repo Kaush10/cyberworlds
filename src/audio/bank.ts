@@ -97,20 +97,20 @@ export function pluckSamples(hz: number, seed: number): Samples {
 }
 
 /**
- * A deep bronze bell, tuned with a major tierce so it sits in a bright mode. Every partial is a slowly
- * beating pair, as in a real casting, and the hum note outlives the strike.
+ * A deep bronze bell. Its tierce, the third it carries over its own note, is major or minor as the mode asks. Every
+ * partial is a slowly beating pair, as in a real casting, and the hum note outlives the strike.
  */
-export function bellSamples(hz: number, seed: number): Samples {
+export function bellSamples(hz: number, seed: number, minor = false): Samples {
   const rng = createRng(seed);
   const seconds = Math.min(8, Math.max(2.5, 6.5 * Math.sqrt(160 / hz)));
   const scale = seconds / 6.5;
   const partials: readonly (readonly [number, number, number])[] = [
     [0.5, 0.55, 2.6],
     [1, 0.8, 1.7],
-    [1.25, 0.35, 1.15],
+    [minor ? 1.2 : 1.25, 0.35, 1.15],
     [1.5, 0.3, 0.95],
     [2, 0.42, 0.8],
-    [2.5, 0.16, 0.5],
+    [minor ? 2.4 : 2.5, 0.16, 0.5],
     [3, 0.12, 0.36],
     [4.2, 0.06, 0.2],
   ];
@@ -122,6 +122,23 @@ export function bellSamples(hz: number, seed: number): Samples {
   }
   const out = render(modes, seconds, 0.003);
   addStrike(out, seed + 1, 0.04, 0.003, 0.25);
+  return finish(out, 0.9);
+}
+
+/**
+ * A bowl of thin steel under a soft hand. The skin is tuned as a hang's is, its octave and twelfth true to its note, so it
+ * is warm and at rest in any key.
+ */
+export function steelSamples(hz: number, seed: number): Samples {
+  const seconds = Math.min(6, Math.max(2.2, 4.6 * Math.sqrt(260 / hz)));
+  const scale = seconds / 4.6;
+  const modes: Mode[] = [];
+  for (const [ratio, level, tau] of [[1, 1, 1], [2, 0.34, 0.62], [3, 0.13, 0.4], [4.02, 0.035, 0.2], [5.05, 0.018, 0.12]] as const) {
+    modes.push({ hz: hz * ratio, level, tau: tau * scale });
+    modes.push({ hz: hz * ratio + 0.45 * ratio, level: level * 0.4, tau: tau * scale * 0.85 });
+  }
+  const out = render(modes, seconds, 0.007);
+  addStrike(out, seed, 0.05, 0.007, 0.08);
   return finish(out, 0.9);
 }
 
@@ -154,9 +171,13 @@ export interface Bank {
   drum(stroke: DrumStroke, hz: number): AudioBuffer;
 }
 
-/** Lowest pitch of the rendered octave. Chimes render high so no upper partial is pushed past the band limit. */
-const BASE = { pluck: 250, bell: 130, chime: 900 } as const;
-type Pitched = keyof typeof BASE;
+/** Lowest pitch of the rendered octave. */
+const BASE = { pluck: 250, bell: 130, knell: 130, steel: 220 } as const;
+/** A knell is a bell with a minor tierce. */
+export type Pitched = keyof typeof BASE;
+const MAKE: Record<Pitched, (hz: number, seed: number) => Samples> = {
+  pluck: pluckSamples, bell: (hz, seed) => bellSamples(hz, seed), knell: (hz, seed) => bellSamples(hz, seed, true), steel: steelSamples,
+};
 
 export function createBank(ctx: BaseAudioContext, seed: number): Bank {
   const cache = new Map<string, AudioBuffer>();
@@ -174,8 +195,7 @@ export function createBank(ctx: BaseAudioContext, seed: number): Bank {
     pitched(kind, hz) {
       const octave = Math.floor(Math.log2(hz / BASE[kind]));
       const base = hz / 2 ** octave;
-      const make = kind === 'pluck' ? pluckSamples : bellSamples;
-      return { buffer: buffer(`${kind}:${base.toFixed(2)}`, () => make(base, seed + Math.round(base))), rate: 2 ** octave };
+      return { buffer: buffer(`${kind}:${base.toFixed(2)}`, () => MAKE[kind](base, seed + Math.round(base))), rate: 2 ** octave };
     },
     drum(stroke, hz) {
       return buffer(`drum:${stroke}:${hz.toFixed(2)}`, () => drumSamples(stroke, hz, seed + stroke.length));

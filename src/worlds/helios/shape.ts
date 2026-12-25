@@ -1,6 +1,9 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, InstancedBufferAttribute, InstancedBufferGeometry, Sphere, Vector3 } from 'three';
 import { matter } from './matter';
 
+/** Outer edge of the topmost tread, metres from the middle. */
+const RIM = 3300;
+
 /** Byte offset into world.bin, and how many numbers. */
 type Slice = readonly [number, number];
 type XYZ = readonly [number, number, number];
@@ -105,11 +108,16 @@ export class Shape {
         return g;
       });
     const rings = this.info.rings.filter((r) => r.set === set);
-    return rings.length ? [...stored, ...this.lathe(rings)] : stored;
+    return rings.length ? [...stored, ...this.lathe(rings, false)] : stored;
   }
 
-  /** The rings of a set, cut into sectors a camera can leave out. */
-  private lathe(rings: WorldInfo['rings']): BufferGeometry[] {
+  /** The back of the bowl, from its rim down the wall and out over the spoil. */
+  outside(): BufferGeometry[] {
+    return this.lathe(this.info.rings.filter((r) => r.set === 'bowl'), true);
+  }
+
+  /** The rings of a set on one side of the rim, cut into sectors a camera can leave out. */
+  private lathe(rings: WorldInfo['rings'], outside: boolean): BufferGeometry[] {
     const sectors = rings[0]!.a1 - rings[0]!.a0 > 6 ? 4 : 1;
     return Array.from({ length: sectors }, (_, s) => {
       const at: number[] = [];
@@ -125,6 +133,7 @@ export class Shape {
         for (let k = 0; k + 1 < ring.prof.length; k++) {
           const [r0, z0] = ring.prof[k]!;
           const [r1, z1] = ring.prof[k + 1]!;
+          if (Math.min(r0, r1) >= RIM !== outside) continue;
           const long = Math.hypot(r1 - r0, z1 - z0);
           const nr = -(z1 - z0) / long;
           const nz = (r1 - r0) / long;

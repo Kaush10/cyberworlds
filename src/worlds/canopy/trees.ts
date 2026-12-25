@@ -1,5 +1,5 @@
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { DoubleSide, Float32BufferAttribute, BufferAttribute, BufferGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, type PerspectiveCamera, ShaderMaterial, Vector3 } from 'three';
+import { CatmullRomCurve3, DoubleSide, Float32BufferAttribute, BufferAttribute, BufferGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, type PerspectiveCamera, ShaderMaterial, Vector3 } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
 import { type GreatTree, type Land, lowWood, type XYZ } from './land';
@@ -37,13 +37,9 @@ function trunkGeometry(t: GreatTree, around: number, step: number): BufferGeomet
 
 /** A tube along a bough's points, thick at its start and thin at its end. */
 function boughGeometry(points: readonly XYZ[], radius: readonly [number, number], around: number, along: number, seed: number): BufferGeometry {
-  const at = (s: number) => {
-    const f = s * (points.length - 1);
-    const i = Math.min(Math.floor(f), points.length - 2);
-    const u = f - i;
-    const a = points[i]!, b = points[i + 1]!;
-    return new Vector3(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u);
-  };
+  // Grown, not joined: a curve through the points the rules know it by.
+  const grown = new CatmullRomCurve3(points.map(([x, y, z]) => new Vector3(x, y, z)), false, 'centripetal');
+  const at = (s: number) => grown.getPoint(s);
   const position = new Float32Array((along + 1) * (around + 1) * 3);
   const bark = new Float32Array((along + 1) * (around + 1) * 2);
   let length = 0;
@@ -58,7 +54,7 @@ function boughGeometry(points: readonly XYZ[], radius: readonly [number, number]
     if (j > 0) length += p.distanceTo(at((j - 1) / along));
     for (let i = 0; i <= around; i++) {
       const a = (i / around) * TAU;
-      const rr = r * (1 + 0.08 * wobble(seed, a * 2, s * 9));
+      const rr = r * (1 + 0.11 * wobble(seed, a * 2, s * 9) + 0.07 * wobble(seed + 5, a, s * 31));
       const k = j * (around + 1) + i;
       position.set([p.x + (side.x * Math.cos(a) + up.x * Math.sin(a)) * rr, p.y + (side.y * Math.cos(a) + up.y * Math.sin(a)) * rr, p.z + (side.z * Math.cos(a) + up.z * Math.sin(a)) * rr], k * 3);
       bark.set([a * r, length], k * 2);
@@ -177,11 +173,11 @@ void main() {
   albedo = mix(albedo, vec3(0.19, 0.19, 0.16), smoothstep(0.6, 0.8, noiseAt(vBark * vec2(0.05, 0.02), px * 0.05)) * 0.55);
   albedo = mix(vec3(0.05, 0.03, 0.022), albedo, 0.25 + 0.75 * crest);
   float moss = smoothstep(0.25, 0.75, n.y) * smoothstep(0.3, 0.6, noiseAt(vBark * 0.05, px * 0.05)) + 0.5 * smoothstep(0.62, 0.8, noiseAt(vBark * vec2(0.03, 0.008), px * 0.03)) * (1.0 - crest);
-  albedo = mix(albedo, vec3(0.06, 0.075, 0.035), clamp(moss, 0.0, 1.0));
+  albedo = mix(albedo, mix(vec3(0.05, 0.085, 0.03), vec3(0.13, 0.15, 0.05), fibre), clamp(moss, 0.0, 1.0));
   // Where the mere has stood, and where it stands.
   albedo *= mix(0.4, 1.0, smoothstep(0.5, 6.0, p.y));
   float seen = starSeen(p + n * 1.0);
-  vec3 lit = starOn(p, n, seen) + skyIn(p) * (0.55 + 0.3 * n.y) + uGround * (0.55 - 0.45 * n.y);
+  vec3 lit = starOn(p, n, seen) + airOn(p, n) + skyIn(p) * (0.55 + 0.3 * n.y) + uGround * (0.55 - 0.45 * n.y);
   lit = lit * underBody(p, n) + lampOn(p, n);
   vec3 col = albedo * lit * (0.35 + 0.65 * crest);
   // A broken line of pale lichen follows the old high water mark up the ribs.
@@ -216,7 +212,7 @@ export function trees(shared: Shared, garden: GardenUniforms, land: Land): Trees
     far: new Mesh(trunkGeometry(t, 32, 26), material),
     at: new Vector3(t.at[0], 400, t.at[1]),
   }));
-  const limbs = land.info.great.flatMap((t) => t.boughs.map((b, k) => boughGeometry(b.points, b.radius, 12, 16, t.seed + k)));
+  const limbs = land.info.great.flatMap((t) => t.boughs.map((b, k) => boughGeometry(b.points, b.radius, 14, 30, t.seed + k)));
   const leaves = understory(land, limbs, material.uniforms);
   const boughs = new Mesh(mergeGeometries(limbs), material);
   const count = land.info.lesser.length;
@@ -252,39 +248,60 @@ export function trees(shared: Shared, garden: GardenUniforms, land: Land): Trees
   };
 }
 
+/** Added to the bearing of a leaf that hangs, which tells the shader. */
+const HANGS = 10;
+
 /** Interlocked crowns, prop roots and the nurse logs on the banks of the first descent. */
 function understory(land: Land, limbs: BufferGeometry[], uniforms: Shared) {
   const blades: number[] = [], veins: number[] = [], faces: number[] = [];
-  const fan = ([x, y, z]: XYZ, radius: number, seed: number) => {
-    for (let leaf = 0; leaf < 11; leaf++) {
-      const a = seed + leaf * 2.4, l = radius * (0.55 + 0.43 * Math.sin(leaf * 7.4 + seed));
-      const base = blades.length / 3;
-      for (let i = 0; i <= 4; i++) {
-        const t = i / 4, reach = t * l;
-        for (const side of [-1, 1]) {
-          const w = side * Math.sin(Math.PI * t) * l * 0.14;
-          blades.push(x + reach * Math.cos(a) - w * Math.sin(a), y + reach * (1.9 - t * (1.1 + 0.5 * Math.sin(a))), z + reach * Math.sin(a) + w * Math.cos(a));
-          veins.push(t, side, a);
-        }
-        const j = base + i * 2;
-        if (i) faces.push(j - 2, j - 1, j, j, j - 1, j + 1);
-      }
+  const strip = (points: readonly (readonly [Vector3, Vector3])[], a: number) => {
+    points.forEach((pair, i) => {
+      const j = blades.length / 3;
+      pair.forEach((p, side) => {
+        blades.push(p.x, p.y, p.z);
+        veins.push(i / (points.length - 1), side * 2 - 1, a);
+      });
+      if (i) faces.push(j - 2, j - 1, j, j, j - 1, j + 1);
+    });
+  };
+  // Fronds that rise, arch over and hang.
+  const fan = ([x, y, z]: XYZ, radius: number, seed: number, leaves: number, joints: number) => {
+    for (let leaf = 0; leaf < leaves; leaf++) {
+      const a = seed + leaf * 2.4, l = radius * (0.85 + 0.4 * Math.sin(leaf * 7.4 + seed));
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      strip(Array.from({ length: joints + 1 }, (_, i) => {
+        const t = i / joints, reach = l * (t - 0.12 * t * t), high = l * (1.25 * t - (1.35 + 0.3 * s) * t * t);
+        const w = l * 0.21 * Math.sin(Math.PI * Math.min(0.06 + 0.94 * t ** 0.7, 1));
+        const at = (side: number) => new Vector3(x + reach * c - side * w * s, y + high - Math.abs(w) * 0.35, z + reach * s + side * w * c);
+        return [at(-1), at(1)] as const;
+      }), a % TAU);
     }
   };
+  // Curtains of moss let down from a limb.
+  const curtain = (x: number, y: number, z: number, long: number, wide: number, seed: number) =>
+    strip(Array.from({ length: 6 }, (_, i) => {
+      const t = i / 5, [c, s] = [Math.cos(seed), Math.sin(seed)], w = (wide / 2) * (1 - 0.55 * t);
+      return [new Vector3(x - w * c, y - t * long, z - w * s), new Vector3(x + w * c, y - t * long, z + w * s)] as const;
+    }), HANGS + (seed % TAU));
   for (const { points: arch, radius, seed, root } of lowWood(land)) {
-    limbs.push(boughGeometry(arch, radius, root ? 7 : 14, root ? 8 : (arch.length - 1) * 3, seed));
+    limbs.push(boughGeometry(arch, radius, root ? 8 : 22, root ? 11 : 72, seed));
     const r = radius[0];
     if (root) {
-      fan(arch[2]!, r * 1.8, seed);
-      fan(arch[3]!, r * 1.3, -seed);
+      fan(arch[2]!, r * 1.8, seed, 8, 4);
+      fan(arch[3]!, r * 1.3, -seed, 6, 4);
       continue;
+    }
+    const limb = new CatmullRomCurve3(arch.map(([x, y, z]) => new Vector3(x, y, z)), false, 'centripetal');
+    for (let i = 1; i < 90; i++) {
+      const p = limb.getPoint(i / 90), q = r * (1 - 0.46 * (i / 90) ** 0.8), own = 0.5 + 0.5 * Math.sin(i * 12.9 + seed);
+      if (own > 0.3) curtain(p.x + Math.sin(i * 5.1) * q * 0.5, p.y - q * 0.35, p.z + Math.cos(i * 5.1) * q * 0.5, Math.min(p.y * 0.5, r * (0.75 + 2.6 * own ** 4)), r * (0.22 + 0.34 * own), i * 1.7);
     }
     for (let k = 1; k < arch.length; k++) {
       const [x, y, z] = arch[k - 1]!, [u, v, w] = arch[k]!;
       for (let i = 0; i < 3; i++) {
         const f = i / 3, a = x + i * 73;
         const reach = r * (1 - 0.46 * ((k - 1 + f) / (arch.length - 1)) ** 0.8);
-        fan([x + (u - x) * f, y + (v - y) * f + reach * 0.76, z + (w - z) * f + Math.sin(a) * reach * 0.6], r * (0.79 + 0.37 * Math.cos(a)), a);
+        fan([x + (u - x) * f, y + (v - y) * f + reach * 0.76, z + (w - z) * f + Math.sin(a) * reach * 0.6], r * (0.79 + 0.37 * Math.cos(a)), a, 13, 7);
       }
     }
   }
@@ -302,16 +319,36 @@ function understory(land: Land, limbs: BufferGeometry[], uniforms: Shared) {
         vLeaf = aVein;
         vP = position;
         float gust = sin(position.x * 0.028 + uTime * 1.43 + aVein.z);
-        vP.xz += aVein.x * aVein.x * vec2(1.4, 0.65) * gust;
+        vP.xz += aVein.x * aVein.x * vec2(1.4, 0.65) * gust * (aVein.z > 9.0 ? 1.8 : 1.0);
         gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(vP, 1.0);
       }`,
     fragmentShader: `${AIR}
       ${GARDEN}
       varying vec3 vP, vLeaf;
       void main() {
-        float edge = smoothstep(0.72, 1.0, abs(vLeaf.y));
-        vec3 tips = mix(vec3(0.10,0.27,0.09), vec3(0.79,0.67,0.14), returning(vP));
-        vec3 c = mix(vec3(0.004,0.022,0.018), tips, vLeaf.x * vLeaf.x * (0.48 + 0.28 * sin(vLeaf.z) + 0.35 * edge));
+        bool hangs = vLeaf.z > 9.0;
+        float t = vLeaf.x, s = abs(vLeaf.y), own = fract(vLeaf.z * 7.31), thread = 1.0;
+        if (hangs) {
+          // Threads of moss, each as long as it has grown.
+          float u = vLeaf.y * 11.0 + own * 9.0 + 0.5 * sin(t * 9.0 + own * 20.0), f = abs(fract(u) - 0.5) * 2.0, w = fwidth(u) * 1.5;
+          thread = hash12(vec2(floor(u), own));
+          float grown = (0.3 + 0.7 * thread) * (1.0 - 0.55 * s * s);
+          if (t > grown || f > mix(0.95, 0.2, t / grown) + w) discard;
+        } else {
+          // Leaflets in pairs off a midrib, close at the foot and open at the tip.
+          float u = (t - s * 0.10) * 19.0, f = abs(fract(u) - 0.5) * 2.0;
+          if (s > 0.09 && f > mix(1.1, 0.45, s) + fwidth(u)) discard;
+        }
+        vec3 to = uStar.xyz - vP;
+        // Thin enough for the light behind it to come through.
+        float through = pow(max(dot(normalize(vP - cameraPosition), normalize(vec3(uStar.x, 700.0, uStar.z) - vP)), 0.0), 3.0) * exp(-length(vP.xz) / 1500.0);
+        vec3 leaf = hangs ? mix(vec3(0.016, 0.034, 0.022), vec3(0.052, 0.062, 0.026), own) : mix(vec3(0.010, 0.036, 0.024), vec3(0.070, 0.115, 0.034), t * (0.5 + 0.5 * own));
+        vec3 c = leaf * (0.24 + 0.4 * t) * (1.0 + 0.4 * own) * (1.0 - 0.35 * smoothstep(0.5, 0.0, s)) + leaf * vec3(2.0, 1.5, 0.6) * through * (0.3 + 0.7 * t);
+        c += leaf * starOn(vP, normalize(to), starSeen(vP)) * 0.7;
+        // Where the light has come back the young ends of the leaves turn to gold.
+        c = mix(c, c * 1.3 + vec3(0.30, 0.25, 0.045) * t * t * (0.5 + 0.8 * own), returning(vP));
+        // The threads lie in each other's shade, deepest where they leave the bark.
+        if (hangs) c *= (0.25 + 0.75 * thread) * mix(0.12, 0.8, smoothstep(0.02, 0.6, t)) * (0.6 + 0.4 * sin(vLeaf.y * 69.0 + own * 56.0));
         gl_FragColor = vec4(hazeTo(c, cameraPosition, vP), 1.);
       }`,
   }));

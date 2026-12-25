@@ -524,7 +524,7 @@ vec3 airBanks(vec3 col, vec3 p, float bank) {
   vec3 low = uB0 * odLayer(cameraPosition.y, d.y / t, t, uH0);
   vec3 veil = uB1 * t;
   vec3 T = exp(-low * bank - veil);
-  vec3 here = col * T + (low * uGlow0 + veil * uGlow1) / max(low + veil, vec3(1e-9)) * (1.0 - T);
+  vec3 here = col * T + (low * uGlow0 + veil * uGlow1) / max(low + veil, vec3(1e-9)) * (1.0 - T) * castOn(d / t);
   if (uReflect > 0.5) here = airPath(col, p);
   return here;
 }
