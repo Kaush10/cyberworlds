@@ -600,7 +600,11 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
   if (uCanopyFront > 0.0) {
     float distanceToLight = abs(length(W.xz) - uCanopyFront);
     float band = (1.0 - smoothstep(10.0, 90.0, distanceToLight)) * smoothstep(0.0, 80.0, uCanopyFront);
-    refl += vec3(0.67, 0.37, 0.075) * band * (0.22 + 0.78 * noiseAt(W.xz * 0.21, foot * 0.21));
+    // The first light comes over the ripples as a net of gold, never as a sheet.
+    float net = abs(noiseAt(W.xz * 0.17 + uTime * 0.05, foot * 0.17) - noiseAt(W.zx * 0.23 - uTime * 0.045, foot * 0.23));
+    refl += vec3(0.67, 0.37, 0.075) * band * (0.16 + 1.9 * exp(-net * mix(16.0, 3.0, smoothstep(0.3, 3.0, foot))));
+    // From over the roof one sees the noon in the water itself.
+    refl += uScatter * 3.4 * smoothstep(700.0, 1300.0, uCam.y) * smoothstep(0.0, 120.0, uCanopyFront - length(W.xz)) * exp(-length(W.xz) / 1500.0);
   }
   vec3 surface = (refl + (1.0 - F) * under + spec) * T + I;
   return tW > 24000.0 ? mix(surface, rim, smoothstep(24000.0, 60000.0, tW)) : surface;

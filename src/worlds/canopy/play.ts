@@ -13,6 +13,8 @@ export const OPEN = 420;
 /** The three seeds, in the order they wake. */
 export const SEEDS = [v3(-300, 11, 315), v3(60, 11, 337), v3(350, 11, 60)];
 const WOVEN = 'woven';
+/** Seconds up the well to the roof, on the way out, and the way over the crowns from there. */
+const CLEARS = 9, OUT = v3(0.35, 0, 0.937);
 interface Garden {
   open: number;
   leaving?: Vec3;
@@ -120,12 +122,19 @@ export function garden(land: Land) {
       state.goal = s.leaving ? undefined : { id: 'gate', label: 'Fly through the open gate', at: GATE };
       if (!s.leaving) return;
       v.mode = 'adrift';
-      v.at = lerpV(s.leaving, v3(220, 0, -130), smooth(t / 7));
-      v.at.y = s.leaving.y + 14 * t * t;
-      v.vel = v3(0, 28 * t, 0);
-      const position = add(v.at, v3(20, -Math.min(t * 3, 18), 37));
-      state.shot = { position, gaze: norm(sub(v.at, position)), fov: 73 };
-      if (t > 11.5) story.act = 'departed';
+      // Drawn up the well to the roof, and from there out over the crowns, the star left behind and below.
+      const over = Math.max(t - CLEARS, 0), spent = Math.exp(-over / 3.5);
+      v.at = add(lerpV(s.leaving, v3(220, 0, -130), smooth(t / 7)), scale(OUT, 25 * over * over));
+      v.at.y = s.leaving.y + 14 * Math.min(t, CLEARS) ** 2 + 100 * over + 532 * (1 - spent);
+      v.vel = v3(OUT.x * 50 * over, over ? 100 + 152 * spent : 28 * t, OUT.z * 50 * over);
+      const turned = smooth(over / 3);
+      v.lie = { fwd: norm(lerpV(v.lie.fwd, norm(v.vel), 0.012 * turned)), up: norm(lerpV(v.lie.up, v3(-OUT.x * 0.4, 1, -OUT.z * 0.4), 0.02 * turned)) };
+      // The eye falls back past the Voyager to look down on it all.
+      const back = smooth((t - CLEARS + 1) / 4.4);
+      const position = add(v.at, lerpV(v3(20, -Math.min(t * 3, 18), 37), v3(15, 8, 20), back));
+      const whole = norm(sub(add(star, v3(0, 30, 0)), position));
+      state.shot = { position, gaze: norm(lerpV(norm(sub(v.at, position)), whole, 0.86 * back)), fov: 73 };
+      if (t > 14.8) story.act = 'departed';
     },
   });
 }

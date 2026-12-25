@@ -1,6 +1,7 @@
 import { AddEquation, ClampToEdgeWrapping, CustomBlending, OneFactor, ZeroFactor, DataTexture, FloatType, LinearFilter, LinearMipmapLinearFilter, RedFormat, RGFormat, type Texture, UnsignedByteType, Vector3, Vector4 } from 'three';
 import type { Shared } from '../../render/matter';
 import { smoothstep } from '../../sim/math';
+import type { Vec3 } from '../../sim/world/space';
 import { CANOPY_AIR } from './hours';
 import { type Grid, type Land, onWoven } from './land';
 
@@ -25,6 +26,8 @@ export interface GardenUniforms extends Shared {
   /** Light from the dusk over the roof, whatever the eye's own air. */
   uSky: { value: Vector3 };
   uOpen: { value: number };
+  /** Each seed's place on the mere, and how far the light that ran out from it as it woke has come, metres. */
+  uSeeds: { value: Vector3[] };
   uWoven: { value: Texture };
   uRift: { value: Texture };
   uCrowns: { value: Texture };
@@ -81,7 +84,7 @@ function edges(grid: Grid, reach: number): DataTexture {
   return t;
 }
 
-export function gardenUniforms(land: Land): GardenUniforms {
+export function gardenUniforms(land: Land, seeds: readonly Vec3[]): GardenUniforms {
   const { info } = land;
   const g = info.grids;
   const [sx, sy, sz] = info.star.at;
@@ -90,6 +93,7 @@ export function gardenUniforms(land: Land): GardenUniforms {
     uStarCol: { value: new Vector3(1, 0.8, 0.52).multiplyScalar(STAR_POWER) },
     uSky: { value: new Vector3(...CANOPY_AIR.ambient) },
     uOpen: { value: 0 },
+    uSeeds: { value: seeds.map(({ x, z }) => new Vector3(x, z, 0)) },
     uWoven: { value: edges(land.woven, 16) },
     uRift: { value: edges(land.rift, 40) },
     uCrowns: { value: pair(land.top, land.under) },
@@ -119,6 +123,16 @@ uniform float uCanopyFront;
 float returning(vec3 p) {
   float delay = length(p.xz) + 1.8 * max(p.y, 0.0) - uCanopyFront;
   return 1.0 - smoothstep(0.0, 78.0, abs(delay));
+}
+uniform vec3 uSeeds[3];
+/** The light that runs out through the wood from each seed as it wakes: its front, as it goes by, and what stays behind it. */
+vec2 waking(vec3 p) {
+  vec2 light = vec2(0.0);
+  for (int i = 0; i < 3; i++) {
+    float away = length(p.xz - uSeeds[i].xy), past = uSeeds[i].z - away - 1.5 * max(p.y, 0.0);
+    light = max(light, vec2(smoothstep(0.0, 14.0, past) * exp(-max(past, 0.0) / 46.0), smoothstep(0.0, 90.0, past)) * exp(-away / 1500.0));
+  }
+  return light;
 }
 uniform sampler2D uWoven;
 uniform sampler2D uRift;
@@ -184,6 +198,12 @@ vec3 airOn(vec3 p, vec3 n) {
   return vec3(0.115, 0.102, 0.05) * pow(max(0.5 + 0.5 * dot(n, to / d), 0.0), 2.6) * exp(-d / 1150.0) * (1.0 - smoothstep(uCup.x, uCup.x + 60.0, p.y));
 }
 
+/** What the lit air of the open well gives of itself, to an eye over the roof that looks down into it. */
+vec3 wellAir(vec3 p) {
+  float down = smoothstep(uCup.x, uCup.x + 160.0, cameraPosition.y) * smoothstep(80.0, 420.0, uOpen);
+  return vec3(0.34, 0.25, 0.09) * down * (1.0 - exp(-max(uCup.x - p.y, 0.0) / 1100.0)) * exp(-length(p.xz) / 900.0);
+}
+
 vec3 starOn(vec3 p, vec3 n, float seen) {
   vec3 to = uStar.xyz - p;
   float d2 = max(dot(to, to), uStar.w * uStar.w);
@@ -206,7 +226,7 @@ vec3 skyIn(vec3 p) {
 export function starSeenAt(land: Land, open: number, x: number, y: number, z: number): number {
   const { info } = land;
   const [sx, sy, sz] = info.star.at;
-  if (y >= info.grids.nest.base) return 1 - smoothstep(info.floor.edge + 40, info.floor.edge + 160, Math.hypot(x - sx, z - sz));
+  if (y >= info.grids.nest.base) return Math.max(1 - smoothstep(info.floor.edge + 40, info.floor.edge + 160, Math.hypot(x - sx, z - sz)), smoothstep(info.rim.top, info.rim.top + 60, y));
   const [qx, qz] = onWoven(info, x, y, z);
   const wide = info.star.radius * (info.grids.nest.base - y) / Math.max(sy - y, 1);
   let through = 0;

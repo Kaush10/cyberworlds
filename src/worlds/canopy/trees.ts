@@ -190,7 +190,11 @@ void main() {
   float speckle = noiseAt(p.xz * 0.094 + p.y * vec2(0.035, 0.026), px * 0.094);
   col += vec3(0.008, 0.016, 0.004) * moss * (0.3 + 0.7 * fibre) * smoothstep(0.25, 0.73, speckle);
   col += vec3(0.17, 0.22, 0.065) * bloom * crest;
+  // The light a waking seed sends out climbs the furrows, and the moss in them keeps some of it.
+  vec2 woken = waking(p);
+  col += vec3(0.03, 0.36, 0.27) * (1.0 - 0.85 * crest) * (0.55 * woken.x + (0.02 + 0.13 * clamp(moss, 0.0, 1.0)) * woken.y * exp(-p.y / 170.0)) * (0.4 + 0.6 * fibre);
   col += vec3(0.65, 0.33, 0.054) * returning(p) * (0.18 + crest) * (0.5 + moss);
+  col += wellAir(p);
   gl_FragColor = vec4(throughAir(col), 1.0);
 }
 `;

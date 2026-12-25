@@ -45,8 +45,8 @@ export interface Room {
   veilGlow: RGB;
 }
 
-/** Over the roof: thin and cold. */
-export const OVER: Room = { k: 1 / 9000, height: 700, glow: [0.002, 0.0026, 0.003], ambient: CANOPY_AIR.ambient, shelter: [0, 0, 0, 0], veil: 0, veilGlow: [0, 0, 0] };
+/** Over the roof: thin and cold, the last of the dusk lying in it over the land. The mere is seen from here only down the open well. */
+export const OVER: Room = { k: 1 / 5200, height: 620, glow: [0.060, 0.046, 0.062], ambient: CANOPY_AIR.ambient, shelter: [0.025, 0.15, 0.12, 0.85], veil: 0, veilGlow: [0, 0, 0] };
 /** Under it: green, still and clear enough to see from trunk to trunk, mist lying on the mere. */
 export const UNDER: Room = { k: 1 / 700, height: 58, glow: [0.018, 0.052, 0.046], ambient: [0.12, 0.20, 0.14], shelter: [0.014, 0.050, 0.046, 0.88], veil: 1 / 3000, veilGlow: [0.040, 0.088, 0.072] };
 /** Under it when all three seeds are awake: each has let a little more of the evening through the leaves. */
