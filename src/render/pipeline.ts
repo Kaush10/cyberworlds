@@ -1318,7 +1318,7 @@ export class Pipeline {
     s.uB1!.value.set(...(air.veil?.extinction ?? [0, 0, 0]));
     s.uGlow1!.value.setRGB(...(air.veil?.glow ?? [0, 0, 0]));
     const cast = air.haze.cast;
-    if (cast?.way) s.uCast!.value.set(...cast.way, cast.close);
+    if (cast?.way) s.uCast!.value.set(...new Vector3(...cast.way).normalize().toArray(), cast.close);
     else s.uCast!.value.set(...sunVector(sun), cast?.close ?? 1);
     s.uToward!.value.setRGB(...(cast?.toward ?? [1, 1, 1]));
     s.uAway!.value.setRGB(...(cast?.away ?? [1, 1, 1]));

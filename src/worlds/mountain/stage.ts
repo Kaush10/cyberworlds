@@ -1,7 +1,8 @@
-import { ClampToEdgeWrapping, Group, LinearFilter, type Mesh, type PerspectiveCamera, Sphere, Vector3 } from 'three';
+import { ClampToEdgeWrapping, Group, LinearFilter, Mesh, type PerspectiveCamera, Sphere, Vector3 } from 'three';
 import { arrive } from '../../render/arrivals';
-import type { Shared } from '../../render/matter';
+import { type Shared, stoneMaterial } from '../../render/matter';
 import type { Scenery } from '../../render/pipeline';
+import { ranges } from '../../render/ranges';
 import { shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
@@ -72,7 +73,10 @@ export class MountainStage {
     const group = new Group();
     const u = skins.uniforms;
     const water = lake(shared, grain, u);
-    group.add(skins.group, water, jackMeshes(shared, rock.info.jacks, u), lampPoints(shared, town, rock.info.jacks, u), fallsMesh(shared, rock.info.falls, u), voyager.object, shellSea(shared));
+    // The far shores of the salt, pale with all the air before them.
+    const shores = new Mesh(ranges([{ far: 15000, high: 1050, seed: 5, pass: -0.06 }, { far: 27000, high: 2500, seed: 2.1, pass: -0.04 }]), stoneMaterial(shared, { albedo: [0.13, 0.115, 0.15] }));
+    shores.name = 'far shores';
+    group.add(skins.group, water, shores, jackMeshes(shared, rock.info.jacks, u), lampPoints(shared, town, rock.info.jacks, u), fallsMesh(shared, rock.info.falls, u), voyager.object, shellSea(shared));
     return new MountainStage(group, voyager, rock, skins, water);
   }
 

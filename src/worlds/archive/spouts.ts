@@ -57,12 +57,17 @@ uniform float uPumps;
 void main() {
   float t = vUv.x;
   float reach = rng(uPumps * 1.25 - t, 0.0, 0.12);
-  float edge = rng(abs(dot(normalize(vN), eyeTo())), 0.05, 0.7);
-  vec3 q = vec3(vP.x * 0.05, vP.y * 0.05 + t * 3.0, t * 14.0 - uTime * 1.1);
-  float n = n3(q) * 0.6 + m3(q * vec3(3.0, 3.0, 1.6)) * 0.4;
-  float a = rng(n, 0.30, 0.50) * edge * 0.98 * reach * (1.0 - 0.45 * t);
+  float face = abs(dot(normalize(vN), eyeTo()));
+  // Strands drawn out along its flight, which part as it falls and go to rags and spray.
+  float fall = t * 11.0 - uTime * 0.85;
+  float strand = n3(vec3(vUv.y * 24.0, fall * 0.5, 2.0)) * 0.6 + n3(vec3(vUv.y * 64.0, fall * 1.1, 5.0)) * 0.4;
+  float rag = n3(vec3(vP.x * 0.035, vP.y * 0.035 + fall, vP.z * 0.035)) * 0.6 + m3(vec3(vUv.y * 16.0, fall * 1.7, t * 3.0)) * 0.4;
+  float holds = mix(0.30, 0.60, smoothstep(0.05, 0.95, t));
+  float a = rng(strand * 0.55 + rag * 0.45, holds - 0.05, holds + 0.17) * rng(face, 0.04, 0.75) * reach * mix(0.92, 0.5, t);
   if (a < 0.004) discard;
-  vec3 col = vec3(0.75, 0.85, 1.0) * mix(0.48, 0.80, rng(n, 0.44, 0.66)) + 0.4 * uAmb;
+  // Glass where it is whole, white where it is broken, and lit through at its edge.
+  float white = rng(strand, 0.42, 0.64);
+  vec3 col = mix(vec3(0.10, 0.16, 0.23), vec3(0.62, 0.72, 0.86), white * (0.55 + 0.45 * t)) + (0.35 + 0.5 * (1.0 - face)) * uAmb;
   gl_FragColor = vec4(airPath(col, vP) * a, a);
 }
 `;
@@ -71,13 +76,13 @@ void main() {
 export function spouts(shared: Shared, own: Shared, info: WorldInfo): Mesh {
   const line = Array.from({ length: 26 }, (_, i) => i / 25).map((t) => new Vector3(30 * t, 10 + 4 * 190 * t * (1 - t) - 125 * t * t, -(40 + 620 * t)));
   const curve = new CatmullRomCurve3(line);
-  const tube = new TubeGeometry(curve, 40, 1, 12);
+  const tube = new TubeGeometry(curve, 48, 1, 14);
   const p = tube.getAttribute('position'), uv = tube.getAttribute('uv');
   const c = new Vector3(), v = new Vector3();
   for (let i = 0; i < p.count; i++) {
     const t = uv.getX(i);
     curve.getPointAt(t, c);
-    v.fromBufferAttribute(p, i).sub(c).multiplyScalar(7 + 26 * t).add(c);
+    v.fromBufferAttribute(p, i).sub(c).multiplyScalar(5.5 + 24 * t * t).add(c);
     p.setXYZ(i, v.x, v.y, v.z);
   }
   const g = instanced(tube, info.spouts.length);

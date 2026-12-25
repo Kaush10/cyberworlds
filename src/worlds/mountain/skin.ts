@@ -207,7 +207,8 @@ vec3 skyLight(vec3 n) {
   vec3 glowWay = normalize(vec3(uSunDir.x, 0.0, uSunDir.z));
   vec3 high = panoAt(vec3(0.0, 1.0, 0.0), 6.0), low = panoAt(normalize(glowWay + vec3(0.0, 0.12, 0.0)), 5.0), away = panoAt(normalize(-glowWay + vec3(0.0, 0.15, 0.0)), 5.0);
   float toward = dot(n, glowWay);
-  vec3 e = high * (0.55 + 0.45 * n.y) + low * pow(max(toward, 0.0), 1.5) * 0.9 + away * max(-toward, 0.0) * 0.35;
+  // The side toward the afterglow stands in rose light, the other in the blue of its own shadow: that gives a face its bulk.
+  vec3 e = high * (0.42 + 0.40 * n.y) + low * vec3(1.42, 0.98, 0.82) * pow(max(toward * 0.8 + 0.2, 0.0), 1.7) * 1.75 + away * max(-toward, 0.0) * 0.26;
   e += mix(away, low, 0.5) * max(-n.y, 0.0) * 0.6;
   return e * PI * 0.5;
 }
@@ -290,9 +291,9 @@ void main() {
   vec3 w = sides(n0);
   float steep = 1.0 - part(n0.y, 0.45, 0.8);
   // The grain at four sizes, the finer fading before a pixel holds a whole one.
-  float f2 = 1.0 - part(px, 1.0, 6.0), f3 = 1.0 - part(px, 0.15, 0.9), f4 = 1.0 - part(px, 0.03, 0.16);
+  float f2 = 1.0 - part(px, 0.6, 4.0), f3 = 1.0 - part(px, 0.15, 0.9), f4 = 1.0 - part(px, 0.03, 0.16);
   vec4 g1 = grainAt(p, w, 1.0 / 260.0, 0.3), g2 = grainAt(p, w, 1.0 / 37.0, 1.7), g3 = grainAt(p, w, 1.0 / 5.3, 2.9), g4 = grainAt(p, w, 1.0 / 0.9, 4.1);
-  vec3 lean = leanAt(p, w, 1.0 / 260.0, 0.3) * 30.0 + leanAt(p, w, 1.0 / 37.0, 1.7) * 4.0 * f2 + leanAt(p, w, 1.0 / 5.3, 2.9) * 0.5 * f3 + leanAt(p, w, 1.0 / 0.9, 4.1) * 0.07 * f4;
+  vec3 lean = leanAt(p, w, 1.0 / 260.0, 0.3) * 21.0 + leanAt(p, w, 1.0 / 37.0, 1.7) * 2.1 * f2 + leanAt(p, w, 1.0 / 5.3, 2.9) * 0.5 * f3 + leanAt(p, w, 1.0 / 0.9, 4.1) * 0.07 * f4;
   float tone = g1.r * 0.55 + g2.r * 0.3 + (g3.r - 0.5) * 0.16 * f3 + (g4.r - 0.5) * 0.08 * f4;
   float crack = part(g3.a, 0.6, 0.92) * f3;
   vec3 c;
@@ -334,7 +335,7 @@ void main() {
     n = tilted(n0, lean);
     // Dark basalt, and the dykes that run through all of it, pale and rust.
     vec2 dyke = texture(uBands, uv).rg;
-    vec3 basalt = mix(vec3(0.026, 0.027, 0.032), vec3(0.068, 0.067, 0.075), part(tone, 0.3, 0.85));
+    vec3 basalt = mix(vec3(0.030, 0.028, 0.034), vec3(0.078, 0.071, 0.077), part(tone, 0.3, 0.85));
     basalt = mix(basalt, basalt * 1.25, steep);
     c = mix(basalt, vec3(0.21, 0.20, 0.215) * (0.85 + 0.3 * g2.r), dyke.r * 0.55);
     c = mix(c, vec3(0.12, 0.058, 0.04) * (0.8 + 0.4 * g2.g), dyke.g * 0.5);
@@ -346,8 +347,8 @@ void main() {
     float course = p.y + g1.g * 11.0 + g2.r * 2.0;
     float strata = smoothstep(0.12, 0.8, sin(course * 0.217)) * (0.32 + 0.42 * g1.b);
     float facet = pow(max(0.0, dot(n, normalize(vec3(-0.55, 0.42, 0.71)))), 8.0);
-    c = mix(c, vec3(0.28, 0.23, 0.36), strata * 0.56);
-    c += vec3(0.41, 0.62, 0.77) * facet * smoothstep(0.37, 0.64, g1.r);
+    c = mix(c, vec3(0.25, 0.205, 0.27), strata * 0.5);
+    c += vec3(0.30, 0.34, 0.42) * facet * smoothstep(0.42, 0.7, g1.r) * 0.45;
     c = mix(vec3(0.026, 0.023, 0.058), c, smoothstep(1.0, 16.0, p.y));
     c += vec3(0.54, 0.48, 0.59) * (1.0 - smoothstep(0.2, 2.4, abs(p.y - 3.0 - g2.b * 2.4)));
 #endif

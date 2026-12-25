@@ -120,35 +120,43 @@ void main() {
   float pits = 0.5;
   if (px < 3.0) {
     pits = n3(q3 * 0.8 + 3.0) * 0.45 + m3(q3 * 2.1) * 0.35 + n3(q3 * 5.3) * 0.2;
-    pits = mix(0.5, 0.5 + (pits - 0.5) * 3.2, 1.0 - smoothstep(0.5, 3.0, px));
+    pits = mix(0.5, 0.5 + (pits - 0.5) * 2.1, 1.0 - smoothstep(0.5, 3.0, px));
   }
   float whole = clamp(foam * 0.75 + 0.85 * smoothstep(0.3, 0.85, crest) + l0 * 0.08 - 0.1, 0.0, 1.0);
-  float f = smoothstep(0.0, 0.24, heap - (0.60 - 0.24 * whole) + (pits - 0.5) * 0.22);
-  f *= mix(smoothstep(0.30, 0.56, pits), 1.0, 0.2 + 0.4 * f);
+  float f = smoothstep(0.0, 0.30, heap - (0.67 - 0.25 * whole) + (pits - 0.5) * 0.18);
+  // A net of torn lines with dark water in its holes, whole only where a crest is just going over.
+  float net = 0.5;
+  if (px < 4.0) {
+    float a = n3(vec3(al * 0.10, ac * 0.24, 6.0 + uTime * 0.07)), b = n3(vec3(ac * 0.30 + 3.0, al * 0.12, 9.0 - uTime * 0.05));
+    net = mix(1.0 - smoothstep(0.0, 0.13, abs(a - b)), 0.5, smoothstep(1.0, 4.0, px));
+  }
+  f *= mix(0.22 + 0.78 * net, 1.0, 0.75 * f * f * smoothstep(0.5, 0.95, crest));
   float thread = n3(vec3(al * 0.012, ac * 0.16, 0.0)) * 0.6 + n3(vec3(al * 0.05, ac * 0.5, 4.0)) * 0.4;
   f = max(f, smoothstep(0.55, 0.68, thread) * smoothstep(0.42, 0.62, pits) * 0.3 * crest);
   // Long rows the gale has combed over the backs of the swells, broken where a wave has just turned them under.
   float row = n3(vec3(al * 0.0035, ac * 0.050, 11.0)) * 0.6 + n3(vec3(al * 0.011, ac * 0.17, 13.0)) * 0.4;
   float worn = mix(0.55, smoothstep(0.30, 0.66, pits * 0.6 + thread * 0.4), 1.0 - smoothstep(2.0, 9.0, px));
-  f = max(f, smoothstep(0.53, 0.66, row) * worn * mix(0.52, 0.26, uCalm) * (0.45 + 0.55 * crest));
+  f = max(f, smoothstep(0.53, 0.66, row) * worn * mix(0.34, 0.2, uCalm) * (0.35 + 0.65 * crest));
   // Backwash curls along the hull, then tears into the wind.
   float wash = vOff + 3.5 * heap + 1.8 * sin(al * 0.04 - uTime * 1.25);
   float fringe = (1.0 - smoothstep(1.5, 9.0, wash)) * smoothstep(0.24, 0.65, pits + 0.25 * thread);
-  f = max(f * 0.68, fringe * 0.9);
+  f = max(f * 0.72, fringe * 0.8);
   float gust = rng(n3(vec3(al * 0.0045, ac * 0.010, 7.0)), 0.44, 0.60);
   g += bump / 0.7 * (0.7 + 0.6 * f);
   vec3 n = normalize(vec3(-g.x, 1.0, g.y));
   vec3 v = -eyeTo();
-  float lit = rng(crest + l0 * 0.06, 0.25, 1.0);
-  vec3 body = mix(vec3(0.012, 0.0018, 0.0024), vec3(0.11, 0.010, 0.010), lit);
-  vec3 alb = mix(body, vec3(0.42, 0.27, 0.27) * mix(0.45, 1.1, clamp(pits * 1.6 - 0.3, 0.0, 1.0)), f);
+  float lit = rng(crest + l0 * 0.06, 0.32, 1.05);
+  vec3 body = mix(vec3(0.010, 0.0016, 0.0034), vec3(0.046, 0.0045, 0.007), lit);
+  vec3 alb = mix(body, vec3(0.40, 0.36, 0.38) * mix(0.55, 1.0, clamp(pits * 1.6 - 0.3, 0.0, 1.0)), f);
   // The moon in its rift, the grey light under the cloud over open water, and the sky itself.
   vec3 light = vec3(0.45, 0.62, 1.0) * mix(9.0, 1.5, uCalm) * max(dot(n, vec3(-0.6, 0.62, -0.5)), 0.0) * 0.318 + vec3(0.80, 0.86, 1.0) * 3.4 * max(dot(n, vec3(-0.93, 0.20, -0.18)), 0.0) * 0.318 + uAmb;
   vec3 col = alb * light;
-  col += mix(mix(vec3(0.03, 0.001, 0.002), vec3(0.34, 0.018, 0.018), lit * lit), vec3(0.60, 0.22, 0.21), f) * 0.07;
+  // Thin at the top, a wave is stained glass: the light behind it comes through as wine.
+  float thin = lit * lit * lit * (0.45 + 0.55 * smoothstep(0.0, 0.5, length(g)));
+  col += mix(mix(vec3(0.022, 0.0012, 0.004), vec3(0.36, 0.016, 0.022), thin), vec3(0.25, 0.23, 0.27), f) * 0.07;
   float rough = mix(0.10, 0.6, f) + gust * 0.22;
   // Broken water never comes near a full mirror: some of every patch faces the eye.
-  float F = 0.02 + 0.2 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
+  float F = 0.02 + 0.34 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
   vec3 r = reflect(-v, n);
   r.y = abs(r.y);
   col += F * (1.0 - 0.8 * f) * (1.0 - 0.45 * gust) * skyThrough(panoAt(r, 3.0 + rough * 4.0), vP, r);

@@ -6,6 +6,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { lampPoints, type Shared, stoneMaterial } from '../../render/matter';
 import { CASTS } from '../../render/pipeline';
+import { ranges } from '../../render/ranges';
 import type { Shore } from '../../render/shore';
 import { smooth } from '../../sim/world/space';
 import { COAST, type Isle, onIsle, type Piece, section, type Site, wayTo } from './coast';
@@ -249,38 +250,10 @@ export class Coast {
   }
 }
 
-/** The hills round the bay: two ranges, the far one showing through the passes of the near, their spurs run down to the water. */
+/** The hills round the bay: two ranges, the far one showing through the passes of the near. */
 export function headlands(shared: Shared): Mesh {
-  const at: number[] = [], index: number[] = [];
-  const wave = (a: number, k: number, s: number) => Math.sin(k * a + s);
-  /** Sharp along the top: one less the size of a slow wave. */
-  const crest = (a: number, k: number, s: number) => 1 - Math.abs(wave(a, k, s));
-  for (const [far, high, s] of [[4700, 390, 3], [7700, 930, 1.3]] as const) {
-    const around = 640, first = at.length / 3;
-    const rows = [[0, -40], [0.05, 0.03], [0.16, 0.16], [0.30, 0.36], [0.46, 0.60], [0.62, 0.83], [0.78, 1], [1, 0.72]] as const;
-    for (let i = 0; i < around; i++) {
-      const a = (2 * Math.PI * i) / around;
-      const mass = Math.max(0.12, 0.44 + 0.34 * wave(a, 5, s) + 0.26 * wave(a, 9, 2.2 * s));
-      const peak = high * mass * (0.52 + 0.34 * crest(a, 11, s) + 0.2 * crest(a, 27, 2 * s) + 0.09 * crest(a, 71, s));
-      const spur = 0.6 * crest(a, 23, 1.7 * s) + 0.4 * crest(a, 57, s);
-      const foot = far + 330 * wave(a, 7, s) + 170 * wave(a, 17, 2 * s) - 330 * spur * mass;
-      rows.forEach(([out, up], k) => {
-        // Halfway up, the ground stands forward on the spurs and falls back in the gullies between them.
-        const r = foot + out * (900 + 700 * mass) + (k > 1 && k < 6 ? 210 * (0.5 - crest(a, 41, s + k * 0.35)) * mass : 0);
-        const y = k ? up * peak + (k < 6 ? 0.1 * peak * (spur - 0.5) : 0) : up;
-        at.push(r * Math.cos(a), y, r * Math.sin(a));
-        if (!k) return;
-        const j = first + i * rows.length + k, next = first + ((i + 1) % around) * rows.length + k;
-        index.push(j - 1, next - 1, j, j, next - 1, next);
-      });
-    }
-  }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(at), 3));
-  g.setIndex(index);
-  g.computeVertexNormals();
-  g.setAttribute('uv', new BufferAttribute(new Float32Array((at.length / 3) * 2), 2));
-  const mesh = new Mesh(g, stoneMaterial(shared, { albedo: [0.17, 0.125, 0.125], grain: 0.7 }));
+  const hills = ranges([{ far: 4700, high: 390, seed: 3, pass: 0.12 }, { far: 7700, high: 930, seed: 1.3, pass: 0.12 }]);
+  const mesh = new Mesh(hills, stoneMaterial(shared, { albedo: [0.17, 0.125, 0.125], grain: 0.7 }));
   mesh.name = 'headlands';
   return mesh;
 }

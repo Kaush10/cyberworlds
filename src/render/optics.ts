@@ -106,7 +106,7 @@ float odLayer(float y0, float dy, float t, float H) {
 }
 
 /** Air is never one colour all round: warm toward what lights it, and cool on the other side. */
-vec3 castOn(vec3 dir) { return mix(uAway, uToward, pow(0.5 + 0.5 * dot(dir, uCast.xyz), uCast.w)); }
+vec3 castOn(vec3 dir) { return mix(uAway, uToward, pow(max(0.5 + 0.5 * dot(dir, uCast.xyz), 0.0), uCast.w)); }
 
 /**
  * Transmittance and in-scattered light along a straight segment of the low sea haze, scattered once: the light from
