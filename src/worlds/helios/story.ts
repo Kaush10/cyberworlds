@@ -176,10 +176,17 @@ function leaves(state: WorldState<HeliosScene>): void {
   if (t > TAKES.gone && once(state, 'departed')) state.story = { ...state.story, act: 'departed', since: 0 };
 }
 
-/** Out ahead of the Voyager, looking back past it at the sun's whole bowl. */
+/** Seconds of the way out in which the bowl is looked back on, before the eye turns with the Voyager to the sun. */
+const BACK = 4.2;
+
+/** Out ahead of the Voyager, looking back past it at the sun's whole bowl; then behind it, and the sun it has let out before it. */
 function leaving(state: WorldState<HeliosScene>): Shot {
   const { at } = state.voyager;
   const t = state.time - state.scene.left!.when;
+  if (t > BACK) {
+    const on = smooth((t - BACK) / (TAKES.gone - BACK));
+    return { cut: 6, position: add(at, v3(8 - 6.5 * on, 2 - 8.5 * on, 21 + 5 * on)), gaze: norm(v3(-0.1 + 0.08 * on, 0.05 + 0.19 * on, -1)), fov: 58 };
+  }
   const back = norm(v3(-OUT.x, 0, -OUT.z));
   const side = cross(back, v3(0, 1, 0));
   const position = add(at, add(scale(back, -28), add(scale(side, 10), v3(0, 6 + Math.min(t, 12) * 0.4, 0))));

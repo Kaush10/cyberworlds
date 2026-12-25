@@ -90,6 +90,7 @@ ${AIR}
 uniform vec3 uSunWay;
 uniform float uSunShow;
 uniform float uWhite;
+uniform float uDay;
 varying vec3 vDir;
 varying float vY;
 void main() {
@@ -99,11 +100,13 @@ void main() {
   float a = acos(clamp(dot(d, uSunWay), -1.0, 1.0));
   float w = fwidth(a);
   float disc = (1.0 - smoothstep(0.03 - w, 0.03 + w, a)) * 220.0 + exp(-a / 0.037) * 7.5 + exp(-a / 0.24) * 1.0;
+  // By day the air is clean: a disc of gold with its fire close round it.
+  disc = mix(disc, (1.0 - smoothstep(0.027 - w, 0.027 + w, a)) * 60.0 + exp(-max(a - 0.027, 0.0) / 0.024) * 4.0 + exp(-a / 0.13) * 1.7, uDay);
   float cloud = 0.55 + 0.6 * fbm2(d.xy * 3.0 + uTime * 0.002);
   float white = exp(-a / 0.17) * cloud;
   float soft = 1.0 - smoothstep(0.7, 0.92, a);
   // Through more smoke the light goes from white to brass.
-  gl_FragColor = vec4(mix(vec3(1.0, 0.96, 0.9), vec3(1.0, 0.7, 0.4), smoothstep(0.04, 0.5, a)) * (disc * uSunShow + white * uWhite) * soft, 1.0);
+  gl_FragColor = vec4(mix(mix(vec3(1.0, 0.96, 0.9), vec3(1.0, 0.76, 0.38), uDay), mix(vec3(1.0, 0.7, 0.4), vec3(1.0, 0.44, 0.13), uDay), smoothstep(0.04, mix(0.5, 0.3, uDay), a)) * (disc * uSunShow + white * uWhite) * soft, 1.0);
 }
 `;
 

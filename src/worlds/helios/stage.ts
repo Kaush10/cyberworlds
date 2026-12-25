@@ -10,6 +10,7 @@ import { onlyForShell, shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
 import { brace, stroke } from './beat';
+import { cascades, spray } from './cascades';
 import { City } from './city';
 import { firesForShell, flares, lamps, ringOfLight, sparks, steam, wash, sunItself } from './glow';
 import { FORGE_LIGHT, type ForgeLight } from './hours';
@@ -192,6 +193,7 @@ export class HeliosStage {
       uRingShow: { value: 1 },
       uSunShow: { value: 0 },
       uWhite: { value: 0 },
+      uDay: { value: 0 },
     };
     const group = new Group();
     const boxes = forgeMaterial(shared, forge, 'BOX');
@@ -249,7 +251,7 @@ export class HeliosStage {
       else unseenBy(c.mesh, shared, 'floor');
       group.add(radius >= 75 ? casts(c.mesh) : c.mesh);
     }
-    group.add(flares(shared, forge, shape.info.hammers), sparks(shared, forge, shape.info.hammers), wash(shared, forge, shape.info.hammers), steam(shared, forge, shape.info.steam));
+    group.add(flares(shared, forge, shape.info.hammers), sparks(shared, forge, shape.info.hammers), wash(shared, forge, shape.info.hammers), steam(shared, forge, [...shape.info.steam, ...spray]), cascades(shared, forge));
     voyager.detail = 'near';
     group.add(voyager.object, shellSea(shared), firesForShell(shared, forge));
     return stage;
@@ -298,6 +300,7 @@ export class HeliosStage {
     f.uSeamK!.value = light.seam;
     f.uRingK!.value = light.ring;
     f.uWindows!.value = light.windows;
+    f.uDay!.value = smooth(1, 5, light.torn);
     this.hang(light.torn);
     this.storks.wake(light.sun);
   }
@@ -406,8 +409,9 @@ export class HeliosStage {
     const dark = 1 + 0.75 * clear * eclipse;
     (s.uAmb!.value as Color).setRGB(air.ambient[0] * dark, air.ambient[1] * dark, air.ambient[2] * dark);
     // Turned from the white, it opens a little to the lamps and what they light.
-    const turned = smooth(-0.35, 0.45, -gaze.dot(way)) * (1 - lit) * eclipse;
-    this.pupil = (1 + 0.16 * clear * eclipse + 0.5 * turned - 0.45 * lit * eclipse) / (1 + 0.012 * lamp * this.light.windows);
+    // Toward the sun it shuts again: there the pall itself is bright.
+    const turned = smooth(-0.35, 0.45, -gaze.dot(way)) * (1 - lit) * eclipse, glare = smooth(0.35, 0.95, gaze.dot(sunWay)) * clear;
+    this.pupil = (1 + 0.16 * clear * eclipse + 0.5 * turned - 1.05 * glare * eclipse - 0.45 * lit * eclipse) / (1 + 0.012 * lamp * this.light.windows) / (1 + 1.5 * glare * (f.uDay!.value as number));
   }
 
   /** The wet deck the eye is over, if there is one near: the hammers' pier, the landing under the great view, or the lip. */
