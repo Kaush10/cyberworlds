@@ -23,7 +23,7 @@ export const DUSK: Haze = { cool: scaled([0.03, 0.034, 0.062], STRENGTH * DUSK_G
 export const ZENITH_AIR: AirSettings = {
   name: 'The Alabaster Zenith',
   hour: 'sunset',
-  sun: { azimuth: -62 * deg, elevation: 4.5 * deg, color: scaled([7, 3.64, 1.75], STRENGTH), size: 0.01, disc: 0, hidden: true },
+  sun: { azimuth: -78 * deg, elevation: 4.5 * deg, color: scaled([7, 3.64, 1.75], STRENGTH), size: 0.01, disc: 0, hidden: true },
   ambient: scaled([1.0, 0.92, 1.12], STRENGTH),
   ground: scaled([0.55, 0.47, 0.55], STRENGTH),
   haze: { extinction: [0, 0, 0], height: 1000, albedo: [0, 0, 0], g: 0 },
@@ -34,6 +34,8 @@ export const ZENITH_AIR: AirSettings = {
     ripple: 0.004,
     wind: 0.8,
     gust: 900,
+    // Black and still, it gives the towns that stand in it back to an eye miles over them.
+    film: 0.12,
     swell: { amplitude: 0, length: 30, heading: 1.4 },
     rain: 0,
   },

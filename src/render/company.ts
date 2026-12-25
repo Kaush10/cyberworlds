@@ -1,10 +1,10 @@
 import { Color, DoubleSide, InstancedBufferAttribute, Mesh, ShaderMaterial, Vector4 } from 'three';
 import { clamp, damp, smoothstep } from '../sim/math';
 import type { WorldPlan, WorldState } from '../sim/world/types';
-import { STROKE, type Wings, wings } from './flock';
 import { PATH } from './matter';
 import { AIR } from './optics';
 import type { Pipeline } from './pipeline';
+import { MARKS, STROKE, type Wings, wings } from './wings';
 
 /** Who comes along in each world: how many, metres across, what their wings give back, and how much they shine by themselves. */
 export const WHO: Record<string, { kind: Wings; count: number; span: number; ink: string; shines: number }> = {
@@ -43,8 +43,8 @@ export function company(pipeline: Pipeline, plan: WorldPlan, hues: readonly stri
       uniform float uTime, uReflect, uPlane, uHead, uAge, uFast, uRoom;
       uniform float uHere[${count}];
       uniform vec4 uPath[${KEPT}];
-      attribute vec3 aHue;
-      varying vec3 vP, vN, vMirror, vHue;
+      attribute vec3 aHue, aLook;
+      varying vec3 vP, vN, vMirror, vHue, vLook;
       varying vec2 vUv;
       vec4 path(float ago) {
         float n = uHead + uAge - ago * ${KEEPS}.0, i = floor(n);
@@ -73,13 +73,16 @@ export function company(pipeline: Pipeline, plan: WorldPlan, hues: readonly stri
         float bank = mix(-0.35, path(0.2 + 0.06 * i).w, uFast) + 0.09 * sin(uTime * 0.9 + i);
         vec3 right = r * cos(bank) + u * sin(bank), up = u * cos(bank) - r * sin(bank);
         float stroke = uTime * ${STROKE[kind].rate.toFixed(1)} + i * 1.9;
-        vec3 p = position;
-        p.y += abs(p.x) * sin(stroke - 4.0 * abs(p.x)) * ${STROKE[kind].deep};
+        vec3 p = position, n = normal;
+        float out_ = abs(p.x), beat = stroke - 4.0 * out_, deep = ${STROKE[kind].deep};
+        p.y += out_ * sin(beat) * deep;
+        n.x -= sign(p.x) * (sin(beat) - 4.0 * out_ * cos(beat)) * deep * n.y;
         vec3 w = at + (right * p.x + up * p.y - f * p.z) * ${span.toFixed(1)} * smoothstep(0.0, 0.3, here) * (0.86 + 0.28 * fract(i * 0.618));
         vMirror = vP = (modelMatrix * vec4(w, 1.0)).xyz;
-        vN = vec3(0.0, 1.0, 0.0);
-        vUv = vec2(abs(position.x) * 2.0, position.z);
+        vN = right * n.x + up * n.y - f * n.z;
+        vUv = vec2(0.0);
         vHue = aHue;
+        vLook = aLook;
         if (uReflect > 0.5) vP.y = 2.0 * uPlane - vP.y;
         gl_Position = projectionMatrix * viewMatrix * vec4(vMirror, 1.0);
       }`,
@@ -88,11 +91,12 @@ export function company(pipeline: Pipeline, plan: WorldPlan, hues: readonly stri
       ${PATH}
       uniform vec3 uInk;
       uniform float uShines;
-      varying vec3 vHue;
+      varying vec3 vHue, vLook;
       ${PLUMAGE}
+      ${MARKS[kind]}
       void main() {
-        vec3 lit = plumage(uInk, normalize(cross(dFdx(vP), dFdy(vP))));
-        gl_FragColor = vec4(airPath(lit + vHue * uShines * (0.35 + 0.65 * vUv.x * vUv.x), vP), 1.0);
+        vec3 lit = plumage(marked(uInk, vLook), normalize(vN));
+        gl_FragColor = vec4(airPath(lit + vHue * uShines * (0.35 + 0.65 * vLook.x * vLook.x), vP), 1.0);
       }`,
   }));
   mesh.frustumCulled = false;

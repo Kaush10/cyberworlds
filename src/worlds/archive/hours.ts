@@ -45,6 +45,7 @@ export const ARCHIVE_AIR: AirSettings = {
   hours: {
     // The rain thins, the cloud breaks, the city has its power back, and the first dawn in nine hundred years comes up out of the red sea.
     after: {
+      sun: { azimuth: DAWN * deg, elevation: 5 * deg, color: [1.9, 0.86, 0.36], size: 0.01, disc: 0, hidden: true },
       sky: { file: 'sky/w3-sunset.jpg', sunU: 0.5 - (140 + DAWN) / 360, below: 2, gain: 0.8 },
       ambient: [0.36, 0.33, 0.44],
       haze: { extinction: [1 / 3000, 1 / 3000, 1 / 3000], glow: [0.20, 0.105, 0.052], cast: { way: [Math.cos(DAWN * deg), 0.06, Math.sin(DAWN * deg)], toward: [2.6, 1.7, 1.15], away: [0.85, 0.95, 1.2], close: 4 } },

@@ -41,6 +41,10 @@ export class ZenithStage {
   readonly scenery: Scenery;
   /** How far the sky has gone from the sunset to the dusk. */
   dusk = 0;
+  /** What the sun gives the open sky and the air: nothing once it has set. */
+  readonly fire = new Color();
+  /** An eye over the cloud sees only the drowned towns in the marsh, and nothing else is drawn there. */
+  private high = false;
 
   private constructor(
     group: Group,
@@ -56,6 +60,7 @@ export class ZenithStage {
       bounds: new Sphere(new Vector3(0, LEVEL + 3000, 0), 6000),
       basin: [0, 1e9, 0, 30],
       mirrorBelow: 0,
+      mirrors: (on) => city.mirrored(on && this.high),
       cover: { glsl: COVER, uniforms: { uCloudColor: cloud.uniforms.uCloudColor, uCloudReach: cloud.uniforms.uCloudReach }, setSize: (w, h) => cloud.setSize(w, h), draw: (r, c) => cloud.draw(r, c) },
     };
   }
@@ -67,7 +72,7 @@ export class ZenithStage {
     const lit = { ...all, ...cloud.uniforms };
     const city = new City(lit, world, near(lit), 1, row), group = city.group;
     voyager.detail = 'near';
-    group.add(voyager.object, shellCloud(shared), mantas(shared));
+    group.add(voyager.object, shellCloud(shared), mantas(all));
     return new ZenithStage(group, voyager, cloud, city, shared, own);
   }
 
@@ -84,15 +89,13 @@ export class ZenithStage {
     this.cloud.uniforms.uSight.value.set(focus.x, focus.y, focus.z).sub(eye).normalize();
     this.cloud.set({ time, pour: [HEART.x, HEART.z, 9000 * after * after], dusk: this.dusk, hole: smooth(0.2, 1, after), splash: lot === 'gone' ? [0, 0, 0, 0] : [this.city.mouth.x, this.city.mouth.z, lot - TOUCH, 1] });
     this.city.update(eye, time, lot, after, v, lit);
-    // Far out, where the five cities are first seen, the sun stands further round: it walks to its place as one comes in.
     const day = 1 - this.dusk, { sun, ambient, ground } = ZENITH_AIR;
     this.shared.uSunCol!.value.setRGB(...sun.color).multiplyScalar(0.22 + 0.78 * day);
     this.shared.uAmb!.value.setRGB(...ambient).multiplyScalar(0.75 + 0.25 * day);
     this.shared.uGround!.value.setRGB(...ground).multiplyScalar(0.75 + 0.25 * day);
-    const az = (-62 + 32 * smooth(11500, 16500, Math.hypot(eye.x, eye.z))) * (Math.PI / 180), el = 4.5 * (Math.PI / 180);
-    this.shared.uSunDir!.value.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
-    this.shared.uPanoInfo!.value.y = az;
-    this.scenery.mirrorBelow = after > 0 && eye.y < LEVEL + 1800 ? Infinity : 0;
+    this.fire.setRGB(...sun.color).multiplyScalar(0.9 * day * day);
+    this.scenery.mirrorBelow = after > 0 ? Infinity : 0;
+    this.high = eye.y > LEVEL + 1800;
     const o = this.voyager.object;
     o.position.set(v.x, v.y, v.z);
     o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');

@@ -56,6 +56,8 @@ const smooth = (a: number, b: number, x: number) => {
 
 /** The uniforms of the shared air that change from place to place. */
 interface AirUniforms {
+  uSunDir: { value: Vector3 };
+  uSunCol: { value: Color };
   uB0: { value: Vector3 };
   uH0: { value: number };
   uGlow0: { value: Color };
@@ -103,6 +105,8 @@ export class ArchiveStage {
   lift = 0;
   /** How far the city's own light, its sky and its rain have gone from the storm to the calm after it. */
   city = 0;
+  /** What the new sun gives: nothing until the cloud has broken. */
+  readonly dawn = new Paint(0, 0, 0);
   private readonly tmpFrom = new Vector3();
   private readonly tmpAlong = new Vector3();
   private readonly tmpTo = new Vector3();
@@ -277,6 +281,12 @@ export class ArchiveStage {
     u.uToward.value.setRGB(mix(PLAIN_AIR[0], from_.toward[0], warm), mix(PLAIN_AIR[1], from_.toward[1], warm), mix(PLAIN_AIR[2], from_.toward[2], warm));
     u.uAway.value.setRGB(mix(PLAIN_AIR[0], from_.away[0], warm), mix(PLAIN_AIR[1], from_.away[1], warm), mix(PLAIN_AIR[2], from_.away[2], warm));
     u.uShelter.value.set(sh0, sh1, sh2, sh3);
+    // The moon goes with the storm, and the sun comes up out of the sea.
+    const { sun } = city < 0.5 ? ARCHIVE_AIR : CALM, up = city < 0.5 ? sun.elevation : sun.elevation * smooth(0.5, 1, after);
+    u.uSunDir.value.set(Math.cos(up) * Math.cos(sun.azimuth), Math.sin(up), Math.cos(up) * Math.sin(sun.azimuth));
+    u.uSunCol.value.setRGB(...sun.color).multiplyScalar(warm);
+    if (city < 0.5) this.dawn.setRGB(0, 0, 0);
+    else this.dawn.copy(u.uSunCol.value);
 
     const o = this.voyager.object;
     o.position.set(v.x, v.y, v.z);

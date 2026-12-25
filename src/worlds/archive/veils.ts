@@ -189,6 +189,60 @@ void main() {
 }
 `;
 
+/** The face of the lamp and its glow: a dome of prisms, `position.x` radii out, seen by whoever it looks at. */
+const LENS_VERT = /* glsl */ `
+uniform float uReflect;
+uniform vec3 uFrom;
+uniform vec3 uAlong;
+varying vec3 vP;
+varying vec3 vN;
+varying vec3 vMirror;
+varying vec2 vUv;
+varying vec3 vEye;       // toward the eye, in the lamp's own axes: across, up, and the way it faces
+void main() {
+  vec3 u = normalize(cross(uAlong, vec3(0.0, 1.0, 0.0)));
+  vec3 v = cross(uAlong, u);
+  float r = position.x;
+  vUv = r * vec2(cos(position.y), sin(position.y));
+  vec4 w = modelMatrix * vec4(uFrom + uAlong * (3.4 + (r < 1.0 ? 7.0 * (1.0 - r * r) : 9.0 * (r - 1.0))) + (u * vUv.x + v * vUv.y) * 37.3, 1.0);
+  vMirror = w.xyz;
+  vP = w.xyz;
+  if (uReflect > 0.5) vP.y = -vP.y;
+  vN = uAlong;
+  vec3 e = normalize(cameraPosition - w.xyz);
+  vEye = vec3(dot(e, u), dot(e, v), dot(e, uAlong));
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+
+const LENS_FRAG = /* glsl */ `
+${AIR}
+${PATH}
+varying vec3 vEye;
+void main() {
+  if (uReflect > 0.5 && vP.y < 0.0) discard;
+  float r = length(vUv), front = max(vEye.z, 0.0);
+  if (r > 1.0) {
+    // The rain round it glows, for an eye it looks at.
+    float far = distance(vP, cameraPosition);
+    float glow = pow(max(1.0 - (r - 1.0) / 2.2, 0.0), 3.0) * front * front * front * front;
+    gl_FragColor = vec4(vec3(0.95, 0.56, 0.23) * glow * 0.5 * smoothstep(60.0, 520.0, far) * exp(-uB1 * far), 0.0);
+    return;
+  }
+  float k = max(r - 0.24, 0.0) / 0.76 * 8.0, w = fwidth(k), f = fract(k);
+  float step_ = r < 0.24 ? 1.0 : mix(smoothstep(0.0, 0.10 + w, f) * mix(1.25, 0.55, f), 0.86, smoothstep(0.3, 0.9, w));
+  // Brass holds the prisms: a hoop round the middle one, eight bars, and a hoop outside.
+  float turn = abs(fract(atan(vUv.y, vUv.x) * 1.2732395 + 0.5) - 0.5) * 0.7854 * r, e = fwidth(r);
+  float bars = max(1.0 - smoothstep(0.012, 0.012 + e, abs(r - 0.24)), max((1.0 - smoothstep(0.009, 0.009 + e, turn)) * step(0.24, r), smoothstep(0.955 - e, 0.955, r)));
+  // The burning wick is seen through all of them, thrown off to the side by an eye that is not before it.
+  vec2 off = vUv + vEye.xy * 0.62 + (f - 0.5) * 0.09 * step(0.24, r) * normalize(vUv + 1e-4);
+  float d2 = dot(off, off);
+  vec3 col = vec3(0.62, 0.29, 0.10) * (0.35 + 0.65 * front) + vec3(3.0, 1.75, 0.72) * exp(-d2 * 3.4) * (0.25 + 0.75 * front) + vec3(9.0, 7.2, 4.8) * exp(-d2 * 26.0) * front;
+  col = mix(col * step_, vec3(0.10, 0.048, 0.02) + col * 0.10, bars);
+  gl_FragColor = vec4(airPath(col, vP), 1.0);
+}
+`;
+
 export interface Beam {
   mesh: Mesh;
   aim(from: Vector3, along: Vector3, length: number, spread: number): void;
@@ -209,6 +263,14 @@ export function beam(shared: Shared, own: Shared, color: Vector3): Beam {
   const mesh = new Mesh(g, new ShaderMaterial({ uniforms: { ...shared, ...own, ...u }, vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG, transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide }));
   mesh.frustumCulled = false;
   mesh.renderOrder = 12;
+  const face: number[] = [], faces: number[] = [];
+  const RINGS = [0, 0.2, 0.4, 0.6, 0.8, 0.92, 1, 1.0001, 1.6, 2.3, 3.2];
+  for (const r of RINGS) for (let j = 0; j <= N; j++) face.push(r, (j / N) * Math.PI * 2, 0);
+  for (let i = 0; i < RINGS.length - 1; i++) for (let j = 0; j < N; j++) { const a = i * (N + 1) + j; faces.push(a, a + 1, a + N + 2, a, a + N + 2, a + N + 1); }
+  const lens = new Mesh(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(face, 3)).setIndex(faces), new ShaderMaterial({ uniforms: { ...shared, ...own, ...u }, vertexShader: LENS_VERT, fragmentShader: LENS_FRAG, ...veil }));
+  lens.frustumCulled = false;
+  lens.renderOrder = 11;
+  mesh.add(lens);
   return {
     mesh,
     aim(from, along, length, spread) {

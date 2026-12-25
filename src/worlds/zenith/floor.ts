@@ -155,7 +155,7 @@ uniform float uPx;
 uniform float uDrift;
 uniform vec3 uSight;
 layout(location = 0) out vec4 color;   // light, and how much of what lies behind is hidden
-layout(location = 1) out vec4 reach;   // from what distance, to what distance the floor hides it; how far off the thin air before it is, and its share
+layout(location = 1) out vec4 reach;   // from what distance, to what distance the floor hides it, and how far off the thin air before it is, all km times the cover; then that air's own cover
 // The heart of the city lets its vapour go here, and it widens as it falls to the floor.
 const float POUR = ${(LEVEL + POUR).toFixed(1)};
 uniform vec3 uPour;        // where the heart stands now, x and z, and how far down the last of its vapour has come
@@ -203,7 +203,7 @@ float thick(vec3 p, float t, float depth, float o, float cave) {
 }
 
 /** through: how much of the sun comes to p through the cloud beside it, 0 to 1. */
-vec3 lightOn(vec3 p, vec3 dir, float lod, float depth, float cave, float through) {
+vec3 lightOn(vec3 p, vec3 dir, float lod, float depth, float cave, float through, float out_) {
   vec2 uv = cloudUv(p.xz);
   vec3 day = textureLod(uCloudDay, uv, lod).rgb;
   vec3 e = day * day * day * 0.4;
@@ -231,6 +231,8 @@ vec3 lightOn(vec3 p, vec3 dir, float lod, float depth, float cave, float through
   // Folds too small for the stored light, and what lies deep: the light thins out and turns blue. Thin edges let the sun through.
   float shade = exp(-max(cave, -0.24) * 1.7 - max(depth, 0.0) * 0.0040);
   e *= mix(vec3(shade * shade, shade, sqrt(shade)), vec3(shade), mix(0.45, 0.85, uDusk));
+  // The lamps of the marsh shine up through the hole, on the torn sides of it and what hangs over its edge.
+  if (uHole.w > 0.0) e += vec3(0.140, 0.070, 0.034) * uHole.w * uDusk * exp(-max(out_ + 700.0, 0.0) / 620.0) * (0.12 + 0.95 * smoothstep(${(LEVEL + 150).toFixed(1)}, ${(LEVEL - 900).toFixed(1)}, p.y)) * (1.0 + 1.6 * clamp(cave, -0.3, 0.5));
   // A little of the whole sky comes into every fold, and toward the sun the thin crests are lined with its fire.
   e += uAmb * vec3(0.085, 0.066, 0.092) * (1.0 - uDusk);
   float toward = max(dot(dir, uSunDir), 0.0);
@@ -294,12 +296,36 @@ vec4 veil(vec3 o, vec3 dir, float end, out float tv) {
   return a < 0.004 ? vec4(0.0) : vec4(hazeCloud(mix(uGround, uAmb, 0.6) * 0.62 + uSunCol * 0.018, dir, tv) * a, a);
 }
 
+float heap(vec3 q) { return textureLod(uBillow, q, 0.5).r * 0.62 + textureLod(uBillow, q.zxy * 2.9 + 0.3, 0.0).r * 0.27 + textureLod(uBillow, q.yzx * 7.3 + 0.7, 0.0).r * 0.11; }
+/** Thunderheads beyond the last city, sixty kilometres off: the only thing here as tall as the threads. */
+vec4 heads(vec3 o, vec3 dir) {
+  float el = dir.y / length(dir.xz) + 0.006;
+  if (el < 0.0 || el > 0.30 || o.y < ${LEVEL.toFixed(1)}) return vec4(0.0);
+  vec2 c = normalize(dir.xz), s = normalize(uSunDir.xz);
+  float toward = dot(c, s);
+  // They stand in a few great companies, and leave the sun its place.
+  float near = smoothstep(0.35, 0.9, toward), away = 1.0 - clamp((textureLod(uBillow, vec3(c * 0.61 + 0.2, 0.37), 2.6).g - 0.46 - 0.10 * near) / 0.17, 0.0, 1.0);
+  float tall = (0.028 + (0.185 - 0.08 * near) * (1.0 - away * away * away) * (0.62 + 0.62 * smoothstep(0.36, 0.64, textureLod(uBillow, vec3(c * 1.3, 0.71), 2.4).g))) * (1.0 - 0.5 * near);
+  vec3 q = vec3(c * 1.55, el * 2.5);
+  float n = heap(q), edge = tall * (0.42 + 1.25 * n) - el;
+  // Their feet are lost in the haze of the way there.
+  float a = smoothstep(0.0, 0.014, edge) * smoothstep(0.004, 0.090, el);
+  if (a < 0.004) return vec4(0.0);
+  // Each heap has a side to the sun: brighter where the cloud a little nearer to it is thinner.
+  float lit = clamp(0.36 + (n - heap(q + vec3((s - c * toward) * 0.045, 0.032))) * 4.6 + 0.28 * el / tall, 0.0, 1.0);
+  // The last light stays longest on their heads; before the sun only their edges burn.
+  float rim = exp(-edge / 0.011) * max(toward, 0.0);
+  vec3 fire = mix(vec3(0.165, 0.088, 0.068), vec3(0.130, 0.062, 0.078) * smoothstep(0.02, 0.16, el), uDusk);
+  vec3 col = mix(vec3(0.036, 0.033, 0.054), vec3(0.026, 0.026, 0.046), uDusk) + fire * (lit * lit * (0.80 - 0.40 * toward) + 1.4 * rim);
+  return vec4(mix(hazeColor(dir, 3e4), col, 0.80 - 0.45 * smoothstep(0.1, 0.9, toward) - 0.16 * uDusk), 1.0) * a;
+}
+
 void main() {
   vec4 f = uInvVP * vec4(vUv * 2.0 - 1.0, 1.0 - uReversed, 1.0);
   vec3 dir = normalize(f.xyz / f.w - cameraPosition);
   vec3 o = cameraPosition;
   color = vec4(0.0);
-  reach = vec4(1e6, 1.1e6, 0.0, 0.0);
+  reach = vec4(0.0);
   // Soften distant cloud detail along the route. Up close, preserve the banks' edges.
   float quiet = smoothstep(0.73, 0.988, dot(dir, uSight)) * smoothstep(2200.0, 3400.0, o.y);
   float tp = 0.0, tv;
@@ -343,7 +369,7 @@ void main() {
       float pass_ = exp(-od), took = open * (1.0 - pass_), c;
       float through = 0.0;
       if (took > 0.01) { vec3 q = p + uSunDir * 130.0; through = exp(-max(under(q, t, lod, 1e6, c), 0.0) / 60.0); }
-      sum += took * hazeCloud(lightOn(p, dir, lod, depth, cave, through), dir, t);
+      sum += took * hazeCloud(lightOn(p, dir, lod, depth, cave, through, out_), dir, t);
       if (open > 0.9 && open * pass_ <= 0.9) t0 = t;
       at += took * t;
       open *= pass_;
@@ -361,19 +387,19 @@ void main() {
   if (dir.y < 0.0 && open > 0.0 && t < (${(LEVEL - 1500).toFixed(1)} - o.y) / dir.y) {
     float far = max((${(LEVEL - 100).toFixed(1)} - o.y) / dir.y, t);
     vec3 p = o + dir * min(far, 9e4);
-    float took = open * leftAt(outside(p.xz));
-    sum += took * hazeCloud(lightOn(p, dir, 4.0, 0.0, 0.0, 0.3), dir, far);
+    float out_ = outside(p.xz), took = open * leftAt(out_);
+    sum += took * hazeCloud(lightOn(p, dir, 4.0, 0.0, 0.0, 0.3, out_), dir, far);
     at += took * far;
     open -= took;
   }
   float a = 1.0 - open;
-  at = a > 0.003 ? at / a : 1e6;
+  at = a > 0.003 ? at / a : 6e4;
   if (t0 == 0.0 || t0 > at) t0 = at * 0.98;
   // The thin air lies before the floor or, seen from under it, behind.
   vec4 thin = tp < tv ? over(fall, mist) : over(mist, fall);
   if (tp > at) { thin = mist; }
   if (tv > at) { thin = tp > at ? vec4(0.0) : fall; }
-  vec4 all = over(thin, vec4(sum, a));
+  vec4 all = over(over(thin, vec4(sum, a)), heads(o, dir));
   if (all.a < 0.003) return;
   // A little reflected light from the marsh reaches the underside of the cloud.
   float beneath = 1.0 - smoothstep(100.0, 2100.0, o.y);
@@ -383,7 +409,7 @@ void main() {
   all.rgb += mix(vec3(0.055, 0.045, 0.085), vec3(0.44, 0.2, 0.1), toward) * all.a * beneath * rim * mix(1.0, 0.3, uDusk);
   color = all;
   float ta = (fall.a * tp + mist.a * tv) / max(fall.a + mist.a, 1e-4);
-  reach = vec4(t0, max(at * 2.0 - t0, t0 + 25.0), ta, thin.a / all.a);
+  reach = vec4(vec3(t0, max(at * 2.0 - t0, t0 + 25.0), ta) * 1e-3 * all.a, thin.a);
 }
 `;
 
@@ -393,8 +419,8 @@ uniform sampler2D uCloudColor;
 uniform sampler2D uCloudReach;
 vec4 coverAt(vec2 uv, float t) {
   vec4 c = texture(uCloudColor, uv);
-  if (t > 5e5) return c;
-  vec4 r = texture(uCloudReach, uv);
+  if (t > 5e5 || c.a < 0.002) return c;
+  vec4 r = texture(uCloudReach, uv) * vec4(1e3, 1e3, 1e3, 1.0) / c.a;
   return c * max(smoothstep(r.x, r.y, t), r.w * smoothstep(0.96, 1.04, t / max(r.z, 1.0)));
 }
 `;
