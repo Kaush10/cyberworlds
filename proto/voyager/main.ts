@@ -43,7 +43,7 @@ function forge(): { air: AirSettings; scenery: Scenery } {
   const [R, y, z] = [600, 640, -1500];
   const sun = new Mesh(new SphereGeometry(R, 96, 64), plain('vec3 q = (vP - vec3(0.0, 640.0, -1500.0)) / 600.0; float s = 1.0 - smoothstep(0.03, 0.036, abs(q.x) * (0.8 + 0.5 * hash12(vec2(floor(q.y * 40.0), 1.0)))); col = vec3(0.006, 0.0065, 0.007) * (0.6 + noise2(q.xy * 40.0)) + step(0.0, q.z) * s * vec3(34.0, 35.0, 37.0);'));
   sun.position.set(0, y, z);
-  const halo = new Mesh(new PlaneGeometry(R * 6, R * 6), plain('float r = length(vUv - 0.5) * 6.0; col = vec3(0.9, 0.95, 1.0) * (exp(-max(r - 1.0, 0.0) * 9.0) * 6.0 + exp(-max(r - 1.0, 0.0) * 1.6) * 0.16) * smoothstep(3.0, 2.0, r);'.replace('smoothstep(3.0, 2.0, r)', '(1.0 - smoothstep(2.0, 3.0, r))'), { transparent: true, blending: AdditiveBlending, depthWrite: false }));
+  const halo = new Mesh(new PlaneGeometry(R * 6, R * 6), plain('float r = length(vUv - 0.5) * 6.0; col = vec3(0.9, 0.95, 1.0) * (exp(-max(r - 1.0, 0.0) * 9.0) * 6.0 + exp(-max(r - 1.0, 0.0) * 1.6) * 0.16) * (1.0 - smoothstep(2.0, 3.0, r));', { transparent: true, blending: AdditiveBlending, depthWrite: false }));
   halo.position.set(0, y, z - 40);
   const bowl = new Mesh(new CylinderGeometry(3400, 2600, 620, 96, 1, true), stoneMaterial(shared, { albedo: [0.03, 0.03, 0.033] }));
   bowl.material.side = BackSide;

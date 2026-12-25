@@ -146,7 +146,7 @@ vec3 hash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.
 /** What things that move and have no baked light stand in: the cold sky from above, the lit city from below, and out at sea the grey of the water. */
 export const DYNAMIC = /* glsl */ `
 uniform vec3 uCity;
-vec3 lightOn(vec3 p, vec3 n) { return mix(mix(uCity, vec3(0.24, 0.26, 0.31), smoothstep(-300.0, -900.0, p.z)) * exp(-max(p.y, 0.0) / 500.0), uAmb, n.y * 0.5 + 0.5); }
+vec3 lightOn(vec3 p, vec3 n) { return mix(mix(uCity, vec3(0.24, 0.26, 0.31), 1.0 - smoothstep(-900.0, -300.0, p.z)) * exp(-max(p.y, 0.0) / 500.0), uAmb, n.y * 0.5 + 0.5); }
 `;
 
 /** The light the bake left, in the atlas: before the wave and after. */
@@ -658,10 +658,10 @@ void main() {
       float e = min(in_.x, in_.y);
       float on = smoothstep(-0.01, 0.01 + px.y, e);
       alb = mix(alb, mix(A.rgb * 1.5, B.rgb * 0.7, r.y) * (0.7 + 0.6 * fine), on * 0.6 * close);
-      lip = max(lip, smoothstep(0.05 + px.y, 0.01, abs(e - 0.02)));
+      lip = max(lip, 1.0 - smoothstep(0.01, 0.05 + px.y, abs(e - 0.02)));
     }
     vec2 off = e2 * C.xy;
-    lip = max(lip, smoothstep(0.12 + px.y, 0.03, abs(min(off.x, off.y) - 0.3 * size - 0.05)) * 0.8);
+    lip = max(lip, (1.0 - smoothstep(0.03, 0.12 + px.y, abs(min(off.x, off.y) - 0.3 * size - 0.05))) * 0.8);
     float below = (1.0 - plate.y) * C.y;
     float drip = rng(n3(vec3(vUv.x * 4.3, vUv.y * 0.12, h.x * 9.0)), 0.52, 0.7) * exp(-below / (0.6 + 2.6 * h.z));
     alb = mix(alb, B.rgb * 0.55, drip * 0.8 * close * float(side));

@@ -195,7 +195,7 @@ void main() {
   // Sand under and just over the water, ribbed by the tide.
   float rib = 0.5 + 0.5 * sin(dot(p.xz, vec2(1.1, 0.7)) + 6.0 * noise2(p.xz * 0.12));
   vec3 sand = mix(vec3(0.60, 0.46, 0.33), vec3(0.80, 0.66, 0.49), big + 0.12 * rib * (1.0 - smoothstep(0.1, 0.5, fwidth(p.x))));
-  float grass_ = smoothstep(0.50, 0.66, fbm2(p.xz * 0.034 + 5.0)) * smoothstep(-1.4, -3.4, p.y);
+  float grass_ = smoothstep(0.50, 0.66, fbm2(p.xz * 0.034 + 5.0)) * (1.0 - smoothstep(-3.4, -1.4, p.y));
   sand = mix(sand, vec3(0.055, 0.105, 0.05), grass_ * 0.82);
   natural = mix(sand, natural, smoothstep(1.2, 3.0, p.y + mid * 1.4 - 0.6) + (1.0 - smoothstep(1.2, 3.0, p.y + mid * 1.4 - 0.6)) * wall * wild);
   vec3 col;
@@ -240,7 +240,7 @@ void main() {
     col = mix(natural * light, madeCol, built);
   } else col = natural * light;
   // Sand the last wave left wet gives the sky back.
-  float wet = smoothstep(2.0, 0.4, p.y + mid) * smoothstep(-0.2, 0.1, p.y) * smoothstep(0.8, 0.95, n.y);
+  float wet = (1.0 - smoothstep(0.4, 2.0, p.y + mid)) * smoothstep(-0.2, 0.1, p.y) * smoothstep(0.8, 0.95, n.y);
   if (wet > 0.0) {
     vec3 r = reflect(-v, normalize(n + vec3(0.0, 2.0, 0.0)));
     col = mix(col * mix(1.0, 0.6, wet), panoAt(vec3(r.x, abs(r.y), r.z), 4.0), wet * (0.06 + 0.7 * pow(1.0 - clamp(v.y, 0.0, 1.0), 5.0)));

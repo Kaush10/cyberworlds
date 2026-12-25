@@ -118,7 +118,7 @@ void main() {
   float n = n3(vec3(u, own + age)) * 0.6 + m3(vec3(u * 2.3, own - age)) * 0.27 + n3(vec3(u * 5.7, own)) * 0.13;
   // Whole in its middle, eaten into bays and rags at its edge, and worn through everywhere as it thins to mist.
   float whole = (1.0 - r * r) * 0.42 - 0.24;
-  float body = smoothstep(-0.05, mix(0.10, 0.22, age), n - mix(0.47, 0.545, age) + whole) * smoothstep(1.0, 0.62, r);
+  float body = smoothstep(-0.05, mix(0.10, 0.22, age), n - mix(0.47, 0.545, age) + whole) * (1.0 - smoothstep(0.62, 1.0, r));
   float a = body * vLook.y * mix(0.72, 0.24, sqrt(age));
   if (a < 0.004) discard;
   // Beaten white: the grey sky on it from above, the city's lamps from below as it comes down.

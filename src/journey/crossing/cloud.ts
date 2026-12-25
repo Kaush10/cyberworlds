@@ -61,7 +61,7 @@ vec3 heaven(vec3 d) {
   float up = clamp(d.y, -1.0, 1.0);
   float near = max(dot(d, uSunWay), 0.0);
   vec3 sky = mix(uLow, uHigh, 1.0 - exp(-max(up, 0.0) * 4.2));
-  sky = mix(sky, uShade, smoothstep(0.02, -0.35, up) * 0.75);
+  sky = mix(sky, uShade, (1.0 - smoothstep(-0.35, 0.02, up)) * 0.75);
   return sky + uSun * (0.10 * pow(near, 6.0) + 0.35 * pow(near, 60.0) + 1.6 * pow(near, 900.0));
 }`;
 
@@ -83,9 +83,9 @@ const float FAR = 2600.0;
 float body(vec3 p, bool fine) {
   vec2 g = texture(uGrain, p / ${TILE.toFixed(1)} + vec3(0.0, uTime * 0.0012, 0.0)).rg;
   float wide = texture(uGrain, vec3(p.xz / 3900.0, 0.31).xzy).r;
-  float ground = smoothstep(-22.0, -120.0, p.y + 46.0 * (wide - 0.5));
-  float roof = smoothstep(120.0, 230.0, p.y) * smoothstep(420.0, 260.0, p.y) * 0.50;
-  float heaps = smoothstep(0.50, 0.74, wide) * smoothstep(320.0, 40.0, abs(p.y)) * 0.62;
+  float ground = 1.0 - smoothstep(-120.0, -22.0, p.y + 46.0 * (wide - 0.5));
+  float roof = smoothstep(120.0, 230.0, p.y) * (1.0 - smoothstep(260.0, 420.0, p.y)) * 0.50;
+  float heaps = smoothstep(0.50, 0.74, wide) * (1.0 - smoothstep(40.0, 320.0, abs(p.y))) * 0.62;
   // Nothing thick within reach of the wings, only what drifts past.
   float reach = length(p - uEye - vec3(0.0, -4.0, 0.0));
   float full = max(max(ground, roof), heaps) * smoothstep(12.0, 120.0, reach);

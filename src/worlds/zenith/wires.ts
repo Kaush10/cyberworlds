@@ -166,7 +166,7 @@ varying vec2 vUv;
 varying vec4 vLit;
 void main() {
   if (uReflect > 0.5 && vP.y < 0.0) discard;
-  float a = smoothstep(1.4, 0.7, length(vUv)) * vLit.a;
+  float a = (1.0 - smoothstep(0.7, 1.4, length(vUv))) * vLit.a;
   if (a < 0.02) discard;
   vec3 d = (uReflect > 0.5 ? vMirror : vP) - cameraPosition;
   float t = length(d);

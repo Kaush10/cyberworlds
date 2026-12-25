@@ -138,7 +138,7 @@ void main() {
   vec2 q = vec2(vP.x * 0.011 + vOwn.z * 9.0, vP.y * 0.016 - uTime * 0.09);
   float n = fbm2(q + 0.4 * fbm2(q * 1.7 + uTime * 0.03));
   float up = 1.0 - vOwn.y;
-  float ends = smoothstep(0.0, 0.16, vOwn.x) * smoothstep(1.0, 0.86, vOwn.x);
+  float ends = smoothstep(0.0, 0.16, vOwn.x) * (1.0 - smoothstep(0.86, 1.0, vOwn.x));
   // Near the eye a bank of mist is air, not a wall.
   float k = smoothstep(0.32, 0.78, n * (0.55 + 0.75 * up)) * up * up * ends * uFlow * uLanded * 0.7 * smoothstep(8.0, 160.0, distance(cameraPosition, vMirror));
   if (k < 0.003 || vP.y < uPlane) discard;
