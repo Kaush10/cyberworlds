@@ -652,7 +652,8 @@ void main() {
       vec2 g = vUv / grid + vec2(0.0, float(k) * 0.37);
       g.x += hash3(vec3(floor(g.y), float(k), 6.0)).x;
       vec3 r = hash3(vec3(floor(g), 9.0 + float(k)));
-      if (r.x > 0.13) continue;
+      // Underfoot the wet evens them out.
+      if (r.x > 0.13 || top > 0.5) continue;
       vec2 in_ = (0.5 - abs(fract(g) - 0.5) - 0.04 - 0.22 * r.yz) * grid + (n3(vec3(vUv * 1.7, float(k))) - 0.5) * 0.12;
       float e = min(in_.x, in_.y);
       float on = smoothstep(-0.01, 0.01 + px.y, e);

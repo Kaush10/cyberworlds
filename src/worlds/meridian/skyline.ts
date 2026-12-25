@@ -32,11 +32,12 @@ export function skyline(shared: Shared): { group: Group; kindle: (rise: number) 
   group.name = 'skyline';
   const stone = stoneMaterial(shared, { albedo: [0.27, 0.215, 0.19], grain: 0.4 });
   const random = rng(29), up = new Vector3(0, 1, 0);
-  const towers: Matrix4[] = [], rocks: Matrix4[] = [], lights: number[] = [];
+  const lights: number[] = [], shapes = [spire(), terrace()] as const;
   for (const { bearing, far, wide, high, spires } of CITIES) {
     const a = (bearing * Math.PI) / 180;
     const [out, along] = [new Vector3(Math.cos(a), 0, Math.sin(a)), new Vector3(-Math.sin(a), 0, Math.cos(a))];
     const facing = new Quaternion().setFromAxisAngle(up, -a);
+    const towers: Matrix4[] = [], rocks: Matrix4[] = [];
     for (let i = 0; i < spires; i++) {
       // Tallest in the middle, so a city reads as one crown from across the bay.
       const s = (i + 0.2 + random() * 0.6) / spires * 2 - 1;
@@ -50,9 +51,13 @@ export function skyline(shared: Shared): { group: Group; kindle: (rise: number) 
         lights.push(at.x - out.x * thick * 0.13 + along.x * side, y, at.z - out.z * thick * 0.13 + along.z * side);
       }
     }
+    // Each city by itself, so that those behind the eye are not drawn.
+    [towers, rocks].forEach((list, k) => {
+      const mesh = new InstancedMesh(shapes[k], stone, list.length);
+      list.forEach((m, i) => mesh.setMatrixAt(i, m));
+      group.add(mesh);
+    });
   }
-  const copies = (mesh: InstancedMesh, list: readonly Matrix4[]) => (list.forEach((m, i) => mesh.setMatrixAt(i, m)), (mesh.frustumCulled = false), mesh);
-  group.add(copies(new InstancedMesh(spire(), stone, towers.length), towers), copies(new InstancedMesh(terrace(), stone, rocks.length), rocks));
   for (const { bearing, far, r, sunk, lean } of RINGS) {
     const a = (bearing * Math.PI) / 180;
     const ring = new Mesh(new TorusGeometry(r, r * 0.045, 6, 56), stone);

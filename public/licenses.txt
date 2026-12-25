@@ -26,7 +26,7 @@ CC0 1.0 Universal (public domain dedication), https://creativecommons.org/public
 Reworked: colour removed, large scale filtered out, repacked; see assets/surface/.
 
 Skies of Worlds I and III (public/sky), turned, rescaled and re-encoded
-w1-dusk.jpg and w3-sunset.jpg, also used to light the harbour and the hanging cities:
+w1-dusk.jpg and w3-sunset.jpg, also used to light the harbour and the hanging cities, and in World IV:
 "Belfast Sunset (Pure Sky)" by Greg Zaal, Dimitrios Savva and Jarod Guest, https://polyhaven.com/a/belfast_sunset_puresky
 w3-dusk.jpg, also used in Worlds II and V:
 "Qwantani Dusk 2 (Pure Sky)" by Greg Zaal and Jarod Guest, https://polyhaven.com/a/qwantani_dusk_2_puresky
@@ -34,7 +34,7 @@ w1-overcast.jpg:
 "Overcast Soil (Pure Sky)" by Sergej Majboroda and Jarod Guest, https://polyhaven.com/a/overcast_soil_puresky
 Poly Haven, CC0 1.0 Universal (public domain dedication): https://creativecommons.org/publicdomain/zero/1.0/
 
-Skies of World IV (public/sky/w4-storm.jpg, public/sky/w4-after.jpg), graded, rescaled and re-encoded
+Sky of World IV (public/sky/w4-storm.jpg), graded, rescaled and re-encoded
 "Mud Road (Pure Sky)" by Sergey Rudavin and Jarod Guest, https://polyhaven.com/a/mud_road_puresky
 "Kloofendal Overcast (Pure Sky)" by Greg Zaal, https://polyhaven.com/a/kloofendal_overcast_puresky
 Poly Haven, CC0 1.0 Universal (public domain dedication): https://creativecommons.org/publicdomain/zero/1.0/
