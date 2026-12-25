@@ -2,6 +2,7 @@ import type { Hit } from '../solids';
 import { TUNING } from '../tunings';
 import { newVoyager as newBody, RIDE, stepVoyager as stepBodyPhysics, type World as BodyWorld } from '../voyager';
 import { swellAt } from './swell';
+import { uplift } from './thermal';
 import type { Frame } from './frame';
 import { apply, POSE0, qAxis, qConj, qMul, qRot, unapply, v3, type Pose, type Vec3 } from './space';
 import type { WorldPlan, WorldState } from './types';
@@ -25,7 +26,7 @@ const poseOf = (state: WorldState, part: string): Pose => state.poses.get(part) 
 /** The world as the body and the camera feel it. */
 export function bodyWorld(ctx: BodyCtx): BodyWorld {
   if (ctx.world) return ctx.world;
-  const waterline = ctx.plan.waterline ?? 0;
+  const { waterline = 0, thermals } = ctx.plan;
   return (ctx.world = {
     waterline,
     solid(x, y, z, out: Hit) {
@@ -40,6 +41,7 @@ export function bodyWorld(ctx: BodyCtx): BodyWorld {
       const state = ctx.state;
       return state && state.swells.length > 0 ? swellAt(state.swells, state.time, x, z) : 0;
     },
+    ...(thermals && { uplift: (x: number, y: number, z: number) => (ctx.state ? uplift(thermals, ctx.state, x, y, z) : 0) }),
   });
 }
 
@@ -105,7 +107,7 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
   const before = v.mode;
   const { pace = 1 } = ctx.plan;
   const tuning = (ctx.tuning ??= { ...TUNING, open: TUNING.open * pace, soar: TUNING.soar * pace });
-  stepBodyPhysics(b, hands, bodyWorld(ctx), tuning, dt, (e) => state.events.push({ kind: e.kind, medium: b.touching, amount: e.amount }));
+  stepBodyPhysics(b, hands, bodyWorld(ctx), tuning, dt, (e) => state.events.push(e));
 
   // Mirror the body for the world.
   v.at.x = b.x; v.at.y = b.y; v.at.z = b.z;

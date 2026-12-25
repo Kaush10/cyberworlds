@@ -99,6 +99,11 @@ export class Meridian implements Realm {
     return { position, look: add(position, toward), up: lerpV(add(v3(0, 1, 0), scale(RIGHT, bank)), eye.up, chase), fov: from.fov + (eye.fov - from.fov) * chase + 14 * Math.sin(Math.PI * t) ** 2 };
   }
 
+  /** The gulls of the bay come in with the first flight, and again once the ring is whole. */
+  joined() {
+    return ['arrival', 'after'].includes(this.state.story.act) ? Infinity : 0;
+  }
+
   feels() {
     return meridianFelt(this.state);
   }

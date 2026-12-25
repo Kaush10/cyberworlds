@@ -69,7 +69,7 @@ export class Sound {
     for (const e of events) {
       if (e.kind === 'latched') effects.swell(bed.chord, 'done');
       else if (e.kind === 'signal') effects.swell(bed.chord, events.some((o) => o.kind === 'answer') ? 'answer' : 'press');
-      else if (e.kind === 'touch' && e.medium === 'water') effects.splash(Math.min(1, e.amount / 30));
+      else if (e.kind === 'touch' && e.medium === 'water') effects.splash(0.6 * e.amount);
     }
   }
 

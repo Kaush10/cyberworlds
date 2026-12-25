@@ -1,7 +1,9 @@
 import { WORLDS } from './worlds';
 import { Color, PerspectiveCamera } from 'three';
 import { Beacon } from '../render/beacon';
+import { company } from '../render/company';
 import { drift } from '../render/drift';
+import { thermals } from '../render/thermals';
 import { newShell, stepShell } from '../sim/shell';
 import { FRAMING } from '../sim/tunings';
 import { bodyWorld } from '../sim/world/body';
@@ -20,6 +22,8 @@ export type Player = (state: WorldState, dt: number) => Hands;
 
 /** Seconds of standing still in which the eye comes to rest behind the Voyager. */
 const RESTS = 8;
+/** Whoever asked for less motion keeps a level frame and an even lens. */
+const HELD = matchMedia('(prefers-reduced-motion: reduce)').matches ? { ...FRAMING, falls: 0, banks: 0 } : FRAMING;
 
 /** One world being played: the rules' clock, the eye that follows, and the shell that feels. */
 export class Play {
@@ -31,6 +35,8 @@ export class Play {
   private readonly body;
   private readonly air;
   private readonly trail;
+  private readonly warm;
+  private readonly company;
   private readonly shell = newShell();
   private readonly life = new Life();
   private readonly feels;
@@ -43,6 +49,8 @@ export class Play {
     this.beacon = new Beacon(realm.pipeline.mirror, WORLDS[world]!.hues[0]);
     this.air = drift(realm.pipeline, realm.world.plan);
     this.trail = trail(realm.pipeline, new Color(WORLDS[world]!.hues[0]));
+    this.warm = thermals(realm.pipeline, realm.world.plan);
+    this.company = company(realm.pipeline, realm.world.plan, WORLDS.map((w) => w.hues[0]));
     this.body = bodyWorld(realm.world.body);
     this.feels = new Feels(realm.world, realm.feels && (() => realm.feels!()));
     this.moved = realm.moved;
@@ -52,7 +60,7 @@ export class Play {
   /** Sets the eye down where it would have come to rest: at the first frame, and when the rules move the world under everyone. */
   private settle(): void {
     const { state } = this.realm;
-    this.eye = new WorldEye(state, FRAMING);
+    this.eye = new WorldEye(state, HELD);
     for (let t = 0; t < RESTS; t += 1 / 30) this.eye.step(state, this.body, { yaw: 0, pitch: 0 }, 1 / 30);
     this.view = this.realm.stepped?.(this.eye.view, NO_HANDS, this.glance, 0) ?? this.eye.view;
   }
@@ -78,6 +86,8 @@ export class Play {
       this.feels.step(state, hands, this.shell.pose.mood, dt);
       this.air(state);
       this.trail(state);
+      this.warm(state);
+      this.company(state, realm.joined?.() ?? (state.story.act === 'after' ? Infinity : 0), dt);
       this.stepped?.(state);
     }
   }

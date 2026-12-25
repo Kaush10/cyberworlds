@@ -76,6 +76,19 @@ export interface Place {
   half: Vec3;
 }
 
+/** A column of warm air. It bears up whatever flies through it, unless that wants to go down. */
+export interface Thermal {
+  /** The middle of its foot. */
+  at: Vec3;
+  radius: number;
+  /** Metres from its foot to where it is spent. */
+  high: number;
+  /** m/s at its heart. */
+  rises: number;
+  /** The organ that sets it going; without one it has always risen. */
+  ear?: string;
+}
+
 /** One line of the Voyager's record. 14 words at most. */
 export interface Line {
   id: string;
@@ -89,6 +102,7 @@ export interface WorldPlan {
   ears: Ear[];
   places: Place[];
   words: Line[];
+  thermals?: readonly Thermal[];
   /** Where the Voyager wakes, and the pace it is going at. */
   start: { at: Vec3; yaw: number; mode: 'air' | 'skim'; pace?: number };
   /** The world's edge: past this far from `at`, across the ground, a steady push turns the Voyager back. */

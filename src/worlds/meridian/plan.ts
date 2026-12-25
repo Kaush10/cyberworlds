@@ -184,6 +184,12 @@ export function buildMeridian(): MeridianPlan {
     ],
     places: [{ id: 'harbour', at: v3(BAY.cx, 60, -300), half: v3(470, 80, 160) }],
     words: WORDS,
+    // Over the drowned towns the evening sun has warmed, and, once the old drive runs again, over its works.
+    thermals: [
+      { at: v3(1360, 0, 400), radius: 130, high: 760, rises: 14 },
+      { at: v3(-1040, 0, 650), radius: 160, high: 900, rises: 15 },
+      { at: v3(420, 0, -760), radius: 90, high: 900, rises: 17, ear: 'drive' },
+    ],
     bound: { at: v3(0, 0, -300), radius: 4000 },
     start: { at: v3(2488, 54, 1634), yaw: Math.atan2(0.72, 0.69), mode: 'air', pace: 84 },
     sun: SUNWARD,

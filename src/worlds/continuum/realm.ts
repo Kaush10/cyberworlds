@@ -6,6 +6,7 @@ import { type Lantern, lanterns } from '../../render/lanterns';
 import { Pipeline } from '../../render/pipeline';
 import { hash2, smoothstep } from '../../sim/math';
 import { capture } from '../../sim/world/save';
+import { v3 } from '../../sim/world/space';
 import { step } from '../../sim/world/step';
 import { NO_HANDS } from '../../sim/world/voyager';
 import { pose as form } from '../../voyager/pose';
@@ -49,13 +50,15 @@ export const open: OpenRealm = async (renderer, fineness, saved) => {
   });
   const birds = flock(stage.light, BIRDS, 'bird', `${REALM}varying vec3 vP;`, 'airBetween(vec3(0.5, 0.45, 0.42) * (skyLit(n) + uSunCol * (0.03 + 0.12 * abs(dot(n, uSunDir)))), cameraPosition, vP)');
   stage.scenery.group.add(birds.mesh);
-  const kindle = lanterns(pipeline, RISING, { tint: '#ffb065', far: 7000, sway: 3, climbs: { high: 760, speed: 13 } });
+  const kindle = lanterns(pipeline, RISING, { tint: '#ffb065', far: 7000, sway: 3, goes: { by: v3(0, 760, 0), speed: 13 } });
   let day = 0;
   pipeline.setWorld(CONTINUUM_AIR, stage.scenery);
   return {
     world, state, pipeline, sights: world.plan.ears.map((e) => e.at),
     get ready() { return stage.ready && pipeline.ready; },
     save: (seconds) => capture(state, seconds),
+    // Out of each light one that has its colour comes along.
+    joined: () => PASSAGES.findIndex((m) => state.scene.run < m),
     draw({ camera, eye, pose, dt }) {
       const { time, scene, voyager: v } = state;
       see(camera, eye);
@@ -73,11 +76,12 @@ export const open: OpenRealm = async (renderer, fineness, saved) => {
         kindle([scene.run + 2400]);
       }
       const resting = scene.clock > 0 && scene.run === 0;
+      stage.scenery.wakes = scene.run === 0;
       const shell = resting ? form({ rest: 1 - now.open, water: now.open }) : scene.run ? form({ flight: 1 }) : pose;
       const turn = resting ? { heading: (129 - 225 * now.open) * Math.PI / 180, pitch: 0, bank: 0 } : turnOf(v.lie);
       stage.update({ ...now, time, camera, waterline: BASIN, voyager: { ...v.at, ...turn, pose: shell } });
       stage.voyager.light(renderer, pipeline.scene);
-      pipeline.render(camera, time, dt, { x: v.at.x, z: v.at.z, heading: Math.atan2(v.lie.fwd.z, v.lie.fwd.x), onWater: false, halfLength: 2.5 });
+      pipeline.render(camera, time, dt, { x: v.at.x, z: v.at.z, heading: Math.atan2(v.lie.fwd.z, v.lie.fwd.x), onWater: v.body.touching === 'water' && !resting && scene.run === 0, halfLength: 2.5 });
     },
   };
 };

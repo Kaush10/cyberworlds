@@ -12,6 +12,7 @@ import {
   WebGLRenderTarget,
   type WebGLRenderer,
 } from 'three';
+import { smoothstep } from '../sim/math';
 
 /**
  * The wake: a damped wave equation on a grid that follows the craft. The hull is a moving footprint; only the
@@ -63,6 +64,40 @@ void main() {
   vec2 dd = p - uDrop.xy;
   hn -= uDrop.w * exp(-dot(dd, dd) / (uDrop.z * uDrop.z));
   gl_FragColor = vec4(hn, h, 0.0, 1.0);
+}
+`;
+
+/** Reads the wake where a world's water is drawn: how high it stands there, and which way it leans. */
+export const WAKE = /* glsl */ `
+uniform sampler2D uWake;
+uniform vec4 uWakeInfo;    // xz of the grid's middle, its size in metres, one cell of it
+float wakeHeight(vec2 xz, out vec2 grad) {
+  vec2 uv = (xz - uWakeInfo.xy) / uWakeInfo.z + 0.5;
+  grad = vec2(0.0);
+  if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return 0.0;
+  float e = uWakeInfo.w;
+  float h = textureLod(uWake, uv, 0.0).r;
+  float hl = textureLod(uWake, uv - vec2(e, 0.0), 0.0).r;
+  float hr = textureLod(uWake, uv + vec2(e, 0.0), 0.0).r;
+  float hd = textureLod(uWake, uv - vec2(0.0, e), 0.0).r;
+  float hu = textureLod(uWake, uv + vec2(0.0, e), 0.0).r;
+  float fade = smoothstep(0.0, 0.12, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
+  grad = vec2(hr - hl, hu - hd) / (2.0 * uWakeInfo.z * e) * fade;
+  return h * fade;
+}
+`;
+
+/** The white it leaves, and the sea at its edge. Needs AIR. */
+export const FROTH = /* glsl */ `
+/** Thin froth, as it lies on the water: a torn net whose holes open as it thins. */
+float froth(vec2 x, float foot, float thick) {
+  vec2 q = x * 0.42 + vec2(noiseAt(x * 0.21, foot * 0.21), noiseAt(x.yx * 0.23 + 3.0, foot * 0.23)) * 2.2;
+  float a = noiseAt(q + vec2(0.05, 0.03) * uTime, foot * 0.42), b = noiseAt(q.yx * 1.31 + 5.0 - 0.04 * uTime, foot * 0.55);
+  float web = 1.0 - abs(a - b) * 4.2;
+  float fine = noiseAt(x * 2.3, foot * 2.3), broad = noiseAt(x * 0.9 + 11.0, foot * 0.9);
+  float seen = 1.0 - smoothstep(0.7, 2.6, foot);
+  float torn = smoothstep(1.02 - 0.95 * thick, 1.5 - 0.75 * thick, web * 0.55 + fine * 0.4 + broad * 0.35);
+  return mix(thick * 0.5, torn, seen) * 0.86 * min(1.0, 9.0 * thick);
 }
 `;
 
@@ -144,6 +179,8 @@ export class Wake implements WakeState {
       hull.set(x, z, heading, halfLength);
       if (!this.hasPrev || !onWater) this.prevHull.copy(hull);
       (u.uHullPrev!.value as Vector4).copy(this.prevHull);
+      // The faster it goes the deeper it parts the water.
+      u.uDepth!.value = 0.1 + 0.06 * smoothstep(26, 70, Math.hypot(x - this.prevHull.x, z - this.prevHull.y) / this.step);
       this.prevHull.copy(hull);
       this.hasPrev = true;
       const drop = this.drops.shift();

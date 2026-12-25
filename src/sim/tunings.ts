@@ -9,4 +9,6 @@ export const FRAMING: Framing = {
   over: 3.4,
   down: 0.1,
   opens: [24, 90],
+  falls: 6,
+  banks: 0.13,
 };

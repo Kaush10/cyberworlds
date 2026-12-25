@@ -3,7 +3,7 @@ import { airFor, QUALITY } from '../../render/hours';
 import { type Lantern, lanterns } from '../../render/lanterns';
 import { Pipeline } from '../../render/pipeline';
 import { hash2 } from '../../sim/math';
-import { clamp } from '../../sim/world/space';
+import { clamp, v3 } from '../../sim/world/space';
 import { step, STEP } from '../../sim/world/step';
 import { NO_HANDS } from '../../sim/world/voyager';
 import { ZENITH_AIR } from './hours';
@@ -48,7 +48,7 @@ export class Zenith implements Realm {
     private readonly stage: ZenithStage,
   ) {
     this.sights = [world.plan.thread, bareTop];
-    this.kindle = lanterns(pipeline, RISING, { tint: '#ffb35c', far: 16000, sway: 14, climbs: { high: 4600, speed: 38 } });
+    this.kindle = lanterns(pipeline, RISING, { tint: '#ffb35c', far: 16000, sway: 14, goes: { by: v3(0, 4600, 0), speed: 38 } });
   }
 
   get ready() {

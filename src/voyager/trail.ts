@@ -78,7 +78,7 @@ export function trail(pipeline: Pipeline, tint: Color): (state: WorldState) => v
     const power = mode === 'adrift' ? 0 : 0.55 * smoothstep(14, 46, speed) * clamp(0.45 + pull + speed / 160, 0, 1) * clamp(body.glide.value, 0, 1);
     const sample = Math.floor(time * KEEPS);
     TIPS.forEach(([x, y, z], i) => {
-      now[i]!.set(p.x + rx * x + u.x * y - f.x * z, p.y + ry * x + u.y * y - f.y * z, p.z + rz * x + u.z * y - f.z * z, power);
+      now[i]!.set(p.x + rx * x + u.x * y - f.x * z, p.y + pipeline.lift + ry * x + u.y * y - f.y * z, p.z + rz * x + u.z * y - f.z * z, power);
       if (sample !== head.value) tips[i * KEPT + (sample % KEPT)]!.copy(now[i]!);
     });
     head.value = sample;

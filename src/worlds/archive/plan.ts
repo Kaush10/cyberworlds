@@ -50,6 +50,7 @@ const WORDS: Line[] = [
   { id: 'pump', text: 'The pump turns. The living go dim. The dead stay lit.' },
   { id: 'lamp', text: 'It looked at me. Then back at the wall.' },
   { id: 'after', text: 'Nine hundred years it watched the wall. Now it watches the sea.' },
+  { id: 'names', text: 'The names the wall kept have gone out over the water.' },
   { id: 'cross', text: 'The lamp watches the sea now. Its light goes all the way out.' },
   { id: 'chose', text: 'Recorded: they chose to remember. It cost them the present.' },
 ];
@@ -89,6 +90,8 @@ export function buildArchive(files: ArchiveFiles): ArchivePlan {
     ears,
     places: [],
     words: WORDS,
+    // What the pumps give off, all the way up the inside of the wall.
+    thermals: [{ at: v3(1000, 0, 560), radius: 62, high: 880, rises: 19, ear: 'pump' }],
     start: { at: v3(-215, 672, -880), yaw: Math.PI, mode: 'air', pace: 60 },
     bound: { at: v3(0, 0, 1250), radius: 3300 },
     sun: norm(v3(-0.6, 0.62, -0.5)),

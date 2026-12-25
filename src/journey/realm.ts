@@ -37,6 +37,8 @@ export interface Realm {
   linger?(dt: number): Eye | undefined;
   /** What this world gives the Voyager to feel now, before anything it feels of itself. */
   feels?(): Felt | undefined;
+  /** How many of the world's own fly along with the Voyager now, if not simply all of them once it is awake. */
+  joined?(): number;
   /** Counts up each time the rules have moved the world under everyone at once: the eye is then set down anew. */
   readonly moved?: number;
   /** Draws the world as its rules now stand. */

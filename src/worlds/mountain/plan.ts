@@ -76,6 +76,8 @@ export function buildMountain(rock: Rock): MountainPlan {
     ears,
     places,
     words: WORDS,
+    // The salt gives back the day before, up the mountain's western foot.
+    thermals: [{ at: v3(-2350, 0, 1000), radius: 115, high: 540, rises: 14 }],
     start: { at: v3(MIDDLE.x + out.x * 2780, RIDE, out.z * 2780), yaw: Math.atan2(out.x, out.z), mode: 'skim', pace: 40 },
     bound: { at: v3(MIDDLE.x, 0, 0), radius: 6500 },
     sun: norm(v3(-0.88, -0.07, 0.47)),
