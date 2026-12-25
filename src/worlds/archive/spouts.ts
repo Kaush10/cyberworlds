@@ -67,7 +67,9 @@ void main() {
   if (a < 0.004) discard;
   // Glass where it is whole, white where it is broken, and lit through at its edge.
   float white = rng(strand, 0.42, 0.64);
-  vec3 col = mix(vec3(0.10, 0.16, 0.23), vec3(0.62, 0.72, 0.86), white * (0.55 + 0.45 * t)) + (0.35 + 0.5 * (1.0 - face)) * uAmb;
+  // They stand between the eye and the dawn, which comes through them.
+  float behind = pow(max(dot(eyeTo(), uSunDir), 0.0), 3.0);
+  vec3 col = uAmb * mix(0.45, 1.75, white * (0.55 + 0.45 * t)) + (0.35 + 0.5 * (1.0 - face)) * uAmb + uSunCol * (0.10 + 0.75 * behind) * mix(0.35, 1.0, white);
   gl_FragColor = vec4(airPath(col, vP) * a, a);
 }
 `;

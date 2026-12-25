@@ -121,14 +121,20 @@ void main() {
   // Deep water is nearly black. Where a crest stands thin against the sky, light comes through it.
   float thin = crest * crest * (0.35 + 0.65 * smoothstep(0.05, 0.55, length(g)));
   vec3 up = uAmb * (0.55 + 0.45 * n.y);
-  vec3 col = mix(vec3(0.004, 0.010, 0.016), vec3(0.018, 0.090, 0.105), thin) * (0.35 + up * 5.0);
+  // Nine hundred years of a rusting city have gone into it: that light is the colour of iron.
+  float behind = pow(max(-dot(v, uSunDir), 0.0), 4.0);
+  vec3 col = mix(vec3(0.0050, 0.0085, 0.0110), vec3(0.070, 0.022, 0.014), thin * thin) * (0.35 + up * 5.0) + uSunCol * vec3(0.16, 0.052, 0.018) * thin * behind;
   float F = 0.02 + 0.6 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
   vec3 r = reflect(-v, n);
   r.y = abs(r.y);
   col += F * skyThrough(panoAt(r, 3.0 + 1.5 * smoothstep(1.0, 12.0, px)), vP, r);
   // The rift in the cloud lays a cold sheen down the faces turned to it.
   col += vec3(0.55, 0.74, 1.0) * 0.05 * pow(max(dot(n, normalize(vec3(-0.72, 0.62, -0.30))), 0.0), 8.0);
-  col = mix(col, vec3(0.62, 0.68, 0.72) * (uAmb * 2.0 + 0.10) * (0.7 + 0.3 * lace), f * 0.85);
+  // The low sun lays its road on the water. Far off, where a pixel holds many waves, their slopes widen it.
+  vec3 h = normalize(v + uSunDir);
+  float a2 = mix(0.012, 0.060, smoothstep(0.5, 9.0, px)), nh = max(dot(n, h), 0.0), den = nh * nh * (a2 - 1.0) + 1.0;
+  col += uSunCol * uCalm * min(a2 / (den * den) * (0.02 + 0.98 * pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0)) * 0.25 / max(v.y, 0.06), 6.0) * smoothstep(-0.01, 0.03, uSunDir.y);
+  col = mix(col, vec3(0.70, 0.68, 0.66) * (uAmb * 2.0 + 0.10 + uSunCol * (0.06 + 0.3 * behind)) * (0.7 + 0.3 * lace), f * 0.85);
   gl_FragColor = vec4(airPath(col, vP), 1.0);
 }
 `;

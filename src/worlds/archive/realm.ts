@@ -1,6 +1,7 @@
 import { type OpenRealm, type Realm, see, type Sight, turnOf } from '../../journey/realm';
 import { airFor, QUALITY } from '../../render/hours';
 import { type Lantern, lanterns } from '../../render/lanterns';
+import { lowSun } from '../../render/low-sun';
 import { Pipeline } from '../../render/pipeline';
 import { hash2 } from '../../sim/math';
 import type { Glance } from '../../sim/follow';
@@ -24,7 +25,7 @@ const RINGS = 1400;
 /** The names the wall had kept, let go: small paper lights that set out from its sea side, those by the breach first. */
 const NAMES = Array.from({ length: 900 }, (_, i): Lantern => {
   const x = 2600 * (2 * hash2(i, 61) - 1) * hash2(i, 65);
-  return [x, SEA + FLOOD + 44 + 60 * hash2(i, 62), wallLine(x) - 240 - 500 * hash2(i, 63), 6 + 7 * hash2(i, 64), 0, Math.abs(x)];
+  return [x, SEA + FLOOD + 44 + 60 * hash2(i, 62), wallLine(x) - 240 - 500 * hash2(i, 63), 12 + 16 * hash2(i, 64) ** 2, 0, Math.abs(x)];
 });
 
 /** World IV to be played, from its beginning or where a save left it. */
@@ -46,6 +47,7 @@ export class Archive implements Realm {
   private steady = new Steady();
   private lifted: number;
   private readonly letGo;
+  private readonly sun;
 
   constructor(
     readonly world: ArchiveWorld,
@@ -55,6 +57,7 @@ export class Archive implements Realm {
   ) {
     this.lifted = state.scene.risen;
     stage.scenery.group.add(this.pilot.group);
+    this.sun = lowSun(pipeline, 1500);
     this.letGo = lanterns(pipeline, NAMES, { tint: '#ffc27a', far: 6500, sway: 5, goes: { by: v3(600, 210, -3200), speed: 14 } });
   }
 
@@ -106,6 +109,7 @@ export class Archive implements Realm {
       this.pilot.update(scene.clock, 0, true);
     }
     this.letGo([10400 * Math.max(0, scene.after - 0.68)]);
+    this.sun(stage.dawn);
     pipeline.turn(CALM.sky, stage.city, 1 - 0.7 * stage.city);
     stage.light(pipeline);
     pipeline.render(camera, scene.clock, dt, { x: at.x, z: at.z, heading: Math.atan2(lie.fwd.z, lie.fwd.x), onWater: v.body.touching === 'water', halfLength: 2.5 });
