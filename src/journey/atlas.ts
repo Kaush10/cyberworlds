@@ -1,3 +1,4 @@
+import type { WorldSave } from '../sim/world/save';
 import './atlas.css';
 import { button, el, seeded, svg } from './dom';
 import { EMBLEMS } from './emblems';
@@ -17,7 +18,7 @@ interface Layout {
 /** A great arc of the Meridian, rising across the screen, with the seven stations spaced along it. */
 function plan(width: number, height: number, count: number, shift = 0): Layout {
   const portrait = width < height;
-  const compact = !portrait && height < 560;
+  const compact = !portrait && height < 690;
   const chord = Math.min(width - (portrait ? 44 : compact ? 200 : 300), 1180);
   const sag = portrait ? width * 0.16 : compact ? Math.min(height * 0.15, chord * 0.1) : Math.min(height * 0.2, chord * 0.14);
   const top = shift + (portrait ? Math.max(height * 0.17, 120) : compact ? Math.max(height * 0.2, 64) : height * 0.21);
@@ -100,6 +101,7 @@ export type Standing = 'sealed' | 'open' | 'begun' | 'told';
 export interface Charted {
   worlds: readonly WorldOf[];
   standing: readonly Standing[];
+  saves: readonly (WorldSave | undefined)[];
   /** The one that lies under the chart, or none: the Voyager is between two. */
   here: number | undefined;
 }
@@ -160,7 +162,10 @@ export class Atlas {
       b.setAttribute('aria-label', `${world.numeral}. ${world.name}${sealed ? ', not yet open' : ''}`);
       b.style.setProperty('--hue', world.hues[0]);
       b.innerHTML = `${medallion(world, sealed)}<span class="station-numeral">${world.numeral}</span>`;
-      b.addEventListener('pointerenter', () => this.describe(i));
+      b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') this.describe(i); });
+      b.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch' && this.chosen !== i) e.preventDefault();
+      });
       b.addEventListener('focus', () => this.describe(i));
       return b;
     });
@@ -182,6 +187,11 @@ export class Atlas {
 
   step(by: number): void {
     this.move(this.chosen + by);
+  }
+
+  memories(): void {
+    const drawer = this.legend.querySelector('details');
+    if (drawer) drawer.open = !drawer.open;
   }
 
   enter(afresh: boolean): void {
@@ -235,6 +245,19 @@ export class Atlas {
     }
     legend.replaceChildren(el('span', 'legend-numeral', world.numeral), el('h2', 'legend-name', world.name), el('p', 'legend-line', world.line), row);
     if (standing === 'told') legend.append(el('p', 'memory', 'Memory · ' + world.memory));
+    if (standing !== 'sealed') {
+      const save = charted.saves[index];
+      const drawer = el('details', 'memories');
+      const { trail } = world;
+      const summary = el('summary', '', 'Memories · ' + (save?.inscription ? '1 / 1' : '0 / 1'));
+      drawer.append(summary, el('h3', '', save?.inscription ? trail.name : 'Hidden monolith'),
+        el('p', '', save?.inscription ? trail.inscription : trail.hint + ' Pulse beside the seal.'));
+      drawer.addEventListener('toggle', () => {
+        this.layout();
+        if (drawer.open) drawer.scrollIntoView({ block: 'nearest' });
+      });
+      legend.append(drawer, el('p', 'run-status', 'Resonance Ring Run · ' + (save?.ringRun ? 'Complete' : 'Four rings in order')));
+    }
     legend.style.setProperty('--hue', world.hues[0]);
     this.layout();
   }

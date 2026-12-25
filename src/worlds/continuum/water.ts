@@ -106,7 +106,7 @@ void main() {
     + ripple(p.xz, wind, 2.9, 0.4, 0.045 * amp, foot, lost);
   // Under the weir it boils.
   float churn = basin * exp(-max(lip - 9.0, 0.0) / 34.0) * near_;
-  g += ripple(p.xz, inward, 9.0, 2.4, 0.22 * churn, foot, lost) + ripple(p.xz, inward, 2.3, 1.2, 0.20 * churn, foot, lost);
+  if (churn > 0.0) g += ripple(p.xz, inward, 9.0, 2.4, 0.22 * churn, foot, lost) + ripple(p.xz, inward, 2.3, 1.2, 0.20 * churn, foot, lost);
 
   // What it gives back: the mirror, smeared up and down by the waves too fine to see.
   vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
@@ -118,11 +118,12 @@ void main() {
   vec3 seen = vec3(0.0);
   float sum = 0.0;
   float jit = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) * 0.5;
-  float spread = sig * uPxPerRad * 0.5 * 0.55;
+  float spread = sig * uPxPerRad * 0.34 * 0.55;
+  vec4 centre = uMirrorVP * vec4(r.x, 0.0, r.z, 0.0);
   for (int k = 0; k < 7; k++) {
     float t = (float(k) + 0.5 + jit * 0.8) / 7.0 * 5.0 - 2.5;
     float weight = exp(-abs(t) * 1.1);
-    vec4 q = uMirrorVP * vec4(r.x, -abs(r.y + 2.0 * sig * t), r.z, 0.0);
+    vec4 q = centre - uMirrorVP[1] * abs(r.y + 2.0 * sig * t);
     vec2 uv = q.xy / max(q.w, 1e-3) * 0.5 + 0.5;
     float in_ = step(0.0, q.w) * smoothstep(0.0, 0.04, min(uv.y, 1.0 - uv.y)) * smoothstep(-0.02, 0.01, min(uv.x, 1.0 - uv.x));
     uv = clamp(uv, 0.001, 0.999);

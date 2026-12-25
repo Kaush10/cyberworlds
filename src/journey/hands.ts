@@ -27,6 +27,7 @@ export interface Deck {
   readonly stick: { x: number; y: number };
   readonly leap: boolean;
   readonly speak: boolean;
+  release(): void;
 }
 
 /**
@@ -39,6 +40,8 @@ export class PlayerHands {
   deck: Deck | undefined;
   /** What the hands touched last. */
   device: 'keyboard' | 'gamepad' | 'touch' = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keyboard';
+  private pulse = false;
+  private leap = false;
   private readonly held = new Set<string>();
   readonly pads = new Gamepads((device, deliberate) => deliberate && this.heard(device));
   private readonly turned = { yaw: 0, pitch: 0 };
@@ -48,7 +51,12 @@ export class PlayerHands {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (this.on && ['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
       if (!e.repeat && ASKS[e.code]) asks(ASKS[e.code]!);
+      if (!this.on) return;
       this.held.add(e.code);
+      if (!e.repeat) {
+        this.pulse ||= KEYS.speak.some(k => k === e.code);
+        this.leap ||= e.code === 'Space';
+      }
       this.heard('keyboard');
     });
     addEventListener('keyup', (e) => this.held.delete(e.code));
@@ -56,9 +64,9 @@ export class PlayerHands {
     surface.addEventListener('pointerdown', (e) => {
       this.heard(e.pointerType === 'touch' ? 'touch' : 'keyboard');
       if (e.pointerType === 'touch') return surface.setPointerCapture(e.pointerId);
-      // The first press takes the mouse; after that its button speaks.
-      if (document.pointerLockElement === surface) this.held.add('Mouse');
-      else void Promise.resolve(surface.requestPointerLock()).catch(() => undefined);
+      this.pulse = true;
+      this.held.add('Mouse');
+      if (document.pointerLockElement !== surface) void Promise.resolve(surface.requestPointerLock?.()).catch(() => undefined);
     });
     addEventListener('pointerup', () => this.held.delete('Mouse'));
     surface.addEventListener('pointermove', (e) => {
@@ -77,8 +85,16 @@ export class PlayerHands {
     this.woke();
   }
 
+  /** Keep even a tap that ends between simulation steps. */
+  tap(key: 'leap' | 'pulse'): void {
+    this[key] = true;
+    this.heard('touch');
+  }
+
   release(): void {
+    this.leap = this.pulse = false;
     this.held.clear();
+    this.deck?.release();
     if (document.pointerLockElement === this.surface) document.exitPointerLock();
   }
 
@@ -86,8 +102,9 @@ export class PlayerHands {
   poll(glance: Glance, dt: number): void {
     const { pads, turned } = this;
     pads.poll();
-    if (pads.went(PAD.start) || pads.went(PAD.back)) this.asks('atlas');
-    if (pads.went(PAD.y)) this.asks('keys');
+    if (pads.went(PAD.start)) this.asks('atlas');
+    if (pads.went(PAD.back)) this.asks('photo');
+    if (this.on && pads.went(PAD.y)) this.asks('keys');
     if (this.on) {
       glance.yaw += turned.yaw - pads.right.x * STICK.yaw * dt;
       glance.pitch += turned.pitch + pads.right.y * STICK.pitch * dt;
@@ -100,11 +117,13 @@ export class PlayerHands {
     if (!this.on) return { steer: 0, throttle: 0, leap: false, signal: false };
     const { pads, deck, held } = this;
     const one = (keys: readonly string[]) => (keys.some((k) => held.has(k)) ? 1 : 0);
-    return {
+    const hands = {
       steer: clamp(one(KEYS.right) - one(KEYS.left) + pads.left.x + (deck?.stick.x ?? 0), -1, 1),
-      throttle: clamp(one(KEYS.ahead) - one(KEYS.slow) + pads.left.y + (deck?.stick.y ?? 0), -1, 1),
-      leap: !!one(KEYS.leap) || !!pads.held(PAD.a) || !!deck?.leap,
-      signal: !!one(KEYS.speak) || !!pads.held(PAD.x) || pads.rt > 0.3 || !!deck?.speak,
+      throttle: clamp(one(KEYS.ahead) - one(KEYS.slow) + pads.left.y - pads.lt + (deck?.stick.y ?? 0), -1, 1),
+      leap: this.leap || !!one(KEYS.leap) || !!pads.held(PAD.a) || !!deck?.leap,
+      signal: this.pulse || !!one(KEYS.speak) || !!pads.held(PAD.x) || !!pads.held(PAD.rt) || !!deck?.speak,
     };
+    this.leap = this.pulse = false;
+    return hands;
   }
 }

@@ -39,6 +39,12 @@ export async function checkControls(page, folder) {
   await page.mouse.move(410, 220, { steps: 4 });
   await page.mouse.up();
   await button('+').click();
+  await page.keyboard.press('g');
+  assert.equal(await button('Grid').getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('r');
+  assert.equal(await page.evaluate(() => window.journey.photo.zoom), 1);
+  await page.keyboard.press('ArrowUp');
+  await button('+').click();
   await page.screenshot({ path: folder + '/photo-mode.jpg', quality: 94 });
   const [download] = await Promise.all([page.waitForEvent('download'), button('Save photo').click()]);
   const photo = folder + '/photo.png';
@@ -86,10 +92,37 @@ export async function checkDevices(page, folder) {
   await page.waitForFunction(() => window.journey.hands.read().signal);
   await page.evaluate(() => { window.pad.buttons[9].pressed = true; });
   await page.waitForFunction(() => window.journey.atlas.open);
+  await page.evaluate(() => { window.pad.buttons[2].pressed = false; });
+  await page.waitForFunction(() => !window.journey.hands.pads.held(2));
+  await page.evaluate(() => { window.pad.buttons[2].pressed = true; });
+  await page.locator('.memories[open]').waitFor();
   await page.evaluate(() => { window.pad.buttons[1].pressed = true; });
   await page.waitForFunction(() => !window.journey.atlas.open);
-  await page.evaluate(() => { window.pad.connected = false; });
+  await page.evaluate(() => {
+    window.pad.axes = [0.08, 0, 0, 0];
+    window.pad.buttons[2].pressed = false;
+    window.pad.buttons[7].value = 0.65;
+  });
+  await page.waitForFunction(() => window.journey.hands.read().steer === 0);
+  assert.ok((await read()).signal);
+  await page.evaluate(() => { window.pad.buttons[7].value = 0.32; });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  assert.ok((await read()).signal);
+  await page.evaluate(() => { window.pad.buttons[7].value = 0.1; });
   await page.waitForFunction(() => !window.journey.hands.read().signal);
+  await page.evaluate(() => {
+    window.pad.buttons[8].pressed = true;
+    window.pad.buttons[6].value = 0.8;
+  });
+  await page.waitForFunction(() => window.journey.photo?.zoom > 1);
+  await page.evaluate(() => {
+    window.pad.vibrationActuator = { playEffect() { throw new DOMException('Disconnected', 'InvalidStateError'); } };
+    window.journey.hands.pads.rumble(0.5, 50);
+    window.pad.connected = false;
+  });
+  await page.waitForFunction(() => window.journey.hands.pads.lt === 0);
+  await page.keyboard.press('p');
+  assert.equal((await read()).throttle, 0);
 
   const browser = page.context().browser();
   const storageState = await page.context().storageState();
@@ -111,7 +144,16 @@ export async function checkDevices(page, folder) {
   for (const key of ['.deck-pad', '.leap', '.speak', '.deck-menu']) await phone.locator(key).tap();
   const taps = await phone.evaluate(() => window.touches);
   assert.ok(taps[0].throttle > 0 && taps[1].leap && taps[2].signal);
-  await phone.locator('.atlas').waitFor();
+  await phone.locator('.atlas').evaluate(node => Promise.all(node.getAnimations().map(a => a.finished)));
+  await phone.locator('.station').first().tap();
+  await phone.locator('.station').first().and(phone.locator('[aria-selected="true"]')).waitFor();
+  assert.equal(await phone.locator('.legend-numeral').innerText(), 'I');
+  await phone.locator('.memories summary').tap();
+  await phone.screenshot({ path: folder + '/touch-atlas.jpg', quality: 94 });
+  await phone.getByRole('button', { name: 'Photo mode' }).tap();
+  await phone.getByRole('button', { name: 'Grid' }).tap();
+  await phone.screenshot({ path: folder + '/touch-photo.jpg', quality: 94 });
+  await phone.getByRole('button', { name: 'Close', exact: true }).tap();
   await phone.close();
   assert.deepEqual(issues, []);
   return { keyboard: true, audioUnlocked: true, standardPad: true, touch: true };

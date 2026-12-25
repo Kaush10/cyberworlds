@@ -156,6 +156,10 @@ export class Copies {
     this.buffer.array.set(row, this.count++ * this.stride);
   }
 
+  copy(row: Float32Array) {
+    if ((this.count + 1) * this.stride <= this.buffer.array.length) this.buffer.array.set(row, this.count++ * this.stride);
+  }
+
   send() {
     this.buffer.clearUpdateRanges();
     this.buffer.addUpdateRange(0, this.count * this.stride);
@@ -193,10 +197,14 @@ export class Gaze {
     return Math.hypot(x - this.eye.x, y - this.eye.y, z - this.eye.z) * this.lens;
   }
 
-  sees(x: number, y: number, z: number, r: number): boolean {
+  direct(x: number, y: number, z: number, r: number): boolean {
     this.ball.center.set(x, y, z);
     this.ball.radius = r;
-    return this.straight.intersectsSphere(this.ball) || this.mirrored.intersectsSphere(this.ball) || this.under.intersectsSphere(this.ball);
+    return this.straight.intersectsSphere(this.ball);
+  }
+
+  sees(x: number, y: number, z: number, r: number): boolean {
+    return this.direct(x, y, z, r) || this.mirrored.intersectsSphere(this.ball) || this.under.intersectsSphere(this.ball);
   }
 }
 

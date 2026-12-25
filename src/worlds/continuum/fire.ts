@@ -299,6 +299,9 @@ export class Fires {
   private readonly burn = new InstancedBufferAttribute(new Float32Array(ROOM * 2), 2);
   private readonly geometries: InstancedBufferGeometry[] = [];
   private readonly bowls: InstancedBufferGeometry[];
+  private readonly patches: InstancedBufferGeometry;
+  private readonly sources = new InstancedBufferAttribute(new Float32Array(ROOM * 4), 4);
+  private readonly powers = new InstancedBufferAttribute(new Float32Array(ROOM * 2), 2);
   private readonly count = new InstancedBufferAttribute(new Float32Array(ROOM), 1);
   private readonly feet = new DataTexture(new Float32Array(LEGS * ROOM * 4), LEGS, ROOM, RGBAFormat, FloatType);
   private readonly scene = new Scene();
@@ -338,7 +341,9 @@ export class Fires {
     for (let i = 0; i <= 14; i++) for (const x of [-1, 0, 1]) ribbon.push(x, i / 14, 0);
     for (let i = 0; i < 14; i++) for (let k = 0; k < 2; k++) strips.push(i * 3 + k, i * 3 + k + 1, i * 3 + k + 4, i * 3 + k, i * 3 + k + 4, i * 3 + k + 3);
     this.group.add(this.mesh(this.instanced('position', new Float32Array(ribbon), 3, strips), new ShaderMaterial({ uniforms: realm, vertexShader: SMOKE_VERT, fragmentShader: SMOKE_FRAG, transparent: true, depthWrite: false, side: DoubleSide }), 21));
-    const light = quad();
+    const light = this.patches = quad();
+    light.setAttribute('iFire', this.sources);
+    light.setAttribute('iBurn', this.powers);
     light.setAttribute('iCount', this.count);
     light.setAttribute('iRow', new InstancedBufferAttribute(new Float32Array(ROOM).map((_, i) => i), 1));
     this.scene.add(this.mesh(light, new ShaderMaterial({ uniforms: { uFeet: { value: this.feet }, uHearthsAt: { value: this.mapAt } }, vertexShader: MAP_VERT, fragmentShader: MAP_FRAG, depthTest: false, depthWrite: false, side: DoubleSide, transparent: true, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor }), 0));
@@ -366,8 +371,6 @@ export class Fires {
   enter(list: readonly Hearth[], folk: readonly Person[]) {
     this.list = list.slice(0, ROOM);
     this.about = this.list.map((h) => folk.filter((p) => p.fires.some((f) => f.hearth === h) && (p.x - h.x) ** 2 + (p.z - h.z) ** 2 < 60).slice(0, LEGS));
-    this.about.forEach((group, i) => this.count.setX(i, group.length));
-    this.count.needsUpdate = true;
     this.list.forEach((h, i) => this.fire.setXYZW(i, h.x, h.y, h.z, h.size));
     this.fire.needsUpdate = true;
     for (const g of this.geometries) g.instanceCount = this.list.length;
@@ -381,8 +384,8 @@ export class Fires {
       const f = 1 + 0.10 * Math.sin(time * 7.3 + own * 50) + 0.08 * Math.sin(time * 11.9 + own * 90) + 0.10 * Math.sin(time * 2.1 + own * 30);
       h.now = GLOW * h.size * h.size * f * (1 - 0.35 * low) * (0.75 + 0.5 * own);
       this.burn.setXY(i, h.now, own);
-      const d = Math.hypot(h.x - eye.x, h.y - eye.y, h.z - eye.z);
-      const g = this.bowls[d < 40 * h.size ? 0 : 1]!;
+      const d2 = (h.x - eye.x) ** 2 + (h.y - eye.y) ** 2 + (h.z - eye.z) ** 2;
+      const g = this.bowls[d2 < (30 * h.size) ** 2 ? 0 : 1]!;
       const j = g.instanceCount++;
       (g.getAttribute('iFire') as InstancedBufferAttribute).setXYZW(j, h.x, h.y, h.z, h.size);
       (g.getAttribute('iBurn') as InstancedBufferAttribute).setXY(j, h.now, own);
@@ -397,20 +400,37 @@ export class Fires {
   /** Draws the light they throw about the eye, round the feet of whoever stands there. */
   throwLight(renderer: WebGLRenderer, eye: { x: number; z: number }, ahead: { x: number; z: number }, feet: ReadonlyMap<Person, readonly [number, number, number, number]>) {
     const data = this.feet.image.data as unknown as Float32Array;
-    data.fill(0);
-    this.list.forEach((h, i) => this.about[i]!.forEach((p, k) => {
-      const f = feet.get(p);
-      if (f) data.set([f[0] - h.x, f[1] - h.z, f[2] - h.x, f[3] - h.z], (i * LEGS + k) * 4);
-    }));
-    this.feet.needsUpdate = true;
     const texel = WIDE / this.map.width;
     const snap = (v: number) => Math.round(v / texel) * texel;
     this.mapAt.set(snap(eye.x + ahead.x * WIDE * 0.36 - WIDE / 2), snap(eye.z + ahead.z * WIDE * 0.36 - WIDE / 2), 1 / WIDE, 0);
+    // Pack only hearths that reach the snapped patch. The flames themselves still show at a distance.
+    let n = 0;
+    for (let i = 0; i < this.list.length; i++) {
+      const h = this.list[i]!;
+      const reach = WIDE / 2 + 17 * (0.4 + 0.6 * h.size);
+      if (Math.abs(h.x - this.mapAt.x - WIDE / 2) > reach || Math.abs(h.z - this.mapAt.y - WIDE / 2) > reach) continue;
+      this.sources.setXYZW(n, h.x, h.y, h.z, h.size);
+      this.powers.setXY(n, h.now, this.burn.getY(i));
+      let k = 0;
+      for (const person of this.about[i]!) {
+        const f = feet.get(person);
+        if (!f) continue;
+        const j = (n * LEGS + k++) * 4;
+        data[j] = f[0] - h.x;
+        data[j + 1] = f[1] - h.z;
+        data[j + 2] = f[2] - h.x;
+        data[j + 3] = f[3] - h.z;
+      }
+      this.count.setX(n++, k);
+    }
+    if (!n && !this.patches.instanceCount) return;
+    this.patches.instanceCount = n;
+    this.sources.needsUpdate = this.powers.needsUpdate = this.count.needsUpdate = this.feet.needsUpdate = n > 0;
     const kept = renderer.getRenderTarget();
     renderer.setRenderTarget(this.map);
     renderer.setClearColor(0x000000, 1);
     renderer.clear();
-    renderer.render(this.scene, this.camera);
+    if (n) renderer.render(this.scene, this.camera);
     renderer.setRenderTarget(kept);
   }
 }

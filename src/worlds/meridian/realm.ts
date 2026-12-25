@@ -19,7 +19,7 @@ import { createMeridian, meridianState, type MeridianState, type MeridianWorld, 
 export const open: OpenRealm<Meridian> = async (renderer, fineness, saved) => {
   const world = createMeridian();
   const state = saved ? restoreMeridian(world, saved, saved.journey) : meridianState(world);
-  const pipeline = new Pipeline(renderer, QUALITY[fineness]);
+  const pipeline = new Pipeline(renderer, { ...QUALITY[fineness], turns: true, reflection: 0.42 });
   pipeline.shared.uSunPath!.value = 1;
   const stage = await MeridianStage.load(pipeline.shared);
   const sweep = (!saved || saved.act === 'arrival') && !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -62,15 +62,15 @@ export class Meridian implements Realm {
     if (this.approach >= 1) return this.within?.look(this.state, eye, glance, dt) ?? eye;
     // Fly down the western parapet, then level with the wings. Blend unit sight lines:
     // the crown is kilometres away, the chase target only metres from the eye.
-    const turning = hands.steer || hands.leap || glance.yaw || glance.pitch;
-    this.approach = Math.min(1, this.approach + dt / (turning ? 1.4 : 7.2));
+    const turning = hands.steer || hands.leap || hands.signal || glance.yaw || glance.pitch;
+    this.approach = Math.min(1, this.approach + dt / (turning ? 1.05 : hands.throttle ? 4.6 : 6.4));
     const t = this.approach;
     const chase = smooth(t);
-    const from = add(this.state.voyager.at, v3(-175 + 310 * t, 105 - 98 * t, 370 - 300 * t));
+    const from = add(this.state.voyager.at, v3(-175 + 276 * t, 105 - 98 * t, 370 - 304 * t));
     const position = lerpV(from, eye.position, chase);
     const landmark = norm(sub(v3(640, 305, -560), position));
     const look = add(position, lerpV(landmark, norm(sub(eye.look, eye.position)), chase));
-    const bank = 0.055 * Math.sin(t * 2 * Math.PI) * (1 - chase);
+    const bank = 0.072 * Math.sin(t * 2 * Math.PI) * (1 - chase);
     return { position, look, up: lerpV(v3(bank, 1, -bank), eye.up, chase), fov: 55 + 6 * Math.sin(chase * Math.PI) + (eye.fov - 55) * chase };
   }
 

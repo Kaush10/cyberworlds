@@ -15,6 +15,7 @@ import type { Hands, Mode, VoyagerState } from './voyager';
  */
 
 export const TUNING: Tuning = FEELS[1]!.tuning; // lively
+const APPROACH = { ...TUNING, bite: 18, grip: 6.5, accel: 17 };
 const AIRLESS = 3500;
 const SOLID_REACH = 40;
 /** m/s a leap pushes off from a ride. */
@@ -202,7 +203,8 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
   const events: VoyagerEvent[] = [];
   const riding = v.ride && ctx.lines.get(v.ride.line);
   if (v.ride && riding) steerRide(v.ride, riding, hands.steer, dt);
-  const tuning = v.ride ? { ...TUNING, run: RIDE_RUN + v.ride.quick } : TUNING;
+  const tuning = v.ride ? { ...TUNING, run: RIDE_RUN + v.ride.quick }
+    : ctx.plan.id === 'meridian' && state.story.act === 'arrival' ? APPROACH : TUNING;
   stepBodyPhysics(b, hands, bodyWorld(ctx), tuning, dt, (e) => events.push(e));
   let under = false;
   for (const e of events) {

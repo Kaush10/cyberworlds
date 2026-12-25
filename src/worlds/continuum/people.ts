@@ -1,4 +1,4 @@
-import { DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, type InstancedBufferGeometry, Matrix4, Mesh, type PerspectiveCamera, ShaderMaterial, Vector3 } from 'three';
+import { DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, type InstancedBufferGeometry, Matrix4, Mesh, type PerspectiveCamera, ShaderMaterial } from 'three';
 import { CASTS } from '../../render/pipeline';
 import { PLACE, REALM, type Realm, SURFACE } from './air';
 import { body, BODY_VERT, FINENESS } from './body';
@@ -69,8 +69,10 @@ void main() {
     // The leans of the skin lie along and round the body.
     vec3 T = normalize(cross(n, vec3(0.0, 1.0, 0.0)) + 1e-4), B = cross(n, T);
     float close = 1.0 - smoothstep(30.0, 90.0, distance(p, cameraPosition));
-    vec4 l = texture(uLeans, vSkin) - 0.502, l3 = texture(uLeans, vSkin * 3.0 + vSeed) - 0.502;
-    n = normalize(n - close * (T * (l.w * 1.7 + l3.y * 0.9) + B * (l.z * 1.7 + l3.x * 0.9)));
+    if (close > 0.0) {
+      vec4 l = texture(uLeans, vSkin) - 0.502, l3 = texture(uLeans, vSkin * 3.0 + vSeed) - 0.502;
+      n = normalize(n - close * (T * (l.w * 1.7 + l3.y * 0.9) + B * (l.z * 1.7 + l3.x * 0.9)));
+    }
   } else if (vKind < 3.5) col = vec3(0.045, 0.044, 0.046);
   else if (vKind < 4.5) { col = vec3(0.02, 0.01, 0.01); glow = vec3(1.0, 0.30, 0.06) * 11.0 * (0.7 + 0.5 * texture(uHeights, vec2(vSeed, uTime * 0.12 + vSeed)).r); }
   else col = vec3(0.17, 0.125, 0.07);
@@ -170,7 +172,7 @@ export function fold(shape: Shape, scene: number, hearths: readonly Hearth[], wa
 }
 
 const FIELDS = ['iAt', 'iPose', 'iMore', 'iFireA', 'iFireB'] as const;
-const FAR = [15, 48, 130, 1500];
+const FAR = [12, 36, 94, 1250];
 
 /** Bodies of one fineness, filled anew each frame with those it is right for. */
 class Bodies {
@@ -219,6 +221,7 @@ export class People {
   readonly group = new Group();
   private readonly bodies: Bodies[];
   private readonly mirrored: Bodies;
+  private readonly batches: Bodies[];
   private readonly row = new Float32Array(20);
   private readonly view = new Matrix4();
   private readonly foot: Footing = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -231,7 +234,8 @@ export class People {
     const shade = new ShaderMaterial({ uniforms: realm, vertexShader: `${PLACE}\n${BODY_VERT}\nvoid main() { stand(); }`, fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }', side: DoubleSide });
     this.bodies = [40, 220, 700, 1400].map((room, k) => new Bodies(k, room, material, shade, k < 3, false, realm));
     this.mirrored = new Bodies(3, 700, material, shade, false, true, realm);
-    for (const b of [...this.bodies, this.mirrored]) this.group.add(b.mesh);
+    this.batches = [...this.bodies, this.mirrored];
+    for (const b of this.batches) this.group.add(b.mesh);
   }
 
   enter(folk: readonly Person[]) {
@@ -241,18 +245,18 @@ export class People {
 
   /** `since` is seconds since the first of the six shone, below 0 before it. */
   update(time: number, since: number, camera: PerspectiveCamera, waterline: number) {
-    for (const b of [...this.bodies, this.mirrored]) b.count = 0;
+    for (const b of this.batches) b.count = 0;
     this.sparks.begin();
     camera.updateMatrixWorld();
     this.view.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
     const e = this.view.elements;
-    const eye = camera.getWorldPosition(new Vector3());
+    const eye = camera.position;
     const sx = 1 / Math.cos(Math.atan(1 / camera.projectionMatrix.elements[0]!));
     const sy = 1 / Math.cos(Math.atan(1 / camera.projectionMatrix.elements[5]!));
     const row = this.row;
     for (const p of this.folk) {
       this.stand(p, time, since);
-      const [x, y, z] = [row[0]!, row[1]! + 1.4 * p.size, row[2]!];
+      const x = row[0]!, y = row[1]! + 1.4 * p.size, z = row[2]!;
       const w = e[3]! * x + e[7]! * y + e[11]! * z + e[15]!;
       const reach = 3.4 * p.size;
       if (w < -reach) continue;
@@ -262,10 +266,12 @@ export class People {
       // The sea's mirror shows nobody who stands far below it, down in the basin.
       if (Math.abs(row[1]! - waterline) < 4 && d < 1500) this.mirrored.put(row);
       if (Math.abs(e[1]! * x + e[5]! * y + e[9]! * z + e[13]!) > w + reach * sy * Math.abs(camera.projectionMatrix.elements[5]!)) continue;
-      const k = FAR.findIndex((f) => d < f * (0.6 + 0.4 * p.size));
-      if (k >= 0) this.bodies[k]!.put(row);
+      const range = d / (0.6 + 0.4 * p.size);
+      let k = 0;
+      while (k < FAR.length && range >= FAR[k]!) k++;
+      if (k < FAR.length) this.bodies[k]!.put(row);
     }
-    for (const b of [...this.bodies, this.mirrored]) b.send();
+    for (const b of this.batches) b.send();
     this.sparks.send();
   }
 

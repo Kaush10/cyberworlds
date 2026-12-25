@@ -8,17 +8,19 @@ A 3D journey for the browser through seven ancient, far-away worlds of technolog
 
 | | Keyboard and mouse | Gamepad | Touch |
 | --- | --- | --- | --- |
-| Go, slow, turn | `WASD` or arrows | Left stick | Left thumb |
+| Go, slow, turn | `WASD` or arrows | Left stick, LT to brake | Left thumb |
 | Leap; in the air, fold and spread | `Space` | A | Upper key |
-| Speak; hold to call | `Shift` or mouse button | X | Lower key |
+| Pulse, hold to call | `E`, `Shift` or click | X or RT | Lower key |
 | Look | Mouse | Right stick | Drag |
 | Realm Atlas and memories | `M` | Start | Menu |
-| Photo mode | `P` | | Atlas |
+| Photo mode | `P` | Back | Atlas |
 | Show the keys | `H` | Y | |
 
 The journey saves progress at each story beat. The Realm Atlas lets you return to a world or replay it from the beginning. Awaken a world to keep its memory in the Atlas and open the next gate.
 
-Choose Auto, High, Medium or Low in the Atlas to change rendering resolution. In Photo mode, drag to look around, zoom with the wheel or the + and − buttons, and save a PNG.
+Each world hides a monolith. Open **Memories** in the Atlas (X on a gamepad) for a clue, then pulse beside the seal to read its inscription. For a Resonance Ring Run, enter the brightest ring and follow the light through all four. Each crossing gives you a boost and 12 seconds to reach the next ring. The inscription and the run save independently, survive replays and are optional.
+
+Choose Auto, High, Medium or Low in the Atlas to change rendering resolution. Photo mode freezes the flight. Drag or use the arrow keys to frame the shot, then pinch, scroll or use + and − to zoom. Toggle the grid with `G` and reset with `R`. On a gamepad use the right stick and triggers, Y for grid, X to reset, A to save a PNG and B to return. The grid stays out of the saved image.
 
 ## How it is built
 
@@ -41,6 +43,8 @@ npm test           # the rules, played without a screen
 npm run typecheck
 npm run build      # static site in dist/
 node scripts/seven.mjs chromium   # walk the built journey and check the Atlas, photos and saves
+node scripts/seven.mjs chromium --auto
+node scripts/seven.mjs chromium --4k --angles
 node scripts/seven.mjs webkit
 node scripts/forge-budget.mjs --4k   # include every render pass in the Forge triangle count
 npm run journey    # plays the front page with real keys in headless Chromium and takes stills

@@ -222,10 +222,6 @@
   color: var(--ivory-2);
 }
 
-.legend-sealed {
-  color: var(--ivory-2);
-}
-
 /* Each world carries its own light: a soft glow of its hue behind its medallion, brightest when chosen. */
 .station::before {
   content: '';
@@ -356,9 +352,34 @@
 
 .memory {
   max-width: 38em;
-  margin: 24px auto;
+  margin: 12px auto 4px;
   color: var(--gold);
   font: 18px/1.4 var(--display);
+}
+
+.memories {
+  max-width: 44ch;
+  margin: 6px auto 0;
+  font: 18px/1.45 var(--display);
+  text-wrap: pretty;
+}
+
+.memories summary {
+  padding: 10px 0;
+  font: 16px/1.5 var(--text);
+  color: var(--gold);
+  cursor: pointer;
+}
+
+.memories h3 {
+  font: 400 23px/1.25 var(--display);
+  margin-bottom: 4px;
+}
+
+.run-status {
+  color: var(--ivory-2);
+  font: 15px/1.5 var(--text);
+  margin-top: 4px;
 }
 
 .photo {
@@ -367,19 +388,37 @@
   z-index: 4;
   display: flex;
   justify-content: center;
-  align-items: flex-end;
+  flex-wrap: wrap;
+  align-content: flex-end;
   gap: 6px;
-  padding-bottom: calc(24px + var(--safe-b));
+  padding: 0 var(--safe-r) calc(24px + var(--safe-b)) var(--safe-l);
   touch-action: none;
   cursor: grab;
 }
 
+.photo.grid::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #fff7 1px, transparent 1px) 0 0 / calc(100% / 3) 100%,
+              linear-gradient(#fff7 1px, transparent 1px) 0 0 / 100% calc(100% / 3);
+  pointer-events: none;
+}
+
+.photo .act[aria-pressed="true"] {
+  color: var(--gold);
+  border-color: currentColor;
+}
+
 .photo .act {
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
   padding-inline: 16px;
   background: rgb(var(--ink) / 0.65);
 }
 
-body:has(.photo, .atlas:not([hidden])) :is(.deck, .keys, .said, .name) {
+body:has(.photo, .atlas:not([hidden])) :is(.deck, .keys, .said, .name, .notice) {
   display: none;
 }
 
@@ -387,5 +426,8 @@ body:has(.photo, .atlas:not([hidden])) :is(.deck, .keys, .said, .name) {
   .atlas-title { top: 56px; }
   .atlas-sheet.is-compact .atlas-title { display: none; }
   .atlas-foot { left: 0; right: 0; justify-content: center; gap: 0; }
-  .atlas-foot .act { padding-inline: 6px; font-size: 13px; }
+  .atlas-foot .act { min-height: 44px; padding-inline: 6px; font-size: 14px; }
+  .atlas-legend .act-minor { margin-top: 6px; min-height: 44px; }
+  .photo { gap: 4px; }
+  .photo .act { padding-inline: 8px; font-size: 14px; }
 }
