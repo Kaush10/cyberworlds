@@ -234,9 +234,9 @@ void main() {
   float wet = 1.0 - smoothstep(0.05, 0.9, p.y);
   float moss = smoothstep(0.24, 0.52, noiseAt(q2 * 0.027, px * 0.027) * 0.6 + noiseAt(q1 * 0.0091, px * 0.0091) * 0.4 + (litter - 0.5) * 0.25) * smoothstep(170.0, 290.0, r) * (1.0 - 0.8 * wet) * (1.0 - smoothstep(uCup.w - 200.0, uCup.w + 200.0, r));
   vec2 heap = (p.xz - c.yz) / 2.6 * 1.3 * nearC + (p.xz + c.w * 7.0 - tuft.yz) / 0.7 * 0.8 * nearT;
-  float hollow = mix(0.72, smoothstep(1.05, 0.3, c.x), nearC * 0.75) * mix(0.8, smoothstep(1.1, 0.25, tuft.x), nearT * 0.7);
+  float hollow = mix(0.72, 1.0 - smoothstep(0.3, 1.05, c.x), nearC * 0.75) * mix(0.8, 1.0 - smoothstep(0.25, 1.1, tuft.x), nearT * 0.7);
   // The bed of the shallows lies in the ripples the water left on it.
-  float under = smoothstep(0.1, -0.5, p.y);
+  float under = 1.0 - smoothstep(-0.5, 0.1, p.y);
   float comb = under > 0.0 ? dot(p.xz, vec2(0.86, 0.5)) * 2.6 + 9.0 * litter : 0.0;
   heap = mix(heap * moss, vec2(0.86, 0.5) * 0.42 * cos(comb) * (1.0 - smoothstep(0.3, 1.1, px)), under);
   n = normalize(n + vec3(heap.x, 0.0, heap.y));
@@ -268,7 +268,7 @@ void main() {
   col += wet * 0.05 * starOn(p, n, seen) * pow(max(dot(n, normalize(v + to)), 0.0), 40.0);
   // Moss keeps a little of the light that runs out from a seed as it wakes, and spores in it go on shining.
   vec2 woken = waking(p);
-  float spore = smoothstep(0.75, 0.8, tuft.w) * smoothstep(0.3, 0.08, tuft.x);
+  float spore = smoothstep(0.75, 0.8, tuft.w) * (1.0 - smoothstep(0.08, 0.3, tuft.x));
   col += vec3(0.03, 0.40, 0.29) * moss * (hollow * (0.30 * woken.x + 0.028 * woken.y) + mix(0.012, spore, nearT) * (woken.x + 0.75 * woken.y));
   gl_FragColor = vec4(throughAir(col), 1.0);
 }

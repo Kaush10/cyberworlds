@@ -32,10 +32,10 @@ varying vec3 vP, vRun;
 varying float vWide;
 void main() {
   float px = distance(cameraPosition, vP) / uPxPerRad, down = max(vRun.z, 0.0), t = uTime * mix(16.0, 34.0, down);
-  // Threads of it, each faster than the next, that part as they fall and come together as they land.
-  float a = noiseAt(vec2(vRun.x / 9.0, (vRun.y - t) / 70.0), px / 9.0), b = noiseAt(vec2(vRun.x / 2.6 + 9.0, (vRun.y - t * 1.35) / 26.0), px / 2.6);
+  // Threads of it, each faster than the next, that part as they fall and come together as they land. Too fine to be told apart, they are one sheet.
+  float a = mix(noise2(vec2(vRun.x / 9.0, (vRun.y - t) / 70.0)), 0.5, smoothstep(2.5, 9.0, px)), b = mix(noise2(vec2(vRun.x / 2.6 + 9.0, (vRun.y - t * 1.35) / 26.0)), 0.5, smoothstep(0.7, 2.6, px));
   float torn = a * 0.62 + b * 0.38, side = 1.0 - pow(abs(vRun.x) * 2.0 / vWide, 2.0);
-  float body = smoothstep(0.62, 0.30, abs(torn - 0.5) * 2.0 * (0.4 + down) + 0.45 * (1.0 - side)) * smoothstep(0.0, 0.35, side) * (vRun.z < 0.0 ? 0.45 : 1.0);
+  float body = (1.0 - smoothstep(0.30, 0.62, abs(torn - 0.5) * 2.0 * (0.4 + down) + 0.45 * (1.0 - side))) * smoothstep(0.0, 0.7, side) * (vRun.z < 0.0 ? 0.3 : 0.8);
   vec3 to = normalize(vP - cameraPosition);
   // Against the light it burns gold all through. In the dark it has the kilns' red from below, while they work.
   float vis = max(uSunCol.r, 0.0) > 0.0 ? shadowVis(vP) : 0.0;
