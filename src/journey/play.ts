@@ -2,6 +2,7 @@ import { WORLDS } from './worlds';
 import { Color, PerspectiveCamera } from 'three';
 import { Beacon } from '../render/beacon';
 import { company } from '../render/company';
+import { waylights } from '../render/constellation';
 import { drift } from '../render/drift';
 import { thermals } from '../render/thermals';
 import { newShell, stepShell } from '../sim/shell';
@@ -37,6 +38,7 @@ export class Play {
   private readonly trail;
   private readonly warm;
   private readonly company;
+  private readonly lights;
   private readonly shell = newShell();
   private readonly life = new Life();
   private readonly feels;
@@ -51,6 +53,8 @@ export class Play {
     this.trail = trail(realm.pipeline, new Color(WORLDS[world]!.hues[0]));
     this.warm = thermals(realm.pipeline, realm.world.plan);
     this.company = company(realm.pipeline, realm.world.plan, WORLDS.map((w) => w.hues[0]));
+    const { lights } = WORLDS[world]!;
+    this.lights = lights === undefined ? undefined : waylights(realm.pipeline, world, lights);
     this.body = bodyWorld(realm.world.body);
     this.feels = new Feels(realm.world, realm.feels && (() => realm.feels!()));
     this.moved = realm.moved;
@@ -104,6 +108,7 @@ export class Play {
     this.beacon.update(realm.world.plan, realm.state, view.position, dt);
     // A photograph is of the place, not of the way through it.
     this.beacon.group.visible = !frame;
+    this.lights?.(realm.state);
     realm.draw({ camera, eye: frame ? frame(view) : view, pose, dt });
   }
 }

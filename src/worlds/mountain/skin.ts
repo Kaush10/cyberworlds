@@ -23,7 +23,7 @@ import {
 import type { Shared } from '../../render/matter';
 import { LANE } from './plan';
 import { AIR } from '../../render/optics';
-import { FLOOR, type Rock, SLOPE, TOUCH } from './rock';
+import { FLOOR, lipOf, type Rock, SLOPE, TOUCH } from './rock';
 import { GRAIN } from './grain';
 import { LAMPLIGHT } from './lamps';
 
@@ -32,6 +32,7 @@ import { LAMPLIGHT } from './lamps';
  * sole), the stump's (the slit's floor, and its torn face down past the lake), and the roof (the sole, seen from under it).
  * The grid is drawn in squares of 32 cells that halve as the eye comes near, from 32 m a cell to the grid's own 4 m, each
  * keeping to its coarser neighbour's lines along the edge they share, so no crack shows where sizes meet. Heights are fetched on the card, so the mountain moves for nothing.
+ * All three meet along the lip: whatever point of the grid is near it, in squares of the size drawn there, stands on it.
  */
 
 const CELLS = 32;
@@ -51,8 +52,8 @@ export interface SlitLight {
   at: [number, number, number, number, number];
 }
 
-/** Lean, sky and edge of every point of a skin, from its heights: east and south slopes as angles, how deep it lies among its neighbours, and whether it is there. */
-function lay(h: Float32Array, nx: number, ny: number, dx: number, floor?: boolean): DataTexture {
+/** Lean and sky of every point of a skin, from its heights: east and south slopes as angles, and how deep it lies among its neighbours. */
+function lay(h: Float32Array, nx: number, ny: number, dx: number): DataTexture {
   const data = new Uint8Array(nx * ny * 4);
   const at = (i: number, j: number) => h[Math.min(ny - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))]!;
   // How far each point stands under the mean of a ring of neighbours 12 m out: hollows hold less sky.
@@ -60,11 +61,9 @@ function lay(h: Float32Array, nx: number, ny: number, dx: number, floor?: boolea
     for (let i = 0; i < nx; i++) {
       const k = j * nx + i;
       const c = h[k]!;
-      const there = !Number.isNaN(c);
       const o = (k << 2) >>> 0;
-      if (!there) {
+      if (Number.isNaN(c)) {
         data[o] = data[o + 1] = data[o + 2] = 128;
-        data[o + 3] = floor ? 128 : 0;
         continue;
       }
       const v = (a: number) => (Number.isNaN(a) ? c : a);
@@ -77,7 +76,6 @@ function lay(h: Float32Array, nx: number, ny: number, dx: number, floor?: boolea
       // The engine's z is south: a slope north is one south, turned.
       data[o + 1] = Math.round((Math.atan(-sy) / Math.PI + 0.5) * 255);
       data[o + 2] = Math.round(Math.min(1, Math.max(0, 0.5 + deep / 24)) * 255);
-      data[o + 3] = 255;
     }
   const t = new DataTexture(data, nx, ny, RGBAFormat, UnsignedByteType);
   t.minFilter = t.magFilter = LinearFilter;
@@ -86,9 +84,7 @@ function lay(h: Float32Array, nx: number, ny: number, dx: number, floor?: boolea
 }
 
 function heights(h: Float32Array, nx: number, ny: number): DataTexture {
-  const d = new Float32Array(h.length);
-  for (let k = 0; k < h.length; k++) d[k] = Number.isNaN(h[k]!) ? NONE : h[k]!;
-  const t = new DataTexture(d, nx, ny, RedFormat, FloatType);
+  const t = new DataTexture(h.map((v) => (Number.isNaN(v) ? NONE : v)), nx, ny, RedFormat, FloatType);
   t.minFilter = t.magFilter = NearestFilter;
   t.needsUpdate = true;
   return t;
@@ -115,7 +111,7 @@ const VERT = /* glsl */ `
 uniform float uReflect;
 uniform float uPlane;
 uniform sampler2D uH;
-uniform sampler2D uOther;   // the stump's heights, for the roof: it is wherever the floor is
+uniform sampler2D uLip;     // metres inside the lip
 uniform vec4 uGrid;         // west, south, metres a cell, the most the mountain has come down from today
 uniform vec2 uCells;
 uniform float uDrop;
@@ -125,33 +121,40 @@ attribute vec4 aEdge;       // how many of its steps the neighbour on the west, 
 varying vec3 vP;
 varying vec3 vMirror;
 varying vec2 vXY;
-varying float vOk;
+varying float vIn;
 float gap(float x) { return max(0.0, (${TOUCH.toFixed(1)} - x) * ${SLOPE} - uDrop); }
 float slow(vec2 p) { return texture(uNoise2, p * 0.125).r - 0.5; }
-/** The height of the skin over a point of the grid, and whether the skin is there. */
-float height(ivec2 g, out float ok) {
-  ivec2 gc = clamp(g, ivec2(0), ivec2(uCells) - 1);
-  float h = texelFetch(uH, gc, 0).r;
+float lipAt(ivec2 g) { return texelFetch(uLip, clamp(g, ivec2(0), ivec2(uCells) - 1), 0).r; }
+/** Where the skin has a point of the grid, east, up and north; and whether that is inside the lip or on it. */
+vec3 place(ivec2 g, out float inside) {
   vec2 xy = uGrid.xy + vec2(g) * uGrid.z;
-  ok = h > -9000.0 ? 1.0 : 0.0;
-#if WHICH == 0
-  return ${FLOOR.toFixed(1)} + gap(xy.x) + (ok > 0.5 ? h : 0.0);
-#elif WHICH == 1
-  if (ok < 0.5) h = 0.55 * slow(xy / 130.0) - 0.1;
-  ok = 1.0;
-  // Under the lake the stump stands on the salt.
-  return max(${FLOOR.toFixed(1)} + h, -0.3);
+  float lip = lipAt(g);
+  // Half the longest side of any square drawn this far off: nearer the lip than that, a point stands on it.
+  float cells = distance(cameraPosition, vec3(xy.x, ${FLOOR.toFixed(1)}, -xy.y)) / (${(SPLIT * CELLS).toFixed(1)} * uGrid.z);
+  if (abs(lip) < 0.71 * uGrid.z * clamp(cells, 1.0, ${(2 ** (LEVELS - 1)).toFixed(1)})) {
+    vec2 in_ = vec2(lipAt(g + ivec2(1, 0)) - lipAt(g - ivec2(1, 0)), lipAt(g + ivec2(0, 1)) - lipAt(g - ivec2(0, 1)));
+    xy -= lip * in_ / max(length(in_), 1e-3);
+    lip = 0.0;
+  }
+  inside = step(0.0, lip);
+  float h = lip == 0.0 ? ${NONE.toFixed(1)} : texelFetch(uH, clamp(g, ivec2(0), ivec2(uCells) - 1), 0).r;
+#if WHICH == 1
+  if (lip > 0.0 || h < -9000.0) h = 0.55 * slow(xy / 130.0) - 0.1;
+  // On down under the lake, for the shore to be where it goes in; but no deeper than anyone sees.
+  return vec3(xy.x, max(${FLOOR.toFixed(1)} + h, -14.0), xy.y);
 #else
-  ok = texelFetch(uOther, gc, 0).r > -9000.0 ? 0.0 : 1.0;
-  return ${FLOOR.toFixed(1)} + gap(xy.x) + 2.6 * slow(xy / 90.0 + 17.0);
+  float sole = 2.6 * slow(xy / 90.0 + 17.0);
+#if WHICH == 0
+  sole = max(sole, h);
+#endif
+  return vec3(xy.x, ${FLOOR.toFixed(1)} + gap(xy.x) + sole, xy.y);
 #endif
 }
 void main() {
   ivec2 a = ivec2(position.xy);
   int step = int(aTile.z);
   ivec2 at = ivec2(aTile.xy);
-  float ok;
-  float y = height(at + a * step, ok);
+  vec3 q = place(at + a * step, vIn);
   // Where the neighbour is coarser, the edge keeps to its straight lines, so the two meet with no crack.
   int m = a.x == 0 ? int(aEdge.x) : a.x == ${CELLS} ? int(aEdge.z) : a.y == 0 ? int(aEdge.y) : a.y == ${CELLS} ? int(aEdge.w) : 1;
   bool upright = a.x == 0 || a.x == ${CELLS};
@@ -159,13 +162,12 @@ void main() {
   if (m > 1 && k % m != 0) {
     int k0 = k - k % m;
     ivec2 b0 = upright ? ivec2(a.x, k0) : ivec2(k0, a.y), b1 = upright ? ivec2(a.x, k0 + m) : ivec2(k0 + m, a.y);
-    float o0, o1;
-    y = mix(height(at + b0 * step, o0), height(at + b1 * step, o1), float(k % m) / float(m));
+    float i0, i1;
+    q = mix(place(at + b0 * step, i0), place(at + b1 * step, i1), float(k % m) / float(m));
+    vIn = min(i0, i1);
   }
-  vec2 xy = uGrid.xy + vec2(at + a * step) * uGrid.z;
-  vXY = xy;
-  vOk = ok;
-  vec4 w = modelMatrix * vec4(xy.x, y, -xy.y, 1.0);
+  vXY = q.xz;
+  vec4 w = modelMatrix * vec4(q.x, q.y, -q.z, 1.0);
   vMirror = w.xyz;
   vP = w.xyz;
   if (uReflect > 0.5) vP.y = 2.0 * uPlane - vP.y;
@@ -254,7 +256,7 @@ uniform float uPxPerRad;
 varying vec3 vP;
 varying vec3 vMirror;
 varying vec2 vXY;
-varying float vOk;
+varying float vIn;
 
 vec3 airPath(vec3 col, vec3 p) {
   if (uReflect < 0.5) return hazeTo(col, cameraPosition, p);
@@ -264,14 +266,15 @@ vec3 airPath(vec3 col, vec3 p) {
 vec2 cellUv(vec2 xy) { return ((xy - uGrid.xy) / uGrid.z + 0.5) / uCells; }
 
 void main() {
-  if (vOk < 0.5) discard;
+  // The floor is what lies inside the lip, right to its line; out from it is the torn edge.
+  bool in_ = vIn > 0.999;
+#if WHICH != 1
+  if (!in_) discard;
+#endif
   vec3 p = vP;
   if (uReflect > 0.5 && p.y < uPlane) discard;
   vec2 uv = cellUv(vXY);
   vec4 l = texture(uLay, uv);
-#if WHICH == 0
-  if (l.a < 0.5) discard;
-#endif
   float far = distance(p, cameraPosition);
   float px = far / uPxPerRad;   // metres a pixel covers
   vec3 v = normalize(cameraPosition - p);
@@ -279,8 +282,7 @@ void main() {
   bool slab = true;
   vec3 n0 = vec3(0.0, -1.0, 0.0);
 #elif WHICH == 1
-  // The floor is what lies at the cut: below it, even where the grid still calls it floor, is the torn edge.
-  bool slab = l.a < 0.99 && p.y > ${FLOOR.toFixed(1)} - 0.6;
+  bool slab = in_;
   vec2 s = tan((l.rg - 0.50196) * PI);
   vec3 n0 = slab ? vec3(0.0, 1.0, 0.0) : normalize(vec3(-s.x, 1.0, -s.y));
 #else
@@ -473,6 +475,7 @@ export class Skins {
     const [x0, y0, dx, nx, ny] = rock.info.grid;
     const top = heights(rock.top, nx, ny);
     const stump = heights(rock.stump, nx, ny);
+    const lip = heights(lipOf(rock), nx, ny);
     this.uniforms = {
       uGrid: { value: new Vector4(x0, y0, dx, 0) },
       uShore: { value: stump },
@@ -490,13 +493,13 @@ export class Skins {
     const make = (which: Which, h: DataTexture, layT: DataTexture) =>
       new ShaderMaterial({
         defines: { WHICH: which === 'top' ? 0 : which === 'stump' ? 1 : 2 },
-        uniforms: { ...shared, ...this.uniforms, uH: { value: h }, uOther: { value: stump }, uLay: { value: layT } },
+        uniforms: { ...shared, ...this.uniforms, uH: { value: h }, uLip: { value: lip }, uLay: { value: layT } },
         vertexShader: VERT,
         fragmentShader: FRAG,
         side: DoubleSide,
       });
     const layTop = lay(rock.top, nx, ny, dx);
-    const layStump = lay(rock.stump, nx, ny, dx, true);
+    const layStump = lay(rock.stump, nx, ny, dx);
     this.skins = [
       new Skin('top', (k) => !Number.isNaN(rock.top[k]!), make('top', top, layTop), base, rock),
       new Skin('stump', () => true, make('stump', stump, layStump), base, rock),

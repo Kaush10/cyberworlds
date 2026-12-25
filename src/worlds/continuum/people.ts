@@ -130,11 +130,41 @@ interface Person {
   /** What it looks up at, once it does. */
   sight: number;
   fires: { hearth: Hearth; pull: number }[];
-  /** The way it walks, if it is going somewhere: `x` is then how far along it set out, `z` how far to the right. */
+  walk: Walk | null;
+}
+
+/** How one goes about, where another only stands. */
+interface Walk {
+  /** The way it follows: `x` is then how far along it set out, `z` how far to the right. One that wades goes out and back. */
   way: Way | null;
+  /** The step it is on, how many it stands from where its round began, and whether it is on the way out (1) or back (-1). */
+  go: number;
+  out: number;
+  sense: number;
+  /** The middle of that step, and the way it goes. */
+  foot: Footing;
 }
 
 const STEP = 1.75;
+/** Steps one that wades goes before it turns back. */
+const LAP = 14;
+/** Steps taken, and the part of one, `own` seconds into its own time. */
+const paces = (p: Person, own: number) => own * (0.42 + 0.2 * (p.walk!.way ? 0.5 : p.seed));
+
+/** Finds the ground of a step: once for each, for it goes round on the one foot until the next. */
+function tread(p: Person, walk: Walk, go: number) {
+  const { way, foot } = walk;
+  walk.go = go;
+  walk.out = go;
+  // On along the way to its end, and where it began others set out.
+  if (way) return way.on((p.x + (go + 0.5) * STEP) % way.length, p.z, foot);
+  const there = go % (2 * LAP);
+  walk.sense = there < LAP ? 1 : -1;
+  walk.out = there < LAP ? there : 2 * LAP - there;
+  const along = (walk.out + walk.sense * 0.5) * STEP;
+  foot.x = p.x + Math.cos(p.yaw) * along;
+  foot.z = p.z - Math.sin(p.yaw) * along;
+}
 
 export interface Fold {
   people: Person[];
@@ -167,7 +197,7 @@ export function fold(shape: Shape, scene: number, hearths: readonly Hearth[], wa
     const [x, y, z] = [at[i * 3]!, at[i * 3 + 2]!, at[i * 3 + 1]! * (walks ? 1 : -1)];
     const seed = how[i * 4 + 2]!;
     const lit = (walks ? [] : near).map((h) => ({ h, d: (h.x - x) ** 2 + (h.z - z) ** 2 })).filter((f) => f.d < 400).sort((a, b) => a.d - b.d).slice(0, 2);
-    return { x, y, z, yaw: how[i * 4]!, size: how[i * 4 + 1]!, seed, see: how[i * 4 + 3]!, pose: POSES[walks ? 1 : pose[i]!]!, way: walks ? ways[pose[i]!]! : null, who: who[i]!, sight: (-34 * Math.PI) / 180 - Math.PI / 2 + (((seed * 91) % 1) - 0.5) * 0.7, fires: lit.map((f) => ({ hearth: f.h, pull: 1 })) };
+    return { x, y, z, yaw: how[i * 4]!, size: how[i * 4 + 1]!, seed, see: how[i * 4 + 3]!, pose: POSES[walks ? 1 : pose[i]!]!, walk: walks || (who[i]! & WADES && seed < 0.62) ? { way: walks ? ways[pose[i]!]! : null, go: -1, out: 0, sense: 1, foot: { x, y, z, yaw: how[i * 4]! } } : null, who: who[i]!, sight: (-34 * Math.PI) / 180 - Math.PI / 2 + (((seed * 91) % 1) - 0.5) * 0.7, fires: lit.map((f) => ({ hearth: f.h, pull: 1 })) };
   });
 }
 
@@ -224,7 +254,6 @@ export class People {
   private readonly batches: Bodies[];
   private readonly row = new Float32Array(20);
   private readonly view = new Matrix4();
-  private readonly foot: Footing = { x: 0, y: 0, z: 0, yaw: 0 };
   private folk: readonly Person[] = [];
   /** Where each stands now: its two feet, for the light the fires throw between them. */
   readonly feet = new Map<Person, [number, number, number, number]>();
@@ -259,45 +288,33 @@ export class People {
     const e0 = e[0]!, e1 = e[1]!, e3 = e[3]!, e4 = e[4]!, e5 = e[5]!, e7 = e[7]!, e8 = e[8]!, e9 = e[9]!, e11 = e[11]!, e12 = e[12]!, e13 = e[13]!, e15 = e[15]!;
     for (let idx = 0; idx < this.folk.length; idx++) {
       const p = this.folk[idx]!;
-      const moves = (p.who & (WALKS | WADES)) !== 0;
+      const { walk } = p;
+      if (walk) {
+        const go = Math.floor(paces(p, time + p.seed * 97));
+        if (go !== walk.go) tread(p, walk, go);
+      }
+      const at = walk ? walk.foot : p;
       const reach = 3.4 * p.size;
-      if (!moves) {
-        const px0 = p.x, py0 = p.y - 0.04 + 1.4 * p.size, pz0 = p.z;
-        const dx = px0 - eye.x, dy = py0 - eye.y, dz = pz0 - eye.z;
-        const d2 = dx * dx + dy * dy + dz * dz;
-        const nearFire = p.fires.length > 0 && d2 < 260 * 260;
-        const w = e3 * px0 + e7 * py0 + e11 * pz0 + e15;
-        const horiz = w >= -reach && Math.abs(e0 * px0 + e4 * py0 + e8 * pz0 + e12) <= w + reach * px;
-        if (!horiz) {
-          if (nearFire) this.stand(p, time, since);
-          continue;
-        }
-        const vert = Math.abs(e1 * px0 + e5 * py0 + e9 * pz0 + e13) <= w + reach * py;
-        const inMirror = Math.abs(p.y - 0.04 - waterline) < 4 && d2 < 500 * 500;
-        const inSparks = (p.who & CARRIES) !== 0 && d2 > 160 * 160;
-        if (!vert && !inMirror && !inSparks && !nearFire) continue;
-        this.stand(p, time, since);
-        const d = Math.sqrt(d2);
-        if (inSparks) this.sparks.put(px0, py0, pz0, 1.1 * p.size, p.seed);
-        if (inMirror) this.mirrored.put(row);
-        if (!vert) continue;
-        const range = d / (0.6 + 0.4 * p.size);
-        let k = 0;
-        while (k < FAR.length && range >= FAR[k]!) k++;
-        if (k < FAR.length) this.bodies[k]!.put(row);
+      const x = at.x, y = at.y - 0.04 + 1.4 * p.size, z = at.z;
+      const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      const nearFire = p.fires.length > 0 && d2 < 260 * 260;
+      const w = e3 * x + e7 * y + e11 * z + e15;
+      if (w < -reach || Math.abs(e0 * x + e4 * y + e8 * z + e12) > w + reach * px) {
+        // Out of the picture, its feet still stand in the fire's light.
+        if (nearFire) this.stand(p, time, since);
         continue;
       }
-      this.stand(p, time, since);
-      const x = row[0]!, y = row[1]! + 1.4 * p.size, z = row[2]!;
-      const w = e3 * x + e7 * y + e11 * z + e15;
-      if (w < -reach) continue;
-      if (Math.abs(e0 * x + e4 * y + e8 * z + e12) > w + reach * px) continue;
-      const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
-      if (p.who & CARRIES && d > 160) this.sparks.put(x, y, z, 1.1 * p.size, p.seed);
+      const vert = Math.abs(e1 * x + e5 * y + e9 * z + e13) <= w + reach * py;
       // The sea's mirror shows nobody who stands far below it, down in the basin, or past sub-pixel range.
-      if (Math.abs(row[1]! - waterline) < 4 && d < 500) this.mirrored.put(row);
-      if (Math.abs(e1 * x + e5 * y + e9 * z + e13) > w + reach * py) continue;
-      const range = d / (0.6 + 0.4 * p.size);
+      const inMirror = Math.abs(at.y - 0.04 - waterline) < 4 && d2 < 500 * 500;
+      const inSparks = (p.who & CARRIES) !== 0 && d2 > 160 * 160;
+      if (!vert && !inMirror && !inSparks && !nearFire) continue;
+      this.stand(p, time, since);
+      if (inSparks) this.sparks.put(row[0]!, y, row[2]!, 1.1 * p.size, p.seed);
+      if (inMirror) this.mirrored.put(row);
+      if (!vert) continue;
+      const range = Math.sqrt(d2) / (0.6 + 0.4 * p.size);
       let k = 0;
       while (k < FAR.length && range >= FAR[k]!) k++;
       if (k < FAR.length) this.bodies[k]!.put(row);
@@ -316,37 +333,22 @@ export class People {
     const breath = Math.sin(own * 1.1);
     const seen = p.see < 900 ? smooth(0, 1, (since - p.see) / (1.9 + seed * 1.6)) : 0;
     const idle = 1 - seen;
-    if (p.who & WALKS || (p.who & WADES && seed < 0.62)) {
+    if (p.walk) {
       // It goes the way a pair of dividers does: round on one foot, then round on the other.
-      const beat = own * (0.42 + 0.2 * (p.who & WALKS ? 0.5 : seed));
-      const go = Math.floor(beat);
-      const f = smooth(0.12, 0.88, beat - go) * idle;
-      let n = go;
-      let way = 1;
-      let along = p.yaw;
-      if (p.who & WALKS) {
-        // On along the way to its end, and where it began others set out.
-        const { foot } = this;
-        p.way!.on((p.x + (go + 0.5) * STEP) % p.way!.length, p.z, foot);
-        along = foot.yaw;
-        ({ x, y, z } = foot);
-      } else {
-        const lap = 14;
-        const there = go % (2 * lap);
-        [n, way] = there < lap ? [there, 1] : [2 * lap - there, -1];
-        x = p.x + Math.cos(along) * (n + way * 0.5) * STEP;
-        z = p.z - Math.sin(along) * (n + way * 0.5) * STEP;
-      }
+      const { go, out, sense, foot } = p.walk;
+      const f = smooth(0.12, 0.88, paces(p, own) - go) * idle;
+      const along = foot.yaw;
+      ({ x, y, z } = foot);
       const swing = (go % 2 === 0 ? 1 : -1) * Math.PI * f;
-      yaw = along + (n % 2 === 0 ? 0 : Math.PI) + swing;
-      const back = -way * STEP * 0.5;
+      yaw = along + (out % 2 === 0 ? 0 : Math.PI) + swing;
+      const back = -sense * STEP * 0.5;
       x += Math.cos(along + swing) * back;
       z -= Math.sin(along + swing) * back;
       h = 2.65;
       span = STEP;
       const up = Math.sin(Math.PI * f) * 0.5;
       // Which foot is in the air depends on which end leads.
-      lift = (n % 2 === 0) === way > 0 ? up : -up;
+      lift = (out % 2 === 0) === sense > 0 ? up : -up;
       if (Math.abs(lift) < 1e-3) lift = 0;
       side = 0;
     } else {

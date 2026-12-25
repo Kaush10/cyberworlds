@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, Mesh, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial } from 'three';
 import type { Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
-import { FLOOR, type FallInfo, SLOPE, TOUCH } from './rock';
+import { FLOOR, heightAt, type Rock, SLOPE, TOUCH } from './rock';
 import { SKY } from './skin';
 
 /**
@@ -78,11 +78,18 @@ void main() {
 }
 `;
 
-export function fallsMesh(shared: Shared, falls: readonly FallInfo[], uniforms: Shared): Mesh {
+export function fallsMesh(shared: Shared, rock: Rock, uniforms: Shared): Mesh {
   const pos: number[] = [], run: number[] = [], sit: number[] = [], index: number[] = [];
   const ids: number[] = [];
-  for (const [id, f] of falls.entries()) {
-    const pts = f.pts;
+  for (const [id, f] of rock.info.falls.entries()) {
+    // Found point by point down the rock, the way jogs from side to side. Water swings: each point stands at the mean of those about it.
+    const pts = f.pts.map((p, i) => {
+      const n = Math.min(6, i, f.pts.length - 1 - i), about = f.pts.slice(i - n, i + n + 1);
+      const [x, y] = [0, 1].map((k) => about.reduce((sum, q) => sum + q[k]!, 0) / about.length) as [number, number];
+      // Down on the stump it runs over the stone, never through it.
+      const h = p[3] === 0 ? Math.max(p[2]!, heightAt(rock, rock.stump, x, -y) || -Infinity) : p[2]!;
+      return [x, y, h, ...p.slice(3)];
+    });
     const first = pos.length / 3;
     let u = 0;
     for (let i = 0; i < pts.length; i++) {

@@ -2,7 +2,7 @@ import { type OpenRealm, see, turnOf } from '../../journey/realm';
 import { QUALITY } from '../../render/hours';
 import { type Lantern, lanterns } from '../../render/lanterns';
 import { Pipeline } from '../../render/pipeline';
-import { hash2, smoothstep } from '../../sim/math';
+import { hash2 } from '../../sim/math';
 import { capture } from '../../sim/world/save';
 import { v3, type Vec3 } from '../../sim/world/space';
 import { step } from '../../sim/world/step';
@@ -41,13 +41,13 @@ export const open: OpenRealm = async (renderer, fineness, saved) => {
       see(camera, eye);
       light(state, camera.position);
       // Each seed lights the wood round it, from itself outward.
-      const since = world.plan.ears.map((e) => (state.ears.get(e.id)!.latched ? time - state.ears.get(e.id)!.lit : 0));
-      kindle(since.map((t) => t * 60));
+      const woken = world.plan.ears.map((e) => (state.ears.get(e.id)!.latched ? time - state.ears.get(e.id)!.lit : 0));
+      kindle(woken.map((t) => t * 60));
       const size = scene.open / OPEN * givesWay(camera.position, gate.group.position, 26);
       gate.group.visible = size > 0;
       gate.group.scale.setScalar(size);
       gate.update(time, 1, true);
-      stage.update({ time, open: scene.open, stirred: since.reduce((sum, t) => sum + smoothstep(0, 7, t) / since.length, 0), voyager: { ...v.at, ...turnOf(v.lie), pose } }, camera);
+      stage.update({ time, open: scene.open, woken, voyager: { ...v.at, ...turnOf(v.lie), pose } }, camera);
       stage.voyager.light(renderer, pipeline.scene);
       pipeline.render(camera, time, dt, { x: v.at.x, z: v.at.z, heading: Math.atan2(v.lie.fwd.z, v.lie.fwd.x), onWater: v.body.touching === 'water', halfLength: 2.5 });
     },

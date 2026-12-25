@@ -6,6 +6,7 @@ import type { Glance } from '../../sim/follow';
 import type { Eye } from '../../sim/world/eye';
 import { add, lerpV, norm, scale, smooth, v3, type Vec3 } from '../../sim/world/space';
 import type { Hands } from '../../sim/world/voyager';
+import { chart } from './chart';
 import { meridianFelt } from './feels';
 import { LIT } from './coast-picture';
 import { airAtLean, MERIDIAN_AIR } from './hours';
@@ -40,6 +41,7 @@ export class Meridian implements Realm {
   /** The crown, and the lit lamps' end of the rim. */
   readonly sights = [{ x: 0, y: 1285, z: -1532 }, { x: 1404, y: 48, z: 37 }];
   private readonly things: MeridianThings;
+  private readonly chart;
   /** Seconds the picture has gone on while the rules waited. */
   private idled = 0;
   private readonly still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -53,6 +55,7 @@ export class Meridian implements Realm {
     private approach: number,
   ) {
     this.things = new MeridianThings(stage, pipeline.shared, world.plan);
+    this.chart = chart(pipeline);
     const air = airFor(MERIDIAN_AIR, MERIDIAN_AIR.hour, null);
     stage.setHour(air);
     pipeline.setWorld(air, stage.scenery);
@@ -130,6 +133,8 @@ export class Meridian implements Realm {
     if (this.things.update(p) || leaned) pipeline.reshadow();
     stage.kindle(this.approach < 1 ? BURNING + this.approach * SWEEPS * KINDLES : LIT);
     pipeline.setSwell(p.swell);
+    const { act, since } = state.story;
+    this.chart(act === 'after' ? since : act === 'departed' ? Infinity : 0);
     see(camera, eye);
     stage.seenFrom(camera, p.people);
     // The shell takes its light from what is drawn round it.

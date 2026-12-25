@@ -107,17 +107,66 @@ export function unpackRock(info: RockInfo, bytes: ArrayBuffer): Rock {
         const px = west + k * spacing, py = south + j * spacing;
         const d = (px - cx) * x + (py - cy) * y - r, s = across(px, py);
         if (d < -64 || d > reach || Math.abs(s) > 59 || stump[index]! > -8) continue;
-        const f = Math.abs(s - d * 0.11);
+        // The swell has gnawed at them, no two alike, and each step leans over more than two squares of the grid: any
+        // steeper, and its edge would follow the squares.
+        const gnaw = 5 * Math.sin(px * 0.071 + py * 0.032 + 7 * a) + 4 * Math.sin(py * 0.113 - px * 0.047);
+        const f = Math.abs(s - d * 0.11) + gnaw;
         const face = Math.max(f / 52, (d + f * 0.55) / reach, -d / 65);
-        const ledge = 18 * Math.floor((1 - face) * 4.1);
-        const shard = height * (1 - Math.max(Math.abs(d - reach * 0.28 + s * 0.6) / 62, f / 27));
-        const salt = Math.max(ledge, shard) - 4;
+        const step = (1 - face) * 3, rise = Math.min(1, (step - Math.floor(step)) / 0.62);
+        const ledge = 24 * (Math.floor(step) + rise) - 12;
+        const shard = height * (1 - Math.max(Math.abs(d - reach * 0.28 + s * 0.6) / 62, f / 27)) - 4;
+        const salt = Math.max(ledge, shard);
         const edge = Math.min(1, Math.min(k, nx - 1 - k, j, ny - 1 - j) / 9);
         stump[index] = Math.max(stump[index]!, (salt + 14) * edge - 14 - FLOOR);
       }
     }
   }
   return { info, top, stump };
+}
+
+/** Metres over the grid from every point to the nearest that has them already, by two sweeps, in place. */
+export function spread(d: Float32Array, nx: number, ny: number, dx: number): Float32Array {
+  const diag = dx * Math.SQRT2;
+  const relax = (k: number, o: number, by: number) => {
+    if (d[o]! + by < d[k]!) d[k] = d[o]! + by;
+  };
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      const k = j * nx + i;
+      if (i > 0) relax(k, k - 1, dx);
+      if (j > 0) relax(k, k - nx, dx);
+      if (i > 0 && j > 0) relax(k, k - nx - 1, diag);
+      if (i < nx - 1 && j > 0) relax(k, k - nx + 1, diag);
+    }
+  for (let j = ny - 1; j >= 0; j--)
+    for (let i = nx - 1; i >= 0; i--) {
+      const k = j * nx + i;
+      if (i < nx - 1) relax(k, k + 1, dx);
+      if (j < ny - 1) relax(k, k + nx, dx);
+      if (i < nx - 1 && j < ny - 1) relax(k, k + nx + 1, diag);
+      if (i > 0 && j < ny - 1) relax(k, k + nx - 1, diag);
+    }
+  return d;
+}
+
+/**
+ * The lip the mountain was sawn along, as metres inside it from every point of the grid. The grid only says yes or no every
+ * four metres; softened over its neighbours, that is a line again.
+ */
+export function lipOf(rock: Rock): Float32Array {
+  const [, , dx, nx, ny] = rock.info.grid;
+  let soft = rock.stump.map((v) => (Number.isNaN(v) ? 0.5 : -0.5));
+  for (const by of [1, nx, 1, nx, 1, nx]) {
+    const from = soft;
+    soft = from.map((v, k) => (k < nx || k >= from.length - nx ? v : (from[k - by]! + 2 * v + from[k + by]!) / 4));
+  }
+  const far = soft.map((v, k) => {
+    if (k < nx || k >= soft.length - nx) return 1e6;
+    const w = soft[k - 1]!, e = soft[k + 1]!, s = soft[k - nx]!, n = soft[k + nx]!;
+    const crossed = v > 0 !== w > 0 || v > 0 !== e > 0 || v > 0 !== s > 0 || v > 0 !== n > 0;
+    return crossed ? (Math.abs(v) * 2 * dx) / Math.hypot(e - w, n - s) : 1e6;
+  });
+  return spread(far, nx, ny, dx).map((d, k) => (soft[k]! > 0 ? d : -d));
 }
 
 /** A height of the grid at a place, between its four nearest points: NaN if any of them has none. */

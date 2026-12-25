@@ -11,7 +11,9 @@ import { beams } from './beams';
 import { NOON, OVER, STIRRED, UNDER } from './hours';
 import { type Land, loadLand } from './land';
 import { GARDEN, type GardenUniforms, gardenUniforms, starSeenAt } from './light';
+import { lilies } from './lilies';
 import { type Machine, machine } from './machine';
+import { SEEDS } from './play';
 import { type Surface, surfaces } from './surfaces';
 import { type Trees, trees } from './trees';
 
@@ -20,8 +22,8 @@ export interface StageState {
   time: number;
   /** Metres the opening in the woven floor has torn wide, on its plane. */
   open: number;
-  /** How much of the wood the seeds have stirred, 0 to 1. */
-  stirred: number;
+  /** Seconds since each seed woke; 0 while it sleeps. */
+  woken: readonly number[];
   voyager: { x: number; y: number; z: number; heading: number; pitch: number; bank: number; pose: VoyagerPose };
 }
 
@@ -76,6 +78,7 @@ export class CanopyStage {
     private readonly surfaces: { earth: Surface; top: Surface; under: Surface },
     private readonly trees: Trees,
     private readonly birds: ReturnType<typeof flock>,
+    private readonly pads: ReturnType<typeof lilies>,
     readonly machine: Machine,
   ) {
     this.scenery = {
@@ -102,11 +105,12 @@ export class CanopyStage {
     const blades = beams(shared, garden, land);
     const birds = flock({ ...shared, ...garden }, WINGS, 'bird', `${AIR}${GARDEN}varying vec3 vP;`,
       'hazeTo(vec3(0.62, 0.58, 0.5) * (0.5 * starOn(vP, vec3(0.0, 1.0, 0.0), starSeen(vP)) + uAmb * (1.2 + 0.5 * n.y)), cameraPosition, vP)');
-    group.add(ground.earth.mesh, ground.under.mesh, ground.top.mesh);
+    const pads = lilies(shared, garden, land, SEEDS);
+    group.add(ground.earth.mesh, ground.under.mesh, ground.top.mesh, pads.group);
     for (const g of wood.great) group.add(g.near, g.far);
     group.add(wood.boughs, wood.leaves, wood.lesserNear, wood.lesserFar, iron.group, blades.mesh, birds.mesh);
     group.add(voyager.object, shellSea(shared));
-    return new CanopyStage(land, voyager, group, garden, shared as unknown as AirUniforms, ground, wood, birds, iron);
+    return new CanopyStage(land, voyager, group, garden, shared as unknown as AirUniforms, ground, wood, birds, pads, iron);
   }
 
   /** Puts the picture at the state, for an eye. */
@@ -134,8 +138,11 @@ export class CanopyStage {
     this.trees.update(camera);
     const noon = smoothstep(155, 420, state.open);
     this.birds.wake(noon);
-    const blend = (over: number, under: number, stirred: number, noonVal: number) =>
-      mix(over, mix(mix(under, stirred, state.stirred), noonVal, noon), inside);
+    this.pads.open(state.woken, noon);
+    let stirred = 0;
+    for (const t of state.woken) stirred += smoothstep(0, 7, t) / state.woken.length;
+    const blend = (over: number, under: number, awake: number, noonVal: number) =>
+      mix(over, mix(mix(under, awake, stirred), noonVal, noon), inside);
     const u = this.air;
     u.uB0.value.setScalar(blend(OVER.k, UNDER.k, STIRRED.k, NOON.k));
     u.uH0.value = blend(OVER.height, UNDER.height, STIRRED.height, NOON.height);

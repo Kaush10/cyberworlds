@@ -54,12 +54,12 @@ export const HELIOS_AIR: AirSettings = {
     },
     // The sun stands where the ball was. The furnaces are out and the pall tears.
     sun: {
-      sun: { color: [5.1, 4.85, 4.5] },
-      ambient: [0.34, 0.36, 0.385],
+      sun: { color: [6.2, 4.7, 3.1] },
+      ambient: [0.29, 0.36, 0.45],
       ground: [0.07, 0.072, 0.076],
-      sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.85 },
-      haze: { extinction: [1.4e-4, 1.42e-4, 1.45e-4] },
-      grade: { exposure: 0.82, bloom: 0.03 },
+      sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.85, tint: [0.78, 0.94, 1.14] },
+      haze: { extinction: [0.95e-4, 0.97e-4, 1.02e-4] },
+      grade: { exposure: 0.86, contrast: 0.44, saturation: 1.42, shadows: [0.8, 0.95, 1.12], bloom: 0.03 },
     },
     // All of it: low gold light on six kilometres of old stone, and blue only in the shadows.
     daylight: {
@@ -77,6 +77,6 @@ export const HELIOS_AIR: AirSettings = {
 export const FORGE_LIGHT: Readonly<Record<string, ForgeLight>> = {
   eclipse: { seam: 1.05e6, ring: 0.2e6, glow: 0, rake: 1.2e7, skyLit: [0.42, 0.45, 0.49], windows: 1, sun: 0, torn: 0 },
   'first-light': { seam: 0, ring: 0, glow: 2.5, rake: 0, skyLit: [0.42, 0.45, 0.49], windows: 1, sun: 0, torn: 0 },
-  sun: { seam: 0, ring: 0, glow: 0.42, rake: 0, skyLit: [1.45, 1.46, 1.46], windows: 0.24, sun: 1, torn: 1 },
+  sun: { seam: 0, ring: 0, glow: 0.3, rake: 0, skyLit: [1.2, 1.4, 1.62], windows: 0.24, sun: 1, torn: 1 },
   daylight: { seam: 0, ring: 0, glow: 0.8, rake: 0, skyLit: [0.75, 0.86, 0.98], windows: 0.04, sun: 1, torn: 5 },
 };
