@@ -253,19 +253,50 @@ export class People {
     const eye = camera.position;
     const sx = 1 / Math.cos(Math.atan(1 / camera.projectionMatrix.elements[0]!));
     const sy = 1 / Math.cos(Math.atan(1 / camera.projectionMatrix.elements[5]!));
+    const px = sx * Math.abs(camera.projectionMatrix.elements[0]!);
+    const py = sy * Math.abs(camera.projectionMatrix.elements[5]!);
     const row = this.row;
-    for (const p of this.folk) {
+    const e0 = e[0]!, e1 = e[1]!, e3 = e[3]!, e4 = e[4]!, e5 = e[5]!, e7 = e[7]!, e8 = e[8]!, e9 = e[9]!, e11 = e[11]!, e12 = e[12]!, e13 = e[13]!, e15 = e[15]!;
+    for (let idx = 0; idx < this.folk.length; idx++) {
+      const p = this.folk[idx]!;
+      const moves = (p.who & (WALKS | WADES)) !== 0;
+      const reach = 3.4 * p.size;
+      if (!moves) {
+        const px0 = p.x, py0 = p.y - 0.04 + 1.4 * p.size, pz0 = p.z;
+        const dx = px0 - eye.x, dy = py0 - eye.y, dz = pz0 - eye.z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        const nearFire = p.fires.length > 0 && d2 < 260 * 260;
+        const w = e3 * px0 + e7 * py0 + e11 * pz0 + e15;
+        const horiz = w >= -reach && Math.abs(e0 * px0 + e4 * py0 + e8 * pz0 + e12) <= w + reach * px;
+        if (!horiz) {
+          if (nearFire) this.stand(p, time, since);
+          continue;
+        }
+        const vert = Math.abs(e1 * px0 + e5 * py0 + e9 * pz0 + e13) <= w + reach * py;
+        const inMirror = Math.abs(p.y - 0.04 - waterline) < 4 && d2 < 500 * 500;
+        const inSparks = (p.who & CARRIES) !== 0 && d2 > 160 * 160;
+        if (!vert && !inMirror && !inSparks && !nearFire) continue;
+        this.stand(p, time, since);
+        const d = Math.sqrt(d2);
+        if (inSparks) this.sparks.put(px0, py0, pz0, 1.1 * p.size, p.seed);
+        if (inMirror) this.mirrored.put(row);
+        if (!vert) continue;
+        const range = d / (0.6 + 0.4 * p.size);
+        let k = 0;
+        while (k < FAR.length && range >= FAR[k]!) k++;
+        if (k < FAR.length) this.bodies[k]!.put(row);
+        continue;
+      }
       this.stand(p, time, since);
       const x = row[0]!, y = row[1]! + 1.4 * p.size, z = row[2]!;
-      const w = e[3]! * x + e[7]! * y + e[11]! * z + e[15]!;
-      const reach = 3.4 * p.size;
+      const w = e3 * x + e7 * y + e11 * z + e15;
       if (w < -reach) continue;
-      if (Math.abs(e[0]! * x + e[4]! * y + e[8]! * z + e[12]!) > w + reach * sx * Math.abs(camera.projectionMatrix.elements[0]!)) continue;
+      if (Math.abs(e0 * x + e4 * y + e8 * z + e12) > w + reach * px) continue;
       const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
       if (p.who & CARRIES && d > 160) this.sparks.put(x, y, z, 1.1 * p.size, p.seed);
-      // The sea's mirror shows nobody who stands far below it, down in the basin.
-      if (Math.abs(row[1]! - waterline) < 4 && d < 1500) this.mirrored.put(row);
-      if (Math.abs(e[1]! * x + e[5]! * y + e[9]! * z + e[13]!) > w + reach * sy * Math.abs(camera.projectionMatrix.elements[5]!)) continue;
+      // The sea's mirror shows nobody who stands far below it, down in the basin, or past sub-pixel range.
+      if (Math.abs(row[1]! - waterline) < 4 && d < 500) this.mirrored.put(row);
+      if (Math.abs(e1 * x + e5 * y + e9 * z + e13) > w + reach * py) continue;
       const range = d / (0.6 + 0.4 * p.size);
       let k = 0;
       while (k < FAR.length && range >= FAR[k]!) k++;

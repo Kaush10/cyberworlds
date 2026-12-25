@@ -385,6 +385,7 @@ export class Lakes {
   /** The still water the eye is over, as a floor with a mirror of its own. */
   private readonly floors: { lake: Lake; floor: NonNullable<Scenery['floor']> }[];
   private readonly lakeY: IUniform<number> = { value: -1 };
+  private readonly skin: InstancedMesh;
 
   constructor(shared: Shared, places: Places, grain: Texture) {
     this.group.name = 'lakes';
@@ -422,7 +423,8 @@ export class Lakes {
       }`, GLASS), onGlass);
     // A strip along the shore, 0 to 1 along it and half a unit to either side.
     const strip = new PlaneGeometry(1, 1, 260, 8).rotateX(-Math.PI / 2).translate(0.5, 0, 0);
-    instanced(strip, paneMaterial(shared, { ...places }, SKIN_VERT, SKIN, DoubleSide), onGlass).renderOrder = 1;
+    this.skin = instanced(strip, paneMaterial(shared, { ...places }, SKIN_VERT, SKIN, DoubleSide), onGlass);
+    this.skin.renderOrder = 1;
     const water = new PlaneGeometry(1, 2 * HALF - 0.8, 1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0);
     water.setAttribute('aFalls', new InstancedBufferAttribute(falls, 4));
     const still = instanced(water, paneMaterial(shared, { ...places, uLakeY: this.lakeY }, `${LAKE_VERT}\nattribute vec4 aFalls;\nvarying vec4 vFalls;\nvoid main() { vFalls = aFalls; lake(vec3(position.x * aLake.x, 0.0, position.z), normal); }`, WATER), (i) =>
@@ -527,6 +529,11 @@ export class Lakes {
     const mesh = new Mesh(g, m);
     mesh.renderOrder = 6;
     this.add(mesh);
+  }
+
+  /** The shallow shore skin is sub-pixel in water and quay mirrors and sits on top of overhead panes. */
+  mirrored(on: boolean): void {
+    this.skin.visible = !on;
   }
 
   /** The lake whose still water lies under p, as the floor that gets a mirror of its own; null away from them all. */

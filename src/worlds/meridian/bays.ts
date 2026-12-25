@@ -163,6 +163,12 @@ export class Bays {
   private readonly walls: Vector3[];
   private readonly parts: { mesh: InstancedMesh; row: number[]; local: Matrix4[] }[] = [];
   private readonly echoes: Image[] = [];
+  private readonly toRing = new Matrix4();
+  private readonly toCore = new Matrix4();
+  private readonly flips = [new Matrix4(), new Matrix4()] as const;
+  private readonly reflectM = new Matrix4();
+  private readonly accM = new Matrix4();
+  private readonly posV = new Vector3();
 
   constructor(shared: Shared, private readonly places: Places, voyager: Voyager, grain: Texture) {
     this.group.name = 'bays';
@@ -209,8 +215,8 @@ export class Bays {
         mesh.onBeforeRender = (_r, _s, camera) => {
           seen.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
           // The slit's recess, from where the eye would stand if there were no mirrors.
-          const toCore = new Matrix4().multiplyMatrices(voyager.near.matrixWorld, uPart.value[0]!).invert();
-          core.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(unfold.value).applyMatrix4(toCore);
+          this.toCore.multiplyMatrices(voyager.near.matrixWorld, uPart.value[0]!).invert();
+          core.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(unfold.value).applyMatrix4(this.toCore);
         };
         this.images.add(mesh);
         this.echoes.push({ mesh, first, mirrors, shows, silver, unfold });
@@ -242,26 +248,30 @@ export class Bays {
   /** Lays the images of the Voyager behind the two walls it is between; none when it is in no bay. */
   meet(voyager: Voyager, ring: Matrix4): void {
     const body = voyager.near;
-    const toRing = ring.clone().invert();
-    const p = new Vector3().setFromMatrixPosition(body.matrixWorld).applyMatrix4(toRing);
-    const i = this.walls.findIndex((w, k) => k < ROWS - 1 && p.y > w.x && p.y < this.walls[k + 1]!.x);
+    const toRing = this.toRing.copy(ring).invert();
+    const p = this.posV.setFromMatrixPosition(body.matrixWorld).applyMatrix4(toRing);
+    let i = -1;
+    for (let k = 0; k < ROWS - 1; k++) {
+      if (p.y > this.walls[k]!.x && p.y < this.walls[k + 1]!.x) { i = k; break; }
+    }
     const here = this.places.uStill.value > 0.5 && i >= 0 && Math.abs(p.z) < 22 && p.x > BAYS.x0 - 20 && p.x < BAYS.x1 + 20;
     this.images.visible = here;
     if (!here) return;
-    const pair = [this.walls[i]!, this.walls[i + 1]!] as const;
-    /** The world turned over in a wall. */
-    const flips = pair.map((w) => {
-      const n = new Vector3(0, -w.z, w.y);
-      const d = n.y * w.x;
-      return ring.clone().multiply(new Matrix4().set(1, 0, 0, 0, 0, 1 - 2 * n.y * n.y, -2 * n.y * n.z, 2 * d * n.y, 0, -2 * n.y * n.z, 1 - 2 * n.z * n.z, 2 * d * n.z, 0, 0, 0, 1)).multiply(toRing);
-    });
+    const w0 = this.walls[i]!, w1 = this.walls[i + 1]!;
+    for (let f = 0; f < 2; f++) {
+      const w = f === 0 ? w0 : w1;
+      const ny = -w.z, nz = w.y, d = ny * w.x;
+      this.reflectM.set(1, 0, 0, 0, 0, 1 - 2 * ny * ny, -2 * ny * nz, 2 * d * ny, 0, -2 * ny * nz, 1 - 2 * nz * nz, 2 * d * nz, 0, 0, 0, 1);
+      this.flips[f]!.copy(ring).multiply(this.reflectM).multiply(toRing);
+    }
+    const invBody = this.reflectM.copy(body.matrixWorld).invert();
     for (const { mesh, first, mirrors, shows, silver, unfold } of this.echoes) {
-      const m = new Matrix4();
-      for (let k = 0; k < mirrors; k++) m.multiply(flips[(first + k) % 2]!);
+      const m = this.accM.identity();
+      for (let k = 0; k < mirrors; k++) m.multiply(this.flips[(first + k) % 2]!);
       unfold.value.copy(m).invert();
-      mesh.matrix.copy(body.matrixWorld).invert().multiply(m).multiply(body.matrixWorld);
+      mesh.matrix.copy(invBody).multiply(m).multiply(body.matrixWorld);
       mesh.matrixWorldNeedsUpdate = true;
-      shows.value.copy(pair[first]!);
+      shows.value.copy(first === 0 ? w0 : w1);
       silver.value = i + first === 1 || i + first === 2 ? 1 : 0;
     }
   }

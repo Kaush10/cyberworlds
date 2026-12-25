@@ -1,10 +1,10 @@
 import type { Frame } from '../../sim/world/frame';
-import { add, approach, clamp, cross, dist, dot, lerpV, norm, POSE0, qAxis, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
+import { add, approach, clamp, cross, dist, dot, lerpV, norm, POSE0, scale, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
 import { say } from '../../sim/world/step';
 import type { Goal } from '../../sim/world/guide';
 import { eased, toward } from '../../sim/world/shot';
 import type { Shot, Story, WorldState } from '../../sim/world/types';
-import { bargeAt } from './barges';
+import { bargeAtInto, type BargePose } from './barges';
 import { type ArchivePlan, CITY, FLOOD, RED, RISEN } from './plan';
 import { wallLine } from './solids';
 import { nextStrike, SEA, seaAt } from './swell';
@@ -79,11 +79,16 @@ function watched(state: WorldState<ArchiveScene>): Shot | undefined {
  * how high its middle is over the sea: it is given one far above.
  */
 const ALOFT = v3(0, 1e6, 0);
-function hold(state: WorldState<ArchiveScene>, part: string, p: Vec3, yaw = 0): void {
-  const pose = { p, q: qAxis(v3(0, 1, 0), yaw) };
+const ZERO_V = v3();
+const BARGE_POSE: BargePose = { z: 0, y: 0, yaw: 0, grown: 0 };
+function hold(state: WorldState<ArchiveScene>, part: string, x: number, y: number, z: number, yaw = 0): void {
+  const half = yaw * 0.5;
+  const pose = { p: { x, y, z }, q: { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) } };
   const known = state.free.get(part);
-  if (known) Object.assign(known, { pose, vel: v3() });
-  else state.free.set(part, { part, pose, vel: v3(), spin: v3(), middle: ALOFT, half: v3(), lies: POSE0.q });
+  if (known) {
+    known.pose = pose;
+    known.vel = ZERO_V;
+  } else state.free.set(part, { part, pose, vel: ZERO_V, spin: ZERO_V, middle: ALOFT, half: ZERO_V, lies: POSE0.q });
 }
 
 /** The red sea bears a body: its face goes up and down under it with the swell, eased over the short waves. */
@@ -100,7 +105,7 @@ function bear(state: WorldState<ArchiveScene>, dt: number, frame: Frame): void {
     const roof = frame.ray(at, add(at, v3(0, 4, 0)), part => part !== CITY);
     if (roof) s.red = Math.min(s.red, roof.point.y - s.risen - 2.8);
   }
-  hold(state, RED, v3(0, s.red + s.risen, 0));
+  hold(state, RED, 0, s.red + s.risen, 0);
 }
 
 const once = (state: WorldState<ArchiveScene>, beat: string): boolean => !state.story.beats.has(beat) && !!state.story.beats.add(beat);
@@ -205,18 +210,21 @@ function leaving(state: WorldState<ArchiveScene>): Shot {
 }
 
 export function archiveStory(plan: ArchivePlan): Story<ArchiveScene> {
+  const bargeKeys = plan.fleet.map((_, i) => `barge-${i}`);
   return {
     scene: () => ({ clock: nextStrike(-108, GREAT) - (CROSSES - BURST), red: SEA, pump: 0, wheel: 0, gaze: 0, looks: -99, rings: [], after: 0, risen: 0 }),
     step(_p, state, _hands, dt, frame) {
       const s = state.scene;
-      if (!state.free.has(RED)) hold(state, RED, v3(0, s.red, 0));
+      if (!state.free.has(RED)) hold(state, RED, 0, s.red, 0);
       s.clock += dt;
       bear(state, dt, frame);
       const water = s.risen ? s.risen - FLOOD : 0;
-      plan.fleet.forEach((b, i) => {
-        const now = bargeAt(b, s.clock);
-        hold(state, `barge-${i}`, v3(b.x, now.grown > 0.6 ? now.y + water : -60, now.z), now.yaw);
-      });
+      const fleet = plan.fleet;
+      for (let i = 0; i < fleet.length; i++) {
+        const b = fleet[i]!;
+        bargeAtInto(b, s.clock, BARGE_POSE);
+        hold(state, bargeKeys[i]!, b.x, BARGE_POSE.grown > 0.6 ? BARGE_POSE.y + water : -60, BARGE_POSE.z, BARGE_POSE.yaw);
+      }
 
       if (state.story.act === 'start') state.story = { ...state.story, act: 'visit', since: 0 };
       organs(plan, state, dt);

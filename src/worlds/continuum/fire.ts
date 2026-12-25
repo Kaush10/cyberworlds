@@ -1,4 +1,4 @@
-import { BufferAttribute, CustomBlending, DataTexture, DoubleSide, FloatType, Group, HalfFloatType, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, NearestFilter, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, RGBAFormat, Scene, ShaderMaterial, Vector4, WebGLRenderTarget, type WebGLRenderer, ZeroFactor } from 'three';
+import { BufferAttribute, CustomBlending, DataTexture, DoubleSide, DynamicDrawUsage, FloatType, Group, HalfFloatType, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, NearestFilter, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, RGBAFormat, Scene, ShaderMaterial, Vector4, WebGLRenderTarget, type WebGLRenderer, ZeroFactor } from 'three';
 import { PLACE, REALM, type Realm, SURFACE } from './air';
 import { WEATHER } from './ground';
 import type { Person } from './people';
@@ -325,11 +325,19 @@ export class Fires {
     const rim: number[] = [], faces: number[] = [];
     lathe([[0.8, 0], [1, 0.55], [0.8, 0.54], [0.66, 0.22]], 10, 0, rim, faces);
     lathe([[0.71, 0.3], [0.02, 0.45]], 10, 1, rim, faces);
+    this.burn.setUsage(DynamicDrawUsage);
+    this.sources.setUsage(DynamicDrawUsage);
+    this.powers.setUsage(DynamicDrawUsage);
+    this.count.setUsage(DynamicDrawUsage);
     const pottery = new ShaderMaterial({ uniforms: realm, vertexShader: BOWL_VERT, fragmentShader: BOWL_FRAG, side: DoubleSide });
     this.bowls = [this.instanced('aPart', new Float32Array(v), 4, index), this.instanced('aPart', new Float32Array(rim), 4, faces)];
     for (const g of this.bowls) {
-      g.setAttribute('iFire', new InstancedBufferAttribute(new Float32Array(ROOM * 4), 4));
-      g.setAttribute('iBurn', new InstancedBufferAttribute(new Float32Array(ROOM * 2), 2));
+      const bf = new InstancedBufferAttribute(new Float32Array(ROOM * 4), 4);
+      const bb = new InstancedBufferAttribute(new Float32Array(ROOM * 2), 2);
+      bf.setUsage(DynamicDrawUsage);
+      bb.setUsage(DynamicDrawUsage);
+      g.setAttribute('iFire', bf);
+      g.setAttribute('iBurn', bb);
       this.group.add(this.mesh(g, pottery, 0));
     }
     const quad = () => this.instanced('position', new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3, [0, 1, 2, 0, 2, 3]);
@@ -378,23 +386,42 @@ export class Fires {
 
   /** How bright each burns now. Call before the people are stood, who are lit by them. `low` lets them burn down. */
   flicker(time: number, low: number, eye: { x: number; y: number; z: number }) {
-    for (const g of this.bowls) g.instanceCount = 0;
-    this.list.forEach((h, i) => {
+    const b0 = this.bowls[0]!, b1 = this.bowls[1]!;
+    b0.instanceCount = b1.instanceCount = 0;
+    const f0 = b0.getAttribute('iFire') as InstancedBufferAttribute, br0 = b0.getAttribute('iBurn') as InstancedBufferAttribute;
+    const f1 = b1.getAttribute('iFire') as InstancedBufferAttribute, br1 = b1.getAttribute('iBurn') as InstancedBufferAttribute;
+    const list = this.list;
+    for (let i = 0; i < list.length; i++) {
+      const h = list[i]!;
       const own = (i * 0.61803) % 1;
       const f = 1 + 0.10 * Math.sin(time * 7.3 + own * 50) + 0.08 * Math.sin(time * 11.9 + own * 90) + 0.10 * Math.sin(time * 2.1 + own * 30);
       h.now = GLOW * h.size * h.size * f * (1 - 0.35 * low) * (0.75 + 0.5 * own);
       this.burn.setXY(i, h.now, own);
-      const d2 = (h.x - eye.x) ** 2 + (h.y - eye.y) ** 2 + (h.z - eye.z) ** 2;
-      const g = this.bowls[d2 < (30 * h.size) ** 2 ? 0 : 1]!;
-      const j = g.instanceCount++;
-      (g.getAttribute('iFire') as InstancedBufferAttribute).setXYZW(j, h.x, h.y, h.z, h.size);
-      (g.getAttribute('iBurn') as InstancedBufferAttribute).setXY(j, h.now, own);
-    });
-    for (const g of this.bowls) {
-      g.getAttribute('iFire').needsUpdate = true;
-      g.getAttribute('iBurn').needsUpdate = true;
+      const dx = h.x - eye.x, dy = h.y - eye.y, dz = h.z - eye.z;
+      const near = dx * dx + dy * dy + dz * dz < (30 * h.size) ** 2;
+      if (near) {
+        const j = b0.instanceCount++;
+        f0.setXYZW(j, h.x, h.y, h.z, h.size);
+        br0.setXY(j, h.now, own);
+      } else {
+        const j = b1.instanceCount++;
+        f1.setXYZW(j, h.x, h.y, h.z, h.size);
+        br1.setXY(j, h.now, own);
+      }
     }
-    this.burn.needsUpdate = true;
+    if (b0.instanceCount > 0) {
+      f0.clearUpdateRanges(); f0.addUpdateRange(0, b0.instanceCount * 4); f0.needsUpdate = true;
+      br0.clearUpdateRanges(); br0.addUpdateRange(0, b0.instanceCount * 2); br0.needsUpdate = true;
+    }
+    if (b1.instanceCount > 0) {
+      f1.clearUpdateRanges(); f1.addUpdateRange(0, b1.instanceCount * 4); f1.needsUpdate = true;
+      br1.clearUpdateRanges(); br1.addUpdateRange(0, b1.instanceCount * 2); br1.needsUpdate = true;
+    }
+    if (list.length > 0) {
+      this.burn.clearUpdateRanges();
+      this.burn.addUpdateRange(0, list.length * 2);
+      this.burn.needsUpdate = true;
+    }
   }
 
   /** Draws the light they throw about the eye, round the feet of whoever stands there. */
@@ -425,7 +452,12 @@ export class Fires {
     }
     if (!n && !this.patches.instanceCount) return;
     this.patches.instanceCount = n;
-    this.sources.needsUpdate = this.powers.needsUpdate = this.count.needsUpdate = this.feet.needsUpdate = n > 0;
+    if (n > 0) {
+      this.sources.clearUpdateRanges(); this.sources.addUpdateRange(0, n * 4); this.sources.needsUpdate = true;
+      this.powers.clearUpdateRanges(); this.powers.addUpdateRange(0, n * 2); this.powers.needsUpdate = true;
+      this.count.clearUpdateRanges(); this.count.addUpdateRange(0, n); this.count.needsUpdate = true;
+      this.feet.needsUpdate = true;
+    }
     const kept = renderer.getRenderTarget();
     renderer.setRenderTarget(this.map);
     renderer.setClearColor(0x000000, 1);

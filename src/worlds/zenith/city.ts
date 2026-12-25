@@ -235,13 +235,24 @@ class Town {
     if (beside < ROUND && !this.round) this.object.add((this.round = Object.assign(this.close(), { name: 'town round' })));
     if (this.round) this.round.visible = beside < ROUND;
     const level = beside < ROUND ? -1 : far < 900 * fine ? 0 : far < 5200 * fine ? 1 : 2;
-    this.bones.forEach((m, i) => (m.visible = i === level));
-    this.rooms.forEach((m, i) => (m.visible = i === (far < 4200 ? 0 : 1)));
+    for (let i = 0; i < this.bones.length; i++) this.bones[i]!.visible = i === level;
+    const roomIdx = far < 4200 ? 0 : 1;
+    for (let i = 0; i < this.rooms.length; i++) this.rooms[i]!.visible = i === roomIdx;
     const share = far < 420 ? 1 : Math.max(0.3, 420 / far);
     this.look.uWiden.value = Math.sqrt(1 / share);
-    this.felts.forEach((m, i) => (m.visible = i === (far < 600 * fine ? 0 : 1) && far < 9000));
+    const feltIdx = far < 600 * fine ? 0 : 1;
+    const feltOn = far < 9000;
+    for (let i = 0; i < this.felts.length; i++) {
+      const m = this.felts[i]!;
+      m.visible = i === feltIdx && feltOn;
+      m.geometry.instanceCount = Math.ceil(m.geometry.getAttribute('iPlant').count * share);
+    }
     this.harps.visible = far < 7000;
-    for (const { geometry: g } of [...this.felts, this.harps]) g.instanceCount = Math.ceil(g.getAttribute('iPlant').count * share);
+    this.harps.geometry.instanceCount = Math.ceil(this.harps.geometry.getAttribute('iPlant').count * share);
+  }
+  /** Adds its garden entry to `out` when the eye is close enough. */
+  pushGarden(eye: Vector3, out: { at: Matrix4; garden: Gardens }[]) {
+    if (this.object.visible && this.middle.distanceTo(eye) < this.length * 0.75 + 200) out.push({ at: this.object.matrix, garden: this.kit.garden });
   }
 }
 type Atlas = ReturnType<typeof wallLights>;
@@ -275,6 +286,13 @@ export class City {
   private readonly root: Copies;
   private readonly garden: NearGarden;
   private readonly shoals: Shoals;
+  private readonly fallTurn = new Quaternion();
+  private readonly fallPos = new Vector3();
+  private readonly fallScale = new Vector3(1, 1, 1);
+  private readonly fallMat = new Matrix4();
+  private readonly rootMat = new Matrix4();
+  private readonly rootList: Matrix4[] = [];
+  private readonly gardensNear: { at: Matrix4; garden: Gardens }[] = [];
 
   constructor(shared: Shared, world: World, near: NearKit, traffic: number, row: readonly { x: number; y: number; z: number }[]) {
     const { info } = world, all: Shared = { ...shared, uSignal: this.signal, uJolt: this.jolt };
@@ -499,26 +517,35 @@ export class City {
   /** Moves everything to the moment. deep is how far the cloud below has opened, 0 to 1. */
   update(eye: Vector3, time: number, lot: Lot, deep: number, craft: { x: number; y: number; z: number }, lit: readonly number[]) {
     shine(this.row.mesh, this.row.all, lit);
-    const voyager = new Vector3(craft.x, craft.y, craft.z);
     // Letting go of a town sets all the others swinging.
     this.jolt.value = lot === 'gone' || lot < 0 ? 0 : 5 * Math.min(lot / 2, 1) * Math.exp(-lot / 30);
-    for (const t of this.towns) t.update(eye, time, 1 + this.jolt.value, deep > 0 ? 0.35 : 1);
+    const fine = deep > 0 ? 0.35 : 1;
+    for (let i = 0; i < this.towns.length; i++) this.towns[i]!.update(eye, time, 1 + this.jolt.value, fine);
     this.near.update(eye, time, lot);
     this.walks.update(eye);
-    this.shoals.update(eye, time, voyager);
-    for (const { middle, r, levels } of this.arms) {
-      const far = middle.distanceTo(eye) - r, fine = far < 250 ? 0 : far < 6000 ? 1 : 2;
-      levels.forEach((m, i) => (m.visible = i === fine));
+    this.shoals.update(eye, time, craft);
+    for (let k = 0; k < this.arms.length; k++) {
+      const { middle, r, levels } = this.arms[k]!;
+      const far = middle.distanceTo(eye) - r, lvl = far < 250 ? 0 : far < 6000 ? 1 : 2;
+      for (let i = 0; i < levels.length; i++) levels[i]!.visible = i === lvl;
     }
-    for (const m of this.marsh) m.visible = deep > 0;
+    for (let i = 0; i < this.marsh.length; i++) this.marsh[i]!.visible = deep > 0;
     const high = eye.y > 3200;
-    for (const levels of this.sunk) levels.forEach((m, i) => (m.visible = deep > 0 && (i === 1) === high));
+    for (let k = 0; k < this.sunk.length; k++) {
+      const levels = this.sunk[k]!;
+      for (let i = 0; i < levels.length; i++) levels[i]!.visible = deep > 0 && (i === 1) === high;
+    }
     this.signal.value = -1e5 + (deep > 0 ? 1e5 + 9e4 * Math.max(0, deep * 1.6 - 0.6) ** 2 : 0);
     const f = this.falling;
     f.object.visible = lot !== 'gone' && lot < TOUCH + 12;
     if (lot !== 'gone' && f.object.visible) this.fall(eye, time, lot);
-    this.root.put(f.object.visible && lot !== 'gone' && lot >= 0 ? [f.object.matrix.clone().multiply(ROOT)] : []);
-    this.garden.update(eye, [...this.towns, f].flatMap((t) => t.gardenBy(eye)));
+    this.rootList.length = 0;
+    if (f.object.visible && lot !== 'gone' && lot >= 0) this.rootList.push(this.rootMat.copy(f.object.matrix).multiply(ROOT));
+    this.root.put(this.rootList);
+    this.gardensNear.length = 0;
+    for (let i = 0; i < this.towns.length; i++) this.towns[i]!.pushGarden(eye, this.gardensNear);
+    f.pushGarden(eye, this.gardensNear);
+    this.garden.update(eye, this.gardensNear);
   }
 
   private fall(eye: Vector3, time: number, lot: number) {
@@ -527,8 +554,9 @@ export class City {
     // Air holds a town of this size back only near the end.
     const down = 0.5 * 9.81 * t * t;
     const lean = t < 8.33 ? (t / 8.33) ** 2 : 1 + 0.9 * (1 - Math.exp(-(t - 8.33) / 11));
-    const turn = this.from.turn.clone().slerp(this.from.tilted, lean);
-    f.hang(new Matrix4().compose(new Vector3(this.from.at.x, this.from.at.y - down, this.from.at.z), turn, new Vector3(1, 1, 1)));
+    this.fallTurn.copy(this.from.turn).slerp(this.from.tilted, lean);
+    this.fallPos.set(this.from.at.x, this.from.at.y - down, this.from.at.z);
+    f.hang(this.fallMat.compose(this.fallPos, this.fallTurn, this.fallScale));
     // Its lights go out street by street before the mouth opens. As it falls they are on again.
     f.power = lot < -14 ? 1 : lot < 0 ? Math.max(0, Math.min(1, (-lot - 6) / 8)) : Math.min(1, lot / 1.6);
     f.update(eye, time, lot >= 0 ? 0 : 1, 1);

@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh, type PerspectiveCamera, type ShaderMaterial, Vector3, Vector4 } from 'three';
-import { bargeAt, barges } from './barges';
-import type { Lanes } from './lights';
+import { bargeAtInto, type BargePose, barges } from './barges';
+import { LANE_STEPS, type Lanes } from './lights';
 import { LAMPS } from './matter';
 import type { KitInfo, Placed } from './places';
 import type { Bar, WorldInfo } from './world';
@@ -48,6 +48,8 @@ interface Drawn {
   count: number;
   /** Metres from its own zero to its furthest corner. */
   radius: number;
+  /** Left out of water reflections (people, wall trim, far tears). */
+  left: boolean;
   /** The same ones in their far shape, for the water. */
   mirrored?: Mesh;
 }
@@ -104,6 +106,11 @@ export class Kit {
   readonly lampAt = Array.from({ length: LAMPS }, () => new Vector4());
   readonly lampHue = Array.from({ length: LAMPS }, () => new Vector3());
   private readonly drawn = new Map<string, Drawn>();
+  private readonly drawnList: Drawn[] = [];
+  private readonly moving: Drawn[] = [];
+  private readonly craftDrawn: [Drawn | undefined, Drawn | undefined, Drawn | undefined] = [undefined, undefined, undefined];
+  private readonly boatDrawn: [Drawn | undefined, Drawn | undefined] = [undefined, undefined];
+  private readonly bargePose: BargePose = { z: 0, y: 0, yaw: 0, grown: 0 };
   private readonly still: { row: Float32Array; at: [number, number, number]; near: string; far?: string; speck?: string; reach: readonly [number, number, number?]; hour: Placed['hour'] }[] = [];
   private readonly fleet;
   private readonly fixed: string[];
@@ -161,9 +168,20 @@ export class Kit {
       mesh.visible = false;
       this.object.add(mesh);
       const radius = Math.hypot(...part.min.map((lo, k) => Math.max(Math.abs(lo), Math.abs(lo + part.step[k]! * 65535))));
-      this.drawn.set(name, { mesh, data, geometry: g, count: 0, radius });
+      const entry: Drawn = { mesh, data, geometry: g, count: 0, radius, left: /^(person|trim|tear)/.test(name) };
+      this.drawn.set(name, entry);
+      this.drawnList.push(entry);
     }
     this.fixed = [...this.drawn.keys()].filter((n) => !MOVING.includes(n));
+    for (const n of MOVING) {
+      const d = this.drawn.get(n);
+      if (d) this.moving.push(d);
+    }
+    this.craftDrawn[0] = this.drawn.get('craft');
+    this.craftDrawn[1] = this.drawn.get('craft_far');
+    this.craftDrawn[2] = this.drawn.get('craft_speck');
+    this.boatDrawn[0] = this.drawn.get('boat');
+    this.boatDrawn[1] = this.drawn.get('boat_far');
     for (const [name, d] of this.drawn) {
       if (name.startsWith('craft') || name.endsWith('_speck')) continue;
       const far = this.drawn.get(`${name.replace('_far', '')}_speck`) ?? this.drawn.get(`${name}_far`);
@@ -186,11 +204,13 @@ export class Kit {
     sight.right.setFromMatrixColumn(camera.matrixWorld, 0);
     sight.v = (camera.fov * Math.PI) / 360;
     sight.h = Math.atan(Math.tan(sight.v) * camera.aspect);
-    const moved = Math.hypot(eye.x - sorted.x, eye.y - sorted.y, eye.z - sorted.z);
+    const mdx = eye.x - sorted.x, mdy = eye.y - sorted.y, mdz = eye.z - sorted.z;
+    const moved = Math.sqrt(mdx * mdx + mdy * mdy + mdz * mdz);
     const late = after > 0.5;
     this.scale = Math.min(1, Math.max(COARSE, this.pxPerRad.value / FINE));
     if (moved > SORTS || late !== sorted.after || Math.abs(this.scale - sorted.scale) > 0.05 || sorted.way.angleTo(sight.way) > TURNS || sorted.up.angleTo(sight.up) > TURNS || Math.abs(sorted.angle - sight.h) > 0.04) {
-      Object.assign(sorted, { x: eye.x, y: eye.y, z: eye.z, after: late, angle: sight.h, scale: this.scale });
+      sorted.x = eye.x; sorted.y = eye.y; sorted.z = eye.z;
+      sorted.after = late; sorted.angle = sight.h; sorted.scale = this.scale;
       sorted.way.copy(sight.way);
       sorted.up.copy(sight.up);
       this.sort(eye, late);
@@ -218,11 +238,13 @@ export class Kit {
 
   /** The water is too rough to show anybody, or what hangs on a wall, or the torn ends a mile off, and shows the rest in its far shape. */
   mirrored(on: boolean): void {
-    for (const [name, d] of this.drawn) {
-      const left = /^(person|trim|tear)/.test(name);
-      d.mesh.visible = d.count > 0 && !(on && (left || d.mirrored));
+    const list = this.drawnList;
+    for (let i = 0; i < list.length; i++) {
+      const d = list[i]!;
+      const has = d.count > 0;
+      d.mesh.visible = has && !(on && (d.left || d.mirrored));
       if (!d.mirrored) continue;
-      d.mirrored.visible = on && !left && d.count > 0;
+      d.mirrored.visible = on && !d.left && has;
       (d.mirrored.geometry as InstancedBufferGeometry).instanceCount = d.count;
     }
   }
@@ -252,44 +274,116 @@ export class Kit {
   private sort(eye: Vector3, late: boolean) {
     const seen = this.visible(TURNS * 1.6);
     this.begin(this.fixed);
-    for (const s of this.still) {
+    const ex = eye.x, ey = eye.y, ez = eye.z, sc = this.scale;
+    for (let i = 0; i < this.still.length; i++) {
+      const s = this.still[i]!;
       if (s.hour !== 'both' && (s.hour === 'after') !== late) continue;
-      const d = Math.hypot(s.at[0] - eye.x, s.at[1] - eye.y, s.at[2] - eye.z);
-      if (d > s.reach[1] * this.scale) continue;
-      const name = s.speck && d > s.reach[2]! * this.scale ? s.speck : s.far && d > s.reach[0] * this.scale ? s.far : s.near;
-      if (seen(...s.at, this.drawn.get(name)!.radius * Math.max(s.row[8]!, s.row[9]!, s.row[10]!) + (s.row[11] === WALKS ? s.row[12]! : 0), d)) this.put(name, s.row);
+      const sx = s.at[0], sy = s.at[1], sz = s.at[2];
+      const dx = sx - ex, dy = sy - ey, dz = sz - ez;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d > s.reach[1] * sc) continue;
+      const name = s.speck && d > s.reach[2]! * sc ? s.speck : s.far && d > s.reach[0] * sc ? s.far : s.near;
+      const maxS = Math.max(s.row[8]!, s.row[9]!, s.row[10]!);
+      if (seen(sx, sy, sz, this.drawn.get(name)!.radius * maxS + (s.row[11] === WALKS ? s.row[12]! : 0), d)) this.put(name, s.row);
     }
     this.end(this.fixed);
   }
 
-  private readonly row = new Float32Array(WIDE);
   private move(eye: Vector3, time: number) {
-    const seen = this.visible(0);
-    this.begin(MOVING);
-    const { row, scale } = this;
-    row[11] = FLIES;
-    this.lanes.each(time, (x, y, z, fx, fy, fz, size, seed) => {
-      if (size < 0.02) return;
-      const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
-      if (d > SPARK * scale || !seen(x, y, z, 14, d)) return;
+    const { way, right, up, h, v } = this.sight;
+    const ch = Math.cos(h), sh = Math.sin(h), cv = Math.cos(v), sv = Math.sin(v);
+    const ex = eye.x, ey = eye.y, ez = eye.z;
+    const wx = way.x, wy = way.y, wz = way.z;
+    const rx = right.x, ry = right.y, rz = right.z;
+    const ux = up.x, uy = up.y, uz = up.z;
+    const checkMirror = ey < MIRRORED + SORTS;
+    const moving = this.moving;
+    for (let i = 0; i < moving.length; i++) moving[i]!.count = 0;
+    const { scale } = this;
+    const sparkLimit = SPARK * scale, speckLimit = SPECK * scale, craftFar = SEEN.craft![0] * scale, boatFar = SEEN.boat![0] * scale;
+    const [dCraft, dCraftFar, dCraftSpeck] = this.craftDrawn;
+    const [dBoat, dBoatFar] = this.boatDrawn;
+    const { rows, craft, count } = this.lanes;
+    const stepsMinus1 = LANE_STEPS - 1, stepsMinus2 = LANE_STEPS - 2;
+    for (let c = 0; c < count; c++) {
+      const c4 = c * 4;
+      const base = craft[c4]! * LANE_STEPS * 4;
+      const L = rows[base + 3]!;
+      const start = craft[c4 + 1]!;
+      const go = (start + craft[c4 + 3]! * time) / L;
+      const t = go - Math.floor(go);
+      const tIn = t < 0.012 ? t / 0.012 : 1;
+      const tOut = t > 0.988 ? (t - 0.988) / 0.012 : 0;
+      const size = craft[c4 + 2]! * (tIn * tIn * (3 - 2 * tIn)) * (1 - tOut * tOut * (3 - 2 * tOut));
+      if (size < 0.02) continue;
+      const xStep = t * stepsMinus1;
+      const idx = xStep >= stepsMinus2 ? stepsMinus2 : xStep | 0;
+      const o = base + idx * 4;
+      const f = xStep - idx;
+      const rdx = rows[o + 4]! - rows[o]!, rdy = rows[o + 5]! - rows[o + 1]!, rdz = rows[o + 6]! - rows[o + 2]!;
+      const x = rows[o]! + rdx * f;
+      const y = rows[o + 1]! + rdy * f + Math.sin(time * 0.7 + start * 1.3) * 0.7;
+      const z = rows[o + 2]! + rdz * f;
+      const dx = x - ex, dy = y - ey, dz = z - ez;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d > sparkLimit) continue;
+      if (d >= 14) {
+        const depth = dx * wx + dy * wy + dz * wz;
+        let seen = Math.abs(dx * rx + dy * ry + dz * rz) * ch <= depth * sh + 14 && Math.abs(dx * ux + dy * uy + dz * uz) * cv <= depth * sv + 14;
+        if (!seen && checkMirror) {
+          const mdy = -y - ey;
+          const mDepth = dx * wx + mdy * wy + dz * wz;
+          seen = Math.abs(dx * rx + mdy * ry + dz * rz) * ch <= mDepth * sh + 14 && Math.abs(dx * ux + mdy * uy + dz * uz) * cv <= mDepth * sv + 14;
+        }
+        if (!seen) continue;
+      }
+      const w = f < 0.5 ? o - (idx > 0 ? 4 : 0) : o + (idx < stepsMinus2 ? 4 : 0);
+      const k = Math.abs(f - 0.5);
+      const exv = rows[w + 4]! - rows[w]!, eyv = rows[w + 5]! - rows[w + 1]!, ezv = rows[w + 6]! - rows[w + 2]!;
+      const fx = rdx * (1 - k) + exv * k, fy = rdy * (1 - k) + eyv * k, fz = rdz * (1 - k) + ezv * k;
+      const invL = 1 / (Math.sqrt(fx * fx + fy * fy + fz * fz) || 1);
+      const nfy = fy * invL;
       const s = size / 1.25;
       // Turned about the plumb line, then its nose up or down.
-      const yaw = Math.atan2(-fz, fx) / 2, pitch = Math.asin(Math.max(-1, Math.min(1, fy))) / 2;
-      const [cy, sy, cp, sp] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)];
-      row.set([x, y + 1.6 * size, z, seed, sy * sp, sy * cp, cy * sp, cy * cp, s, s, s], 0);
-      this.put(d > SPECK * scale ? 'craft_speck' : d > SEEN.craft![0] * scale ? 'craft_far' : 'craft', row);
-    });
-    row[11] = FLOATS;
-    this.fleet.forEach((b, i) => {
-      const now = bargeAt(b, time);
+      const yaw = Math.atan2(-fz * invL, fx * invL) * 0.5;
+      const pitch = Math.asin(nfy < -1 ? -1 : nfy > 1 ? 1 : nfy) * 0.5;
+      const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const target = d > speckLimit ? dCraftSpeck : d > craftFar ? dCraftFar : dCraft;
+      if (!target) continue;
+      const arr = target.data.array as Float32Array;
+      const off = target.count++ * WIDE;
+      arr[off] = x; arr[off + 1] = y + 1.6 * size; arr[off + 2] = z; arr[off + 3] = (start * 0.137) % 1;
+      arr[off + 4] = sy * sp; arr[off + 5] = sy * cp; arr[off + 6] = cy * sp; arr[off + 7] = cy * cp;
+      arr[off + 8] = s; arr[off + 9] = s; arr[off + 10] = s; arr[off + 11] = FLIES;
+      arr[off + 12] = 0; arr[off + 13] = 0; arr[off + 14] = 0; arr[off + 15] = 0;
+    }
+    const now = this.bargePose;
+    for (let i = 0; i < this.fleet.length; i++) {
+      const b = this.fleet[i]!;
+      bargeAtInto(b, time, now);
       const s = (now.grown * b.length) / 24;
-      if (s < 0.02) return;
+      if (s < 0.02) continue;
       const rock = Math.sin(time * 0.8 + b.z) * 0.009;
-      const [c, d] = [Math.cos(now.yaw / 2), Math.sin(now.yaw / 2)];
-      row.set([b.x, now.y + 3.3 * s, now.z, dice(i), rock * c, d, -rock * d, c, s, s, s], 0);
-      this.put(Math.hypot(b.x - eye.x, eye.y, now.z - eye.z) > SEEN.boat![0] * scale ? 'boat_far' : 'boat', row);
-    });
-    this.end(MOVING);
+      const halfYaw = now.yaw * 0.5;
+      const c = Math.cos(halfYaw), sd = Math.sin(halfYaw);
+      const bdx = b.x - ex, bdz = now.z - ez;
+      const target = Math.sqrt(bdx * bdx + ey * ey + bdz * bdz) > boatFar ? dBoatFar : dBoat;
+      if (!target) continue;
+      const arr = target.data.array as Float32Array;
+      const off = target.count++ * WIDE;
+      arr[off] = b.x; arr[off + 1] = now.y + 3.3 * s; arr[off + 2] = now.z; arr[off + 3] = dice(i);
+      arr[off + 4] = rock * c; arr[off + 5] = sd; arr[off + 6] = -rock * sd; arr[off + 7] = c;
+      arr[off + 8] = s; arr[off + 9] = s; arr[off + 10] = s; arr[off + 11] = FLOATS;
+      arr[off + 12] = 0; arr[off + 13] = 0; arr[off + 14] = 0; arr[off + 15] = 0;
+    }
+    for (let i = 0; i < moving.length; i++) {
+      const d = moving[i]!;
+      d.geometry.instanceCount = d.count;
+      d.mesh.visible = d.count > 0;
+      d.data.clearUpdateRanges();
+      d.data.addUpdateRange(0, d.count * WIDE);
+      d.data.needsUpdate = true;
+    }
   }
 
   private light(eye: Vector3) {

@@ -1,4 +1,4 @@
-import { ClampToEdgeWrapping, Group, LinearFilter, Mesh, type PerspectiveCamera, Sphere, Vector3 } from 'three';
+import { ClampToEdgeWrapping, Group, LinearFilter, Mesh, type Object3D, type PerspectiveCamera, Sphere, Vector3 } from 'three';
 import { arrive } from '../../render/arrivals';
 import { flock } from '../../render/flock';
 import { type Shared, stoneMaterial } from '../../render/matter';
@@ -53,13 +53,14 @@ export class MountainStage {
 
   private constructor(
     readonly group: Group,
+    shell: Object3D[],
     readonly voyager: Voyager,
     readonly rock: Rock,
     private readonly skins: Skins,
     private readonly lake: Mesh,
     private readonly waders: ReturnType<typeof flock>,
   ) {
-    this.scenery = { group, shell: [group], bounds: new Sphere(new Vector3(-50, 1100, 0), 3200), basin: [0, 1, 0, 1], waterline: 0 };
+    this.scenery = { group, shell, bounds: new Sphere(new Vector3(-50, 1100, 0), 3200), basin: [0, 1, 0, 1], waterline: 0, mirrors: (on) => voyager.mirrored(on) };
   }
 
   static async load(shared: Shared, rock: Rock): Promise<MountainStage> {
@@ -90,8 +91,10 @@ export class MountainStage {
     const shores = new Mesh(ranges([{ far: 15000, high: 1050, seed: 5, pass: -0.06 }, { far: 27000, high: 2500, seed: 2.1, pass: -0.04 }]), stoneMaterial(shared, { albedo: [0.13, 0.115, 0.15], hills: { folds: 2600, snow: 1100 } }));
     shores.name = 'far shores';
     const waders = flock(shared, WADERS, 'bird', `${AIR}varying vec3 vP;`, 'hazeTo(vec3(0.62, 0.3, 0.29) * (panoAt(vec3(0.0, 1.0, 0.0), 6.0) * 1.4 + panoAt(normalize(vec3(uSunDir.x, 0.12, uSunDir.z)), 5.0) * (0.5 + 0.7 * abs(n.x))), cameraPosition, vP)');
-    group.add(waders.mesh, skins.group, water, shores, jackMeshes(shared, rock.info.jacks, u), lampPoints(shared, town, rock.info.jacks, u), fallsMesh(shared, rock.info.falls, u), voyager.object, shellSea(shared));
-    return new MountainStage(group, voyager, rock, skins, water, waders);
+    const lamps = lampPoints(shared, town, rock.info.jacks, u);
+    const sea = shellSea(shared);
+    group.add(waders.mesh, skins.group, water, shores, jackMeshes(shared, rock.info.jacks, u), lamps, fallsMesh(shared, rock.info.falls, u), voyager.object, sea);
+    return new MountainStage(group, [skins.group, shores, lamps, sea], voyager, rock, skins, water, waders);
   }
 
   /** Puts the picture at the state. */

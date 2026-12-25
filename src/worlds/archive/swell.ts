@@ -35,12 +35,27 @@ export function cloud(): Uint8Array<ArrayBuffer> {
 /** The first channel of the noise at a place, as the picture's shaders read it. */
 function n3(x: number, y: number, z: number): number {
   const data = cloud();
-  const [px, py, pz] = [x, y, z].map((v) => (v * 0.125 * CLOUD - 0.5 + CLOUD * 1024) % CLOUD) as [number, number, number];
-  const [i, j, k] = [Math.floor(px), Math.floor(py), Math.floor(pz)];
-  const at = (a: number, b: number, c: number) => data[2 * (((i + a) % CLOUD) + CLOUD * (((j + b) % CLOUD) + CLOUD * ((k + c) % CLOUD)))]! / 255;
-  const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-  const [u, v, w] = [px - i, py - j, pz - k];
-  return mix(mix(mix(at(0, 0, 0), at(1, 0, 0), u), mix(at(0, 1, 0), at(1, 1, 0), u), v), mix(mix(at(0, 0, 1), at(1, 0, 1), u), mix(at(0, 1, 1), at(1, 1, 1), u), v), w);
+  const px = (x * 0.125 * CLOUD - 0.5 + CLOUD * 1024) % CLOUD;
+  const py = (y * 0.125 * CLOUD - 0.5 + CLOUD * 1024) % CLOUD;
+  const pz = (z * 0.125 * CLOUD - 0.5 + CLOUD * 1024) % CLOUD;
+  const i0 = Math.floor(px), j0 = Math.floor(py), k0 = Math.floor(pz);
+  const i1 = (i0 + 1) % CLOUD, j1 = (j0 + 1) % CLOUD, k1 = (k0 + 1) % CLOUD;
+  const u = px - i0, v = py - j0, w = pz - k0;
+  const c000 = data[2 * (i0 + CLOUD * (j0 + CLOUD * k0))]!;
+  const c100 = data[2 * (i1 + CLOUD * (j0 + CLOUD * k0))]!;
+  const c010 = data[2 * (i0 + CLOUD * (j1 + CLOUD * k0))]!;
+  const c110 = data[2 * (i1 + CLOUD * (j1 + CLOUD * k0))]!;
+  const c001 = data[2 * (i0 + CLOUD * (j0 + CLOUD * k1))]!;
+  const c101 = data[2 * (i1 + CLOUD * (j0 + CLOUD * k1))]!;
+  const c011 = data[2 * (i0 + CLOUD * (j1 + CLOUD * k1))]!;
+  const c111 = data[2 * (i1 + CLOUD * (j1 + CLOUD * k1))]!;
+  const a0 = c000 + (c100 - c000) * u;
+  const a1 = c010 + (c110 - c010) * u;
+  const b0 = c001 + (c101 - c001) * u;
+  const b1 = c011 + (c111 - c011) * u;
+  const a = a0 + (a1 - a0) * v;
+  const b = b0 + (b1 - b0) * v;
+  return (a + (b - a) * w) / 255;
 }
 
 /** The great train of the swell that comes at the machine: the way it runs over the design's plane, its length, its rate. */
@@ -169,17 +184,28 @@ export function square(s: Swell): Float32Array {
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const ease = (a: number, b: number, x: number) => ((t) => t * t * (3 - 2 * t))(clamp01((x - a) / (b - a)));
 
+const READ_A = [0, 0, 0];
+const READ_B = [0, 0, 0];
+
 /** One square of the storm at a place of the design's plane: height, and the pull along and across that plane. */
-function read(s: Swell, qx: number, qy: number, t: number): [number, number, number] {
+function readInto(s: Swell, qx: number, qy: number, t: number, out: number[]): void {
   const data = square(s), { n } = s;
   const c = Math.cos(s.turn), k = Math.sin(s.turn), run = t * s.speed;
   const u = ((qx * c + qy * k - Math.cos(WIND - s.turn) * run) / s.length) * n - 0.5;
   const v = ((-qx * k + qy * c - Math.sin(WIND - s.turn) * run) / s.length) * n - 0.5;
   const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
-  const at = (a: number, b: number, o: number) => data[((((j + b) % n) + n) % n) * n * 4 + ((((i + a) % n) + n) % n) * 4 + o]!;
-  const mix = (o: number) => (at(0, 0, o) * (1 - fu) + at(1, 0, o) * fu) * (1 - fv) + (at(0, 1, o) * (1 - fu) + at(1, 1, o) * fu) * fv;
-  const dx = mix(1), dy = mix(2);
-  return [mix(0), dx * c - dy * k, dx * k + dy * c];
+  const i0 = ((i % n) + n) % n, i1 = (i0 + 1) % n;
+  const j0 = ((j % n) + n) % n, j1 = (j0 + 1) % n;
+  const r0 = j0 * n * 4, r1 = j1 * n * 4;
+  const o00 = r0 + i0 * 4, o10 = r0 + i1 * 4, o01 = r1 + i0 * 4, o11 = r1 + i1 * 4;
+  const u0 = 1 - fu, v0 = 1 - fv;
+  const w00 = u0 * v0, w10 = fu * v0, w01 = u0 * fv, w11 = fu * fv;
+  const h = data[o00]! * w00 + data[o10]! * w10 + data[o01]! * w01 + data[o11]! * w11;
+  const dx = data[o00 + 1]! * w00 + data[o10 + 1]! * w10 + data[o01 + 1]! * w01 + data[o11 + 1]! * w11;
+  const dy = data[o00 + 2]! * w00 + data[o10 + 2]! * w10 + data[o01 + 2]! * w01 + data[o11 + 2]! * w11;
+  out[0] = h;
+  out[1] = dx * c - dy * k;
+  out[2] = dx * k + dy * c;
 }
 
 /** Metres out from the wall, or from the machine that stands in its breach. */
@@ -192,15 +218,15 @@ function offshore(x: number, y: number): number {
  * `z` runs into the city; there is no sea behind the wall's line.
  */
 export function seaAt(x: number, z: number, t: number, calm = 0): number {
-  const mixed = (a: number, b: number) => a + (b - a) * calm;
   let qx = x, qy = -z, waves = 0;
   // The crests lean: find the water that has been drawn to stand here.
   for (let k = 0; k < 3; k++) {
-    const [a, ax, ay] = read(SWELLS[0], qx, qy, t), [b, bx, by] = read(SWELLS[1], qx, qy, t);
+    readInto(SWELLS[0], qx, qy, t, READ_A);
+    readInto(SWELLS[1], qx, qy, t, READ_B);
     const near = clamp01(offshore(qx, qy) / 60);
-    waves = a + b;
-    qx = x - (ax + bx) * near;
-    qy = -z - (ay + by) * near;
+    waves = READ_A[0]! + READ_B[0]!;
+    qx = x - (READ_A[1]! + READ_B[1]!) * near;
+    qy = -z - (READ_A[2]! + READ_B[2]!) * near;
   }
   const turns = 2 * Math.PI * ((RATE * t - ((2 * Math.PI) / TRAIN.long) * (TRAIN.x * qx + TRAIN.y * qy) - (n3(qx * 0.001, qy * 0.001, 2) - 0.5) * 16) / (2 * Math.PI));
   const bunch = 0.35 + 0.95 * clamp01((n3((qx - TRAIN.x * t * 11) * 0.0013, (qy - TRAIN.y * t * 11) * 0.0013, 5) - 0.36) / 0.26);
@@ -208,10 +234,10 @@ export function seaAt(x: number, z: number, t: number, calm = 0): number {
   const a = 0.5 + 0.5 * Math.cos(turns);
   const b = 0.5 + 0.5 * Math.cos(0.0331 * (-0.17 * qx - 0.985 * qy) - 0.57 * t + bend);
   const c = 0.5 + 0.5 * Math.cos(0.0571 * (0.58 * qx - 0.814 * qy) - 0.748 * t - bend * 1.3);
-  const roll = ((a ** 2.4 - 0.34) * 31 * bunch + (b ** 1.8 - 0.4) * 11 + (c ** 1.5 - 0.42) * 4.5) * mixed(1, 0.5);
+  const roll = ((a ** 2.4 - 0.34) * 31 * bunch + (b ** 1.8 - 0.4) * 11 + (c ** 1.5 - 0.42) * 4.5) * (1 - 0.5 * calm);
   const hull = (1 - ease(700, 900, Math.abs(qx))) * (1 - ease(290, 520, qy));
   const shoulder = Math.exp(-Math.max(offshore(qx, qy), 0) / 170) * clamp01((1250 - Math.abs(qx)) / 400);
   const pulse = 17 + 9 * Math.sin(qx * 0.011 + t * 0.23) + 6 * Math.sin(qx * 0.031 + 1 - t * 0.5);
   const heave = (n3((qx - 0.55 * t * 7) * 0.045, (qy + 0.83 * t * 7) * 0.045, t * 0.03) - 0.5) * 34;
-  return SEA + waves * mixed(0.55, 0.4) + roll * (1 + 0.2 * hull) + hull * 7 + shoulder * pulse * mixed(1, 0.55) + heave;
+  return SEA + waves * (0.55 - 0.15 * calm) + roll * (1 + 0.2 * hull) + hull * 7 + shoulder * pulse * (1 - 0.45 * calm) + heave;
 }

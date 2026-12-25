@@ -76,7 +76,8 @@ export function lampBoxes(shared: Shared, own: Shared, part: Pick<LampPart, 'row
 }
 
 // ---------------------------------------------------------------- traffic
-const STEPS = 256;
+export const LANE_STEPS = 256;
+const STEPS = LANE_STEPS;
 
 /** Where the craft of a lane are now: the lane's points in a texture, one row a lane, equally far apart. */
 const LANE = /* glsl */ `
@@ -180,13 +181,13 @@ export function lanes(info: WorldInfo): Lanes {
         const i = Math.min(Math.floor(x), STEPS - 2);
         const o = base + i * 4;
         const f = x - i;
-        const [dx, dy, dz] = [rows[o + 4]! - rows[o]!, rows[o + 5]! - rows[o + 1]!, rows[o + 6]! - rows[o + 2]!];
+        const dx = rows[o + 4]! - rows[o]!, dy = rows[o + 5]! - rows[o + 1]!, dz = rows[o + 6]! - rows[o + 2]!;
         // Its nose comes round over a few metres, not in one step at a corner of the lane.
         const w = f < 0.5 ? o - (i > 0 ? 4 : 0) : o + (i < STEPS - 2 ? 4 : 0);
         const k = Math.abs(f - 0.5);
-        const [ex, ey, ez] = [rows[w + 4]! - rows[w]!, rows[w + 5]! - rows[w + 1]!, rows[w + 6]! - rows[w + 2]!];
-        const [fx, fy, fz] = [dx * (1 - k) + ex * k, dy * (1 - k) + ey * k, dz * (1 - k) + ez * k];
-        const l = Math.hypot(fx, fy, fz) || 1;
+        const ex = rows[w + 4]! - rows[w]!, ey = rows[w + 5]! - rows[w + 1]!, ez = rows[w + 6]! - rows[w + 2]!;
+        const fx = dx * (1 - k) + ex * k, fy = dy * (1 - k) + ey * k, fz = dz * (1 - k) + ez * k;
+        const l = Math.sqrt(fx * fx + fy * fy + fz * fz) || 1;
         tell(rows[o]! + dx * f, rows[o + 1]! + dy * f + Math.sin(time * 0.7 + start * 1.3) * 0.7, rows[o + 2]! + dz * f, fx / l, fy / l, fz / l, craft[c * 4 + 2]! * ease(0, 0.012, t) * (1 - ease(0.988, 1, t)), (start * 0.137) % 1);
       }
     },

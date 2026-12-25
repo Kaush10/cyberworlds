@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, Mesh, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Mesh, Vector3 } from 'three';
 import { rng } from '../../sim/world/space';
 import type { Realm } from './air';
 import type { Hearth } from './fire';
@@ -11,7 +11,7 @@ import { BASIN, SPITS } from './weir';
  * actual ground. Each pair of reed boats is tied across the sheltered side. */
 export function shore(realm: Realm, fires: Hearth[], folk: Person[]) {
   const random = rng(912);
-  const vertices: number[] = [], triangles: number[] = [];
+  const vertices: number[] = [], triangles: number[] = [], coarse: number[] = [];
   const boats: Raft[] = [];
   for (const [x, z, r, h, turn] of SPITS) {
     const c = Math.cos(turn), s = Math.sin(turn);
@@ -29,6 +29,7 @@ export function shore(realm: Realm, fires: Hearth[], folk: Person[]) {
         if (!k) continue;
         const j = first + k * n + i, next = first + k * n + (i + 1) % n;
         triangles.push(j - n, j, next, j - n, next, next - n);
+        coarse.push(j - n, j, next, j - n, next, next - n);
       }
     }
     // The ridge against the wind: beds of rock that broke back one above another, sheer to weather and stepped to lee.
@@ -48,6 +49,13 @@ export function shore(realm: Realm, fires: Hearth[], folk: Person[]) {
       if (!i || !j) continue;
       const q = grid + j * (long + 1) + i;
       triangles.push(q - long - 2, q - 1, q - long - 1, q - long - 1, q - 1, q);
+      if (i % 2 === 0 && j % 2 === 0) {
+        const s00 = grid + (j - 2) * (long + 1) + (i - 2);
+        const s10 = grid + (j - 2) * (long + 1) + i;
+        const s01 = grid + j * (long + 1) + (i - 2);
+        const s11 = q;
+        coarse.push(s00, s01, s10, s10, s01, s11);
+      }
     }
     for (const a of [-0.91, 0.04, 0.87]) {
       const [u, v] = point(0.8 * r * Math.cos(a), 0.57 * r * Math.sin(a));
@@ -69,7 +77,10 @@ export function shore(realm: Realm, fires: Hearth[], folk: Person[]) {
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(vertices, 3));
-  g.setIndex(triangles);
+  const fullIndex = new BufferAttribute(new Uint32Array(triangles), 1);
+  const mirrorIndex = new BufferAttribute(new Uint32Array(coarse), 1);
+  g.setIndex(fullIndex);
   g.computeVertexNormals();
-  return { mesh: new Mesh(g, stone(realm, BASIN, true)), boats };
+  const mesh = new Mesh(g, stone(realm, BASIN, true));
+  return { mesh, boats, mirrored: (on: boolean) => void g.setIndex(on ? mirrorIndex : fullIndex) };
 }

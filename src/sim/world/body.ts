@@ -16,32 +16,31 @@ export interface BodyCtx {
   frame: Frame;
   /** The state the questions are answered against; set before each step. */
   state?: WorldState;
+  world?: BodyWorld;
+  tuning?: typeof TUNING;
 }
 
 const poseOf = (state: WorldState, part: string): Pose => state.poses.get(part) ?? POSE0;
 
 /** The world as the body and the camera feel it. */
 export function bodyWorld(ctx: BodyCtx): BodyWorld {
+  if (ctx.world) return ctx.world;
   const waterline = ctx.plan.waterline ?? 0;
-  return {
+  return (ctx.world = {
     waterline,
     solid(x, y, z, out: Hit) {
-      const h = ctx.frame.nearest(v3(x, y, z), SOLID_REACH);
-      out.distance = h.t;
-      out.nx = h.normal.x;
-      out.ny = h.normal.y;
-      out.nz = h.normal.z;
+      ctx.frame.nearestInto(x, y, z, SOLID_REACH, out);
       return out;
     },
     floor(x, z, y) {
-      const hit = ctx.frame.floor(v3(x, y, z), 1, y - waterline + 20);
+      const hit = ctx.frame.floorAt(x, y, z, 1, y - waterline + 20);
       return hit && hit.point.y > waterline + 0.01 && hit.normal.y > 0.5 ? hit.point.y : waterline;
     },
     swell(x, z) {
       const state = ctx.state;
       return state && state.swells.length > 0 ? swellAt(state.swells, state.time, x, z) : 0;
     },
-  };
+  });
 }
 
 const levelLie = (yaw: number) => ({ fwd: v3(-Math.sin(yaw), 0, -Math.cos(yaw)), up: v3(0, 1, 0) });
@@ -105,12 +104,12 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
 
   const before = v.mode;
   const { pace = 1 } = ctx.plan;
-  const tuning = { ...TUNING, open: TUNING.open * pace, soar: TUNING.soar * pace };
+  const tuning = (ctx.tuning ??= { ...TUNING, open: TUNING.open * pace, soar: TUNING.soar * pace });
   stepBodyPhysics(b, hands, bodyWorld(ctx), tuning, dt, (e) => state.events.push({ kind: e.kind, medium: b.touching, amount: e.amount }));
 
   // Mirror the body for the world.
-  v.at = v3(b.x, b.y, b.z);
-  v.vel = v3(b.vx, b.vy, b.vz);
+  v.at.x = b.x; v.at.y = b.y; v.at.z = b.z;
+  v.vel.x = b.vx; v.vel.y = b.vy; v.vel.z = b.vz;
   v.yaw = b.yaw;
   v.mode = b.mode;
   if (v.mode !== before) v.since = 0;
@@ -118,7 +117,7 @@ export function stepBody(ctx: BodyCtx, state: WorldState, hands: Hands, dt: numb
   v.lie = { fwd: qRot(q, v3(0, 0, -1)), up: qRot(q, v3(0, 1, 0)) };
 
   // The part it rides.
-  const under = ctx.frame.floor(v.at, 0.5, RIDE + 3);
+  const under = ctx.frame.floorAt(v.at.x, v.at.y, v.at.z, 0.5, RIDE + 3);
   delete v.on;
   v.touch = { medium: b.touching };
   if (!under || under.normal.y <= 0.5 || !under.part) return;

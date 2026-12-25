@@ -96,7 +96,7 @@ void main() {
   vec2 inward = length(bed.zw) > 0.1 ? normalize(bed.zw) : vec2(0.0);
   float near_ = 1.0 - smoothstep(0.0, 1.0, abs(bed.y));
   // The current: out from under the fall, slowing, and turning along the shore.
-  vec2 wind = normalize(vec2(-0.86, 0.5));
+  const vec2 wind = vec2(-0.8644618, 0.5026985);
   float gust = smoothstep(0.38, 0.66, texture(uHeights, p.xz / 900.0 - uTime * 0.0006).r * 0.7 + texture(uHeights, p.xz / 210.0 - uTime * 0.0016).b * 0.35);
   float shallow = smoothstep(0.1, 2.2, depth);
   float amp = uChop * mix(0.35, 1.0, gust) * mix(0.35, 1.0, shallow) * mix(1.0, 0.55, basin);
@@ -120,6 +120,9 @@ void main() {
   float sum = 0.0;
   float jit = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) * 0.5;
   float spread = sig * uPxPerRad * 0.34 * 0.55;
+  float kNear = smoothstep(0.5, 2.5, spread);
+  float kFar = smoothstep(3.0, 14.0, spread);
+  bool useNear = spread < 2.5;
   vec4 centre = uMirrorVP * vec4(r.x, 0.0, r.z, 0.0);
   for (int k = 0; k < 7; k++) {
     float t = (float(k) + 0.5 + jit * 0.8) / 7.0 * 5.0 - 2.5;
@@ -128,10 +131,16 @@ void main() {
     vec2 uv = q.xy / max(q.w, 1e-3) * 0.5 + 0.5;
     float in_ = step(0.0, q.w) * smoothstep(0.0, 0.04, min(uv.y, 1.0 - uv.y)) * smoothstep(-0.02, 0.01, min(uv.x, 1.0 - uv.x));
     uv = clamp(uv, 0.001, 0.999);
-    vec3 tall = textureLod(uMirrorTall, uv, 0.0).rgb;
-    vec3 c = spread < 2.5
-      ? mix(textureLod(uMirror, uv, 0.0).rgb, tall, smoothstep(0.5, 2.5, spread))
-      : mix(tall, textureLod(uMirrorTaller, uv, 0.0).rgb, smoothstep(3.0, 14.0, spread));
+    vec3 c;
+    if (useNear) {
+      c = kNear <= 0.0 ? textureLod(uMirror, uv, 0.0).rgb : mix(textureLod(uMirror, uv, 0.0).rgb, textureLod(uMirrorTall, uv, 0.0).rgb, kNear);
+    } else if (kFar <= 0.0) {
+      c = textureLod(uMirrorTall, uv, 0.0).rgb;
+    } else if (kFar >= 1.0) {
+      c = textureLod(uMirrorTaller, uv, 0.0).rgb;
+    } else {
+      c = mix(textureLod(uMirrorTall, uv, 0.0).rgb, textureLod(uMirrorTaller, uv, 0.0).rgb, kFar);
+    }
     seen += mix(soft, c, in_) * weight;
     sum += weight;
   }
@@ -174,10 +183,12 @@ void main() {
   // On a night with stars, whatever stirs the water lights it.
   col += vec3(0.010, 0.105, 0.118) * uStars * (foam * froth + 0.05 * near_ * churn);
   // And what lives in it glows by itself, in long slow swirls that the current draws out.
-  vec2 drift = p.xz + 26.0 * vec2(texture(uHeights, p.xz / 410.0 + uTime * 0.0011).r, texture(uHeights, p.zx / 370.0 - uTime * 0.0009).b) - wind * uTime * 0.35;
-  float shoal = smoothstep(0.42, 0.72, texture(uHeights, drift / 330.0).r * 0.65 + texture(uHeights, drift / 71.0).b * 0.45);
-  float speck = mix(smoothstep(0.35, 0.8, texture(uHeights, drift / 9.0).r), 0.32, smoothstep(0.1, 0.9, foot));
-  col += vec3(0.0025, 0.036, 0.042) * uStars * step(uSunCol.r, 0.0) * shoal * speck * (1.0 - F) * shallow;
+  if (uStars > 0.0 && uSunCol.r <= 0.0) {
+    vec2 drift = p.xz + 26.0 * vec2(texture(uHeights, p.xz / 410.0 + uTime * 0.0011).r, texture(uHeights, p.zx / 370.0 - uTime * 0.0009).b) - wind * uTime * 0.35;
+    float shoal = smoothstep(0.42, 0.72, texture(uHeights, drift / 330.0).r * 0.65 + texture(uHeights, drift / 71.0).b * 0.45);
+    float speck = mix(smoothstep(0.35, 0.8, texture(uHeights, drift / 9.0).r), 0.32, smoothstep(0.1, 0.9, foot));
+    col += vec3(0.0025, 0.036, 0.042) * uStars * shoal * speck * (1.0 - F) * shallow;
+  }
   if (uSunCol.r > 0.0) {
     vec3 h = normalize(v + uSunDir);
     float s2 = lost * 2.0 + 0.0006;
@@ -247,6 +258,7 @@ export class Water {
   /** Where the ground lies under it, for whatever else must know. */
   readonly bed: Realm;
   private readonly chop = { value: 1 };
+  private readonly mirrorSwaps: { geo: BufferGeometry; full: BufferAttribute; coarse: BufferAttribute }[] = [];
 
   constructor(realm: Realm, renderer: WebGLRenderer, land: readonly BufferGeometry[]) {
     const line = marks(1400);
@@ -274,14 +286,39 @@ export class Water {
       m.onBeforeRender = () => g.setDrawRange(0, realm.uReflect!.value > 0 ? 0 : Infinity);
       this.group.add(m);
     }
-    const lip = strip(line, [[-34, -12], [-13, -1.2], [-9, -0.35], [0, -0.18], [7, -0.22], [8.6, -0.7], [9.2, -3], [8.4, -9], [10.5, -17.5]]);
+    const lipProfile = [[-34, -12], [-13, -1.2], [-9, -0.35], [0, -0.18], [7, -0.22], [8.6, -0.7], [9.2, -3], [8.4, -9], [10.5, -17.5]] as const;
+    const lip = strip(line, lipProfile);
     lip.computeVertexNormals();
     const wander = (u: number) => 0.44 * Math.sin(u * 0.31 + 1.7 * Math.sin(u * 0.113)) + 0.36 * Math.sin(u * 1.13 + 2.1 * Math.sin(u * 0.37));
-    const fall = strip(line, Array.from({ length: 12 }, (_, k) => [8.2 + 3.4 * Math.sqrt(k / 11), -0.05 - 16.2 * (k / 11)] as const), (u, k) => wander(u) * (k / 11));
+    const fallProfile = Array.from({ length: 12 }, (_, k) => [8.2 + 3.4 * Math.sqrt(k / 11), -0.05 - 16.2 * (k / 11)] as const);
+    const fall = strip(line, fallProfile, (u, k) => wander(u) * (k / 11));
     fall.computeVertexNormals();
+    for (const [geo, m] of [[lip, lipProfile.length], [fall, fallProfile.length]] as const) {
+      const full = geo.getIndex()!;
+      const rows: number[] = [];
+      for (let i = 0; i < line.length - 1; i += 2) rows.push(i);
+      if (rows[rows.length - 1] !== line.length - 1) rows.push(line.length - 1);
+      const cols: number[] = [];
+      for (let k = 0; k < m - 1; k += 2) cols.push(k);
+      if (cols[cols.length - 1] !== m - 1) cols.push(m - 1);
+      const idx: number[] = [];
+      for (let ri = 0; ri < rows.length - 1; ri++) {
+        const i0 = rows[ri]!, i1 = rows[ri + 1]!;
+        for (let ci = 0; ci < cols.length - 1; ci++) {
+          const k0 = cols[ci]!, k1 = cols[ci + 1]!;
+          idx.push(i0 * m + k0, i1 * m + k0, i0 * m + k1, i0 * m + k1, i1 * m + k0, i1 * m + k1);
+        }
+      }
+      this.mirrorSwaps.push({ geo, full, coarse: new BufferAttribute(new Uint32Array(idx), 1) });
+    }
     const falling = new Mesh(fall, new ShaderMaterial({ uniforms: realm, vertexShader: LIP_VERT, fragmentShader: FALL_FRAG, side: DoubleSide, transparent: true }));
     falling.renderOrder = 3;
     this.group.add(new Mesh(lip, new ShaderMaterial({ uniforms: realm, vertexShader: LIP_VERT, fragmentShader: LIP_FRAG, side: DoubleSide })), falling);
+  }
+
+  /** Uses half-density indices for the weir lip and falls in the rippled water mirror. */
+  mirrored(on: boolean): void {
+    for (const s of this.mirrorSwaps) s.geo.setIndex(on ? s.coarse : s.full);
   }
 
   set(chop: number) {

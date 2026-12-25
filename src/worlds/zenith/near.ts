@@ -74,8 +74,18 @@ export class Near {
   /** In full, as from a kilometre, and thin. */
   private readonly open: Copies[];
   private readonly shut: Copies[];
+  private readonly allMouthCopies: Copies[];
+  private readonly allWalkerCopies: Copies[];
+  private readonly personDists: Float32Array;
+  private readonly mouthOrder: { m: Mouth; far: number }[];
+  private readonly m = new Matrix4();
+  private readonly turn = new Quaternion();
+  private readonly e = new Euler();
+  private readonly at = new Vector3();
+  private readonly size = new Vector3();
+  private readonly lamp = new Matrix4();
   private readonly terraces: { copies: Copies; at: Vector3 }[];
-  constructor(private readonly kit: Kit, world: World, private readonly mouths: readonly Mouth[]) {
+  constructor(private readonly kit: Kit, world: World, mouths: readonly Mouth[]) {
     const balcony = (name: string) => kitPlaced(matrix(world.info.balcony[name]!));
     this.terraces = ([['terrace_15', 'great'], ['terrace_24', 'cost']] as const).map(([part, name]) => {
       const m = balcony(name);
@@ -109,23 +119,33 @@ export class Near {
     const levels = (name: string) => [new Copies(kit, name, 1), new Copies(kit, `${name}_far`, 9), new Copies(kit, `${name}_thin`, mouths.length)];
     this.open = levels('mouth_open');
     this.shut = levels('mouth_closed');
-    this.group.add(stands.group, this.carried.group, ...[...this.open, ...this.shut].map((c) => c.group), ...this.terraces.map((t) => t.copies.group), ...Object.values(this.crowd).flatMap((l) => l.map((c) => c.group)));
+    this.allMouthCopies = [...this.shut, ...this.open];
+    this.allWalkerCopies = [...Object.values(this.crowd).flat(), this.carried];
+    this.personDists = new Float32Array(this.people.length);
+    this.mouthOrder = mouths.map((m) => ({ m, far: 0 }));
+    this.group.add(stands.group, this.carried.group, ...this.allMouthCopies.map((c) => c.group), ...this.terraces.map((t) => t.copies.group), ...Object.values(this.crowd).flatMap((l) => l.map((c) => c.group)));
   }
 
   update(eye: Vector3, time: number, lot: Lot) {
     // The wind is one for all: long and short breaths of it.
     this.kit.gust.value = 0.35 + 0.35 * Math.sin(time * 0.31) * Math.sin(time * 0.113 + 1) + (lot === 'gone' ? 0 : 0.9 * ease(16, 34, lot) * Math.exp(-Math.max(lot - 34, 0) / 14));
-    for (const t of this.terraces) t.copies.group.visible = t.at.distanceTo(eye) < 1500;
+    for (let i = 0; i < this.terraces.length; i++) {
+      const t = this.terraces[i]!;
+      t.copies.group.visible = t.at.distanceTo(eye) < 1500;
+    }
     this.walkers(eye, time, lot);
     this.iron(eye, lot);
   }
 
   private walkers(eye: Vector3, time: number, lot: Lot) {
-    const all = [...Object.values(this.crowd).flat(), this.carried];
-    for (const c of all) c.begin();
-    const m = new Matrix4(), turn = new Quaternion(), e = new Euler(), at = new Vector3(), size = new Vector3(), lamp = new Matrix4();
-    const reach = this.people.map((p) => p.at.distanceTo(eye)).sort((a, b) => a - b)[FULL] ?? NEAR, near = Math.min(NEAR, reach);
-    for (const p of this.people) {
+    const all = this.allWalkerCopies;
+    for (let i = 0; i < all.length; i++) all[i]!.begin();
+    const { m, turn, e, at, size, lamp, personDists } = this;
+    for (let i = 0; i < this.people.length; i++) personDists[i] = this.people[i]!.at.distanceTo(eye);
+    personDists.sort();
+    const near = Math.min(NEAR, personDists[FULL] ?? NEAR);
+    for (let i = 0; i < this.people.length; i++) {
+      const p = this.people[i]!;
       let yaw = p.yaw;
       at.copy(p.at);
       if (p.walk) {
@@ -150,21 +170,27 @@ export class Near {
       this.crowd[p.pose][far < near ? 0 : far < MIDDLE ? 1 : 2].add(m, p.dice);
       if (p.lamp && far < 400) this.carried.add(lamp.makeTranslation(0.62, 1.7, 0.1).premultiply(m));
     }
-    for (const c of all) c.end();
+    for (let i = 0; i < all.length; i++) all[i]!.end();
   }
 
   /** Every coupling of the city: one in full, a handful as they are a kilometre off, the rest thin. */
   private iron(eye: Vector3, lot: Lot) {
-    for (const c of [...this.shut, ...this.open]) c.begin();
+    for (let i = 0; i < this.allMouthCopies.length; i++) this.allMouthCopies[i]!.begin();
     const opening = lot !== 'gone' && lot >= -1 && lot < 4;
-    const all = this.mouths.map((m) => ({ m, far: m.own && opening ? 0 : m.at.distanceTo(eye) / m.size })).sort((a, b) => a.far - b.far);
-    all.forEach(({ m, far }, k) => {
+    const all = this.mouthOrder;
+    for (let i = 0; i < all.length; i++) {
+      const entry = all[i]!;
+      entry.far = entry.m.own && opening ? 0 : entry.m.at.distanceTo(eye) / entry.m.size;
+    }
+    all.sort((a, b) => a.far - b.far);
+    for (let k = 0; k < all.length; k++) {
+      const { m, far } = all[k]!;
       const level = k === 0 && far < 260 ? 0 : k < 9 && far < 1500 ? 1 : 2;
       if (m.shut || (m.own && lot !== 'gone' && lot < 0)) this.shut[level]!.add(m.from);
       // A second and a half, all fingers together, and a little spring at the end.
       else this.open[level]!.add(m.from, 0, m.own && lot !== 'gone' ? ease(0, 1.5, lot) + 0.05 * Math.sin(Math.max(lot - 1.5, 0) * 5) * Math.exp(-Math.max(lot - 1.5, 0)) * (lot > 1.5 ? 1 : 0) : 1);
-    });
-    for (const c of [...this.shut, ...this.open]) c.end();
+    }
+    for (let i = 0; i < this.allMouthCopies.length; i++) this.allMouthCopies[i]!.end();
   }
 }
 

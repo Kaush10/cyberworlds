@@ -234,20 +234,33 @@ export function trees(shared: Shared, garden: GardenUniforms, land: Land): Trees
     lesserNear,
     lesserFar,
     update(camera) {
-      for (const g of great) {
-        const near = g.at.distanceTo(camera.position) < GREAT_NEAR;
+      const eye = camera.position;
+      for (let i = 0; i < great.length; i++) {
+        const g = great[i]!;
+        const near = g.at.distanceTo(eye) < GREAT_NEAR;
         g.near.visible = near;
         g.far.visible = !near;
       }
       let n = 0, f = 0;
-      places.forEach((p, i) => {
-        if (p.distanceTo(camera.position) < LESSER_NEAR) lesserNear.setMatrixAt(n++, shapes[i]!);
+      const near2 = LESSER_NEAR * LESSER_NEAR;
+      for (let i = 0; i < places.length; i++) {
+        const p = places[i]!;
+        const dx = p.x - eye.x, dy = p.y - eye.y, dz = p.z - eye.z;
+        if (dx * dx + dy * dy + dz * dz < near2) lesserNear.setMatrixAt(n++, shapes[i]!);
         else lesserFar.setMatrixAt(f++, shapes[i]!);
-      });
+      }
       lesserNear.count = n;
       lesserFar.count = f;
-      lesserNear.instanceMatrix.needsUpdate = true;
-      lesserFar.instanceMatrix.needsUpdate = true;
+      if (n > 0) {
+        lesserNear.instanceMatrix.clearUpdateRanges();
+        lesserNear.instanceMatrix.addUpdateRange(0, n * 16);
+        lesserNear.instanceMatrix.needsUpdate = true;
+      }
+      if (f > 0) {
+        lesserFar.instanceMatrix.clearUpdateRanges();
+        lesserFar.instanceMatrix.addUpdateRange(0, f * 16);
+        lesserFar.instanceMatrix.needsUpdate = true;
+      }
     },
   };
 }

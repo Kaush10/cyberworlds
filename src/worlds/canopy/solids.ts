@@ -1,6 +1,6 @@
-import { clamp, norm, smooth, sub, v3, type Vec3 } from '../../sim/world/space';
+import { clamp, norm, smooth, v3, type Vec3 } from '../../sim/world/space';
 import type { Shape } from '../../sim/world/types';
-import { type Bough, type GreatTree, groundAt, type Land, type Ring, onWoven } from './land';
+import { type Bough, type GreatTree, groundAt, type Land, type Ring } from './land';
 
 /**
  * What a body meets in World II: the crater's ground, the roof of crowns and its woven floor, the great trunks and their
@@ -25,13 +25,15 @@ export function trunkAxis(t: GreatTree, y: number): [number, number] {
 export function trunkRadius(t: GreatTree, y: number, angle: number): number {
   const h = Math.max(y, 0);
   let r = t.radius * (1 + 0.55 * Math.exp(-h / 45)) * (1 - 0.18 * Math.min(h / t.fork, 1.2));
-  t.buttresses.forEach((b, k) => {
+  const buttresses = t.buttresses;
+  for (let k = 0; k < buttresses.length; k++) {
     const reach = finReach(t, k, h);
-    const d = Math.atan2(Math.sin(angle - finAngle(b, k, h)), Math.cos(angle - finAngle(b, k, h)));
+    const fa = finAngle(buttresses[k]!, k, h);
+    const d = Math.atan2(Math.sin(angle - fa), Math.cos(angle - fa));
     // A fin keeps its thickness however far it runs: its angle narrows with its reach.
     const w = 13 / (t.radius + reach * 0.6);
     r += reach * Math.exp(-(d * d) / (w * w));
-  });
+  }
   const turn = angle + t.twist * TAU * (h / t.fork);
   r += 4.5 * (Math.pow(Math.abs(Math.sin(turn * 11 + wobble(t.seed, turn * 3, h / 50))), 0.6) - 0.6);
   // Past the fork it closes in on itself, inside its boughs.
@@ -56,7 +58,11 @@ export function lesserRadius(y: number, a: number): number {
 /** Fins, ridges and rifts make no true distance: a body that trusts a share of it never passes into what it measures. */
 const SURE = 0.55;
 
-const set = (out: Vec3, n: Vec3) => Object.assign(out, n);
+const setNorm = (out: Vec3, x: number, y: number, z: number) => {
+  const l = Math.sqrt(x * x + y * y + z * z);
+  if (l > 1e-9) { out.x = x / l; out.y = y / l; out.z = z / l; }
+  else { out.x = 0; out.y = 1; out.z = 0; }
+};
 
 /** The ground of the crater and of the land round it. Under the mere it lies a little deeper than it is drawn, so whatever skims the water keeps clear of it. */
 export function groundShape(land: Land): Shape {
@@ -70,9 +76,8 @@ export function groundShape(land: Land): Shape {
     is: 'ground',
     near(p, out) {
       const e = 3;
-      const n = norm(v3((h(p.x - e, p.z) - h(p.x + e, p.z)) / (2 * e), 1, (h(p.x, p.z - e) - h(p.x, p.z + e)) / (2 * e)));
-      set(out, n);
-      return (p.y - h(p.x, p.z)) * n.y;
+      setNorm(out, (h(p.x - e, p.z) - h(p.x + e, p.z)) / (2 * e), 1, (h(p.x, p.z - e) - h(p.x, p.z + e)) / (2 * e));
+      return (p.y - h(p.x, p.z)) * out.y;
     },
   };
 }
@@ -84,13 +89,15 @@ export function groundShape(land: Land): Shape {
 export function roofShape(land: Land, inner: number, outer: number, is: string): Shape {
   const { info } = land;
   const woven = info.floor.edge + 60;
+  const [sx, sy, sz] = info.star.at;
+  const nestBase = info.grids.nest.base;
   // Metres in from the nearest open edge, across: a rift, a gap, or the ring's own bounds.
   const side = (x: number, y: number, z: number) => {
     const r = Math.hypot(x, z);
     let s = Math.min(land.rift.at(x, z, 0), r - inner, outer - r);
     if (r < woven) {
-      const [qx, qz] = onWoven(info, x, y, z);
-      s = Math.min(s, land.woven.at(qx, qz, 0));
+      const k = (sy - nestBase) / Math.max(sy - y, 1);
+      s = Math.min(s, land.woven.at(sx + (x - sx) * k, sz + (z - sz) * k, 0));
     }
     return s;
   };
@@ -101,18 +108,18 @@ export function roofShape(land: Land, inner: number, outer: number, is: string):
     near(p, out) {
       const top = land.top.at(p.x, p.z);
       // No roof here: a step a march may safely take.
-      if (top < 60) return set(out, v3(0, 1, 0)), 25;
+      if (top < 60) { out.x = 0; out.y = 1; out.z = 0; return 25; }
       const under = land.under.at(p.x, p.z);
       const up = (p.y - top) * 0.7, down = (under - p.y) * 0.7;
       const across = side(p.x, p.y, p.z);
       const d = Math.max(up, down, -across);
       if (d === up) {
         const e = 4;
-        set(out, norm(v3((land.top.at(p.x - e, p.z) - land.top.at(p.x + e, p.z)) / (2 * e), 1, (land.top.at(p.x, p.z - e) - land.top.at(p.x, p.z + e)) / (2 * e))));
-      } else if (d === down) set(out, v3(0, -1, 0));
+        setNorm(out, (land.top.at(p.x - e, p.z) - land.top.at(p.x + e, p.z)) / (2 * e), 1, (land.top.at(p.x, p.z - e) - land.top.at(p.x, p.z + e)) / (2 * e));
+      } else if (d === down) { out.x = 0; out.y = -1; out.z = 0; }
       else {
         const e = 2;
-        set(out, norm(v3(side(p.x - e, p.y, p.z) - side(p.x + e, p.y, p.z), 0, side(p.x, p.y, p.z - e) - side(p.x, p.y, p.z + e))));
+        setNorm(out, side(p.x - e, p.y, p.z) - side(p.x + e, p.y, p.z), 0, side(p.x, p.y, p.z - e) - side(p.x, p.y, p.z + e));
       }
       return d * SURE;
     },
@@ -130,12 +137,15 @@ export function trunkShape(t: GreatTree): Shape {
     is: 'trunk',
     near(p, out) {
       const y = clamp(p.y, -10, top);
-      const [ax, az] = trunkAxis(t, y);
+      const k = Math.max(y, 0) / t.fork;
+      const ax = t.at[0] + t.lean[0] * k * k;
+      const az = t.at[1] + t.lean[1] * k * k;
       const dx = p.x - ax, dz = p.z - az, d = Math.hypot(dx, dz) || 1e-6;
       const across = (d - trunkRadius(t, y, Math.atan2(dz, dx))) * SURE;
       const above = p.y - top, below = -10 - p.y;
       const most = Math.max(across, above, below);
-      set(out, most === across ? v3(dx / d, 0, dz / d) : v3(0, most === above ? 1 : -1, 0));
+      if (most === across) { out.x = dx / d; out.y = 0; out.z = dz / d; }
+      else { out.x = 0; out.y = most === above ? 1 : -1; out.z = 0; }
       return most;
     },
   };
@@ -168,16 +178,22 @@ export function boughShape(boughs: readonly Bough[]): Shape {
     is: 'bough',
     near(p, out) {
       let best = Infinity;
-      for (const l of limbs) {
-        if (Math.hypot(p.x - l.at.x, p.y - l.at.y, p.z - l.at.z) - l.reach > best) continue;
-        for (let k = 0; k < l.points.length - 1; k++) {
-          const a = l.points[k]!, b = l.points[k + 1]!;
-          const ab = sub(b, a), ap = sub(p, a);
-          const u = clamp((ap.x * ab.x + ap.y * ab.y + ap.z * ab.z) / (ab.x * ab.x + ab.y * ab.y + ab.z * ab.z), 0, 1);
-          const off = v3(ap.x - ab.x * u, ap.y - ab.y * u, ap.z - ab.z * u);
-          const g = Math.hypot(off.x, off.y, off.z) || 1e-6;
-          const d = g - (l.radii[k]! + (l.radii[k + 1]! - l.radii[k]!) * u);
-          if (d < best) (best = d), set(out, v3(off.x / g, off.y / g, off.z / g));
+      const px = p.x, py = p.y, pz = p.z;
+      for (let li = 0; li < limbs.length; li++) {
+        const l = limbs[li]!;
+        const ldx = px - l.at.x, ldy = py - l.at.y, ldz = pz - l.at.z;
+        const lim = best + l.reach;
+        if (lim > 0 && ldx * ldx + ldy * ldy + ldz * ldz > lim * lim) continue;
+        const pts = l.points, rads = l.radii;
+        for (let k = 0; k < pts.length - 1; k++) {
+          const a = pts[k]!, b = pts[k + 1]!;
+          const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+          const apx = px - a.x, apy = py - a.y, apz = pz - a.z;
+          const u = clamp((apx * abx + apy * aby + apz * abz) / (abx * abx + aby * aby + abz * abz), 0, 1);
+          const ox = apx - abx * u, oy = apy - aby * u, oz = apz - abz * u;
+          const g = Math.sqrt(ox * ox + oy * oy + oz * oz) || 1e-6;
+          const d = g - (rads[k]! + (rads[k + 1]! - rads[k]!) * u);
+          if (d < best) { best = d; out.x = ox / g; out.y = oy / g; out.z = oz / g; }
         }
       }
       return best * 0.9;
@@ -200,18 +216,26 @@ export function lesserShape(land: Land): Shape {
     near(p, out) {
       const ci = Math.floor((p.x + half) / CELL), ck = Math.floor((p.z + half) / CELL);
       let best = FAR;
-      set(out, v3(0, 1, 0));
-      for (let k = ck - 1; k <= ck + 1; k++)
+      out.x = 0; out.y = 1; out.z = 0;
+      for (let k = ck - 1; k <= ck + 1; k++) {
+        if (k < 0 || k >= n) continue;
+        const row = k * n;
         for (let i = ci - 1; i <= ci + 1; i++) {
-          if (i < 0 || k < 0 || i >= n || k >= n) continue;
-          for (const j of cells[k * n + i]!) {
-            const t = trees[j]!, tall = t.top + 10;
+          if (i < 0 || i >= n) continue;
+          const cell = cells[row + i]!;
+          for (let c = 0; c < cell.length; c++) {
+            const t = trees[cell[c]!]!, tall = t.top + 10;
             const dx = p.x - t.at[0], dz = p.z - t.at[1], g = Math.hypot(dx, dz) || 1e-6;
             const across = (g - t.radius * lesserRadius(clamp(p.y / tall, 0, 1), Math.atan2(dz, dx) - (t.seed % 7))) * SURE;
             const d = Math.max(across, p.y - tall, -10 - p.y);
-            if (d < best) (best = d), set(out, d === across ? v3(dx / g, 0, dz / g) : v3(0, d === p.y - tall ? 1 : -1, 0));
+            if (d < best) {
+              best = d;
+              if (d === across) { out.x = dx / g; out.y = 0; out.z = dz / g; }
+              else { out.x = 0; out.y = d === p.y - tall ? 1 : -1; out.z = 0; }
+            }
           }
         }
+      }
       return best;
     },
   };
@@ -220,19 +244,22 @@ export function lesserShape(land: Land): Shape {
 /** A ring round the star, as it lies held: its centre, the axis it lies round, its radius and its thickness. */
 export function ringShape(ring: Ring, centre: Vec3): Shape {
   const n = norm(v3(...ring.normal));
+  const nx = n.x, ny = n.y, nz = n.z;
+  const cx = centre.x, cy = centre.y, cz = centre.z;
+  const rad = ring.radius, tube = ring.tube;
   return {
     at: centre,
-    radius: ring.radius + ring.tube,
+    radius: rad + tube,
     is: 'ring',
     near(p, out) {
-      const q = sub(p, centre);
-      const h = q.x * n.x + q.y * n.y + q.z * n.z;
-      const w = v3(q.x - n.x * h, q.y - n.y * h, q.z - n.z * h);
-      const wl = Math.hypot(w.x, w.y, w.z) || 1e-6;
-      const off = v3(q.x - (w.x / wl) * ring.radius, q.y - (w.y / wl) * ring.radius, q.z - (w.z / wl) * ring.radius);
-      const d = Math.hypot(off.x, off.y, off.z) || 1e-6;
-      set(out, v3(off.x / d, off.y / d, off.z / d));
-      return d - ring.tube;
+      const qx = p.x - cx, qy = p.y - cy, qz = p.z - cz;
+      const h = qx * nx + qy * ny + qz * nz;
+      const wx = qx - nx * h, wy = qy - ny * h, wz = qz - nz * h;
+      const wl = Math.sqrt(wx * wx + wy * wy + wz * wz) || 1e-6;
+      const ox = qx - (wx / wl) * rad, oy = qy - (wy / wl) * rad, oz = qz - (wz / wl) * rad;
+      const d = Math.sqrt(ox * ox + oy * oy + oz * oz) || 1e-6;
+      out.x = ox / d; out.y = oy / d; out.z = oz / d;
+      return d - tube;
     },
   };
 }
@@ -241,15 +268,17 @@ export function ringShape(ring: Ring, centre: Vec3): Shape {
 export const HUB = { below: 700, size: v3(46, 30, 46) };
 export function hubShape(centre: Vec3): Shape {
   const { size } = HUB;
+  const sx = size.x, sy = size.y, sz = size.z;
+  const cx = centre.x, cy = centre.y, cz = centre.z;
   return {
     at: centre,
-    radius: size.x,
+    radius: sx,
     is: 'hub',
     near(p, out) {
-      const q = v3((p.x - centre.x) / size.x, (p.y - centre.y) / size.y, (p.z - centre.z) / size.z);
-      const k = Math.hypot(q.x, q.y, q.z) || 1e-6;
-      set(out, norm(v3(q.x / size.x, q.y / size.y, q.z / size.z)));
-      return (k - 1) * size.y;
+      const qx = (p.x - cx) / sx, qy = (p.y - cy) / sy, qz = (p.z - cz) / sz;
+      const k = Math.sqrt(qx * qx + qy * qy + qz * qz) || 1e-6;
+      setNorm(out, qx / sx, qy / sy, qz / sz);
+      return (k - 1) * sy;
     },
   };
 }

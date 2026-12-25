@@ -67,6 +67,11 @@ export class Shoals {
   private readonly at: InstancedBufferAttribute;
   private readonly run: InstancedBufferAttribute;
   private readonly shapes: Copies;
+  private readonly p = new Vector3();
+  private readonly d = new Vector3();
+  private readonly side = new Vector3();
+  private readonly up = new Vector3();
+  private readonly m = new Matrix4();
 
   constructor(shared: Shared, kit: Kit, mouths: readonly Vector3[], share: number) {
     let seed = 8;
@@ -111,34 +116,51 @@ export class Shoals {
     this.group.visible = eye.length() < 24000;
     if (!this.group.visible) return;
     this.shapes.begin();
-    const p = new Vector3(), d = new Vector3(), side = new Vector3(), up = new Vector3(), m = new Matrix4();
-    this.all.forEach((c, i) => {
-      const { p: [a, b, e, f] } = this.lanes[c.lane]!;
+    const { p, d, side, up, m, all, lanes, at, run } = this;
+    const shape2 = SHAPE * SHAPE;
+    const vx = voyager.x, vy = voyager.y, vz = voyager.z;
+    const ex = eye.x, ey = eye.y, ez = eye.z;
+    for (let i = 0; i < all.length; i++) {
+      const c = all[i]!;
+      const pts = lanes[c.lane]!.p;
+      const a = pts[0], b = pts[1], e = pts[2], f = pts[3];
       const t = (((c.from + time * c.pace) % 1) + 1) % 1, u = 1 - t;
-      const [w0, w1, w2, w3] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
-      p.set(a.x * w0 + b.x * w1 + e.x * w2 + f.x * w3, a.y * w0 + b.y * w1 + e.y * w2 + f.y * w3, a.z * w0 + b.z * w1 + e.z * w2 + f.z * w3);
-      const [k0, k1, k2] = [u * u, 2 * u * t, t * t];
-      d.set((b.x - a.x) * k0 + (e.x - b.x) * k1 + (f.x - e.x) * k2, (b.y - a.y) * k0 + (e.y - b.y) * k1 + (f.y - e.y) * k2, (b.z - a.z) * k0 + (e.z - b.z) * k1 + (f.z - e.z) * k2).normalize();
-      side.set(-d.z, 0, d.x).normalize();
+      const w0 = u * u * u, w1 = 3 * u * u * t, w2 = 3 * u * t * t, w3 = t * t * t;
+      let px = a.x * w0 + b.x * w1 + e.x * w2 + f.x * w3;
+      let py = a.y * w0 + b.y * w1 + e.y * w2 + f.y * w3;
+      let pz = a.z * w0 + b.z * w1 + e.z * w2 + f.z * w3;
+      const k0 = u * u, k1 = 2 * u * t, k2 = t * t;
+      let dx = (b.x - a.x) * k0 + (e.x - b.x) * k1 + (f.x - e.x) * k2;
+      let dy = (b.y - a.y) * k0 + (e.y - b.y) * k1 + (f.y - e.y) * k2;
+      let dz = (b.z - a.z) * k0 + (e.z - b.z) * k1 + (f.z - e.z) * k2;
+      const dl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+      dx /= dl; dy /= dl; dz /= dl;
+      const sl = Math.sqrt(dz * dz + dx * dx) || 1;
+      const sx = -dz / sl, sz = dx / sl;
       const breath = Math.sin(time * 0.5 + c.from * 90);
-      p.addScaledVector(side, c.aside + c.loose.x + breath * 2);
-      p.y += c.over + c.loose.y + Math.sin(time * 0.37 + c.from * 60) * 1.6;
-      p.addScaledVector(d, c.loose.z);
-      const x = p.x - voyager.x, y = p.y - voyager.y, z = p.z - voyager.z, near = x * x + y * y + z * z;
+      const offS = c.aside + c.loose.x + breath * 2;
+      px += sx * offS + dx * c.loose.z;
+      py += c.over + c.loose.y + Math.sin(time * 0.37 + c.from * 60) * 1.6 + dy * c.loose.z;
+      pz += sz * offS + dz * c.loose.z;
+      const x = px - vx, y = py - vy, z = pz - vz, near = x * x + y * y + z * z;
       if (near < 14400) {
         const r = Math.max(Math.sqrt(near), 0.5), push = (34 * Math.exp(-near / 1700)) / r;
-        p.x += x * push;
-        p.y += y * push;
-        p.z += z * push;
+        px += x * push;
+        py += y * push;
+        pz += z * push;
       }
-      this.at.setXYZ(i, p.x, p.y, p.z);
-      this.run.setXYZW(i, d.x, d.y, d.z, c.from);
-      if (p.distanceToSquared(eye) < SHAPE * SHAPE) {
+      at.setXYZ(i, px, py, pz);
+      run.setXYZW(i, dx, dy, dz, c.from);
+      const ox = px - ex, oy = py - ey, oz = pz - ez;
+      if (ox * ox + oy * oy + oz * oz < shape2) {
+        p.set(px, py, pz);
+        d.set(dx, dy, dz);
+        side.set(sx, 0, sz);
         up.crossVectors(side, d);
         this.shapes.add(m.makeBasis(d, up, side).setPosition(p), c.from);
       }
-    });
-    this.at.needsUpdate = this.run.needsUpdate = true;
+    }
+    at.needsUpdate = run.needsUpdate = true;
     this.shapes.end();
   }
 }

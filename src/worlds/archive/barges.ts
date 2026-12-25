@@ -24,9 +24,28 @@ export const barges = (list: readonly (readonly number[])[]): Barge[] =>
     return { x: go * LANES[outer ? 1 : 0], z: z!, speed: go * (outer ? 3.6 : 2.6), yaw: yaw!, length: length! };
   });
 
+const grow = (d: number) => {
+  const v = Math.min(1, Math.max(0, d / 12));
+  return v * v * (3 - 2 * v);
+};
+
+export interface BargePose {
+  z: number;
+  y: number;
+  yaw: number;
+  grown: number;
+}
+
 /** Where one is at a moment: along the canal, its size as it comes out of the haze at either end, and how it turns and floats. */
-export function bargeAt(b: Barge, t: number): { z: number; y: number; yaw: number; grown: number } {
+export function bargeAtInto(b: Barge, t: number, out: BargePose): BargePose {
   const z = (((b.z + b.speed * t - RUN.from) % LONG) + LONG) % LONG + RUN.from;
-  const grow = (d: number) => ((v) => v * v * (3 - 2 * v))(Math.min(1, Math.max(0, d / 12)));
-  return { z, y: Math.sin(t * 0.6 + b.z) * 0.07, yaw: b.yaw + Math.sin(t * 0.07 + b.x) * 0.05, grown: grow(z - RUN.from) * grow(RUN.to - z) };
+  out.z = z;
+  out.y = Math.sin(t * 0.6 + b.z) * 0.07;
+  out.yaw = b.yaw + Math.sin(t * 0.07 + b.x) * 0.05;
+  out.grown = grow(z - RUN.from) * grow(RUN.to - z);
+  return out;
+}
+
+export function bargeAt(b: Barge, t: number): BargePose {
+  return bargeAtInto(b, t, { z: 0, y: 0, yaw: 0, grown: 0 });
 }
