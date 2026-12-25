@@ -46,6 +46,8 @@ body {
   font-family: var(--text);
   user-select: none;
   -webkit-user-select: none;
+  /* What is pressed dims instead. */
+  -webkit-tap-highlight-color: transparent;
 }
 
 button {
@@ -55,6 +57,11 @@ button {
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+button:active,
+summary:active {
+  opacity: 0.6;
 }
 
 #world,
