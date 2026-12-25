@@ -3,6 +3,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { build, preview } from 'vite';
 import { webkit } from 'playwright';
+import { measure, slowScenes, TRIANGLES } from './budgets.mjs';
 import { launch, watch } from './browser.mjs';
 
 const engine = process.argv[2] ?? 'chromium';
@@ -34,7 +35,9 @@ try {
   const url = 'http://localhost:' + server.httpServer.address().port + '/cyberworlds/?probe';
   await page.goto(url);
   await page.waitForFunction(() => window.journey);
-  await page.locator('.wordmark').evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(a => a.finished)));
+  await page.locator('.title').evaluate(node => Promise.all(node.getAnimations({ subtree: true })
+    .filter(a => a.effect.getTiming().iterations === 1).map(a => a.finished)));
+  await page.waitForFunction(() => window.journey.held && !window.journey.between);
   await page.screenshot({ path: folder + '/title.jpg', quality: 94 });
   await page.evaluate(() => {
     const j = window.journey;
@@ -117,8 +120,7 @@ try {
         window.rec.mode = 'pace';
       }, profile);
       await page.waitForFunction(() => window.rec.frames.length >= 74, null, { timeout: 60000 });
-      return page.evaluate(() => {
-        const ms = window.rec.frames.slice(10, 74).sort((a, b) => a - b);
+      const { samples, ...detail } = await page.evaluate(() => {
         const { timers } = window.current.play.realm.pipeline;
         timers.enabled = false;
         const gpu = {};
@@ -127,8 +129,9 @@ try {
           if (times.length) gpu[name] = +times[Math.floor(times.length / 2)].toFixed(2);
         }
         const ratio = window.current.renderer.getPixelRatio();
-        return { frames: ms.length, ratio, median: ms[32], p95: ms[60], ...(Object.keys(gpu).length && { gpu }) };
+        return { samples: window.rec.frames.slice(10, 74), ratio, ...(Object.keys(gpu).length && { gpu }) };
       });
+      return { ...measure(samples), ...detail, samples };
     };
     await snap('arrival');
     if (angles) {
@@ -172,9 +175,14 @@ try {
       console.log(JSON.stringify(report));
       if (report.mode === 'stuck') throw new Error('Pilot stopped at ' + report.phase);
       if (report.mode === 'done') {
-        console.log('timing', JSON.stringify(timing));
-        records.push({ ...report, timing });
-        if (!report.fullMix || !report.latched.length || report.errors.length || report.flags.length !== (world === 6 ? 6 : 4) || report.peak > 2_250_000) problems.push(report);
+        const summary = measure(...Object.values(timing).map(t => t.samples));
+        console.log('timing', JSON.stringify({ ...timing, summary }, (key, value) => key === 'samples' ? undefined : value));
+        records.push({ ...report, timing, summary });
+        for (const scene of slowScenes(timing, ultra)) {
+          const { median, p95 } = timing[scene];
+          problems.push(`World ${world + 1} ${scene} too slow (median ${median.toFixed(1)} ms, p95 ${p95.toFixed(1)} ms)`);
+        }
+        if (!report.fullMix || !report.latched.length || report.errors.length || report.flags.length !== (world === 6 ? 6 : 4) || report.peak > TRIANGLES) problems.push(report);
         break;
       }
       await snap(report.mode);

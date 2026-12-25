@@ -170,7 +170,7 @@ const one = async (world) => {
   };
   const levels = Object.fromEntries(Object.entries(parts).map(([name, [a, b]]) => [name, heard(file, a, b)]));
   console.log(world, Object.entries(levels).map(([name, { loud, peak }]) => `${name} ${loud.toFixed(1)} LUFS peak ${peak.toFixed(1)}`).join(' | '));
-  if (levels.full.peak > -1.5) throw new Error(`World ${world} exceeds -1.5 dBTP`);
+  if (levels.full.peak > -2.5) throw new Error(`World ${world} exceeds -2.5 dBTP`);
   if (world === 1) {
     const opening = [levels.cloud.loud, levels.water.loud, levels.air.loud];
     if (Math.max(...opening) - Math.min(...opening) > 2) throw new Error('Opening, skim and flight differ by more than 2 LU');

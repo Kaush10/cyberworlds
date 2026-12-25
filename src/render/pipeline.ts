@@ -47,12 +47,15 @@ import { WeatherLayer } from './weather';
 /** Metered once a frame, at the corners: how bright the whole frame is. */
 const METER_VERT = /* glsl */ `
 uniform sampler2D uMeter;
+uniform float uExposure;
+uniform float uBright;
 varying vec2 vUv;
-flat out float vMet;
+flat out float vExposure;
 void main() {
   vUv = uv;
-  vMet = 0.0;
-  for (int i = 0; i < 24; i++) vMet += min(dot(textureLod(uMeter, vec2(float(i % 6) + 0.5, float(i / 6) + 0.5) / vec2(6.0, 4.0), 0.0).rgb, vec3(0.2126, 0.7152, 0.0722)), 2.0) / 24.0;
+  float light = 0.0;
+  for (int i = 0; i < 24; i++) light += min(dot(textureLod(uMeter, vec2(float(i % 6) + 0.5, float(i / 6) + 0.5) / vec2(6.0, 4.0), 0.0).rgb, vec3(0.2126, 0.7152, 0.0722)), 2.0) / 24.0;
+  vExposure = uExposure * pow(min(uBright / max(light, 1e-3), 1.0), 1.5);
   gl_Position = vec4(position.xy, 0.0, 1.0);
 }
 `;
@@ -755,9 +758,7 @@ uniform sampler2D uHdr;
 uniform sampler2D uBloom;
 uniform float uBloomMix;
 uniform vec4 uGlare;         // the sun on the screen, the shape of the frame, how much it dazzles
-uniform float uExposure;
-uniform float uBright;
-flat in float vMet;
+flat in float vExposure;
 uniform float uContrast;
 uniform float uSat;
 uniform vec3 uShadowTint;
@@ -773,7 +774,7 @@ void main() {
   // Exposed for the light: looking into the sunset the whole frame is stopped down, so the sky keeps its colour.
   // Near the sun its light spills over every edge, and fades with distance from it.
   float glare = uGlare.w * exp(-length((vUv - uGlare.xy) * vec2(uGlare.z, 1.0)) / 0.11);
-  c = (mix(c, b, uBloomMix) + b * glare) * uExposure * pow(min(uBright / max(vMet, 1e-3), 1.0), 1.5);
+  c = (mix(c, b, uBloomMix) + b * glare) * vExposure;
   vec2 q = vUv - 0.5;
   c *= 1.0 - uVignette * dot(q, q) * 1.6;
   c = uFilm > 0.0 ? agx(c, uFilm) : neutral(max(c, 0.0));
@@ -818,7 +819,7 @@ class Timers {
     this.open = null;
   }
   poll() {
-    if (!this.ext) return;
+    if (!this.waiting) return;
     const disjoint = this.gl.getParameter(this.ext.GPU_DISJOINT_EXT);
     while (this.pending.length) {
       const { name, query } = this.pending[0]!;

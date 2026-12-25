@@ -1,7 +1,7 @@
 import { type Color, Color as Paint, Group, Mesh, type PerspectiveCamera, type Object3D, Sphere, Vector2, Vector3, Vector4 } from 'three';
 import { type AirSettings, airFor, type RGB } from '../../render/hours';
 import type { Shared } from '../../render/matter';
-import type { Scenery } from '../../render/pipeline';
+import type { Pipeline, Scenery } from '../../render/pipeline';
 import { galleries } from './galleries';
 import { shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
@@ -170,6 +170,13 @@ export class ArchiveStage {
 
     group.add(voyager.object, shellSea(shared));
     return new ArchiveStage(group, voyager, world.info, { info: world.info, bin: world.bin, kit: world.kit.info, places: world.kit.places }, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets, breaker: lever, afloat: lines.afloat }, shaft, sea, kit);
+  }
+
+  /** A 64-pixel face of the shell needs only the buildings the water can show. */
+  light(pipeline: Pipeline) {
+    this.kit.mirrored(true);
+    this.voyager.light(pipeline.renderer, pipeline.scene);
+    this.kit.mirrored(false);
   }
 
   /** Puts the picture at the state. The structure never moves here, so its shadow never needs drawing again. */

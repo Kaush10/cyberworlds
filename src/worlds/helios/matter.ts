@@ -271,12 +271,19 @@ void main() {
   // What is thinner than a pixel is drawn a pixel wide. Lights are drawn two, and dimmer, or they would jump from sample
   // to sample as the eye moves.
   vec3 mid = (modelMatrix * vec4(iAt, 1.0)).xyz;
+  // Only one face of each opposing pair can show. A half turn preserves winding,
+  // including in the reflected scene. For a shadow the rays are parallel.
+  vec3 toward = isOrthographic ? uSunDir : cameraPosition - mid;
+  if (dot(mat3(modelMatrix) * turn(iQuat, n), toward) < 0.0) {
+    l *= 2.0 * n.zxy - 1.0;
+    n = -n;
+  }
   if (uReflect > 0.5) mid.y = 2.0 * uPlane - mid.y;
   float px = (vMat >= ${matter('lamp')} ? 2.2 : 0.9) * distance(mid, cameraPosition) / uPxPerRad;
   size = max(size, vec3(px));
   vThin = sqrt(min(1.0, (iSize.x * iSize.y * iSize.z) / (size.x * size.y * size.z)));
   // The box's own axes are along, across, up; the unit box here is x, y, z, turned as its maker turned it.
-  l = position * size;
+  l *= size;
   vec3 b = vec3(iSize.x, iSize.z, iSize.y);
   vUv = onFace(vec3(l.x, l.z, l.y), vec3(n.x, n.z, n.y), b) + floor(vRnd * 255.0) * 5.0;
   l = turn(iQuat, l) + iAt;

@@ -88,7 +88,7 @@ export function coast(realm: Realm, out: AudioNode, send: AudioNode) {
         if (stroke !== pulse) hear('hammer', 0.23, stroke % 2 ? -0.57 : 0.57, 540, 0.79);
         pulse = stroke;
         const moving = (gaze > 0 && gaze < 1) || (state.angles.get('blade') ?? 0) > 0;
-        if (moving && !arm) hear('piston', 0.69, gaze > 0 ? 0.61 : -0.61, 2900, 0.82);
+        if (moving && !arm) hear('piston', 0.5, gaze > 0 ? 0.61 : -0.61, 1850, 0.82);
         arm = moving;
         if (now >= next) {
           hear('spray', 0.16, side * 0.79, 3200, 0.9);

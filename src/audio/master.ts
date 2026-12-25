@@ -23,8 +23,7 @@ export const OPEN = 20000;
 
 /**
  * Groups → tone → limiter → soft ceiling → volume. There is no glue compressor: the browser's compressor adds its own
- * makeup gain, and a calm score wants its dynamics, not a louder floor. The ceiling curve tops out at 0.8 (about
- * -1.9 dBFS), so even the peaks between samples stay under -1.5 dBTP.
+ * makeup gain. The soft ceiling approaches 0.73 (about -2.7 dBFS) to leave headroom for peaks between samples.
  */
 export function createMaster(ctx: BaseAudioContext, destination: AudioNode, seed: number): Master {
   // A minute anywhere stands near -20 LUFS, measured by scripts/listen.mjs, and leaves room for what is loud.
@@ -54,7 +53,7 @@ function ceilingCurve(): Float32Array<ArrayBuffer> {
   const size = 4096;
   const curve = new Float32Array(size);
   const knee = 0.55;
-  const room = 0.25;
+  const room = 0.18;
   for (let i = 0; i < size; i++) {
     const x = (i / (size - 1)) * 2 - 1;
     const m = Math.abs(x);

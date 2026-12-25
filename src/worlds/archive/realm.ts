@@ -90,7 +90,7 @@ export class Archive implements Realm {
       this.pilot.update(scene.clock, 0, true);
     }
     pipeline.turn(CALM.sky, stage.city, 1 - 0.7 * stage.city);
-    stage.voyager.light(pipeline.renderer, pipeline.scene);
+    stage.light(pipeline);
     pipeline.render(camera, scene.clock, dt, { x: at.x, z: at.z, heading: Math.atan2(lie.fwd.z, lie.fwd.x), onWater: v.body.touching === 'water', halfLength: 2.5 });
   }
 

@@ -1,9 +1,9 @@
 // Include the cold six-sided reflection, the shadow map, wet decks and every pass of the frame.
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
+import { TRIANGLES } from './budgets.mjs';
 import { launch, watch } from './browser.mjs';
 
-const limit = 2_250_000;
 const server = await (await createServer({ logLevel: 'error', server: { port: 0, hmr: false, watch: null } })).listen();
 const problems = [];
 let browser;
@@ -49,7 +49,7 @@ try {
   console.log(JSON.stringify({ ...result, problems }, null, 2));
   assert.deepEqual(problems, []);
   assert.equal(result.error, 0);
-  for (const [view, count] of Object.entries(result.peaks)) assert.ok(count <= limit, `${view} drew ${count} triangles`);
+  for (const [view, count] of Object.entries(result.peaks)) assert.ok(count <= TRIANGLES, `${view} drew ${count} triangles`);
 } finally {
   await browser?.close();
   await server.close();

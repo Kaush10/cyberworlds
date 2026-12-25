@@ -2,16 +2,26 @@ import assert from 'node:assert/strict';
 import { stat } from 'node:fs/promises';
 import { watch } from './browser.mjs';
 
+// Wait for the selected picture as well as the chart. A change of station crossfades both views.
+async function settleAtlas(page) {
+  await page.locator('.atlas').evaluate(async node => {
+    const view = node.querySelector('.atlas-view.is-shown');
+    const picture = new Image();
+    picture.src = view.style.backgroundImage.split('"')[1];
+    await picture.decode();
+    await Promise.all(node.getAnimations({ subtree: true }).map(a => a.finished));
+  });
+}
+
 export async function checkControls(page, folder) {
   const button = (name) => page.getByRole('button', { name, exact: true });
-  const atlas = page.locator('.atlas');
   const stations = page.locator('.station');
   const garden = () => page.waitForFunction(() => {
     const j = window.journey;
     return j?.held?.world === 1 && !j.crossing.up && j.held.play.realm.state.story.act === 'after';
   }, null, { timeout: 90000 });
 
-  await atlas.evaluate((node) => Promise.all(node.getAnimations().map((a) => a.finished)));
+  await settleAtlas(page);
   await page.screenshot({ path: folder + '/atlas.jpg' });
   const memories = [];
   for (let i = 0; i < 7; i++) {
@@ -19,6 +29,7 @@ export async function checkControls(page, folder) {
     memories.push(await page.locator('.memory').innerText());
   }
   await stations.nth(4).focus();
+  await settleAtlas(page);
   await page.screenshot({ path: folder + '/memory.jpg', quality: 94 });
   assert.equal(new Set(memories).size, 7);
   await stations.nth(1).click();
@@ -56,7 +67,7 @@ export async function checkControls(page, folder) {
   await page.waitForFunction((time) => window.journey.held.play.realm.state.time > time, frozen);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.keyboard.press('m');
-  await atlas.evaluate((node) => Promise.all(node.getAnimations().map((a) => a.finished)));
+  await settleAtlas(page);
   await page.screenshot({ path: folder + '/narrow.jpg', quality: 94 });
   await page.setViewportSize({ width: 960, height: 600 });
   await page.reload();
@@ -149,6 +160,7 @@ export async function checkDevices(page, folder) {
   await phone.locator('.station').first().and(phone.locator('[aria-selected="true"]')).waitFor();
   assert.equal(await phone.locator('.legend-numeral').innerText(), 'I');
   await phone.locator('.memories summary').tap();
+  await settleAtlas(phone);
   await phone.screenshot({ path: folder + '/touch-atlas.jpg', quality: 94 });
   await phone.getByRole('button', { name: 'Photo mode' }).tap();
   await phone.getByRole('button', { name: 'Grid' }).tap();

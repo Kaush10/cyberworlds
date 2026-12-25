@@ -52,6 +52,10 @@ npm run journey    # plays the front page with real keys in headless Chromium an
 node scripts/listen.mjs tmp/listen   # renders the sound of each world and measures it
 ```
 
+The walkthrough checks arrival, motion and awakening separately. Each scene gets 64 frame intervals after warm-up. A median over 20 ms or a 95th percentile over 40 ms fails the run. The 4K geometry sweep allows 50 and 100 ms respectively. Both sweeps cap each frame at 2,200,000 triangles, including reflections and shadows.
+
+The report keeps the individual intervals and their mean. It also gives the median time per frame over six consecutive frames so a whole-millisecond clock can resolve 60 Hz. The gate uses the individual intervals.
+
 ## Credits
 
 Built on [three.js](https://threejs.org), with [Draco](https://github.com/google/draco) and [meshoptimizer](https://github.com/zeux/meshoptimizer). Set in [Forum](https://fonts.google.com/specimen/Forum) and [Jost](https://fonts.google.com/specimen/Jost). World I's score is played on the CC0 libraries of [Versilian Studios](https://github.com/sgossner/VSCO-2-CE). All licences are in [public/licenses.txt](public/licenses.txt).

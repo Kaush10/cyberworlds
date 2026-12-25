@@ -121,6 +121,7 @@
 .deck-menu svg {
   width: 40px;
   height: 40px;
+  filter: drop-shadow(0 0 1px rgb(10 22 24 / 0.95)) drop-shadow(0 1px 3px rgb(10 22 24 / 0.65));
 }
 
 .deck-stick {
@@ -134,16 +135,13 @@
 .deck-stick.rest {
   left: calc(max(env(safe-area-inset-left), 14px) + 14px);
   bottom: calc(max(env(safe-area-inset-bottom), 14px) + 6px);
+  opacity: 0.54;
 }
 
 .deck-stick.live {
   left: 0;
   top: 0;
   transition-duration: 0.18s;
-}
-
-.deck-stick.rest {
-  opacity: 0.32;
 }
 
 .deck[data-steering] .deck-stick.rest {
