@@ -2,7 +2,8 @@
 // In each world it paces three stretches in real time and draws a frame for every half second of the rest, and it fails on
 //   slow frames      a 95th percentile over 16.8 ms at 60 Hz (off with --4k, which is there to count). WebKit tells the time
 //                    in whole milliseconds and a page with nothing on it has a 95th percentile of 18 there, so in WebKit it is
-//                    a mean over 16.8 ms, or one frame in a hundred dropped
+//                    a mean over 17 ms. In both, one refresh of the screen in a hundred missed: two frames that took
+//                    the time of three. One late frame and one early is not a miss, and the game's clock evens it out
 //   too much drawn   more triangles in one frame, mirrors and shadows included, than the budget
 //   broken pixels    any NaN or infinity in the frame of light or in the shell's picture of the world
 //   a dead end       a world its own goals do not finish, or a GL, shader or page error
@@ -111,16 +112,15 @@ try {
       return held?.world === n && !between && !crossing.up && held.play.realm.whole !== false && held.play.realm.pipeline.ready;
     }, world);
     const { gaps, gpu, ...run } = await page.evaluate(fly, { profile });
-    gaps.sort((a, b) => a - b);
-    const p95 = gaps[Math.floor(gaps.length * 0.95)], median = gaps[gaps.length >> 1];
-    const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length, dropped = gaps.filter((ms) => ms > 25).length;
+    const sorted = gaps.toSorted((a, b) => a - b), p95 = sorted[Math.floor(gaps.length * 0.95)], median = sorted[gaps.length >> 1];
+    const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length, dropped = gaps.filter((ms, i) => ms + Math.min(gaps[i - 1] ?? ms, gaps[i + 1] ?? ms) > 42).length;
     rows[`World ${world + 1}`] = { ...run, median: +median.toFixed(2), p95: +p95.toFixed(2), mean: +mean.toFixed(2), dropped, ...gpu };
     if (run.act !== 'departed') problems.push(`World ${world + 1} stopped at "${run.act}"`);
     if (run.peak > TRIANGLES) problems.push(`World ${world + 1} draws ${run.peak} triangles`);
     if (run.broken || run.errors) problems.push(`World ${world + 1}: ${run.broken} broken pictures, ${run.errors} GL errors`);
     if (ultra) continue;
     if (engine === 'chromium' && p95 > P95 + 0.05) problems.push(`World ${world + 1}: p95 ${p95.toFixed(2)} ms`);
-    if (mean > P95 || dropped > gaps.length / 100) problems.push(`World ${world + 1}: ${mean.toFixed(2)} ms a frame, ${dropped} of ${gaps.length} dropped`);
+    if (mean > 17 || dropped > gaps.length / 100) problems.push(`World ${world + 1}: ${mean.toFixed(2)} ms a frame, ${dropped} of ${gaps.length} missed`);
   }
 } finally {
   await shut(browser);

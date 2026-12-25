@@ -4,6 +4,7 @@ import { PAD } from '../input/gamepad';
 import type { WorldSave } from '../sim/world/save';
 import { Atlas } from './atlas';
 import { Crossing } from './crossing';
+import { Clock } from './clock';
 import { TouchDeck } from './deck';
 import { button, el, Flag } from './dom';
 import { JourneyFile } from './file';
@@ -66,6 +67,7 @@ export class Journey {
   private seconds = this.file.seconds;
   /** A world is being left or come to. */
   private between = false;
+  private readonly clock = new Clock();
   private last = performance.now();
   private long = 0;
   private kept = '';
@@ -233,7 +235,7 @@ export class Journey {
 
   private frame(now: number): void {
     const passed = Math.max(now - this.last, 0) / 1000;
-    const dt = Math.min(passed, 0.1);
+    const dt = this.clock.step(passed);
     this.last = now;
     const { held, hands, crossing, over } = this;
     hands.poll(held?.play.glance ?? { yaw: 0, pitch: 0 }, dt);
