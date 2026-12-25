@@ -127,12 +127,11 @@ float returning(vec3 p) {
 uniform vec3 uSeeds[3];
 /** The light that runs out through the wood from each seed as it wakes: its front, as it goes by, and what stays behind it. */
 vec2 waking(vec3 p) {
-  vec2 light = vec2(0.0);
-  for (int i = 0; i < 3; i++) {
-    float away = length(p.xz - uSeeds[i].xy), past = uSeeds[i].z - away - 1.5 * max(p.y, 0.0);
-    light = max(light, vec2(smoothstep(0.0, 14.0, past) * exp(-max(past, 0.0) / 46.0), smoothstep(0.0, 90.0, past)) * exp(-away / 1500.0));
-  }
-  return light;
+  // All three at once: this is asked for at every point of the ground and the bark.
+  vec3 dx = p.x - vec3(uSeeds[0].x, uSeeds[1].x, uSeeds[2].x), dz = p.z - vec3(uSeeds[0].y, uSeeds[1].y, uSeeds[2].y);
+  vec3 away = sqrt(dx * dx + dz * dz), past = max(vec3(uSeeds[0].z, uSeeds[1].z, uSeeds[2].z) - away - 1.5 * max(p.y, 0.0), 0.0);
+  vec3 far = 1.0 / (1.0 + away * away * 6e-7), front = min(past / 12.0, 1.0) * far / (1.0 + past * past / 1900.0), stays = min(past / 80.0, 1.0) * far;
+  return vec2(max(front.x, max(front.y, front.z)), max(stays.x, max(stays.y, stays.z)));
 }
 uniform sampler2D uWoven;
 uniform sampler2D uRift;
@@ -200,6 +199,7 @@ vec3 airOn(vec3 p, vec3 n) {
 
 /** What the lit air of the open well gives of itself, to an eye over the roof that looks down into it. */
 vec3 wellAir(vec3 p) {
+  if (cameraPosition.y < uCup.x || uOpen < 80.0) return vec3(0.0);
   float down = smoothstep(uCup.x, uCup.x + 160.0, cameraPosition.y) * smoothstep(80.0, 420.0, uOpen);
   return vec3(0.34, 0.25, 0.09) * down * (1.0 - exp(-max(uCup.x - p.y, 0.0) / 1100.0)) * exp(-length(p.xz) / 900.0);
 }

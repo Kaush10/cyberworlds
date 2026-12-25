@@ -91,9 +91,9 @@ export class CanopyStage {
       bounds: new Sphere(new Vector3(0, 700, 0), 9000),
       basin: [0, 1e9, 0, 26],
       mirrorBelow: MIRRORED,
-      // The roof's top is never seen in the mere.
+      // The roof's top is never seen in the mere, and a cap in it would be finer than a pixel.
       mirrors: (on) => {
-        surfaces.top.mesh.visible = !on;
+        surfaces.top.mesh.visible = fungi.mesh.visible = !on;
         voyager.mirrored(on);
       },
     };

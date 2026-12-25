@@ -554,7 +554,7 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
   if (strand.x > -12.0 && tW < 900.0) {
     // Fine folds close by, and wide slow ones that carry the light on past them.
     vec2 q = W.xz * 0.36 + g * 3.5, wide = W.xz * 0.095 + g * 1.6;
-    float ridge = abs(noiseAt(q + uTime * 0.13, foot * 0.28) - noiseAt(q.yx * 1.3 - uTime * 0.09, foot * 0.36));
+    float ridge = tW < 250.0 ? abs(noiseAt(q + uTime * 0.13, foot * 0.28) - noiseAt(q.yx * 1.3 - uTime * 0.09, foot * 0.36)) : 1.0;
     float fold = abs(noiseAt(wide + uTime * 0.04, foot * 0.095) - noiseAt(wide.yx * 1.4 - uTime * 0.03, foot * 0.13));
     vec3 net = vec3(0.052, 0.094, 0.078) * exp(-ridge * ridge * 420.0) * (1.0 - smoothstep(50.0, 250.0, tW)) + vec3(0.040, 0.082, 0.064) * exp(-fold * fold * 260.0) * (1.0 - smoothstep(300.0, 900.0, tW));
     under += net * (0.3 + 0.7 * vis) * smoothstep(-12.0, -3.0, strand.x);

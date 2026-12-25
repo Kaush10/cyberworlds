@@ -42,8 +42,8 @@ const RAISED = 0.128;
 /** Metres a second at which the lights kindle down the fairway, and how far along they already burn. */
 const KINDLES = 620;
 const BURNING = 60;
-/** The evening's light where it streams past the rim and between the blades. */
-const STREAMS = new Color(0.74, 0.41, 0.18);
+/** The evening's light where it streams past the rim and between the blades, once the ring has let it in. */
+const STREAMS = new Color(0.95, 0.53, 0.23);
 
 export class Meridian implements Realm {
   /** The crown, and the lit lamps' end of the rim. */
@@ -52,6 +52,7 @@ export class Meridian implements Realm {
   private readonly chart;
   private readonly beam;
   private readonly sun;
+  private readonly streaming = new Color();
   /** Seconds the picture has gone on while the rules waited. */
   private idled = 0;
   private readonly still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -151,7 +152,7 @@ export class Meridian implements Realm {
     const sent = act === 'after' ? since : act === 'departed' ? Infinity : 0;
     this.chart(sent);
     this.beam(sent);
-    this.sun(STREAMS);
+    this.sun(this.streaming.copy(STREAMS).multiplyScalar(smooth((48 - lean) / 30)));
     see(camera, eye);
     stage.seenFrom(camera, p.people);
     // The shell takes its light from what is drawn round it.

@@ -223,8 +223,11 @@ void main() {
   float steep = 1.0 - smoothstep(0.55, 0.85, n.y);
   // Silt where the mere has lain, wet at its edge; leaf litter and moss above it, and nothing at all on the floor under the star.
   // The moss lies in cushions, with tufts on them, each bulging toward the light and dark where it meets the next.
-  vec4 c = clumps(p.xz, 2.6), tuft = clumps(p.xz + c.w * 7.0, 0.7);
-  float nearC = 1.0 - smoothstep(0.4, 1.6, px), nearT = 1.0 - smoothstep(0.1, 0.45, px);
+  float nearC = 1.0 - smoothstep(0.4, 1.6, px), nearT = 1.0 - smoothstep(0.06, 0.28, px);
+  // Each is looked for only where it is seen: a tuft near by, out of the water, and never in a mirror.
+  vec4 c = nearC > 0.0 || steep > 0.0 ? clumps(p.xz, 2.6) : vec4(0.0, 0.0, 0.0, 0.5), tuft = vec4(0.0);
+  if (nearT > 0.0 && p.y > -0.1 && uReflect < 0.5) tuft = clumps(p.xz + c.w * 7.0, 0.7);
+  else nearT = 0.0;
   // Two sizes of it, each turned its own way, so that no tile of noise is ever seen to come round again.
   vec2 q1 = mat2(0.80, 0.60, -0.60, 0.80) * p.xz, q2 = mat2(0.45, -0.89, 0.89, 0.45) * p.xz;
   float litter = 0.45 * noiseAt(q1 * 0.23, px * 0.23) + 0.3 * noiseAt(q2 * 0.083, px * 0.083) + 0.25 * noiseAt(q1 * 0.71, px * 0.71);
@@ -234,7 +237,7 @@ void main() {
   float hollow = mix(0.72, smoothstep(1.05, 0.3, c.x), nearC * 0.75) * mix(0.8, smoothstep(1.1, 0.25, tuft.x), nearT * 0.7);
   // The bed of the shallows lies in the ripples the water left on it.
   float under = smoothstep(0.1, -0.5, p.y);
-  float comb = dot(p.xz, vec2(0.86, 0.5)) * 2.6 + 7.0 * noiseAt(q2 * 0.05, px * 0.05) + 2.0 * noiseAt(q1 * 0.19, px * 0.19);
+  float comb = under > 0.0 ? dot(p.xz, vec2(0.86, 0.5)) * 2.6 + 9.0 * litter : 0.0;
   heap = mix(heap * moss, vec2(0.86, 0.5) * 0.42 * cos(comb) * (1.0 - smoothstep(0.3, 1.1, px)), under);
   n = normalize(n + vec3(heap.x, 0.0, heap.y));
   vec3 albedo = mix(vec3(0.085, 0.066, 0.048), vec3(0.11, 0.082, 0.05), litter);
@@ -246,12 +249,12 @@ void main() {
   albedo = mix(albedo, rock, steep * smoothstep(8.0, 30.0, p.y));
   // Beyond the crater, ordinary woods, dark at dusk.
   float beyond = smoothstep(uCup.w + 700.0, uCup.w + 900.0, r);
-  vec4 woods = clumps(p.xz, 9.0);
+  vec4 woods = beyond > 0.0 ? clumps(p.xz, 9.0) : vec4(0.0);
   albedo = mix(albedo, vec3(0.052, 0.074, 0.046) * (0.6 + 0.8 * woods.w) * (1.15 - 0.6 * woods.x), beyond * (1.0 - steep * 0.6));
 
   float seen = starSeen(p + n * 0.5);
   // The ripples over the shallows gather the star into a web of bright lines that wanders on the bed.
-  if (under > 0.0 && seen > 0.0) {
+  if (under > 0.0 && seen > 0.0 && px < 1.4) {
     float web = abs(noiseAt(q1 * 0.31 + uTime * 0.05, px * 0.31) - noiseAt(q2 * 0.27 - uTime * 0.045, px * 0.27));
     seen *= mix(1.0, 0.62 + 2.1 * exp(-web * 17.0), under * (1.0 - smoothstep(0.35, 1.4, px)));
   }
@@ -405,6 +408,7 @@ function surface(tree: Quadtree, material: ShaderMaterial): Surface {
   material.uniforms.uMorph = { value: Array.from({ length: 12 }, (_, k) => new Vector2(0.8, 0.97).multiplyScalar(tree.ranges[Math.min(k, tree.depth)]!)) };
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;
+  mesh.renderOrder = 10;  // after the trunks that stand before it, so that it is worked out only where it shows
   const node = geometry.getAttribute('aNode') as InstancedBufferAttribute;
   return {
     mesh,
