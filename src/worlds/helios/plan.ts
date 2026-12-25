@@ -37,7 +37,7 @@ export const slid = { x: (metres: number) => -metres / SLIDE, y: (metres: number
 const LEG = 42;
 
 export const WORDS: Line[] = [
-  { id: 'instructions', text: 'Instructions: find what keeps it dark. Record what was tried.' },
+  { id: 'instructions', text: 'Something keeps the sun dark. Find it.' },
   { id: 'ball', text: 'A ball of iron round their sun. One slit of it lights the forge.' },
   { id: 'hammers', text: 'Eleven hammers, one beat. Feet, trains and steam all keep it.' },
   { id: 'kept', text: 'The beat is kept up here, on foot, over the light.' },

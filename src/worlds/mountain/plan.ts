@@ -31,7 +31,7 @@ export interface MountainPlan extends WorldPlan {
 }
 
 const WORDS: Line[] = [
-  { id: 'instructions', text: 'Instructions: find out what holds it up. Record what was tried.' },
+  { id: 'instructions', text: 'The mountain floats. Find what lifts it.' },
   { id: 'gap', text: 'A mountain, cut off at the knees and lifted. There are lamps under it.' },
   { id: 'slit', text: 'A roof four kilometres wide, and people living under all of it.' },
   { id: 'lent', text: 'It came down a metre while I watched. They marked the floor.' },

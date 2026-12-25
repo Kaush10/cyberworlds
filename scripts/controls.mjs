@@ -1,172 +1,211 @@
+// Build first. Does every way to fly work, as a player has it? Real keys, a pad and a thumb go to the built page: the keys
+// as they come, a key put elsewhere and kept through a reload, the legend, the map, the photo mode, the pause and the mute.
+//   node scripts/controls.mjs [chromium|webkit] [--shots=folder]
 import assert from 'node:assert/strict';
-import { stat } from 'node:fs/promises';
-import { watch } from './browser.mjs';
+import { mkdir } from 'node:fs/promises';
+import { webkit } from 'playwright';
+import { preview } from 'vite';
+import { launch, shut, watch } from './browser.mjs';
 
-// Wait for the selected picture as well as the chart. A change of station crossfades both views.
-async function settleAtlas(page) {
-  await page.locator('.atlas').evaluate(async node => {
-    const view = node.querySelector('.atlas-view.is-shown');
-    const picture = new Image();
-    picture.src = view.style.backgroundImage.split('"')[1];
-    await picture.decode();
-    await Promise.all(node.getAnimations({ subtree: true }).map(a => a.finished));
-  });
+const engine = process.argv.includes('webkit') ? 'webkit' : 'chromium';
+const shots = process.argv.find((a) => a.startsWith('--shots='))?.slice(8);
+if (shots) await mkdir(shots, { recursive: true });
+const server = await preview({ logLevel: 'error', preview: { port: 0 } });
+const url = `http://localhost:${server.httpServer.address().port}/cyberworlds/?probe`;
+const browser = engine === 'webkit' ? await webkit.launch() : await launch();
+const problems = [];
+const done = [];
+
+async function open(options) {
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  page.setDefaultTimeout(60000);
+  await watch(page, problems);
+  await page.goto(url);
+  await ready(page);
+  return page;
 }
+const ready = (page) => page.waitForFunction(() => window.journey?.held && !window.journey.between && !window.journey.crossing.up);
+const hands = (page) => page.evaluate(() => window.journey.hands.read());
+const until = (page, test, arg) => page.waitForFunction(test, arg);
+const shot = async (page, name) => {
+  if (!shots) return;
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${shots}/${engine}-${name}.png` });
+};
+const check = async (name, test) => {
+  await test();
+  done.push(name);
+};
 
-export async function checkControls(page, folder) {
+async function desk() {
+  const page = await open({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+  const { keyboard } = page;
   const button = (name) => page.getByRole('button', { name, exact: true });
-  const stations = page.locator('.station');
-  const garden = () => page.waitForFunction(() => {
-    const j = window.journey;
-    return j?.held?.world === 1 && !j.crossing.up && j.held.play.realm.state.story.act === 'after';
-  }, null, { timeout: 90000 });
+  await page.waitForTimeout(2500);
+  await shot(page, 'title');
 
-  await settleAtlas(page);
-  await page.screenshot({ path: folder + '/atlas.jpg' });
-  const memories = [];
-  for (let i = 0; i < 7; i++) {
-    await stations.nth(i).focus();
-    memories.push(await page.locator('.memory').innerText());
-  }
-  await stations.nth(4).focus();
-  await settleAtlas(page);
-  await page.screenshot({ path: folder + '/memory.jpg', quality: 94 });
-  assert.equal(new Set(memories).size, 7);
-  await stations.nth(1).click();
-  await garden();
-  await page.keyboard.press('m');
-  const ratios = {};
-  for (const level of ['Medium', 'Low', 'Auto', 'High']) {
-    await page.getByRole('button', { name: /^Quality/ }).click();
-    await button('Quality · ' + level).waitFor();
-    ratios[level] = await page.evaluate(() => window.journey.held.renderer.getPixelRatio());
-  }
-  assert.deepEqual(ratios, { Medium: 1.5, Low: 1, Auto: 1.5, High: 2 });
-  await button('Photo mode').click();
-  const clock = () => page.evaluate(() => window.journey.held.play.realm.state.time);
-  const frozen = await clock();
-  await page.mouse.move(350, 210);
-  await page.mouse.down();
-  await page.mouse.move(410, 220, { steps: 4 });
-  await page.mouse.up();
-  await button('+').click();
-  await page.keyboard.press('g');
-  assert.equal(await button('Grid').getAttribute('aria-pressed'), 'true');
-  await page.keyboard.press('r');
-  assert.equal(await page.evaluate(() => window.journey.photo.zoom), 1);
-  await page.keyboard.press('ArrowUp');
-  await button('+').click();
-  await page.screenshot({ path: folder + '/photo-mode.jpg', quality: 94 });
-  const [download] = await Promise.all([page.waitForEvent('download'), button('Save photo').click()]);
-  const photo = folder + '/photo.png';
-  await download.saveAs(photo);
-  const bytes = (await stat(photo)).size;
-  assert.ok(bytes > 10000);
-  assert.equal(await clock(), frozen);
-  await page.keyboard.press('p');
-  await page.waitForFunction((time) => window.journey.held.play.realm.state.time > time, frozen);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.keyboard.press('m');
-  await settleAtlas(page);
-  await page.screenshot({ path: folder + '/narrow.jpg', quality: 94 });
-  await page.setViewportSize({ width: 960, height: 600 });
-  await page.reload();
-  await garden();
-  const restored = await page.evaluate(() => window.journey.held.renderer.getPixelRatio());
-  assert.equal(restored, 2);
-  const devices = await checkDevices(page, folder);
-  return { memories, ratios, photoBytes: bytes, resumed: 'II, awakened', devices };
-}
+  await check('the title opens the controls, and goes back', async () => {
+    await button('Controls').click();
+    await page.locator('.keys-table').waitFor();
+    assert.equal(await page.locator('.keys-row').count(), 12);
+    await shot(page, 'controls');
+    await keyboard.press('Escape');
+    await page.locator('.menu').waitFor({ state: 'hidden' });
+    assert.ok(await button('Play').isVisible());
+  });
+  await button('Play').click();
+  await until(page, () => window.journey.hands.on);
+  await until(page, () => window.journey.audio?.state === 'running');
 
-export async function checkDevices(page, folder) {
-  const read = () => page.evaluate(() => window.journey.hands.read());
-  const start = await page.evaluate(() => window.journey.held.play.realm.state.voyager.at.z);
-  await page.keyboard.down('w');
-  assert.equal((await read()).throttle, 1);
-  await page.waitForFunction(z => window.journey.held.play.realm.state.voyager.at.z < z - 0.2, start);
-  await page.keyboard.up('w');
-  assert.equal((await read()).throttle, 0);
-  await page.waitForFunction(() => window.journey.audio?.state === 'running');
-
-  // Exercise the standard mapping through the page's own frame poll.
-  await page.evaluate(() => {
-    const pad = window.pad = {
-      connected: true, index: 0, mapping: 'standard', timestamp: 1,
-      axes: [0.5, -0.8, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
-    };
-    Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
+  await check('every key flies as it says', async () => {
+    const says = { KeyW: ['throttle', 1], ArrowUp: ['throttle', 1], KeyS: ['throttle', -1], KeyA: ['steer', -1], ArrowLeft: ['steer', -1], KeyD: ['steer', 1], Space: ['rise', true], ShiftLeft: ['sink', true], KeyC: ['sink', true], KeyE: ['signal', true] };
+    for (const [code, [what, value]] of Object.entries(says)) {
+      await keyboard.down(code);
+      assert.equal((await hands(page))[what], value, `${code} ${what}`);
+      await keyboard.up(code);
+      assert.equal((await hands(page))[what], typeof value === 'number' ? 0 : false, `${code} let go`);
+    }
   });
-  await page.waitForFunction(() => window.journey.hands.device === 'gamepad');
-  const stick = await read();
-  assert.ok(stick.throttle > 0.5 && stick.steer > 0.25);
-  await page.evaluate(() => { window.pad.buttons[2].pressed = true; });
-  await page.waitForFunction(() => window.journey.hands.read().signal);
-  await page.evaluate(() => { window.pad.buttons[9].pressed = true; });
-  await page.waitForFunction(() => window.journey.atlas.open);
-  await page.evaluate(() => { window.pad.buttons[2].pressed = false; });
-  await page.waitForFunction(() => !window.journey.hands.pads.held(2));
-  await page.evaluate(() => { window.pad.buttons[2].pressed = true; });
-  await page.locator('.memories[open]').waitFor();
-  await page.evaluate(() => { window.pad.buttons[1].pressed = true; });
-  await page.waitForFunction(() => !window.journey.atlas.open);
-  await page.evaluate(() => {
-    window.pad.axes = [0.08, 0, 0, 0];
-    window.pad.buttons[2].pressed = false;
-    window.pad.buttons[7].value = 0.65;
+  await check('Space climbs and Shift comes down', async () => {
+    const height = () => page.evaluate(() => window.journey.held.play.realm.state.voyager.at.y);
+    await keyboard.down('KeyW');
+    const low = await height();
+    await keyboard.down('Space');
+    await until(page, (y) => window.journey.held.play.realm.state.voyager.at.y > y + 12, low);
+    await keyboard.up('Space');
+    const high = await height();
+    await keyboard.down('ShiftLeft');
+    await until(page, (y) => window.journey.held.play.realm.state.voyager.at.y < y - 8, high);
+    await keyboard.up('ShiftLeft');
+    await keyboard.up('KeyW');
   });
-  await page.waitForFunction(() => window.journey.hands.read().steer === 0);
-  assert.ok((await read()).signal);
-  await page.evaluate(() => { window.pad.buttons[7].value = 0.32; });
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
-  assert.ok((await read()).signal);
-  await page.evaluate(() => { window.pad.buttons[7].value = 0.1; });
-  await page.waitForFunction(() => !window.journey.hands.read().signal);
-  await page.evaluate(() => {
-    window.pad.buttons[8].pressed = true;
-    window.pad.buttons[6].value = 0.8;
+  await check('the legend is open at first, and H puts it away and brings it back', async () => {
+    const legend = page.locator('.legend');
+    assert.ok(await legend.isVisible());
+    await shot(page, 'hud');
+    await keyboard.press('KeyH');
+    assert.ok(!(await legend.isVisible()) && await page.locator('.legend-pill').isVisible());
+    await page.locator('.legend-pill').click();
+    assert.ok(await legend.isVisible());
   });
-  await page.waitForFunction(() => window.journey.photo?.zoom > 1);
-  await page.evaluate(() => {
-    window.pad.vibrationActuator = { playEffect() { throw new DOMException('Disconnected', 'InvalidStateError'); } };
-    window.journey.hands.pads.rumble(0.5, 50);
-    window.pad.connected = false;
+  await check('V mutes, and the speaker shows it and undoes it', async () => {
+    await keyboard.press('KeyV');
+    const speaker = button('Mute');
+    assert.equal(await speaker.getAttribute('aria-pressed'), 'true');
+    await until(page, () => window.journey.sound.master.volumes.master.value < 0.001);
+    await speaker.click();
+    assert.equal(await speaker.getAttribute('aria-pressed'), 'false');
+    await until(page, () => window.journey.sound.master.volumes.master.value > 0.5);
   });
-  await page.waitForFunction(() => window.journey.hands.pads.lt === 0);
-  await page.keyboard.press('p');
-  assert.equal((await read()).throttle, 0);
-
-  const browser = page.context().browser();
-  const storageState = await page.context().storageState();
-  // Release the desktop world before compiling and drawing the same save on touch.
-  const url = page.url();
-  await page.close();
-  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, storageState });
-  const issues = [];
-  await watch(phone, issues);
-  await phone.goto(url);
-  await phone.waitForFunction(() => window.journey?.held && !window.journey.crossing.up, null, { timeout: 90000 });
-  await phone.screenshot({ path: folder + '/touch.jpg', quality: 94 });
-  await phone.evaluate(() => {
-    window.touches = [];
-    document.addEventListener('pointerdown', e => {
-      if (e.pointerType === 'touch') window.touches.push(window.journey.hands.read());
+  await check('M and Tab open the map, P the photo mode, and each closes again', async () => {
+    for (const code of ['KeyM', 'Tab']) {
+      await keyboard.press(code);
+      await until(page, () => window.journey.atlas.open);
+      if (code === 'KeyM') await shot(page, 'map');
+      await keyboard.press('Escape');
+      await until(page, () => !window.journey.atlas.open);
+    }
+    await keyboard.press('KeyP');
+    await until(page, () => !!window.journey.photo);
+    await shot(page, 'photo');
+    await keyboard.press('KeyP');
+    await until(page, () => !window.journey.photo);
+  });
+  await check('Esc pauses the world, and the sliders and the picture are set there', async () => {
+    await keyboard.press('Escape');
+    await page.getByRole('dialog', { name: 'Pause and settings' }).waitFor();
+    const clock = () => page.evaluate(() => window.journey.held.play.realm.state.time);
+    const at = await clock();
+    await shot(page, 'pause');
+    await page.getByRole('slider').nth(1).fill('30');
+    assert.equal(await page.evaluate(() => window.journey.settings.ambience), 0.3);
+    for (const [level, ratio] of [['High', 2], ['Medium', 1.5], ['Low', 1], ['Auto', 1.5]]) {
+      await page.getByRole('radio', { name: level }).click();
+      assert.equal(await page.evaluate(() => window.journey.held.renderer.getPixelRatio()), ratio, level);
+    }
+    assert.equal(await clock(), at);
+  });
+  await check('a key can be put elsewhere, takes the place of the one it meets, and is kept', async () => {
+    await button('Controls').click();
+    await page.locator('[data-slot=rise0]').click();
+    await keyboard.press('KeyE');
+    assert.equal(await page.locator('[data-slot=rise0]').innerText(), 'E');
+    assert.equal(await page.locator('[data-slot=signal0]').innerText(), 'Space');
+    await page.reload();
+    await ready(page);
+    await button('Play').click().catch(() => undefined);
+    await until(page, () => window.journey.hands.on);
+    await keyboard.down('KeyE');
+    assert.ok((await hands(page)).rise && !(await hands(page)).signal);
+    await keyboard.up('KeyE');
+    assert.equal(await page.evaluate(() => window.journey.settings.ambience), 0.3);
+    await keyboard.press('Escape');
+    await button('Controls').click();
+    await button('Restore defaults').click();
+    assert.equal(await page.locator('[data-slot=rise0]').innerText(), 'Space');
+    await button('Resume').click();
+  });
+  await check('a gamepad flies, interacts and pauses', async () => {
+    await page.evaluate(() => {
+      const pad = window.pad = { connected: true, index: 0, mapping: 'standard', timestamp: 1, axes: [0.6, -0.9, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+      Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
     });
+    const set = (n, pressed) => page.evaluate(([n, pressed]) => { window.pad.buttons[n] = { pressed, value: +pressed }; }, [n, pressed]);
+    await until(page, () => window.journey.hands.device === 'gamepad');
+    const stick = await hands(page);
+    assert.ok(stick.throttle > 0.5 && stick.steer > 0.25);
+    for (const [n, what] of [[0, 'rise'], [1, 'sink'], [2, 'signal']]) {
+      await set(n, true);
+      await until(page, (what) => window.journey.hands.read()[what], what);
+      await set(n, false);
+      await until(page, (what) => !window.journey.hands.read()[what], what);
+    }
+    await set(9, true);
+    await until(page, () => window.journey.menu.shown);
   });
-  for (const key of ['.deck-pad', '.leap', '.speak', '.deck-menu']) await phone.locator(key).tap();
-  const taps = await phone.evaluate(() => window.touches);
-  assert.ok(taps[0].throttle > 0 && taps[1].leap && taps[2].signal);
-  await phone.locator('.atlas').evaluate(node => Promise.all(node.getAnimations().map(a => a.finished)));
-  await phone.locator('.station').first().tap();
-  await phone.locator('.station').first().and(phone.locator('[aria-selected="true"]')).waitFor();
-  assert.equal(await phone.locator('.legend-numeral').innerText(), 'I');
-  await phone.locator('.memories summary').tap();
-  await settleAtlas(phone);
-  await phone.screenshot({ path: folder + '/touch-atlas.jpg', quality: 94 });
-  await phone.getByRole('button', { name: 'Photo mode' }).tap();
-  await phone.getByRole('button', { name: 'Grid' }).tap();
-  await phone.screenshot({ path: folder + '/touch-photo.jpg', quality: 94 });
-  await phone.getByRole('button', { name: 'Close', exact: true }).tap();
-  await phone.close();
-  assert.deepEqual(issues, []);
-  return { keyboard: true, audioUnlocked: true, standardPad: true, touch: true };
+  await page.context().close();
 }
+
+async function phone() {
+  const page = await open({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await page.waitForTimeout(2500);
+  await shot(page, 'phone-title');
+  await check('a thumb flies, climbs and interacts', async () => {
+    await button('Play').tap();
+    await until(page, () => window.journey.hands.on);
+    await page.evaluate(() => {
+      window.touches = [];
+      document.addEventListener('pointerdown', () => window.touches.push(window.journey.hands.read()));
+    });
+    for (const key of ['.deck-pad', '.deck-key.rise', '.deck-key.sink', '.deck-key.signal']) await page.locator(key).tap();
+    const [pad, rise, sink, signal] = await page.evaluate(() => window.touches);
+    assert.ok(Math.abs(pad.throttle) + Math.abs(pad.steer) > 0 && rise.rise && sink.sink && signal.signal);
+    await shot(page, 'phone-hud');
+  });
+  await check('the pause, its controls and the map fit a phone', async () => {
+    await button('Pause').tap();
+    await shot(page, 'phone-pause');
+    await button('Controls').tap();
+    await shot(page, 'phone-controls');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await button('World map').tap();
+    await until(page, () => window.journey.atlas.open);
+    await shot(page, 'phone-map');
+  });
+  await page.context().close();
+}
+
+try {
+  await Promise.all([desk(), phone()]);
+  assert.deepEqual(problems, []);
+  console.log(`${engine}: ${done.length} checks passed\n  ${done.join('\n  ')}`);
+} catch (error) {
+  console.error(`${engine}: failed after "${done.at(-1)}"\n${error.stack.split('\n').slice(0, 14).join('\n')}\n${problems.join('\n')}`);
+  process.exitCode = 1;
+} finally {
+  await shut(browser);
+  await server.close();
+}
+process.exit();

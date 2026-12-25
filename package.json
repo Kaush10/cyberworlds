@@ -10,10 +10,11 @@
   },
   "scripts": {
     "dev": "vite",
-    "feel": "vite --open /cyberworlds/proto/feel/",
-    "feel:film": "node scripts/feel-film.mjs tmp/feel",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:flicker": "node scripts/flicker.mjs",
+    "test:controls": "node scripts/controls.mjs && node scripts/controls.mjs webkit",
+    "test:sound": "node scripts/listen.mjs",
     "build": "vite build",
     "build:voyager": "node scripts/build-voyager.mjs",
     "journey": "node scripts/journey.mjs tmp/journey tap:Space @cloud part @world fps"

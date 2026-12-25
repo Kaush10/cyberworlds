@@ -867,8 +867,9 @@ kbd {
     justify-self: stretch;
   }
   .choice button {
-    flex: 1;
+    flex: 1 1 auto;
     min-width: 0;
-    padding: 0 2px;
+    padding: 0 5px;
+    font-size: 15px;
   }
 }

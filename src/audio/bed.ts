@@ -6,15 +6,15 @@ const STANDS = [17, 23, 19, 26];
 const COMES = 3.4;
 const GOES = 4.2;
 /** How loud each voice of the chord is, from its root up, and where it sits. */
-const LEVELS = [0.17, 0.11, 0.1, 0.055, 0.04];
-const SIDES = [0, -0.45, 0.5, 0.25, -0.6];
+const LEVELS = [0.07, 0.062, 0.058, 0.036, 0.028];
+const SIDES = [0, -0.3, 0.3, 0.1, -0.2];
 
 /**
  * The music: one warm, wide chord at a time that breathes into the next over ten seconds or so. It has no beat, no melody
  * and no attack, so nothing in it can ever be heard to repeat or to strike.
  */
 export function createBed(ctx: BaseAudioContext, out: Group) {
-  const tone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 620, Q: 0.3 });
+  const tone = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 850, Q: 0.3 });
   lfo(ctx, 0.031, 140, tone.frequency);
   tone.connect(channel(ctx, out, 0.6, 0.75));
   // Two sets of the same voices take turns.
@@ -24,10 +24,11 @@ export function createBed(ctx: BaseAudioContext, out: Group) {
     const voices = LEVELS.map((gain, i) => {
       const swell = new GainNode(ctx, { gain });
       lfo(ctx, 0.047 + 0.013 * i + 0.006 * set, gain * 0.35, swell.gain);
-      swell.connect(new StereoPannerNode(ctx, { pan: SIDES[i]! })).connect(level);
-      return [-4, 3.5].map((detune) => {
-        const osc = new OscillatorNode(ctx, { type: i < 1 ? 'sine' : 'triangle', detune: detune * (i ? 1 : 0.4) });
-        osc.connect(swell);
+      swell.connect(level);
+      // Two of a pitch, a hair apart: one to each ear, so that they widen the voice. In one place they would beat.
+      return (i ? [-1, 1] : [0]).map((side) => {
+        const osc = new OscillatorNode(ctx, { type: i ? 'triangle' : 'sine', detune: 2 * side });
+        osc.connect(new StereoPannerNode(ctx, { pan: SIDES[i]! + 0.7 * side })).connect(swell);
         osc.start();
         return osc.frequency;
       });
@@ -51,7 +52,7 @@ export function createBed(ctx: BaseAudioContext, out: Group) {
     /** Once a frame. `open` 0..1 is how much light there is in it. */
     step(open: number): void {
       const now = ctx.currentTime;
-      follow(tone.frequency, 560 + 520 * open, now, 3);
+      follow(tone.frequency, 850 + 550 * open, now, 3);
       if (!song || now < until) return;
       const [comes, goes] = at % 2 ? [sets[1]!, sets[0]!] : [sets[0]!, sets[1]!];
       this.chord = voicing(song, song.chords[at % song.chords.length]!);

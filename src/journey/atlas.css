@@ -433,8 +433,7 @@ body:has(.photo, .atlas:not([hidden]), .menu:not([hidden])) :is(.deck, .said, .n
 @media (max-width: 600px) {
   .atlas-title { top: 56px; }
   .atlas-sheet.is-compact .atlas-title { display: none; }
-  .atlas-foot { left: 0; right: 0; justify-content: center; gap: 0; }
-  .atlas-foot .act { min-height: 44px; padding-inline: 6px; font-size: 14px; }
+  .atlas-foot .act { min-height: 44px; padding: 0 18px; font-size: 16px; }
   .atlas-legend .act-minor { margin-top: 6px; min-height: 44px; }
   .photo { gap: 4px; }
   .photo .act { padding-inline: 8px; font-size: 14px; }

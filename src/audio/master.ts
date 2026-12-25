@@ -31,7 +31,7 @@ export function createMaster(ctx: BaseAudioContext, destination: AudioNode, seed
     return { dry, send, volume: slider.offset };
   };
   const [ambience, effects] = [group(), group()];
-  const highpass = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 32, Q: 0.5 });
+  const highpass = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 60, Q: 0.6 });
   // Nothing in the mix needs the top octave, and this keeps every sound soft at its edge.
   const soft = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 7500, Q: 0.4 });
   const limiter = new DynamicsCompressorNode(ctx, { threshold: -9, knee: 6, ratio: 12, attack: 0.004, release: 0.25 });

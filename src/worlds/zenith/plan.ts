@@ -137,7 +137,7 @@ export function buildZenith() {
 export type ZenithPlan = ReturnType<typeof buildZenith>;
 
 export const WORDS = [
-  { id: 'instructions', text: 'Instructions: find what it stands on. Record what was tried.' },
+  { id: 'instructions', text: 'A city hangs here. Find what holds it.' },
   { id: 'floor', text: 'Cloud, made by an engine. It has not been switched off in nine hundred years.' },
   { id: 'five', text: 'Five cities, each on one thread. One thread holds nothing.' },
   { id: 'lot', text: 'They let one go so the others weigh less. They draw lots for it.' },
