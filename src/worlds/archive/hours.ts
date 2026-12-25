@@ -12,6 +12,9 @@ const RAIN: readonly Fall[] = [
 /** Column of the stored skies that stands at the sun's azimuth: the design turns the photograph 215 degrees. */
 const turned = (azimuth: number) => (((0.5 - 215 / 360 + azimuth / 360) % 1) + 1) % 1;
 
+/** Degrees round to where the dawn of the ending breaks: out over the sea, past the lamp. */
+export const DAWN = -66;
+
 /**
  * World IV's air, light and water. Night under storm cloud: no sun, a cold moon through a rift, and everything warm comes
  * from the city. The air is a wedge of pale fog between black walls: amber and low where the city glows into it, blue-grey
@@ -40,12 +43,12 @@ export const ARCHIVE_AIR: AirSettings = {
   bake: 0.68,
   weather: { falls: RAIN, plumes: [] },
   hours: {
-    // The rain thins, the cloud lifts, and the city has its power back.
+    // The rain thins, the cloud breaks, the city has its power back, and the first dawn in nine hundred years comes up out of the red sea.
     after: {
-      sky: { file: 'sky/w4-after.jpg', sunU: turned(-140), below: 2, gain: 0.25 },
-      ambient: [0.18, 0.28, 0.48],
-      haze: { extinction: [1 / 3000, 1 / 3000, 1 / 3000], glow: [0.17, 0.088, 0.04] },
-      veil: { extinction: [1 / 15000, 1 / 15000, 1 / 15000], glow: [0.05, 0.076, 0.104], rim: 0.16 },
+      sky: { file: 'sky/w3-sunset.jpg', sunU: 0.5 - (140 + DAWN) / 360, below: 2, gain: 0.8 },
+      ambient: [0.36, 0.33, 0.44],
+      haze: { extinction: [1 / 3000, 1 / 3000, 1 / 3000], glow: [0.20, 0.105, 0.052], cast: { way: [Math.cos(DAWN * deg), 0.06, Math.sin(DAWN * deg)], toward: [2.6, 1.7, 1.15], away: [0.85, 0.95, 1.2], close: 4 } },
+      veil: { extinction: [1 / 13000, 1 / 13000, 1 / 13000], glow: [0.15, 0.098, 0.092], rim: 0.16 },
       weather: { falls: RAIN.map((f) => ({ ...f, density: f.density * 0.3 })), plumes: [] },
     },
   },

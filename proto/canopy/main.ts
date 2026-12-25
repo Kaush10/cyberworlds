@@ -24,7 +24,7 @@ viewer.show({
   views,
   update(time, _dt, _view) {
     const v = { x: 0, y: -500, z: 0, heading: 0, pitch: 0, bank: 0, pose: flight };
-    stage.update({ time, open: 0, voyager: v }, viewer.camera);
+    stage.update({ time, open: 0, stirred: 0, voyager: v }, viewer.camera);
     stage.voyager.light(viewer.renderer, pipeline.scene);
     return { x: v.x, z: v.z, heading: 0, onWater: false, halfLength: 2.5 };
   },

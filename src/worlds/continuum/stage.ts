@@ -123,6 +123,11 @@ export class ContinuumStage {
     return this.air.ready;
   }
 
+  /** The moment's sky and air, for whatever else is to stand in it. */
+  get light() {
+    return this.air.uniforms;
+  }
+
   /** Sends for the skies of an hour before it is drawn; `ready` tells when they are here. */
   prepare(hour: Moment) {
     this.air.prepare(hour);

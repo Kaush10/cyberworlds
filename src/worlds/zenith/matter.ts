@@ -78,8 +78,11 @@ void main() {
   float a = softAt(vOwn * vec3(0.055, 0.055, 0.0121), max(log2(px * 0.055 * 16.0), 0.0));
   float near = 1.0 - smoothstep(0.25, 1.4, px);
   float b = near > 0.0 ? softAt(vOwn * 0.9, max(log2(px * 0.9 * 16.0), 0.0)) : 0.5;
-  vec3 c = mix(vec3(0.83, 0.795, 0.725), vec3(0.55, 0.505, 0.43), ramp(a, 0.38, 0.62));
+  vec3 c = mix(vec3(0.96, 0.90, 0.80), vec3(0.72, 0.62, 0.50), ramp(a, 0.38, 0.62));
   c = mix(c, vec3(0.42, 0.385, 0.33), 0.18 * ramp(b, 0.54, 0.72));
+  // Honey runs through the stone in long thin veins.
+  float run = softAt(vOwn * vec3(0.021, 0.021, 0.0072) + 3.1 + 0.22 * a, max(log2(px * 0.021 * 16.0), 0.0));
+  c = mix(c, vec3(0.68, 0.42, 0.19), 0.6 * (1.0 - smoothstep(0.0, 0.018 + px * 0.012, abs(run - 0.5))) * (1.0 - smoothstep(2.0, 9.0, px)));
   // Swellings ten metres across and pits under one: they tilt the surface a little toward and away from the light.
   float lod = max(log2(px * 0.16 * 16.0), 0.0);
   vec3 q = vOwn * 0.16;
@@ -97,7 +100,7 @@ void main() {
     vec3 q = vP * 0.25 + (a - 0.5) * 0.35;
     vec3 t0 = texture(uGrain, q.zy).rgb, t1 = texture(uGrain, q.zx * 1.07).rgb, t2 = texture(uGrain, q.xy * 0.93).rgb;
     float l = t0.b * w.x + t1.b * w.y + t2.b * w.z;
-    c *= mix(1.0, pow(l / 0.793, 2.2), close);
+    c *= mix(1.0, pow(l / 0.793, 1.3), close);
     vec3 g3 = vec3(0.0, t0.g - 0.5, t0.r - 0.5) * w.x + vec3(t1.g - 0.5, 0.0, t1.r - 0.5) * w.y + vec3(t2.r - 0.5, t2.g - 0.5, 0.0) * w.z;
     g3 -= n * dot(g3, n);
     tilt = clamp(tilt * (1.0 + dot(g3, way) * 1.9 * close), 0.35, 1.9);
@@ -105,8 +108,9 @@ void main() {
     tilt += close * 0.25 * pow(max(dot(reflect(-v, normalize(n + g3 * 0.8)), uSunDir), 0.0), 14.0);
   }
   vec3 col = c * vLight * tilt * 0.7;
-  // Light that has come through.
-  col += vec3(0.95, 0.8, 0.62) * vLight * 0.12 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.0);
+  // Light that has come through: alabaster glows at its edges, warmest with the sun behind it.
+  float thin = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.0);
+  col += vec3(0.95, 0.8, 0.62) * vLight * 0.2 * thin + uSunCol * vec3(0.30, 0.17, 0.10) * thin * pow(max(dot(-v, uSunDir) * 0.5 + 0.5, 0.0), 3.0);
   gl_FragColor = vec4(throughAir(col), 1.0);
 }
 `;

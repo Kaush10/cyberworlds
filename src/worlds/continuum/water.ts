@@ -173,6 +173,11 @@ void main() {
   vec3 col = mix(seen * F + body * (1.0 - F), vec3(0.62, 0.68, 0.70) * (light + fire) * froth, foam);
   // On a night with stars, whatever stirs the water lights it.
   col += vec3(0.010, 0.105, 0.118) * uStars * (foam * froth + 0.05 * near_ * churn);
+  // And what lives in it glows by itself, in long slow swirls that the current draws out.
+  vec2 drift = p.xz + 26.0 * vec2(texture(uHeights, p.xz / 410.0 + uTime * 0.0011).r, texture(uHeights, p.zx / 370.0 - uTime * 0.0009).b) - wind * uTime * 0.35;
+  float shoal = smoothstep(0.42, 0.72, texture(uHeights, drift / 330.0).r * 0.65 + texture(uHeights, drift / 71.0).b * 0.45);
+  float speck = mix(smoothstep(0.35, 0.8, texture(uHeights, drift / 9.0).r), 0.32, smoothstep(0.1, 0.9, foot));
+  col += vec3(0.0025, 0.036, 0.042) * uStars * step(uSunCol.r, 0.0) * shoal * speck * (1.0 - F) * shallow;
   if (uSunCol.r > 0.0) {
     vec3 h = normalize(v + uSunDir);
     float s2 = lost * 2.0 + 0.0006;

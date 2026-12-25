@@ -16,9 +16,9 @@ export const CANOPY_AIR: AirSettings = {
   haze: { extinction: [1 / 9000, 1 / 9000, 1 / 9000], height: 700, albedo: [0.55, 0.6, 0.52], g: 0.2, glow: [0.002, 0.0026, 0.003] },
   sky: { file: 'sky/w3-dusk.jpg', sunU: 0.5, below: 2, gain: 0.32, grey: 0.18, tint: [0.9, 0.98, 0.95] },
   water: {
-    // A black mere, still as glass but for what falls on it.
+    // A deep green mere, still as glass but for what falls on it, with a little light of its own.
     absorb: [1.4, 1.1, 1.0],
-    scatter: [0.0004, 0.0006, 0.0004],
+    scatter: [0.018, 0.095, 0.080],
     ripple: 0.013,
     wind: 0.6,
     gust: 140,
@@ -48,4 +48,8 @@ export interface Room {
 /** Over the roof: thin and cold. */
 export const OVER: Room = { k: 1 / 9000, height: 700, glow: [0.002, 0.0026, 0.003], ambient: CANOPY_AIR.ambient, shelter: [0, 0, 0, 0], veil: 0, veilGlow: [0, 0, 0] };
 /** Under it: green, still and clear enough to see from trunk to trunk, mist lying on the mere. */
-export const UNDER: Room = { k: 1 / 700, height: 58, glow: [0.012, 0.036, 0.034], ambient: [0.10, 0.16, 0.11], shelter: [0.008, 0.030, 0.030, 0.88], veil: 1 / 3000, veilGlow: [0.030, 0.066, 0.058] };
+export const UNDER: Room = { k: 1 / 700, height: 58, glow: [0.018, 0.052, 0.046], ambient: [0.12, 0.20, 0.14], shelter: [0.014, 0.050, 0.046, 0.88], veil: 1 / 3000, veilGlow: [0.040, 0.088, 0.072] };
+/** Under it when all three seeds are awake: each has let a little more of the evening through the leaves. */
+export const STIRRED: Room = { k: 1 / 800, height: 66, glow: [0.056, 0.080, 0.040], ambient: [0.20, 0.25, 0.14], shelter: [0.044, 0.078, 0.048, 0.86], veil: 1 / 3200, veilGlow: [0.074, 0.112, 0.068] };
+/** Under it at noon, the roof open: gold in all the air. */
+export const NOON: Room = { k: 1 / 900, height: 70, glow: [0.23, 0.15, 0.036], ambient: [0.32, 0.32, 0.15], shelter: [0.12, 0.105, 0.035, 0.8], veil: 1 / 4200, veilGlow: [0.085, 0.14, 0.078] };

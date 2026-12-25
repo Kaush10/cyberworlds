@@ -914,6 +914,8 @@ export class Pipeline {
   readonly scene = new Scene();
   /** Everything that is mirrored in the water: structure and craft. */
   readonly mirror = new Group();
+  /** Light that hangs in the air. It is laid on the finished picture, where no sea can be drawn over it. */
+  readonly aloft = new Scene();
   readonly timers: Timers;
   readonly wake: Wake;
   private samples = new Samples();
@@ -1019,6 +1021,7 @@ export class Pipeline {
       uShelter: { value: new Vector4(0, 0, 0, 0) },
       uTime: { value: 0 },
       uReversed: { value: renderer.capabilities.reversedDepthBuffer ? 1 : 0 },
+      uStands: { value: null },
       uNoise2: { value: noise2D() },
       uShadow: { value: this.shadow.depthTexture },
       uShadowMat: { value: new Matrix4() },
@@ -1038,7 +1041,7 @@ export class Pipeline {
       uPxPerRad: { value: 1000 },
       uPano: { value: new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) },
       uNextSky: { value: null },
-      uSkyMix: { value: new Vector2() },
+      uSkyMix: { value: new Vector3() },
       uPanoInfo: { value: new Vector4(0, 0, 1, 1) },
       uPanoTint: { value: new Vector4(1, 1, 1, 0) },
       uPanoW: { value: 1 },
@@ -1155,7 +1158,7 @@ export class Pipeline {
   private afterFirst() {
     return (this.after ??= (() => {
       this.plain(false);
-      const built = this.build(this.scene);
+      const built = this.build(this.scene, this.aloft);
       this.plain(true);
       return Promise.all([built.then(() => this.plain(false)), theRest()]);
     })());
@@ -1185,7 +1188,7 @@ export class Pipeline {
     this.scene.traverseVisible((o) => 'material' in o && shown.push(o));
     const shadows = new Scene().add(new Mesh(new PlaneGeometry(), this.shadowDepth), new InstancedMesh(new PlaneGeometry(), this.shadowDepth, 1));
     const passes = [this.volume, this.composite, this.tall, this.down, this.up, ...(this.quality.scale < 1 ? [this.final] : [])];
-    const built = this.build(...shown, shadows, this.wake.scene, ...(this.weather?.scenes ?? []), ...passes.map((p) => p.scene));
+    const built = this.build(...shown, shadows, this.aloft, this.wake.scene, ...(this.weather?.scenes ?? []), ...passes.map((p) => p.scene));
     this.renderer.setRenderTarget(null);
     const last = this.renderer.compileAsync((this.quality.scale < 1 ? this.upscale : this.final).scene, new PerspectiveCamera());
     await Promise.all([built, last, greatView()]);
@@ -1277,7 +1280,7 @@ export class Pipeline {
       this.skyReady = true;
       this.nextSky = null;
       s.uNextSky!.value = null;
-      s.uSkyMix!.value.set(0, 0);
+      s.uSkyMix!.value.set(0, 0, 0);
       s.uPanoInfo!.value.set(sky.sunU, sun.azimuth, 90 / (90 + sky.below), sky.gain);
       s.uPanoTint!.value.set(...(sky.tint ?? [1, 1, 1]), sky.grey ?? 0);
       s.uPanoW!.value = (t.image as HTMLImageElement).width;
@@ -1345,12 +1348,12 @@ export class Pipeline {
 
   /**
    * Runs the hour's stored sky into another's and thins the rain, for a change the player watches. Call it as `k` goes
-   * from 0 to 1; both skies must have their sun in the same column.
+   * from 0 to 1.
    */
   turn(to: AirSettings['sky'], k: number, rain: number) {
     this.weather?.thin(rain);
-    const blend = this.shared.uSkyMix!.value as Vector2;
-    blend.set(k, this.shared.uNextSky!.value ? to.gain : 0);
+    const blend = this.shared.uSkyMix!.value as Vector3;
+    blend.set(k, this.shared.uNextSky!.value ? to.gain : 0, to.sunU - this.shared.uPanoInfo!.value.x);
     if (this.nextSky === to.file) return;
     this.nextSky = to.file;
     blend.y = 0;
@@ -1584,8 +1587,6 @@ export class Pipeline {
     this.timers.end();
 
     this.timers.begin('main');
-    // A world with its own lake and atmosphere reads only colour after the multisample pass.
-    this.main.resolveDepthBuffer = waterline === undefined || !!this.weather || !!cover;
     r.setRenderTarget(this.main);
     r.clear(true, true, false);
     this.samples.begin();
@@ -1617,6 +1618,8 @@ export class Pipeline {
     c.uReflSize!.value = this.refl.height;
     c.uWakeInfo!.value.set(this.wake.origin.x, this.wake.origin.y, this.wake.size, 1 / this.quality.wakeCells);
     this.composite.render(r, this.hdr);
+    s.uStands!.value = this.main.depthTexture;
+    r.render(this.aloft, camera);
     this.timers.end();
 
     this.timers.begin('weather');

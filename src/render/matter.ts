@@ -144,6 +144,10 @@ uniform float uSheen;
 uniform vec3 uEmit;
 uniform float uGrain;
 uniform vec3 uAbsorb;
+#ifdef HILLS
+uniform vec2 uHills;    // metres over which their rock is folded, and the height that snow lies from
+float fold(vec2 q) { return fbm2(q) + 0.55 * abs(2.0 * noise2(q * 2.7 + 0.31) - 1.0) + 0.22 * abs(2.0 * noise2(q * 7.1 + 0.62) - 1.0); }
+#endif
 varying vec3 vOwn;
 void main() {
   vec3 p = vP;
@@ -152,6 +156,12 @@ void main() {
   if (!gl_FrontFacing) n = -n;
   vec3 v = -eyeTo();
   float vis = 1.0;
+#ifdef HILLS
+  // Gullies and ledges finer than the hills themselves are cut.
+  vec2 hq = vOwn.xz / uHills.x + vOwn.y / uHills.x * 0.35;
+  float cut = fold(hq);
+  n = normalize(n - vec3(fold(hq + vec2(0.06, 0.0)) - cut, 0.0, fold(hq + vec2(0.0, 0.06)) - cut) * 5.0);
+#endif
 #ifdef BAKED
   if (uBaked < 1.0 || uSheen > 0.0)
 #endif
@@ -186,6 +196,12 @@ void main() {
 #endif
   float st = fbm2(q * 0.11) * 0.3 + smoothstep(0.36, 0.64, fbm2(q * 0.017)) * 0.3 + streak * 0.4;
   vec3 albedo = uAlbedo * mix(vec3(1.0), mix(0.38, 1.35, st) * mix(vec3(1.0), vec3(0.36, 0.33, 0.28), rain), uGrain);
+#ifdef HILLS
+  // Beds of paler stone, and snow above, wherever it is not too steep to hold.
+  float bed = vOwn.y / uHills.x * 9.0 + cut * 2.6;
+  albedo *= mix(0.62, 1.5, smoothstep(0.3, 0.7, noise2(vec2(bed, 0.4)))) * mix(0.7, 1.25, cut * 0.6);
+  albedo = mix(albedo, vec3(0.62, 0.64, 0.7), smoothstep(0.0, 0.22, vOwn.y / uHills.y - 1.0 + (0.8 - cut) * 0.5) * smoothstep(0.35, 0.62, n.y));
+#endif
   vec3 e = uSunCol * max(dot(n, uSunDir), 0.0) * vis + sky;
 #ifdef BAKED
   vec3 t = texture(uLight, vUv).rgb;
@@ -214,6 +230,8 @@ export interface Stone {
   emit?: RGB | undefined;
   /** How weathered, 0 to 1. */
   grain?: number;
+  /** Hills a long way off: metres over which their rock is folded, and the height snow lies from. */
+  hills?: { folds: number; snow: number };
   /** Light traced with the ring as it lies, and risen; `tiled` for the rim's module, which also says how it lies. */
   bake?: { map: Texture; risen: Texture; tiled?: { grid: number; inset: number; centre: number; radius: number; joint: number; lean: number } | undefined };
 }
@@ -221,7 +239,7 @@ export interface Stone {
 export function stoneMaterial(shared: Shared, o: Stone): ShaderMaterial {
   const tiled = o.bake?.tiled;
   return new ShaderMaterial({
-    defines: { ...(o.bake ? { BAKED: 1 } : {}), ...(tiled ? { TILED: 1 } : {}) },
+    defines: { ...(o.bake ? { BAKED: 1 } : {}), ...(tiled ? { TILED: 1 } : {}), ...(o.hills ? { HILLS: 1 } : {}) },
     uniforms: {
       ...shared,
       uLight: { value: o.bake?.map ?? null },
@@ -232,6 +250,7 @@ export function stoneMaterial(shared: Shared, o: Stone): ShaderMaterial {
       uSheen: { value: o.sheen ?? 0 },
       uEmit: { value: new Color(...(o.emit ?? [0, 0, 0])) },
       uGrain: { value: o.grain ?? 0 },
+      uHills: { value: new Vector2(o.hills?.folds, o.hills?.snow) },
       uGrid: { value: tiled?.grid ?? 1 },
       uInset: { value: tiled?.inset ?? 0 },
     },

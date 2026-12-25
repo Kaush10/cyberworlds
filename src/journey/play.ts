@@ -1,5 +1,5 @@
 import { WORLDS } from './worlds';
-import { PerspectiveCamera } from 'three';
+import { Color, PerspectiveCamera } from 'three';
 import { Beacon } from '../render/beacon';
 import { drift } from '../render/drift';
 import { newShell, stepShell } from '../sim/shell';
@@ -11,6 +11,7 @@ import type { WorldState } from '../sim/world/types';
 import { type Hands, NO_HANDS } from '../sim/world/voyager';
 import { Life } from '../voyager/life';
 import { fromShell } from '../voyager/pose';
+import { trail } from '../voyager/trail';
 import { Feels, towardIt } from './feels';
 import type { Realm } from './realm';
 
@@ -29,6 +30,7 @@ export class Play {
   stepped: ((state: WorldState) => void) | undefined;
   private readonly body;
   private readonly air;
+  private readonly trail;
   private readonly shell = newShell();
   private readonly life = new Life();
   private readonly feels;
@@ -40,6 +42,7 @@ export class Play {
   constructor(readonly realm: Realm, world: number) {
     this.beacon = new Beacon(realm.pipeline.mirror, WORLDS[world]!.hues[0]);
     this.air = drift(realm.pipeline, realm.world.plan);
+    this.trail = trail(realm.pipeline, new Color(WORLDS[world]!.hues[0]));
     this.body = bodyWorld(realm.world.body);
     this.feels = new Feels(realm.world, realm.feels && (() => realm.feels!()));
     this.moved = realm.moved;
@@ -74,6 +77,7 @@ export class Play {
       stepShell(this.shell, state.voyager.body, hands.steer, state.goal ? [state.goal.at] : realm.sights, 0, dt);
       this.feels.step(state, hands, this.shell.pose.mood, dt);
       this.air(state);
+      this.trail(state);
       this.stepped?.(state);
     }
   }

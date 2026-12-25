@@ -13,6 +13,7 @@ import {
 import type { RGB } from '../../render/hours';
 import { PATH, type Shared } from '../../render/matter';
 import { AIR } from '../../render/optics';
+import { DAWN } from './hours';
 import { CLOUD, cloud } from './swell';
 
 /** How a matter gives light, if it does. */
@@ -159,7 +160,7 @@ vec3 baked(vec2 at) {
   vec3 e = a * a * a;
   if (uAfter > 0.0) { vec3 b = texture(uLightB, at).rgb; e = mix(e, b * b * b, uAfter); }
   // No wall falls to black: what the clouds send down gets into every corner a little.
-  return e * 16.0 * uBake + vec3(0.13, 0.12, 0.125) * (1.0 - uAfter * 0.5);
+  return e * 16.0 * uBake + mix(vec3(0.21, 0.175, 0.17), vec3(0.17, 0.14, 0.14), uAfter);
 }
 `;
 
@@ -624,6 +625,12 @@ void main() {
 #endif
   alb = mix(alb, mode == 1 ? vec3(0.03, 0.026, 0.025) : vec3(0.046, 0.048, 0.050), top * 0.6);
   rough = mix(rough, pool, top) + seam * 0.4;
+#ifndef PLAIN
+  // Rain stands in the hollows of every flat, dark and as smooth as glass; round it the iron is only damp.
+  float stands = top * smoothstep(0.485, 0.525, n3(vec3(q.xy * 0.07, 7.0)) * 0.72 + n3(vec3(q.xy * 0.31, 3.0)) * 0.28) * (1.0 - smoothstep(0.8, 4.0, max(px.x, px.y)));
+  alb *= 1.0 - 0.8 * stands;
+  rough = mix(rough, 0.05, stands);
+#endif
   alb = mix(alb, vec3(0.006, 0.005, 0.005), seam * (1.0 - 0.45 * top));
 #if !defined(PLAIN) && !defined(KIT)
   // New fishplates spanning old seams, still in red primer. Bolt rows follow the straps.
@@ -675,6 +682,10 @@ void main() {
 #else
   vec3 light = baked(vLight);
 #endif
+#ifndef KIT
+  // The dawn comes in low over the sea, and finds whatever is open to the sky and turned that way.
+  light += uAfter * clamp(dot(light, vec3(0.1, 0.3, 0.9)) * 3.2 - 0.3, 0.0, 1.0) * vec3(2.3, 1.12, 0.55) * max(dot(n, vec3(${[Math.cos(DAWN * Math.PI / 180) * 0.97, 0.24, Math.sin(DAWN * Math.PI / 180) * 0.97].map((x) => x.toFixed(4)).join(', ')})), 0.0);
+#endif
 #ifdef LIVES
   if (mode == 7) {
     // Wet hide: ridges that run round each limb, deep where the file says so.
@@ -694,7 +705,7 @@ void main() {
   }
 #endif
   // Standing water on the flats gives back more than wet iron does.
-  vec3 F0 = mix(vec3(0.04 + 0.07 * top * rng(rough, 0.45, 0.15)), alb, metal);
+  vec3 F0 = mix(vec3(0.04 + 0.11 * top * rng(rough, 0.45, 0.15)), alb, metal);
   vec3 col = alb * light * (1.0 - metal);
 #ifdef PLAIN
   vec3 w = n;

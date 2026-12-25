@@ -1,6 +1,6 @@
 import {
   AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, DoubleSide, Euler, ExtrudeGeometry, Group, InstancedBufferAttribute, InstancedMesh,
-  Matrix4, Mesh, MeshBasicMaterial, Path, type Points, Quaternion, RingGeometry, type ShaderMaterial, ShaderMaterial as Shader, Shape, ShapeGeometry, Vector2, Vector3,
+  Matrix4, Mesh, MeshBasicMaterial, Path, type Points, Quaternion, RingGeometry, type ShaderMaterial, ShaderMaterial as Shader, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector2, Vector3,
 } from 'three';
 import { lampPoints, type Shared, stoneMaterial } from '../../render/matter';
 import { CASTS } from '../../render/pipeline';
@@ -62,6 +62,41 @@ function doorway(): Mesh {
   return door;
 }
 
+/** What dresses the governor's house, in ring space: buttresses with tall lit windows between them, a cornice, and a low dome on its roof. */
+function dressing(shared: Shared): Group {
+  const stone = stoneMaterial(shared, { albedo: [0.36, 0.32, 0.26], grain: 0.8 });
+  const patina = stoneMaterial(shared, { albedo: [0.05, 0.095, 0.085], sheen: 0.25, grain: 1 });
+  const brass = stoneMaterial(shared, { albedo: [0.3, 0.17, 0.06], sheen: 0.4, grain: 0.5 });
+  const lit = stoneMaterial(shared, { albedo: [0.2, 0.12, 0.05], emit: [2.3, 1.25, 0.46] });
+  const { x: X, y: Y, z: Z } = HOUSE;
+  const blocks: Matrix4[] = [], windows: Matrix4[] = [];
+  const put = (list: Matrix4[], x: number, y: number, z: number, w: number, h: number, d: number) => list.push(new Matrix4().makeScale(w, h, d).setPosition(x, y, z));
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 9; i++) {
+      const x = (i - 4) * 11;
+      put(blocks, x, Y / 2 - 1, side * (Z + 0.5), 2.6, Y - 2, 2.2);
+      put(blocks, x, 3, side * (Z + 1), 4, 8, 3.4);
+      if (i < 8) put(windows, x + 5.5, 19, side * (Z + 0.05), 2.4, 20, 0.5);
+    }
+    for (let i = 0; i < 5; i++) put(blocks, X + 0.5, Y / 2 - 1, (i - 2) * 14, 2.2, Y - 2, 2.6);
+    for (let i = 0; i < 4; i++) put(windows, X + 0.05, 19, (i - 1.5) * 14, 0.5, 20, 2.8);
+  }
+  put(blocks, 0, Y - 1.6, 0, 2 * X + 5, 2.4, 2 * Z + 5);
+  for (const [w, d] of [[52, 40], [44, 34]] as const) put(blocks, 0, Y + 2 + (52 - w) * 0.16, 0, w, 1.4, d);
+  const copies = (list: readonly Matrix4[], matter: ShaderMaterial) => {
+    const mesh = new InstancedMesh(new BoxGeometry(), matter, list.length);
+    list.forEach((m, i) => mesh.setMatrixAt(i, m));
+    return mesh;
+  };
+  const dome = new Mesh(new SphereGeometry(15, 32, 8, 0, 2 * Math.PI, 0, Math.PI / 2).scale(1, 0.55, 1), patina);
+  dome.position.y = Y + 4;
+  const hoop = new Mesh(new TorusGeometry(15.2, 0.7, 6, 40).rotateX(Math.PI / 2), brass);
+  hoop.position.y = Y + 4.2;
+  const group = new Group().add(copies(blocks, stone), copies(windows, lit), dome, hoop);
+  group.position.y = HOUSE.base;
+  return group;
+}
+
 /** Radius over the teeth of the drive's wheel, metres, and how many it has. */
 const WHEEL = { r: 12, teeth: 54, thick: 5 };
 /**
@@ -70,7 +105,8 @@ const WHEEL = { r: 12, teeth: 54, thick: 5 };
  */
 function pinion(shared: Shared): Group {
   const iron = stoneMaterial(shared, { albedo: [0.075, 0.062, 0.05], sheen: 0.22, grain: 0.5 });
-  const stone = stoneMaterial(shared, { albedo: [0.3, 0.285, 0.25], grain: 0.9 });
+  // It stands under the leaning glass, where hardly any sky comes: its lamps light it.
+  const stone = stoneMaterial(shared, { albedo: [0.4, 0.37, 0.31], emit: [0.042, 0.03, 0.017], grain: 0.9 });
   iron.side = stone.side = DoubleSide;
   const face = new Shape();
   const n = WHEEL.teeth * 4;
@@ -90,7 +126,7 @@ function pinion(shared: Shared): Group {
   }
   const wheel = new Mesh(new ExtrudeGeometry(face, { depth: WHEEL.thick, bevelEnabled: true, bevelSize: 0.25, bevelThickness: 0.3, bevelSegments: 1, curveSegments: 10 }).translate(0, 0, -WHEEL.thick / 2), iron);
   // A graduated brass race, with one long mark over each spoke. Both turn with the teeth.
-  const brass = stoneMaterial(shared, { albedo: [0.24, 0.124, 0.042], sheen: 0.44, grain: 0.9 });
+  const brass = stoneMaterial(shared, { albedo: [0.24, 0.124, 0.042], emit: [0.12, 0.056, 0.016], sheen: 0.44, grain: 0.9 });
   const lip = -WHEEL.thick / 2 - 0.33;
   for (const [r, width] of [[3.1, 0.48], [5.75, 0.11], [6.35, 0.24], [10.1, 0.16]] as const) {
     wheel.add(new Mesh(new RingGeometry(r, r + width, 72).rotateY(Math.PI).translate(0, 0, lip), brass));
@@ -105,18 +141,33 @@ function pinion(shared: Shared): Group {
   }
   wheel.add(marks);
   const hub = new Mesh(new CylinderGeometry(2.2, 2.9, 9, 20).rotateX(Math.PI / 2), iron);
-  // The pier: worn and broken, wider at the water.
-  const pier = new CylinderGeometry(5.2, 8.6, 27, 7, 6).rotateY(0.3);
-  const at = pier.getAttribute('position');
-  for (let i = 0; i < at.count; i++) {
-    const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
-    const rough = 1 + 0.16 * Math.sin(y * 0.9 + x * 0.7) * Math.sin(z * 0.8 + y * 0.3);
-    at.setXYZ(i, x * rough, y > 13 ? y - 3.2 + 2.6 * Math.sin(x * 1.3 + z) : y, z * rough);
+  // What is left of its pier: a stepped foot, and two leaning cheeks that hold the axle and let the evening through between them.
+  const pier = new Group();
+  const course = (r: number, high: number, y: number, matter = stone) => {
+    const c = new Mesh(new CylinderGeometry(r, r * 1.07, high, 8).rotateY(Math.PI / 8), matter);
+    c.position.y = y;
+    pier.add(c);
+  };
+  course(8.9, 9, -8.4);
+  course(7.9, 2.6, -2.8);
+  course(8.2, 0.35, -1.35, stoneMaterial(shared, { albedo: [0.24, 0.124, 0.042], emit: [2.4, 1.15, 0.36] }));
+  course(6.7, 1.8, -0.4);
+  for (const side of [-1, 1]) {
+    const cheek = new CylinderGeometry(1.5, 3.1, 11 + side, 4, 5).rotateY(Math.PI / 4).scale(0.62, 1, 1.35);
+    const at = cheek.getAttribute('position');
+    // The weather has had its way with their tops.
+    for (let i = 0; i < at.count; i++) if (at.getY(i) > 4.5) at.setY(i, at.getY(i) - 1.5 + 1.4 * Math.sin(at.getX(i) * 2.3 + at.getZ(i) * 1.7 + side));
+    cheek.computeVertexNormals();
+    const stands = new Mesh(cheek, stone);
+    stands.position.set(side * 3.9, 4.6, 0);
+    stands.rotation.z = side * 0.15;
+    pier.add(stands);
   }
-  pier.computeVertexNormals();
-  const block = new Mesh(pier, stone);
-  block.position.set(0, 0, 9.5);
-  const group = new Group().add(wheel, hub, block);
+  const axle = new Mesh(new CylinderGeometry(1.15, 1.15, 14, 16).rotateX(Math.PI / 2), brass);
+  axle.position.z = -3.4;
+  pier.add(axle);
+  pier.position.z = 9.5;
+  const group = new Group().add(wheel, hub, pier);
   // Its hub stands where the ear is, looking north-west, and it has sunk over a little.
   const out = new Vector3(PINION_EYE.x - DRIVE_AT.x, 0, PINION_EYE.z - DRIVE_AT.z).normalize();
   group.position.set(PINION_EYE.x - out.x * 4.4, PINION_EYE.y, PINION_EYE.z - out.z * 4.4);
@@ -189,7 +240,7 @@ export class MeridianThings {
     this.crownLight = lampPoints(shared, [0, 0, 0], 22, LAMPLIGHT, [0]);
     this.plume = new Plume(shared);
     this.group.add(this.crownLight, this.plume.mesh);
-    lens.parent!.add(this.door);
+    lens.parent!.add(this.door, dressing(shared));
 
     this.pinion = pinion(shared);
     this.pinion.traverse((o) => o instanceof Mesh && o.layers.enable(CASTS));

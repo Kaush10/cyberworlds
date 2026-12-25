@@ -1,6 +1,8 @@
 import { type Color, Color as Paint, Group, Mesh, type PerspectiveCamera, type Object3D, Sphere, Vector2, Vector3, Vector4 } from 'three';
+import { flock } from '../../render/flock';
 import { type AirSettings, airFor, type RGB } from '../../render/hours';
-import type { Shared } from '../../render/matter';
+import { PATH, type Shared } from '../../render/matter';
+import { AIR } from '../../render/optics';
 import type { Pipeline, Scenery } from '../../render/pipeline';
 import { galleries } from './galleries';
 import { shellSea } from '../../voyager/light';
@@ -59,6 +61,9 @@ interface AirUniforms {
   uGlow0: { value: Color };
   uB1: { value: Vector3 };
   uGlow1: { value: Color };
+  uCast: { value: Vector4 };
+  uToward: { value: Color };
+  uAway: { value: Color };
   uAmb: { value: Color };
   uShelter: { value: Vector4 };
 }
@@ -76,7 +81,17 @@ function inside({ box }: Place, eye: Vector3): number {
 }
 
 const STORM = airOf(ARCHIVE_AIR);
-const AFTER = airOf(airFor(ARCHIVE_AIR, 'after', null));
+const CALM = airFor(ARCHIVE_AIR, 'after', null), AFTER = airOf(CALM);
+/** Gulls: a few that ride the storm along the wall, and those that come back with the dawn, over the lamp and the crest. */
+const GULLS = [
+  { x: 420, z: -240, y: 640, round: 260, speed: 17, span: 5, count: 9 },
+  { x: -500, z: 260, y: 560, round: 330, speed: 18, span: 5, count: 9 },
+  { x: 420, z: -760, y: 900, round: 260, speed: 18, span: 7, count: 17, woken: true },
+  { x: 60, z: -420, y: 760, round: 330, speed: 17, span: 6, count: 19, woken: true },
+  { x: 900, z: -1500, y: 1000, round: 620, speed: 21, span: 9, count: 23, woken: true },
+  { x: -240, z: 700, y: 640, round: 420, speed: 19, span: 7, count: 21, woken: true },
+];
+const PLAIN_AIR: RGB = [1, 1, 1];
 
 /**
  * World IV as a picture: the wall, the machine in the breach, the city, its craft and its people. It reads the files the
@@ -101,6 +116,7 @@ export class ArchiveStage {
     private readonly beam: Beam,
     private readonly sea: RedSea,
     private readonly kit: Kit,
+    private readonly gulls: ReturnType<typeof flock>,
   ) {
     // One canal and one flood: no basin, and nobody up on the wall can read the mirror in the water.
     this.scenery = { group, shell: [group], bounds: new Sphere(new Vector3(0, 400, 0), 7000), basin: [0, 1e9, 0, 26], mirrorBelow: MIRRORED, mirrors: (on) => kit.mirrored(on), rough: true };
@@ -165,10 +181,11 @@ export class ArchiveStage {
     const shaft = beam(shared, own, new Vector3(0.5, 0.36, 0.19));
     const sea = redSea(shared, own);
     const lever = breaker(shared, own);
-    group.add(lever.object, jets, shaft.mesh, sea.mesh, bursts(shared, own, sea.uCalm));
+    const gulls = flock({ ...shared, ...own }, GULLS, 'bird', `${AIR}${PATH}uniform vec3 uCity;`, 'airPath(vec3(0.5, 0.47, 0.45) * (uAmb * (0.8 + 0.5 * n.y) + uCity * 0.12), vP)');
+    group.add(gulls.mesh, lever.object, jets, shaft.mesh, sea.mesh, bursts(shared, own, sea.uCalm));
 
     group.add(voyager.object, shellSea(shared));
-    return new ArchiveStage(group, voyager, world.info, { info: world.info, bin: world.bin, kit: world.kit.info, places: world.kit.places }, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets, breaker: lever }, shaft, sea, kit);
+    return new ArchiveStage(group, voyager, world.info, { info: world.info, bin: world.bin, kit: world.kit.info, places: world.kit.places }, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets, breaker: lever }, shaft, sea, kit, gulls);
   }
 
   /** A 64-pixel face of the shell needs only the buildings the water can show. */
@@ -233,6 +250,11 @@ export class ArchiveStage {
     u.uGlow0.value.setRGB(...air.low);
     u.uGlow1.value.setRGB(...air.high);
     u.uAmb.value.setRGB(...air.ambient);
+    // What warms the air goes over from the city to the dawn: the one fades before the other comes.
+    const from_ = city < 0.5 ? ARCHIVE_AIR.haze.cast! : CALM.haze.cast!, warm = Math.abs(2 * city - 1);
+    u.uCast.value.set(...from_.way!, from_.close);
+    u.uToward.value.setRGB(...mix3(PLAIN_AIR, from_.toward, warm));
+    u.uAway.value.setRGB(...mix3(PLAIN_AIR, from_.away, warm));
     u.uShelter.value.fromArray(shelter);
 
     const o = this.voyager.object;
@@ -240,6 +262,7 @@ export class ArchiveStage {
     o.rotation.set(v.pitch, v.heading, v.bank, 'YXZ');
     this.voyager.apply(v.pose);
     for (const n of parts.near) n.object.visible = n.at.distanceTo(own3) - n.r < NEAR_SEEN;
+    this.gulls.wake(city);
     this.sea.update(time, own3, city);
     own.uGuest.value.copy(o.position).setY(o.position.y + this.lift);
     this.kit.update(camera, own3, time, after);

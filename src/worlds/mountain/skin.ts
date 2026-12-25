@@ -196,8 +196,8 @@ vec3 slitLight(vec3 p, vec3 n) {
   // First the cut fills with amber light, then the narrow lane to the crown shines through it.
   float day = smoothstep(0.35, 1.0, uDawn);
   vec3 beam = vec3(2.7, 1.8, 1.25) * lane * day;
-  beam += vec3(0.65, 0.29, 0.11) * day * (0.35 + side) * (1.0 - 0.6 * abs(n.y));
-  return mix(uWindow, vec3(0.52, 0.34, 0.27), uDawn) * e * (1.0 + more * 0.25) + beam;
+  beam += vec3(1.5, 0.72, 0.32) * day * (0.35 + side) * (1.0 - 0.5 * abs(n.y));
+  return mix(uWindow, vec3(0.52, 0.34, 0.27), uDawn) * (e * (1.0 + more * 0.25) + 0.5) + beam;
 }
 `;
 
@@ -208,7 +208,7 @@ vec3 skyLight(vec3 n) {
   vec3 high = panoAt(vec3(0.0, 1.0, 0.0), 6.0), low = panoAt(normalize(glowWay + vec3(0.0, 0.12, 0.0)), 5.0), away = panoAt(normalize(-glowWay + vec3(0.0, 0.15, 0.0)), 5.0);
   float toward = dot(n, glowWay);
   // The side toward the afterglow stands in rose light, the other in the blue of its own shadow: that gives a face its bulk.
-  vec3 e = high * (0.42 + 0.40 * n.y) + low * vec3(1.42, 0.98, 0.82) * pow(max(toward * 0.8 + 0.2, 0.0), 1.7) * 1.75 + away * max(-toward, 0.0) * 0.26;
+  vec3 e = high * (0.42 + 0.40 * n.y) + low * vec3(1.32, 1.0, 0.88) * pow(max(toward * 0.8 + 0.2, 0.0), 1.7) * 1.75 + away * max(-toward, 0.0) * 0.26;
   e += mix(away, low, 0.5) * max(-n.y, 0.0) * 0.6;
   return e * PI * 0.5;
 }
@@ -293,7 +293,7 @@ void main() {
   // The grain at four sizes, the finer fading before a pixel holds a whole one.
   float f2 = 1.0 - part(px, 0.6, 4.0), f3 = 1.0 - part(px, 0.15, 0.9), f4 = 1.0 - part(px, 0.03, 0.16);
   vec4 g1 = grainAt(p, w, 1.0 / 260.0, 0.3), g2 = grainAt(p, w, 1.0 / 37.0, 1.7), g3 = grainAt(p, w, 1.0 / 5.3, 2.9), g4 = grainAt(p, w, 1.0 / 0.9, 4.1);
-  vec3 lean = leanAt(p, w, 1.0 / 260.0, 0.3) * 21.0 + leanAt(p, w, 1.0 / 37.0, 1.7) * 2.1 * f2 + leanAt(p, w, 1.0 / 5.3, 2.9) * 0.5 * f3 + leanAt(p, w, 1.0 / 0.9, 4.1) * 0.07 * f4;
+  vec3 lean = leanAt(p, w, 1.0 / 260.0, 0.3) * 13.0 + leanAt(p, w, 1.0 / 37.0, 1.7) * 2.1 * f2 + leanAt(p, w, 1.0 / 5.3, 2.9) * 0.5 * f3 + leanAt(p, w, 1.0 / 0.9, 4.1) * 0.07 * f4;
   float tone = g1.r * 0.55 + g2.r * 0.3 + (g3.r - 0.5) * 0.16 * f3 + (g4.r - 0.5) * 0.08 * f4;
   float crack = part(g3.a, 0.6, 0.92) * f3;
   vec3 c;
@@ -362,7 +362,7 @@ void main() {
   light += lampsAt(p, p.y - ${FLOOR.toFixed(1)}) + lampsAt(p, 8.0) * 0.06;
 #elif WHICH == 1
   // And what the roof gives back of them, over the whole floor.
-  if (slab) light += lampsAt(p, 8.0) + lampsAt(p, 90.0) * 0.3;
+  if (slab) light += lampsAt(p, 8.0) + lampsAt(p, 90.0);
 #endif
   light += lampOn(p, n);
   gl_FragColor = vec4(airPath(c * light, p), 1.0);

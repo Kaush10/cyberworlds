@@ -1,13 +1,16 @@
 import { Group, type PerspectiveCamera, Sphere, Vector3, type Vector4 } from 'three';
+import { flock } from '../../render/flock';
 import type { Shared } from '../../render/matter';
+import { AIR } from '../../render/optics';
 import type { Scenery } from '../../render/pipeline';
+import { smoothstep } from '../../sim/math';
 import { shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
 import { beams } from './beams';
-import { OVER, type Room, UNDER } from './hours';
+import { NOON, OVER, type Room, STIRRED, UNDER } from './hours';
 import { type Land, loadLand } from './land';
-import { type GardenUniforms, gardenUniforms, starSeenAt } from './light';
+import { GARDEN, type GardenUniforms, gardenUniforms, starSeenAt } from './light';
 import { type Machine, machine } from './machine';
 import { type Surface, surfaces } from './surfaces';
 import { type Trees, trees } from './trees';
@@ -17,6 +20,8 @@ export interface StageState {
   time: number;
   /** Metres the opening in the woven floor has torn wide, on its plane. */
   open: number;
+  /** How much of the wood the seeds have stirred, 0 to 1. */
+  stirred: number;
   voyager: { x: number; y: number; z: number; heading: number; pitch: number; bank: number; pose: VoyagerPose };
 }
 
@@ -24,6 +29,16 @@ export interface StageState {
 const MIRRORED = 1900;
 /** Seconds the star takes to swing once round, and the metres it swings. */
 const SWING = 97;
+
+/** White birds under the roof, and those that come in with the noon and go round and round in its light. */
+const WINGS = [
+  { x: -160, z: 260, y: 64, round: 210, speed: 11, span: 3.4, count: 7 },
+  { x: 420, z: -120, y: 96, round: 260, speed: 12, span: 3.4, count: 8 },
+  { x: 0, z: 0, y: 190, round: 130, speed: 15, span: 8, count: 13, woken: true },
+  { x: 30, z: -20, y: 330, round: 190, speed: 18, span: 11, count: 17, woken: true },
+  { x: -20, z: 10, y: 520, round: 250, speed: 21, span: 14, count: 19, woken: true },
+  { x: 180, z: -90, y: 90, round: 120, speed: 12, span: 4, count: 9, woken: true },
+];
 
 /** The uniforms of the shared air that change as the eye goes under the roof and out again. */
 interface AirUniforms {
@@ -68,6 +83,7 @@ export class CanopyStage {
     private readonly air: AirUniforms,
     private readonly surfaces: { earth: Surface; top: Surface; under: Surface },
     private readonly trees: Trees,
+    private readonly birds: ReturnType<typeof flock>,
     readonly machine: Machine,
   ) {
     this.scenery = {
@@ -89,11 +105,13 @@ export class CanopyStage {
     const wood = trees(shared, garden, land);
     const iron = machine(shared, garden, land);
     const blades = beams(shared, garden, land);
+    const birds = flock({ ...shared, ...garden }, WINGS, 'bird', `${AIR}${GARDEN}varying vec3 vP;`,
+      'hazeTo(vec3(0.62, 0.58, 0.5) * (0.5 * starOn(vP, vec3(0.0, 1.0, 0.0), starSeen(vP)) + uAmb * (1.2 + 0.5 * n.y)), cameraPosition, vP)');
     group.add(ground.earth.mesh, ground.under.mesh, ground.top.mesh);
     for (const g of wood.great) group.add(g.near, g.far);
-    group.add(wood.boughs, wood.leaves, wood.lesserNear, wood.lesserFar, iron.group, blades.mesh);
+    group.add(wood.boughs, wood.leaves, wood.lesserNear, wood.lesserFar, iron.group, blades.mesh, birds.mesh);
     group.add(voyager.object, shellSea(shared));
-    return new CanopyStage(land, voyager, group, garden, shared as unknown as AirUniforms, ground, wood, iron);
+    return new CanopyStage(land, voyager, group, garden, shared as unknown as AirUniforms, ground, wood, birds, iron);
   }
 
   /** Puts the picture at the state, for an eye. */
@@ -117,28 +135,26 @@ export class CanopyStage {
     this.scenery.mirrorBelow = mirrored ? MIRRORED : -Infinity;
     for (const s of Object.values(this.surfaces)) s.select(camera, mirrored);
     this.trees.update(camera);
-    const room = between(OVER, UNDER, inside);
+    const noon = smoothstep(155, 420, state.open);
+    this.birds.wake(noon);
+    const room = between(OVER, between(between(UNDER, STIRRED, state.stirred), NOON, noon), inside);
     const u = this.air;
     u.uB0.value.setScalar(room.k);
     u.uH0.value = room.height;
-    // The newly exposed star reaches the low mist before it reaches the mere.
-    const noon = Math.max(0, (state.open - 155) / 265);
-    const light = inside * noon * noon * 5;
-    u.uGlow0.value.setRGB(room.glow[0] + light * 0.034, room.glow[1] + light * 0.024, room.glow[2]);
+    u.uGlow0.value.setRGB(...room.glow);
     u.uAmb.value.setRGB(...room.ambient);
     u.uShelter.value.fromArray(room.shelter);
     u.uCanopyFront.value = state.open * 5 - 85;
-    u.uShelter.value.x += light * 0.016;
-    u.uShelter.value.y += light * 0.009;
     u.uB1.value.setScalar(room.veil);
     u.uGlow1.value.setRGB(...room.veilGlow);
 
     // Gold-green where one looks toward the star's own air, sea-green among the far trunks.
     const lit = new Vector3(sx, 520, sz).sub(eye).normalize();
     u.uCast.value.set(lit.x, lit.y, lit.z, 13);
-    const gold = inside * (1 - 0.8 * Math.min(noon, 1));
+    const gold = inside * (1 - 0.8 * noon);
     u.uToward.value.setRGB(1 + 6.6 * gold, 1 + 1.9 * gold, 1 + 0.7 * gold);
-    u.uAway.value.setRGB(1 - 0.45 * inside, 1 - 0.1 * inside, 1 + 0.05 * inside);
+    const cool = inside * (1 - noon);
+    u.uAway.value.setRGB(1 - 0.45 * cool, 1 - 0.1 * cool, 1 + 0.05 * cool);
 
     // The Voyager is lit by the star where it can see it.
     const v = state.voyager;

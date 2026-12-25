@@ -1,12 +1,15 @@
 import { type OpenRealm, type Realm, see, type Sight, turnOf } from '../../journey/realm';
 import { airFor, QUALITY } from '../../render/hours';
+import { type Lantern, lanterns } from '../../render/lanterns';
 import { Pipeline } from '../../render/pipeline';
+import { hash2 } from '../../sim/math';
 import { clamp } from '../../sim/world/space';
 import { step, STEP } from '../../sim/world/step';
 import { NO_HANDS } from '../../sim/world/voyager';
 import { ZENITH_AIR } from './hours';
 import { createZenith, restoreZenith, saveZenith, zenithState, type ZenithWorld } from './live';
 import { bareTop, LOT, STOP } from './plan';
+import { LEVEL } from './shapes';
 import { ZenithStage } from './stage';
 import type { ZenithState } from './story';
 
@@ -24,12 +27,19 @@ export const open: OpenRealm<Zenith> = async (renderer, fineness, saved) => {
   return new Zenith(world, state, pipeline, stage);
 };
 
+/** The lamps of the towns below, let up through the open cloud and past the city. */
+const RISING = Array.from({ length: 700 }, (_, i): Lantern => {
+  const away = 200 + 2300 * Math.sqrt(hash2(i, 31)), a = 7 * hash2(i, 32);
+  return [away * Math.cos(a), LEVEL - 900, away * Math.sin(a), 26 + 44 * hash2(i, 33) ** 2, 0, away];
+});
+
 /** What a lamp gives while nobody calls, and seconds in which an answer fades. */
 const RESTS = 0.12;
 const FADES = 1.1;
 
 export class Zenith implements Realm {
   readonly sights;
+  private readonly kindle;
 
   constructor(
     readonly world: ZenithWorld,
@@ -38,6 +48,7 @@ export class Zenith implements Realm {
     private readonly stage: ZenithStage,
   ) {
     this.sights = [world.plan.thread, bareTop];
+    this.kindle = lanterns(pipeline, RISING, { tint: '#ffb35c', far: 16000, sway: 14, climbs: { high: 4600, speed: 38 } });
   }
 
   get ready() {
@@ -57,6 +68,7 @@ export class Zenith implements Realm {
     const { voyager: v, scene, time, gone } = this.state;
     see(camera, eye);
     stage.update({ time, focus: this.state.goal?.at ?? eye.look, after: scene.after, lot: gone.has(LOT) ? 'gone' : (scene.lot ?? -99), lit: this.lit(), voyager: { ...v.at, ...turnOf(v.lie), pose } }, camera.position);
+    this.kindle([3000 * scene.after]);
     pipeline.turn(DUSK.sky, stage.dusk, 1);
     stage.voyager.light(pipeline.renderer, pipeline.scene);
     pipeline.render(camera, time, dt, { x: v.at.x, z: v.at.z, heading: Math.atan2(v.lie.fwd.z, v.lie.fwd.x), onWater: false, halfLength: 2.5 });
