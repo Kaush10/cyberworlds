@@ -28,8 +28,9 @@ Choose Auto, High, Medium or Low in the Atlas to change rendering resolution. Ph
 - `src/worlds` holds one folder a world: its plan and story as data and rules, its picture, and the `realm.ts` that puts both behind the one face the journey knows (`src/journey/realm.ts`).
 - `src/journey` is the way through them: the cloud between two worlds, the Atlas, saves, hands, words and sound. The cloud is drawn by a thread of its own, so the next world is built beneath it without a loading screen.
 - `src/render` is the shared pipeline on Three.js and custom GLSL: light, water, air, optics.
-- `src/audio` plays the score and every sound with WebAudio. One theme goes the whole way, and each world sings it in its own mode. Only World I has a recorded score.
-- `assets` holds the recipes that sculpt the models in headless Blender 5.3 and write the solids the Voyager touches.
+- `src/audio` plays the score and every sound with WebAudio. One theme goes the whole way, and each world sings it in its own mode. Bells, chimes and reeds take their pitch from the chord that is sounding. Only World I has a recorded score.
+- `assets` holds the recipes that sculpt the models in headless Blender 5.3 and write the solids the Voyager touches. World I's coast is planned in `src/worlds/meridian/coast.ts`, which the picture and the rules both read.
+- `public/atlas` holds a still of each world for the Atlas, taken in the game.
 - `proto` has a page for each world by itself, to look at it and to play it.
 
 ## Working on it
