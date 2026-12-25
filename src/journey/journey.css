@@ -30,6 +30,8 @@
   --edge: clamp(22px, 4vw, 64px);
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
   --large: 1;
+  /* The menu's sheet where words lie on its pane. */
+  --sheet: #1a1824;
 }
 
 /* On a wall of a screen whose pixels are not doubled, words the size of a book's would be lost. */
@@ -69,8 +71,14 @@ button {
   cursor: pointer;
 }
 
+/* What is pressed gives a little under the finger. */
+button {
+  transition: scale 0.16s var(--ease-out);
+}
+
 button:active {
-  opacity: 0.6;
+  scale: 0.97;
+  opacity: 0.8;
 }
 
 #world,
@@ -258,7 +266,7 @@ kbd {
   height: 44px;
   border-radius: 50%;
   pointer-events: auto;
-  transition: background 0.2s ease;
+  transition: background 0.2s ease, scale 0.16s var(--ease-out);
 }
 
 .round svg {
@@ -450,7 +458,7 @@ kbd {
   font: 400 23px / 1 var(--text);
   color: rgb(var(--ink));
   text-shadow: none;
-  transition: background 0.2s ease;
+  transition: background 0.2s ease, scale 0.16s var(--ease-out);
 }
 
 .play:focus-visible {
@@ -484,11 +492,6 @@ kbd {
   .title-row .quiet:hover {
     background: rgb(var(--ink) / 0.75);
   }
-}
-
-.play:focus-visible {
-  outline: 1px solid var(--gold);
-  outline-offset: 4px;
 }
 
 .wordmark {
@@ -564,6 +567,11 @@ kbd {
   .play { min-width: 120px; }
 }
 
+/* A narrow window with a mouse has no thumbs at its foot, and the keys lie open under the goal. */
+@media (max-width: 760px) and (pointer: fine) {
+  .said { top: auto; bottom: calc(var(--safe-b) + 5vh); }
+}
+
 @media (max-aspect-ratio: 4/5) {
   .wordmark { width: 82vw; }
   .title p { top: calc(max(9vh, var(--safe-t)) + 10vw + 2.6vh); }
@@ -603,7 +611,7 @@ kbd {
   width: min(960px, 100%);
   height: min(680px, 100%);
   border-radius: 22px;
-  background: rgb(24 22 34 / 0.94);
+  background: var(--sheet);
   box-shadow: 0 30px 90px rgb(var(--ink) / 0.6), inset 0 0 0 1px rgb(246 239 223 / 0.12);
   overflow: hidden;
 }
@@ -749,8 +757,14 @@ kbd {
   min-height: 46px;
 }
 
+/* What the columns are, and what a key just did, stay in sight however far the list is scrolled. */
 .keys-head {
-  min-height: 30px;
+  position: sticky;
+  z-index: 1;
+  top: -26px;
+  min-height: 38px;
+  margin-top: -8px;
+  background: var(--sheet);
   font-size: 15px;
   color: var(--ivory-2);
   text-align: center;
@@ -809,9 +823,19 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-top: 16px;
+  position: sticky;
+  bottom: -29px;
+  margin: 8px 0 -29px;
+  padding: 12px 0 18px;
+  background: var(--sheet);
+  box-shadow: 0 -1px 0 rgb(246 239 223 / 0.12);
   font-size: 15px;
+  line-height: 1.35;
   color: var(--ivory-2);
+}
+
+.keys-foot .is-told {
+  color: var(--gold);
 }
 
 .keys-foot .quiet {

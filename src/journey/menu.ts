@@ -1,10 +1,20 @@
 import { type Gamepads, PAD } from '../input/gamepad';
-import { ACTIONS, type Action, defaultKeys, isFree, keyName, keyOf, PAUSE, rebind } from '../input/keys';
+import { actionOf, ACTIONS, type Action, defaultKeys, isFree, keyName, keyOf, PAUSE, rebind } from '../input/keys';
 import { button, el } from './dom';
 import { QUALITIES, type Settings, VOLUMES } from './settings';
 
 export type Pane = 'settings' | 'controls';
 const NAMES = { master: 'Master', ambience: 'Ambience', effects: 'Effects' } as const;
+
+/** What a key did when it was put on an action, wherever that is not plain to see. */
+function outcome(was: Settings['keys'], now: Settings['keys'], action: Action, slot: 0 | 1, code: string): string {
+  const does = (id: Action) => `“${ACTIONS.find((a) => a.id === id)!.does}”`;
+  const other = actionOf(was, code);
+  if (now === was) return other ? `${keyName(code)} is the only key for ${does(other)}, so it stays there.` : `${does(action)} needs one key at least.`;
+  if (!other || other === action) return '';
+  const old = was[action][slot];
+  return `${keyName(code)} moved here from ${does(other)}${old ? `, which now has ${keyName(old)}` : ''}.`;
+}
 
 /** What the menu asks of the journey. */
 export interface Asks {
@@ -26,6 +36,8 @@ export class Menu {
   private pane: Pane = 'settings';
   /** The key slot that waits for a key. */
   private waits: { action: Action; slot: 0 | 1 } | undefined;
+  /** How to change a key, or what came of the last one tried. */
+  private readonly note = el('p');
 
   constructor(private readonly settings: Settings, private readonly asks: Asks) {
     const { node, body, heading } = this;
@@ -34,6 +46,7 @@ export class Menu {
     node.setAttribute('role', 'dialog');
     node.setAttribute('aria-modal', 'true');
     node.setAttribute('aria-label', 'Pause and settings');
+    this.note.setAttribute('role', 'status');
     this.resume = button('Resume', 'menu-item menu-resume', () => asks.resume());
     this.inWorld = [button('World map', 'menu-item', () => asks.map()), button('Photo mode', 'menu-item', () => asks.photo())];
     this.tabs = {
@@ -52,9 +65,12 @@ export class Menu {
       e.stopImmediatePropagation();
       const { action, slot } = this.waits;
       const code = keyOf(e.code);
-      if (code === PAUSE) this.bind(this.settings.keys);
-      else if (code === 'Backspace') this.bind(rebind(this.settings.keys, action, slot, ''));
-      else if (isFree(code)) this.bind(rebind(this.settings.keys, action, slot, code));
+      const { keys } = this.settings;
+      if (code === PAUSE) return this.bind(keys);
+      const clears = code === 'Backspace';
+      if (!clears && !isFree(code)) return this.tell('That key belongs to the browser. Try another.');
+      const next = rebind(keys, action, slot, clears ? '' : code);
+      this.bind(next, outcome(keys, next, action, slot, clears ? '' : code));
     }, true);
   }
 
@@ -104,16 +120,23 @@ export class Menu {
     for (const id of ['settings', 'controls'] as const) this.tabs[id].setAttribute('aria-current', String(id === pane));
     this.body.replaceChildren(...(pane === 'settings' ? this.drawSettings() : this.drawControls()));
     this.body.scrollTop = kept;
+    this.tell();
   }
 
-  private bind(keys: Settings['keys']): void {
+  private bind(keys: Settings['keys'], came = ''): void {
     const { action, slot } = this.waits!;
     if (keys !== this.settings.keys) {
       this.settings.keys = keys;
       this.asks.changed('keys');
     }
     this.open('controls');
+    this.tell(came);
     this.body.querySelector<HTMLButtonElement>(`[data-slot="${action}${slot}"]`)!.focus();
+  }
+
+  private tell(came = ''): void {
+    this.note.textContent = came || 'Pick a slot and press a key. Esc cancels. Backspace clears a spare.';
+    this.note.classList.toggle('is-told', !!came);
   }
 
   private drawSettings(): HTMLElement[] {
@@ -197,11 +220,12 @@ export class Menu {
     table.append(fixed);
     const foot = el('div', 'keys-foot');
     foot.append(
-      el('p', '', 'Pick a slot and press a key. Esc cancels. Backspace clears a spare.'),
+      this.note,
       button('Restore defaults', 'quiet', () => {
         settings.keys = defaultKeys();
         this.asks.changed('keys');
         this.open('controls');
+        this.tell('Every key is back where it began.');
       }),
     );
     return [table, foot];

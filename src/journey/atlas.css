@@ -223,6 +223,19 @@
   color: var(--gold);
 }
 
+/* Where the Voyager is now: the needle of the chart, over that world. */
+.station.is-here::after {
+  content: '';
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  width: 11px;
+  height: 11px;
+  translate: -50%;
+  background: var(--gold);
+  clip-path: polygon(50% 100%, 0 0, 50% 28%, 100% 0);
+}
+
 .atlas-legend {
   position: absolute;
   left: 50%;
@@ -346,11 +359,19 @@
   transition: background 0.25s ease, border-color 0.25s ease;
 }
 
-.act:hover,
+@media (hover: hover) {
+  .act:hover {
+    border-color: var(--gold);
+    background: rgb(241 205 142 / 0.16);
+  }
+  .photo .photo-save:hover {
+    background: var(--ivory);
+  }
+}
+
 .act:focus-visible {
-  outline: none;
-  border-color: var(--gold);
-  background: rgb(241 205 142 / 0.16);
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }
 
 .act-minor {
@@ -394,38 +415,83 @@
   position: fixed;
   inset: 0;
   z-index: 4;
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  align-content: flex-end;
-  gap: 6px;
-  padding: 0 var(--safe-r) calc(24px + var(--safe-b)) var(--safe-l);
+  display: grid;
+  align-content: end;
+  justify-items: center;
+  gap: 12px;
+  padding: 0 calc(12px + var(--safe-r)) calc(24px + var(--safe-b)) calc(12px + var(--safe-l));
   touch-action: none;
   cursor: grab;
   outline: none;
 }
 
+.photo:active {
+  cursor: grabbing;
+}
+
+/* The thirds, light over dark so that they show on any sky. */
 .photo.grid::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(90deg, #fff7 1px, transparent 1px) 0 0 / calc(100% / 3) 100%,
-              linear-gradient(#fff7 1px, transparent 1px) 0 0 / 100% calc(100% / 3);
+  --thirds: transparent calc(100% / 3 - 1px), rgb(255 255 255 / 0.5) 0 calc(100% / 3), rgb(var(--ink) / 0.3) 0 calc(100% / 3 + 1px),
+    transparent 0 calc(200% / 3 - 1px), rgb(255 255 255 / 0.5) 0 calc(200% / 3), rgb(var(--ink) / 0.3) 0 calc(200% / 3 + 1px), transparent 0;
+  background: linear-gradient(90deg, var(--thirds)), linear-gradient(var(--thirds));
   pointer-events: none;
 }
 
-.photo .act[aria-pressed="true"] {
-  color: var(--gold);
-  border-color: currentColor;
+.photo-hint {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgb(var(--ink) / 0.5);
+  font: 15px / 1.3 var(--text);
+  pointer-events: none;
+}
+
+.photo-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 999px;
+  background: rgb(var(--ink) / 0.72);
+  box-shadow: inset 0 0 0 1px rgb(246 239 223 / 0.14);
+  cursor: default;
+}
+
+.photo-zoom {
+  display: flex;
+  align-items: center;
+}
+
+.photo-lens {
+  min-width: 58px;
+  text-align: center;
+  font: 16px / 1 var(--text);
+  font-variant-numeric: tabular-nums;
+  color: var(--ivory-2);
 }
 
 .photo .act {
   min-width: 44px;
   min-height: 44px;
   margin: 0;
-  padding-inline: 16px;
-  background: rgb(var(--ink) / 0.65);
+  padding: 0 16px;
+  border-color: transparent;
+  background: none;
+  font-size: 17px;
+}
+
+.photo .act[aria-pressed='true'] {
+  color: var(--gold);
+  background: rgb(241 205 142 / 0.16);
+}
+
+.photo .photo-save {
+  min-width: 122px;
+  background: var(--gold);
+  color: rgb(var(--ink));
 }
 
 body:has(.photo, .atlas:not([hidden]), .menu:not([hidden])) :is(.deck, .said, .name) {
@@ -437,6 +503,6 @@ body:has(.photo, .atlas:not([hidden]), .menu:not([hidden])) :is(.deck, .said, .n
   .atlas-sheet.is-compact .atlas-title { display: none; }
   .atlas-foot .act { min-height: 44px; padding: 0 18px; font-size: 16px; }
   .atlas-legend .act-minor { margin-top: 6px; min-height: 44px; }
-  .photo { gap: 4px; }
-  .photo .act { padding-inline: 8px; font-size: 14px; }
+  .photo-bar { flex-wrap: wrap; justify-content: center; max-width: 390px; border-radius: 26px; }
+  .photo .act { padding-inline: 13px; font-size: 16px; }
 }
