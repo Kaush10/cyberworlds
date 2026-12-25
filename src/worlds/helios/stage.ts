@@ -85,9 +85,9 @@ function sled(): BufferGeometry {
   ]);
 }
 
-/** A wagon in metres on its rail: a lit coach, or a flat with a billet on it. */
+/** A wagon in metres on its rail: a coach, whose light is drawn on it, or a flat with a billet. */
 function wagon(hot: boolean): BufferGeometry {
-  return mergeGeometries(hot ? [box('iron', [17, 2.5, 5.5], [0, 1.25, 0]), box('hot', [13, 2.6, 3.2], [0, 3.5, 0])] : [box('city', [17, 6.5, 5.5], [0, 3.25, 0]), box('lamp', [14, 0.7, 5.8], [0, 4.6, 0])]);
+  return mergeGeometries(hot ? [box('iron', [17, 2.5, 5.5], [0, 1.25, 0]), box('hot', [13, 2.6, 3.2], [0, 3.5, 0])] : [box('city', [17, 6.5, 5.5], [0, 3.25, 0])]);
 }
 
 /**

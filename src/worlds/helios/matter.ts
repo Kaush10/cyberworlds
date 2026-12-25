@@ -321,17 +321,18 @@ void main() {
   vWarm = iWarm;
 #endif
 #ifdef TRAIN
-  vUv = onFace(l, n, vec3(17.0, 0.0, 5.5)) + floor(iCar.x) * 23.0;
+  vUv = onFace(l, n, vec3(17.0, 0.0, 5.5)) + iCar.x * 70.0;
   vRnd = fract(iCar.x * 0.618 + iAt.x);
   float run = gone(uBeat) * iCar.y - iCar.x * 19.0 * iCar.y;
+  vec2 t = vec2(1.0, 0.0);
+  vec3 at = vec3(mod(iAt.x + run + 1500.0, 3000.0) - 1500.0, iAt.y, iAt.z);
   if (iCar.z > 0.5) {
     float a = iAt.x + run / iAt.y;
-    vec2 t = vec2(cos(a), sin(a));
-    l = vec3(l.x * t.x + (iAt.y + l.z) * t.y, l.y + iAt.z, l.x * t.y - (iAt.y + l.z) * t.x);
-    n = vec3(n.x * t.x + n.z * t.y, n.y, n.x * t.y - n.z * t.x);
-  } else {
-    l += vec3(mod(iAt.x + run + 1500.0, 3000.0) - 1500.0, iAt.y, iAt.z);
+    t = vec2(cos(a), sin(a));
+    at = vec3(iAt.y * t.y, iAt.z, -iAt.y * t.x);
   }
+  l = at + vec3(l.x * t.x - l.z * t.y, l.y, l.x * t.y + l.z * t.x);
+  n = vec3(n.x * t.x - n.z * t.y, n.y, n.x * t.y + n.z * t.x);
 #endif
 #ifdef MESHED
   vUv = uv;
@@ -608,6 +609,14 @@ void main() {
       glow = mix(vec3(1.0, 0.52, 0.2), vec3(1.0, 0.8, 0.56), win.z) * win.x * (slot ? 7.0 : 5.0) * beam;
       albedo = mix(albedo, vec3(0.005), win.y);
     }
+#ifdef TRAIN
+    if (${is('city')}) {
+      // A coach's light, down both its sides and along its roof: far off it is finer than a pixel, and here its share of one is known.
+      vec2 at = mod(uv, 70.0), w = 1.3 * vec2(length(vec2(dFdx(uv.x), dFdy(uv.x))), length(vec2(dFdx(uv.y), dFdy(uv.y))));
+      vec2 band = abs(vN.y) < 0.4 ? vec2(4.25, 4.95) : vec2(1.25, 4.25);
+      glow += vec3(1.0, 0.72, 0.42) * 14.0 * beam * cover(at.x, w.x, 1.5, 15.5) * cover(at.y, w.y, band.x, band.y);
+    }
+#endif
   } else if (${is('tile')}) {
     // The tally: a pale fired tile for each person given to the work. Here and there one is missing.
     vec2 cell = vec2(2.2, 1.6);
