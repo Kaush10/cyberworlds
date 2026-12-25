@@ -617,6 +617,8 @@ export async function loadHarbour(base: string, shared: Shared, worn: number): P
     mirrored(on) {
       for (const mesh of fine) mesh.visible = !on;
       for (const { layers } of plain) if (on) layers.enable(0); else layers.disable(0);
+      // Distant lamp housings are sub-pixel in the mirror; the point halos carry their light.
+      far.posts.visible = !on;
     },
     setRisen(r) {
       const up = (own.uRisen!.value = Math.min(Math.max(r, 0), 1));

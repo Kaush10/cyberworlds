@@ -210,6 +210,7 @@ export class MeridianThings {
         to.push({ part: 'ring', seed: Math.abs(seedOf(to.length + (to === lists.whole ? 0 : 500))), length: s.x1 - s.x0, local: new Matrix4().makeTranslation((s.x0 + s.x1) / 2, s.row, 0).scale(new Vector3(s.x1 - s.x0, DRAWN_DEPTH / 32, 1)) });
       }
     const iron: { part: string; local: Matrix4 }[] = [];
+    const shoeList: { part: string; local: Matrix4 }[] = [];
     const stone: typeof iron = [];
     for (const part of plan.parts)
       for (const s of part.solids) {
@@ -220,7 +221,7 @@ export class MeridianThings {
         if (matter) (matter === 'iron' ? iron : stone).push({ part: part.id, local: localOf(s).scale(new Vector3(s.size.x, s.size.y, s.size.z)) });
       }
     for (const s of plan.slats)
-      for (const x of torn.has(s.id) ? [s.x0 + 2] : [s.x0 + 2, s.x1 - 2]) iron.push({ part: 'ring', local: new Matrix4().makeTranslation(x, s.row, 0).scale(new Vector3(4, 5, 6)) });
+      for (const x of torn.has(s.id) ? [s.x0 + 2] : [s.x0 + 2, s.x1 - 2]) shoeList.push({ part: 'ring', local: new Matrix4().makeTranslation(x, s.row, 0).scale(new Vector3(4, 5, 6)) });
     for (const [geo, mat, list] of [[new BoxGeometry(1, 32, 0.4), glass, lists.whole], [brokenBlade(), glass, lists.broken]] as const) {
       const slat = new InstancedBufferAttribute(new Float32Array(list.flatMap((b) => [(b.seed - 0.5) * 2 * WRONG, b.seed, b.length])), 3);
       geo.setAttribute('aSlat', slat);
@@ -230,11 +231,16 @@ export class MeridianThings {
       stage.scenery.shell.push(mesh);
       this.add(mesh, true);
     }
-    // Iron here is the lens's own, bevelled and worn as its shoes are.
-    for (const [list, shape, mat] of [[iron, shoes!.geometry, shoes!.material], [stone, new BoxGeometry(1, 1, 1), stoneMaterial(shared, { albedo: [0.42, 0.4, 0.36], grain: 0.8 })]] as const) {
+    // Iron here is the lens's own, bevelled and worn as its shoes are. Blade shoes are sub-pixel in mirrors and shadows.
+    for (const [list, shape, mat, castsShadow, hideInMirror] of [
+      [iron, shoes!.geometry, shoes!.material, true, false],
+      [shoeList, shoes!.geometry, shoes!.material, false, true],
+      [stone, new BoxGeometry(1, 1, 1), stoneMaterial(shared, { albedo: [0.42, 0.4, 0.36], grain: 0.8 }), true, false],
+    ] as const) {
       const mesh = new InstancedMesh(shape, mat, list.length);
       this.boxes.push({ mesh, list });
-      this.add(mesh, true);
+      this.add(mesh, castsShadow);
+      if (hideInMirror) stage.onMirror((on) => void (mesh.visible = !on));
     }
 
     this.crownLight = lampPoints(shared, [0, 0, 0], 22, LAMPLIGHT, [0]);

@@ -240,6 +240,8 @@ void main() {
 }
 `;
 
+const NO_GLOW = [0, 0, 0] as const;
+
 class Plumes {
   readonly scene = new Scene();
   readonly material: ShaderMaterial;
@@ -249,6 +251,12 @@ class Plumes {
   private glow: InstancedBufferAttribute;
   private order: number[];
   private at: Float32Array;
+  private dist: Float32Array;
+  private readonly compare: (x: number, y: number) => number;
+  private lastTime = NaN;
+  private lastX = NaN;
+  private lastY = NaN;
+  private lastZ = NaN;
 
   constructor(
     shared: Shared,
@@ -284,12 +292,25 @@ class Plumes {
     this.scene.add(mesh);
     this.order = Array.from({ length: n }, (_, i) => i);
     this.at = new Float32Array(n * 8);
+    this.dist = new Float32Array(n);
+    this.compare = (x: number, y: number) => this.dist[y]! - this.dist[x]!;
   }
 
   /** Every puff climbs the column once in height / rise seconds, widening, drifting, fading in and out. */
   place(camera: PerspectiveCamera, time: number) {
+    const cx = camera.position.x;
+    const cy = camera.position.y;
+    const cz = camera.position.z;
+    if (time === this.lastTime && cx === this.lastX && cy === this.lastY && cz === this.lastZ) return;
+    this.lastTime = time;
+    this.lastX = cx;
+    this.lastY = cy;
+    this.lastZ = cz;
     const a = this.at;
-    this.plumes.forEach((p, j) => {
+    const dist = this.dist;
+    const plumes = this.plumes;
+    for (let j = 0; j < plumes.length; j++) {
+      const p = plumes[j]!;
       const life = p.height / p.rise;
       for (let i = 0; i < PUFFS; i++) {
         const k = j * PUFFS + i;
@@ -298,29 +319,34 @@ class Plumes {
         const h = age * p.height;
         const t = age * life;
         const sway = Math.sin(time * 0.3 + seed * 9 + age * 4) * (p.radius + p.spread * h) * 0.35;
-        a[k * 8] = p.at[0] + p.wind[0] * t * (0.3 + age) + sway;
-        a[k * 8 + 1] = p.at[1] + h;
-        a[k * 8 + 2] = p.at[2] + p.wind[1] * t * (0.3 + age) + sway * 0.6;
-        a[k * 8 + 3] = p.radius + p.spread * h * (0.85 + 0.3 * seed);
-        a[k * 8 + 4] = p.opacity * Math.min(1, age / 0.06) * (1 - smooth(0.45, 1, age)) * (0.7 + 0.3 * seed);
-        a[k * 8 + 5] = age;
-        a[k * 8 + 6] = seed;
-        a[k * 8 + 7] = j;
+        const px = p.at[0] + p.wind[0] * t * (0.3 + age) + sway;
+        const py = p.at[1] + h;
+        const pz = p.at[2] + p.wind[1] * t * (0.3 + age) + sway * 0.6;
+        const off = k * 8;
+        a[off] = px;
+        a[off + 1] = py;
+        a[off + 2] = pz;
+        a[off + 3] = p.radius + p.spread * h * (0.85 + 0.3 * seed);
+        a[off + 4] = p.opacity * Math.min(1, age / 0.06) * (1 - smooth(0.45, 1, age)) * (0.7 + 0.3 * seed);
+        a[off + 5] = age;
+        a[off + 6] = seed;
+        a[off + 7] = j;
+        const dx = px - cx, dy = py - cy, dz = pz - cz;
+        dist[k] = dx * dx + dy * dy + dz * dz;
       }
-    });
-    const cx = camera.position.x;
-    const cy = camera.position.y;
-    const cz = camera.position.z;
-    const d = (k: number) => (a[k * 8]! - cx) ** 2 + (a[k * 8 + 1]! - cy) ** 2 + (a[k * 8 + 2]! - cz) ** 2;
-    this.order.sort((x, y) => d(y) - d(x));
-    this.order.forEach((k, slot) => {
-      const p = this.plumes[a[k * 8 + 7]!]!;
-      this.pos.setXYZW(slot, a[k * 8]!, a[k * 8 + 1]!, a[k * 8 + 2]!, a[k * 8 + 3]!);
-      this.look.setXYZW(slot, a[k * 8 + 4]!, a[k * 8 + 5]!, a[k * 8 + 6]!, a[k * 8 + 7]!);
-      this.albedo.setXYZ(slot, ...p.albedo);
-      const g = p.glow ?? [0, 0, 0];
+    }
+    this.order.sort(this.compare);
+    for (let slot = 0; slot < this.order.length; slot++) {
+      const k = this.order[slot]!;
+      const off = k * 8;
+      const j = a[off + 7]!;
+      const p = plumes[j]!;
+      this.pos.setXYZW(slot, a[off]!, a[off + 1]!, a[off + 2]!, a[off + 3]!);
+      this.look.setXYZW(slot, a[off + 4]!, a[off + 5]!, a[off + 6]!, j);
+      this.albedo.setXYZ(slot, p.albedo[0], p.albedo[1], p.albedo[2]);
+      const g = p.glow ?? NO_GLOW;
       this.glow.setXYZ(slot, g[0], g[1], g[2]);
-    });
+    }
     this.pos.needsUpdate = this.look.needsUpdate = this.albedo.needsUpdate = this.glow.needsUpdate = true;
   }
 }

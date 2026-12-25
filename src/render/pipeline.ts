@@ -278,18 +278,20 @@ float gusts(vec2 x, float foot) {
   return 0.35 + 1.15 * smoothstep(0.3, 0.7, g);
 }
 
-/** One octave of wind chop, tile metres across, turned turn from the wind and running with it. Adds to lost. */
-vec2 chop(vec2 x, vec2 dx, vec2 dy, float tile, float turn, float speed, inout float lost) {
-  float a = uWind + turn;
-  mat2 R = mat2(cos(a), -sin(a), sin(a), cos(a));
+/** One octave of wind chop, tile metres across, rotated by cos/sin (ca, sa) and running with it. Adds to lost. */
+vec2 chop(vec2 x, vec2 dx, vec2 dy, float tile, vec2 wcs, vec2 tcs, float speed, inout float lost) {
+  float ca = wcs.x * tcs.x - wcs.y * tcs.y;
+  float sa = wcs.y * tcs.x + wcs.x * tcs.y;
+  mat2 R = mat2(ca, -sa, sa, ca);
   vec3 s = textureGrad(uChop, (R * x - vec2(uTime * speed, 0.0)) / tile, R * dx / tile, R * dy / tile).rgb;
   lost += max(s.b - dot(s.rg, s.rg), 0.0) * 0.5;
   return s.rg * R;
 }
 
-/** The mirror at uv, smeared up and down over span of its own rows. */
-vec4 mirrorAt(vec2 uv, float span) {
-  float l = clamp(log2(max(span, 1.0)) * 0.5, 0.0, 2.0);
+/** The mirror at uv, smeared up and down at precomputed mip level l in [0, 2]. */
+vec4 mirrorAt(vec2 uv, float l) {
+  if (l <= 0.0) return textureLod(uRefl, uv, 0.0);
+  if (l >= 2.0) return textureLod(uTaller, uv, 0.0);
   vec4 tall = textureLod(uTall, uv, 0.0);
   return l < 1.0 ? mix(textureLod(uRefl, uv, 0.0), tall, l) : mix(tall, textureLod(uTaller, uv, 0.0), l - 1.0);
 }
@@ -308,7 +310,12 @@ float beyondWater(vec4 m, float depth) {
 vec2 slope(vec2 x, vec2 dx, vec2 dy, float foot, float paws, out float lost) {
   lost = 0.0;
   float amp = uRipple * paws;
-  vec2 g = 0.7 * chop(x, dx, dy, 117.0, 0.0, 3.2, lost) + 0.8 * chop(x, dx, dy, 37.0, 0.5, 1.9, lost) + chop(x, dx, dy, 9.7, -0.35, 1.0, lost) + 1.3 * chop(x, dx, dy, 2.9, 0.2, 0.55, lost) + 1.2 * chop(x, dx, dy, 0.83, -0.6, 0.3, lost);
+  vec2 wcs = vec2(cos(uWind), sin(uWind));
+  vec2 g = 0.7 * chop(x, dx, dy, 117.0, wcs, vec2(1.0, 0.0), 3.2, lost)
+    + 0.8 * chop(x, dx, dy, 37.0, wcs, vec2(0.8775826, 0.4794255), 1.9, lost)
+    + chop(x, dx, dy, 9.7, wcs, vec2(0.9393727, -0.3428978), 1.0, lost)
+    + 1.3 * chop(x, dx, dy, 2.9, wcs, vec2(0.9800666, 0.1986693), 0.55, lost)
+    + 1.2 * chop(x, dx, dy, 0.83, wcs, vec2(0.8253356, -0.5646425), 0.3, lost);
   g *= amp;
   // The finest wrinkles are never seen one by one, however near the eye: they only soften.
   lost = (lost + 0.35) * amp * amp;
@@ -442,20 +449,23 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
   float depth = tW * (uVPDir * vec4(dir, 0.0)).w;
   beyond = skyThrough(beyond, W, skyRay);
   beyond = mix(beyond, uShelter.rgb, uShelter.a);
+  float ml = clamp(log2(max(span, 1.0)) * 0.5, 0.0, 2.0);
+  float decay = mix(1.4, 0.5, hold);
+  vec4 clipBase = uVPDir * vec4(dl.x, 0.0, dl.z, 0.0);
   vec3 refl = vec3(0.0);
   float F = 0.0;
   float wsum = 1e-4;
   for (int k = 0; k < TAPS; k++) {
     float t = (float(k) + 0.5 + jit * 0.7) / float(TAPS) * 6.0 - 3.0;
     float s = sig * t;
-    float w = exp(-abs(t) * mix(1.4, 0.5, hold)) * max(ndv + s, 0.0);
+    float w = exp(-abs(t) * decay) * max(ndv + s, 0.0);
     if (w <= 0.0) continue;
     float f = uFilmed + (1.0 - uFilmed) * pow(1.0 - min(ndv + s, 1.0), 4.65);
-    vec4 clip = uVPDir * vec4(dl.x, -abs(-dl.y + 2.0 * s), dl.z, 0.0);
+    vec4 clip = clipBase - uVPDir[1] * abs(-dl.y + 2.0 * s);
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
     float inside = clip.w > 0.0 ? smoothstep(0.0, 0.06, min(uv.y, 1.0 - uv.y)) : 0.0;
     uv = clamp(uv, 0.001, 0.999);
-    vec4 m = mirrorAt(uv, span);
+    vec4 m = mirrorAt(uv, ml);
     float past = beyondWater(m, depth);
     if (past < 1.0) m.rgb = mix(beside(uv), m.rgb, past);
     refl += mix(beyond, m.rgb, inside) * f * w;
@@ -470,8 +480,9 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
     float fall = max(-dl.y, 0.0);
     vec3 lit = vec3(0.0);
     vec3 behind = panoAt(vec3(dl.x, 0.02, dl.z), 5.0) * 0.85;
+    vec4 farBase = uVPDir * vec4(normalize(vec3(dl.x, 0.0, dl.z)), 0.0);
     for (int k = 0; k < 4; k++) {
-      vec4 clip = uVPDir * vec4(normalize(vec3(dl.x, 0.0, dl.z)) - vec3(0.0, 0.006 + 0.012 * (float(k) + jit), 0.0), 0.0);
+      vec4 clip = farBase - uVPDir[1] * (0.006 + 0.012 * (float(k) + jit));
       vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
       vec3 dark = beside(uv);
       vec4 seen = textureLod(uTall, uv, 0.0);
@@ -502,7 +513,9 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
     float ndh = max(dot(n, h), 0.0);
     float den = ndh * ndh * (a2 - 1.0) + 1.0;
     float D = a2 / (PI * den * den);
-    float Fh = 0.02 + 0.98 * pow(1.0 - clamp(dot(h, v), 0.0, 1.0), 5.0);
+    float fh1 = 1.0 - clamp(dot(h, v), 0.0, 1.0);
+    float fh2 = fh1 * fh1;
+    float Fh = 0.02 + 0.98 * fh2 * fh2 * fh1;
     spec = min(uSunCol * D * Fh / (4.0 * ndv + 2.0 * a), uSunCol * uSunDisc * 0.4) * vis * smoothstep(-0.02, 0.03, L.y) * (1.0 - uShelter.a);
   }
 
@@ -519,9 +532,12 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
     vec3 l;
     vec3 e = lampAt(W, l) * 0.3;
     float a2 = 0.0009 + lost * 2.0;
-    float ndh = max(dot(n, normalize(l + v)), 0.0);
+    vec3 hv = normalize(l + v);
+    float ndh = max(dot(n, hv), 0.0);
     float den = ndh * ndh * (a2 - 1.0) + 1.0;
-    spec += e * a2 / (PI * den * den) * (0.02 + 0.98 * pow(1.0 - clamp(dot(normalize(l + v), v), 0.0, 1.0), 5.0)) / (4.0 * max(ndv, 0.15)) * max(dot(n, l), 0.0);
+    float fl1 = 1.0 - clamp(dot(hv, v), 0.0, 1.0);
+    float fl2 = fl1 * fl1;
+    spec += e * a2 / (PI * den * den) * (0.02 + 0.98 * fl2 * fl2 * fl1) / (4.0 * max(ndv, 0.15)) * max(dot(n, l), 0.0);
   }
 
   if (uGlint.g > 0.0) {
@@ -1002,6 +1018,10 @@ export class Pipeline {
   private height = 1;
   private shadowCam = new OrthographicCamera();
   private shadowDepth = new MeshDepthMaterial();
+  private readonly shadowDir = new Vector3();
+  private readonly shadowMeshes: Mesh[] = [];
+  private readonly shadowMaterials: Mesh['material'][] = [];
+  private readonly scratchV = new Vector3();
   private invVP = new Matrix4();
   private vpDir = new Matrix4();
   /** Where the eye was when each mirror was last drawn, and whose turn it is. */
@@ -1354,8 +1374,10 @@ export class Pipeline {
     s.uB1!.value.set(...(air.veil?.extinction ?? [0, 0, 0]));
     s.uGlow1!.value.setRGB(...(air.veil?.glow ?? [0, 0, 0]));
     const cast = air.haze.cast;
-    if (cast?.way) s.uCast!.value.set(...new Vector3(...cast.way).normalize().toArray(), cast.close);
-    else s.uCast!.value.set(...sunVector(sun), cast?.close ?? 1);
+    if (cast?.way) {
+      this.scratchV.set(cast.way[0], cast.way[1], cast.way[2]).normalize();
+      s.uCast!.value.set(this.scratchV.x, this.scratchV.y, this.scratchV.z, cast.close);
+    } else s.uCast!.value.set(...sunVector(sun), cast?.close ?? 1);
     s.uToward!.value.setRGB(...(cast?.toward ?? [1, 1, 1]));
     s.uAway!.value.setRGB(...(cast?.away ?? [1, 1, 1]));
     s.uSkyRim!.value = air.veil?.rim ?? 0;
@@ -1414,11 +1436,16 @@ export class Pipeline {
   private drawShadow() {
     this.shadowStale = false;
     const b = this.scenery!.bounds;
-    const dir = (this.shared.uSunDir!.value as Vector3).clone();
+    const dir = this.shadowDir.copy(this.shared.uSunDir!.value as Vector3);
     const cam = this.shadowCam;
     const r = b.radius;
     const far = 2 * r + 20;
-    Object.assign(cam, { left: -r, right: r, top: r, bottom: -r, near: 0, far });
+    cam.left = -r;
+    cam.right = r;
+    cam.top = r;
+    cam.bottom = -r;
+    cam.near = 0;
+    cam.far = far;
     cam.position.copy(b.center).addScaledVector(dir, r + 10);
     cam.up.set(0, 1, 0);
     cam.lookAt(b.center);
@@ -1427,10 +1454,14 @@ export class Pipeline {
     const s = this.shared as Record<string, { value: any }>;
     s.uShadowBias!.value = 3 / far;
     // A caster whose own shader places it says how to draw its shadow, as three has it: customDepthMaterial.
-    const worn: [Mesh, Mesh['material']][] = [];
+    const meshes = this.shadowMeshes;
+    const materials = this.shadowMaterials;
+    meshes.length = 0;
+    materials.length = 0;
     this.scene.traverse((o) => {
       if (!(o instanceof Mesh) || !o.layers.isEnabled(CASTS)) return;
-      worn.push([o, o.material]);
+      meshes.push(o);
+      materials.push(o.material);
       o.material = o.customDepthMaterial ?? this.shadowDepth;
     });
     this.sky.visible = false;
@@ -1439,9 +1470,11 @@ export class Pipeline {
     this.renderer.setClearColor(0xffffff, 1);
     this.renderer.clear(true, true, true);
     this.renderer.render(this.scene, cam);
-    const z = s.uReversed!.value ? [1, 0] : [0.5, 0.5];
-    s.uShadowMat!.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, z[0], z[1], 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
-    for (const [o, material] of worn) o.material = material;
+    const rev = s.uReversed!.value;
+    s.uShadowMat!.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, rev ? 1 : 0.5, rev ? 0 : 0.5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+    for (let i = 0; i < meshes.length; i++) meshes[i]!.material = materials[i]!;
+    meshes.length = 0;
+    materials.length = 0;
     this.sky.visible = true;
     this.renderer.setRenderTarget(null);
   }

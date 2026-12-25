@@ -69,32 +69,39 @@ class Quadtree {
 
   /** The patches to draw for an eye, into `out` as x, z, size and coarseness; how many. `mirrored`: what the water shows too. */
   select(eye: Vector3, frustum: Frustum, mirrored: boolean, out: Float32Array): number {
-    let count = 0;
-    const visit = (level: number, i: number, j: number) => {
-      if (count >= MOST) return;
-      const m = 1 << level;
-      const size = (2 * this.half) / m;
-      const x0 = -this.half + i * size, z0 = -this.half + j * size;
-      const lo = this.low[level]![j * m + i]!, hi = this.high[level]![j * m + i]!;
-      if (hi < this.floor) return;
-      this.box.min.set(x0, lo, z0);
-      this.box.max.set(x0 + size, hi, z0 + size);
-      if (!frustum.intersectsBox(this.box)) {
-        if (!mirrored) return;
-        this.turned.min.set(x0, -hi, z0);
-        this.turned.max.set(x0 + size, -lo, z0 + size);
-        if (!frustum.intersectsBox(this.turned)) return;
-      }
-      const lod = this.depth - level;
-      if (lod > 0 && this.box.distanceToPoint(eye) < this.ranges[lod - 1]!) {
-        for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) visit(level + 1, 2 * i + a, 2 * j + b);
-        return;
-      }
-      out.set([x0, z0, size, lod], count * 4);
-      count++;
-    };
-    visit(0, 0, 0);
-    return count;
+    return this.visit(0, 0, 0, eye, frustum, mirrored, out, 0);
+  }
+
+  private visit(level: number, i: number, j: number, eye: Vector3, frustum: Frustum, mirrored: boolean, out: Float32Array, count: number): number {
+    if (count >= MOST) return count;
+    const m = 1 << level;
+    const size = (2 * this.half) / m;
+    const x0 = -this.half + i * size, z0 = -this.half + j * size;
+    const idx = j * m + i;
+    const lo = this.low[level]![idx]!, hi = this.high[level]![idx]!;
+    if (hi < this.floor) return count;
+    this.box.min.set(x0, lo, z0);
+    this.box.max.set(x0 + size, hi, z0 + size);
+    if (!frustum.intersectsBox(this.box)) {
+      if (!mirrored) return count;
+      this.turned.min.set(x0, -hi, z0);
+      this.turned.max.set(x0 + size, -lo, z0 + size);
+      if (!frustum.intersectsBox(this.turned)) return count;
+    }
+    const lod = this.depth - level;
+    if (lod > 0 && this.box.distanceToPoint(eye) < this.ranges[lod - 1]!) {
+      const next = level + 1, i2 = i * 2, j2 = j * 2;
+      count = this.visit(next, i2, j2, eye, frustum, mirrored, out, count);
+      count = this.visit(next, i2 + 1, j2, eye, frustum, mirrored, out, count);
+      count = this.visit(next, i2, j2 + 1, eye, frustum, mirrored, out, count);
+      return this.visit(next, i2 + 1, j2 + 1, eye, frustum, mirrored, out, count);
+    }
+    const o = count * 4;
+    out[o] = x0;
+    out[o + 1] = z0;
+    out[o + 2] = size;
+    out[o + 3] = lod;
+    return count + 1;
   }
 }
 

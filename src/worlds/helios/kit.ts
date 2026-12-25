@@ -156,6 +156,35 @@ export class Copies {
     this.buffer.array.set(row, this.count++ * this.stride);
   }
 
+  add4(a0: number, a1: number, a2: number, a3: number) {
+    const o = this.count * this.stride;
+    if (o + 4 > this.buffer.array.length) return;
+    const arr = this.buffer.array;
+    arr[o] = a0; arr[o + 1] = a1; arr[o + 2] = a2; arr[o + 3] = a3;
+    this.count++;
+  }
+
+  add11(a0: number, a1: number, a2: number, a3: number, a4: number, a5: number, a6: number, a7: number, a8: number, a9: number, a10: number) {
+    const o = this.count * this.stride;
+    if (o + 11 > this.buffer.array.length) return;
+    const arr = this.buffer.array;
+    arr[o] = a0; arr[o + 1] = a1; arr[o + 2] = a2; arr[o + 3] = a3;
+    arr[o + 4] = a4; arr[o + 5] = a5; arr[o + 6] = a6; arr[o + 7] = a7;
+    arr[o + 8] = a8; arr[o + 9] = a9; arr[o + 10] = a10;
+    this.count++;
+  }
+
+  add16(a0: number, a1: number, a2: number, a3: number, a4: number, a5: number, a6: number, a7: number, a8: number, a9: number, a10: number, a11: number, a12: number, a13: number, a14: number, a15: number) {
+    const o = this.count * this.stride;
+    if (o + 16 > this.buffer.array.length) return;
+    const arr = this.buffer.array;
+    arr[o] = a0; arr[o + 1] = a1; arr[o + 2] = a2; arr[o + 3] = a3;
+    arr[o + 4] = a4; arr[o + 5] = a5; arr[o + 6] = a6; arr[o + 7] = a7;
+    arr[o + 8] = a8; arr[o + 9] = a9; arr[o + 10] = a10; arr[o + 11] = a11;
+    arr[o + 12] = a12; arr[o + 13] = a13; arr[o + 14] = a14; arr[o + 15] = a15;
+    this.count++;
+  }
+
   copy(row: Float32Array) {
     if ((this.count + 1) * this.stride <= this.buffer.array.length) this.buffer.array.set(row, this.count++ * this.stride);
   }
@@ -194,7 +223,8 @@ export class Gaze {
 
   /** How far off a place looks, metres: what decides how finely a thing there is drawn. */
   far(x: number, y: number, z: number): number {
-    return Math.hypot(x - this.eye.x, y - this.eye.y, z - this.eye.z) * this.lens;
+    const dx = x - this.eye.x, dy = y - this.eye.y, dz = z - this.eye.z;
+    return Math.sqrt(dx * dx + dy * dy + dz * dz) * this.lens;
   }
 
   direct(x: number, y: number, z: number, r: number): boolean {

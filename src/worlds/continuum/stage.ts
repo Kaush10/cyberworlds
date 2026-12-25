@@ -59,6 +59,7 @@ export class ContinuumStage {
   private adapt = 1;
   private scene: SceneName | null = null;
   private readonly sun = new Color();
+  private readonly ahead = new Vector3();
 
   private constructor(
     private readonly air: Air,
@@ -75,9 +76,25 @@ export class ContinuumStage {
     private readonly renderer: WebGLRenderer,
     readonly voyager: Voyager,
     group: Group,
+    heel: Heel,
+    shoreMirrored: (on: boolean) => void,
   ) {
     group.add(voyager.object);
-    this.scenery = { group, ownSky: true, shell: [heavens.group], bounds: new Sphere(new Vector3(0, 0, -5000), 9000), basin: [0, 1, 0, 1], waterline: 0, opens: () => this.adapt };
+    this.scenery = {
+      group,
+      ownSky: true,
+      shell: [heavens.group],
+      bounds: new Sphere(new Vector3(0, 0, -5000), 9000),
+      basin: [0, 1, 0, 1],
+      waterline: 0,
+      opens: () => this.adapt,
+      mirrors: (on) => {
+        voyager.mirrored(on);
+        heel.mirrored(on);
+        shoreMirrored(on);
+        water.mirrored(on);
+      },
+    };
   }
 
   static async load(shared: Shared, renderer: WebGLRenderer, fine: boolean): Promise<ContinuumStage> {
@@ -112,9 +129,10 @@ export class ContinuumStage {
     fallen.setIndex(new BufferAttribute(shape.read('fallen.tri'), 1));
     fallen.computeVertexNormals();
     const wreck = new Mesh(fallen, stone(air.uniforms, 0));
-    group.add(plan.group, wreck, people.group, rafts.group, ground.group, falls(air.uniforms, shape), water.group, sparks.points, fires.group, new Heel(air.uniforms).group, clouds(air.uniforms, water.bed), heavens.group);
+    const heel = new Heel(air.uniforms);
+    group.add(plan.group, wreck, people.group, rafts.group, ground.group, falls(air.uniforms, shape), water.group, sparks.points, fires.group, heel.group, clouds(air.uniforms, water.bed), heavens.group);
     voyager.detail = 'near';
-    const stage = new ContinuumStage(air, heavens, water, people, fires, rafts, plan, wreck, coastTown.mesh, folk, hearthsByScene, renderer, voyager, group);
+    const stage = new ContinuumStage(air, heavens, water, people, fires, rafts, plan, wreck, coastTown.mesh, folk, hearthsByScene, renderer, voyager, group, heel, coastTown.mirrored);
     stage.enter('ending');
     return stage;
   }
@@ -157,9 +175,9 @@ export class ContinuumStage {
     this.water.set(now.chop);
     this.fires.flicker(state.time, state.low, state.camera.position);
     this.people.update(state.time, state.since, state.camera, state.waterline);
-    this.plan.update(this.people.feet);
+    if (this.plan.group.visible) this.plan.update(this.people.feet);
     this.rafts.update(state.camera.position);
-    const ahead = state.camera.getWorldDirection(new Vector3()).setY(0).normalize();
+    const ahead = state.camera.getWorldDirection(this.ahead).setY(0).normalize();
     this.fires.throwLight(this.renderer, state.camera.position, ahead, this.people.feet);
     const v = state.voyager;
     const o = this.voyager.object;

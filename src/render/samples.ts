@@ -29,11 +29,13 @@ export class Samples {
   private glows = new WeakSet<Material>();
   private readonly small: Material[] = [];
   private materials = new Set<Material>();
-  private added = new Set<Material>();
+  private readonly materialList: Material[] = [];
+  private readonly added: Material[] = [];
 
   /** Call before anything of the frame is drawn, so that no material is built twice. */
   adopt(scene: Object3D) {
-    this.added.clear();
+    this.added.length = 0;
+    this.materialList.length = 0;
     this.materials.clear();
     scene.traverse(this.visit);
     this.end();
@@ -42,7 +44,7 @@ export class Samples {
   private readonly visit = (o: Object3D) => {
     const m = (o as Mesh).material;
     if (Array.isArray(m)) {
-      for (const part of m) this.register(part);
+      for (let i = 0; i < m.length; i++) this.register(m[i]!);
     } else if (m) this.register(m);
   };
 
@@ -50,7 +52,8 @@ export class Samples {
     if (this.materials.has(m)) return;
     if (!this.known.has(m)) this.teach(m);
     this.materials.add(m);
-    if (this.glows.has(m)) this.added.add(m);
+    this.materialList.push(m);
+    if (this.glows.has(m)) this.added.push(m);
   }
 
   private teach(m: Material) {
@@ -82,25 +85,42 @@ ${kind === 'added' ? `  else gl_FragColor = vec4(c.rgb * c.a, min(dot(c.rgb, vec
 
   /** Draws a mirror without what is too small to be made out in it. */
   mirrored(draw: () => void) {
-    const { small } = this;
+    const { small, materialList } = this;
     small.length = 0;
-    for (const m of this.materials) if (m.visible && m.userData.small) {
-      small.push(m);
-      m.visible = false;
+    for (let i = 0; i < materialList.length; i++) {
+      const m = materialList[i]!;
+      if (m.visible && m.userData.small) {
+        small.push(m);
+        m.visible = false;
+      }
     }
     draw();
-    for (const m of small) m.visible = true;
+    for (let i = 0; i < small.length; i++) small[i]!.visible = true;
   }
 
   /** Added light is laid on as a screen, which keeps the sum below one, and covers nothing. */
   begin() {
     this.toned.value = 1;
-    for (const m of this.added) Object.assign(m, { blending: CustomBlending, blendSrc: OneMinusDstColorFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor });
+    for (let i = 0; i < this.added.length; i++) {
+      const m = this.added[i]!;
+      m.blending = CustomBlending;
+      m.blendSrc = OneMinusDstColorFactor;
+      m.blendDst = OneFactor;
+      m.blendSrcAlpha = ZeroFactor;
+      m.blendDstAlpha = OneFactor;
+    }
   }
 
   /** In a mirror it is added plainly, and tells the alpha how near it is. */
   end() {
     this.toned.value = 0;
-    for (const m of this.added) Object.assign(m, { blending: CustomBlending, blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneFactor });
+    for (let i = 0; i < this.added.length; i++) {
+      const m = this.added[i]!;
+      m.blending = CustomBlending;
+      m.blendSrc = OneFactor;
+      m.blendDst = OneFactor;
+      m.blendSrcAlpha = OneFactor;
+      m.blendDstAlpha = OneFactor;
+    }
   }
 }

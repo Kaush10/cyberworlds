@@ -29,6 +29,7 @@ export class Walks {
   private readonly near: Copies[];
   private readonly far: Copies;
   private readonly lamp: Copies;
+  private readonly allCopies: Copies[];
 
   constructor(kit: Kit, world: World) {
     const up = new Vector3(0, 1, 0), out = new Vector3(), along = new Vector3(), a = new Vector3();
@@ -72,19 +73,24 @@ export class Walks {
     this.near = ['edge_a', 'edge_b', 'edge_c'].map((name) => new Copies(kit, name, 24));
     this.far = new Copies(kit, 'edge_far', this.pieces.length);
     this.lamp = new Copies(kit, 'lamp', this.stands.length);
-    this.group.add(...[...this.near, this.far, this.lamp].map((c) => c.group));
+    this.allCopies = [...this.near, this.far, this.lamp];
+    this.group.add(...this.allCopies.map((c) => c.group));
   }
   /** Up to which share of its length the torn walk still has a floor. */
   readonly torn: number = 1;
 
   update(eye: Vector3) {
-    const all = [...this.near, this.far, this.lamp];
-    for (const c of all) c.begin();
-    for (const { at, m, i } of this.pieces) {
+    const all = this.allCopies;
+    for (let i = 0; i < all.length; i++) all[i]!.begin();
+    for (let k = 0; k < this.pieces.length; k++) {
+      const { at, m, i } = this.pieces[k]!;
       const d = at.distanceTo(eye);
       if (d < FAR) (d < NEAR ? this.near[i % 3]! : this.far).add(m, (i * 0.618) % 1);
     }
-    for (const { at, m } of this.stands) if (at.distanceTo(eye) < LAMPS) this.lamp.add(m);
-    for (const c of all) c.end();
+    for (let k = 0; k < this.stands.length; k++) {
+      const { at, m } = this.stands[k]!;
+      if (at.distanceTo(eye) < LAMPS) this.lamp.add(m);
+    }
+    for (let i = 0; i < all.length; i++) all[i]!.end();
   }
 }

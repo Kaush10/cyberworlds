@@ -116,20 +116,39 @@ const PLAY: Record<Moment, (t: number, at: Toward) => VoyagerPose> = {
   },
 };
 
-const PARTS_OF: readonly Part[] = ['core', 'portPetal', 'starboardPetal', 'upperKeel', 'lowerKeel'];
-const KEYS = ['x', 'y', 'z', 'pitch', 'yaw', 'roll'] as const;
-const SLIT = ['yaw', 'pitch', 'roll', 'width', 'length', 'light'] as const;
-const FORM = ['water', 'flight', 'rest'] as const;
+const mixOffset = (p: Partial<PartOffset> | undefined, q: Partial<PartOffset> | undefined, w: number): PartOffset => ({
+  x: (p?.x ?? 0) + ((q?.x ?? 0) - (p?.x ?? 0)) * w,
+  y: (p?.y ?? 0) + ((q?.y ?? 0) - (p?.y ?? 0)) * w,
+  z: (p?.z ?? 0) + ((q?.z ?? 0) - (p?.z ?? 0)) * w,
+  pitch: (p?.pitch ?? 0) + ((q?.pitch ?? 0) - (p?.pitch ?? 0)) * w,
+  yaw: (p?.yaw ?? 0) + ((q?.yaw ?? 0) - (p?.yaw ?? 0)) * w,
+  roll: (p?.roll ?? 0) + ((q?.roll ?? 0) - (p?.roll ?? 0)) * w,
+});
 
 /** From one pose to another: 0 the first, 1 the second. */
 export function between(a: VoyagerPose, b: VoyagerPose, w: number): VoyagerPose {
-  const mix = (x = 0, y = 0) => x + (y - x) * w;
-  const offset = (p: Partial<PartOffset> = {}, q: Partial<PartOffset> = {}): PartOffset => Object.fromEntries(KEYS.map((k) => [k, mix(p[k], q[k])])) as unknown as PartOffset;
   return {
-    form: Object.fromEntries(FORM.map((k) => [k, mix(a.form[k], b.form[k])])) as unknown as VoyagerPose['form'],
-    offsets: Object.fromEntries(PARTS_OF.map((p) => [p, offset(a.offsets[p], b.offsets[p])])),
-    slit: Object.fromEntries(SLIT.map((k) => [k, mix(a.slit[k], b.slit[k])])) as unknown as Slit,
-    lean: offset(a.lean, b.lean),
+    form: {
+      water: a.form.water + (b.form.water - a.form.water) * w,
+      flight: a.form.flight + (b.form.flight - a.form.flight) * w,
+      rest: a.form.rest + (b.form.rest - a.form.rest) * w,
+    },
+    offsets: {
+      core: mixOffset(a.offsets.core, b.offsets.core, w),
+      portPetal: mixOffset(a.offsets.portPetal, b.offsets.portPetal, w),
+      starboardPetal: mixOffset(a.offsets.starboardPetal, b.offsets.starboardPetal, w),
+      upperKeel: mixOffset(a.offsets.upperKeel, b.offsets.upperKeel, w),
+      lowerKeel: mixOffset(a.offsets.lowerKeel, b.offsets.lowerKeel, w),
+    },
+    slit: {
+      yaw: a.slit.yaw + (b.slit.yaw - a.slit.yaw) * w,
+      pitch: a.slit.pitch + (b.slit.pitch - a.slit.pitch) * w,
+      roll: a.slit.roll + (b.slit.roll - a.slit.roll) * w,
+      width: a.slit.width + (b.slit.width - a.slit.width) * w,
+      length: a.slit.length + (b.slit.length - a.slit.length) * w,
+      light: a.slit.light + (b.slit.light - a.slit.light) * w,
+    },
+    lean: mixOffset(a.lean, b.lean, w),
     history: a.history,
   };
 }

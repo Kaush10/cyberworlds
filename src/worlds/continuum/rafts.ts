@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, CatmullRomCurve3, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, TubeGeometry, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, CatmullRomCurve3, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, TubeGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CASTS } from '../../render/pipeline';
 import { PLACE, REALM, type Realm, SURFACE } from './air';
@@ -266,7 +266,8 @@ const ROOM = [40, 160, 420] as const;
 export class Rafts {
   readonly group = new Group();
   /** Of each kind, its three levels. */
-  private readonly shapes: InstancedBufferGeometry[][];
+  private readonly shapes: { g: InstancedBufferGeometry; mesh: Mesh; at: InstancedBufferAttribute; own: InstancedBufferAttribute }[][];
+  private readonly allShapes: { g: InstancedBufferGeometry; mesh: Mesh; at: InstancedBufferAttribute; own: InstancedBufferAttribute }[] = [];
   private readonly ropes: Mesh;
   private list: Raft[] = [];
 
@@ -278,15 +279,23 @@ export class Rafts {
         const from = raft(kind, level);
         const g = new InstancedBufferGeometry();
         for (const [name, a] of Object.entries(from.attributes)) g.setAttribute(name, a);
-        for (const name of ['iAt', 'iOwn']) g.setAttribute(name, new InstancedBufferAttribute(new Float32Array(ROOM[level] * 4), 4));
+        const at = new InstancedBufferAttribute(new Float32Array(ROOM[level] * 4), 4);
+        const own = new InstancedBufferAttribute(new Float32Array(ROOM[level] * 4), 4);
+        at.setUsage(DynamicDrawUsage);
+        own.setUsage(DynamicDrawUsage);
+        g.setAttribute('iAt', at);
+        g.setAttribute('iOwn', own);
         g.instanceCount = 0;
         const m = new Mesh(g, material);
         m.customDepthMaterial = shade;
         m.frustumCulled = false;
+        m.visible = false;
         // The farthest throw no shadow anyone could see.
         if (level < 2) m.layers.enable(CASTS);
         this.group.add(m);
-        return g;
+        const entry = { g, mesh: m, at, own };
+        this.allShapes.push(entry);
+        return entry;
       }));
     this.ropes = new Mesh(new BufferGeometry(), new ShaderMaterial({ defines: { ROPE: 1 }, uniforms: realm, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide }));
     this.ropes.frustumCulled = false;
@@ -326,18 +335,33 @@ export class Rafts {
 
   /** Sorts them into those near enough to draw in full and the rest. */
   update(eye: Vector3) {
-    this.group.visible = this.list.length > 0;
-    for (const g of this.shapes.flat()) g.instanceCount = 0;
-    for (const r of this.list) {
+    const hasAny = this.list.length > 0;
+    this.group.visible = hasAny;
+    if (!hasAny) return;
+    for (let k = 0; k < this.allShapes.length; k++) this.allShapes[k]!.g.instanceCount = 0;
+    for (let k = 0; k < this.list.length; k++) {
+      const r = this.list[k]!;
       const d = Math.hypot(r.at[0] - eye.x, r.at[1] - eye.y, r.at[2] - eye.z);
       let level = d < REACH[0] ? 0 : d < REACH[1] ? 1 : 2;
       const s = this.shapes[r.kind]!;
-      while (level < 2 && s[level]!.instanceCount >= ROOM[level]!) level++;
-      const g = s[level]!;
-      const i = g.instanceCount++;
-      (g.getAttribute('iAt') as InstancedBufferAttribute).setXYZW(i, ...r.at);
-      (g.getAttribute('iOwn') as InstancedBufferAttribute).setXYZW(i, r.size, r.seed, r.fire?.now ?? 0, 1);
+      while (level < 2 && s[level]!.g.instanceCount >= ROOM[level]!) level++;
+      const entry = s[level]!;
+      const i = entry.g.instanceCount++;
+      entry.at.setXYZW(i, r.at[0], r.at[1], r.at[2], r.at[3]);
+      entry.own.setXYZW(i, r.size, r.seed, r.fire?.now ?? 0, 1);
     }
-    for (const g of this.shapes.flat()) for (const name of ['iAt', 'iOwn']) (g.getAttribute(name) as InstancedBufferAttribute).needsUpdate = true;
+    for (let k = 0; k < this.allShapes.length; k++) {
+      const entry = this.allShapes[k]!;
+      const count = entry.g.instanceCount;
+      entry.mesh.visible = count > 0;
+      if (count > 0) {
+        entry.at.clearUpdateRanges();
+        entry.at.addUpdateRange(0, count * 4);
+        entry.at.needsUpdate = true;
+        entry.own.clearUpdateRanges();
+        entry.own.addUpdateRange(0, count * 4);
+        entry.own.needsUpdate = true;
+      }
+    }
   }
 }

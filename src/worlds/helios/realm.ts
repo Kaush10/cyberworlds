@@ -41,6 +41,8 @@ export class Helios implements Realm {
   /** The light the picture was last set to, along the hours, and whether it was set up with the day's sky already. */
   private shown = -1;
   private day = false;
+  private shadowOpen = NaN;
+  private shadowTorn = NaN;
 
   constructor(
     readonly world: HeliosWorld,
@@ -56,12 +58,14 @@ export class Helios implements Realm {
   }
 
   /** Sets the hour the ending has come to: the sheet, the forge's own light, and as the last hour comes, the day's own sky. */
-  private light(k: number) {
-    if (this.shown >= 0 && Math.abs(k - this.shown) < 0.004 && !(k >= 3 && this.shown < 3)) return;
+  private light(k: number): boolean {
+    if (this.shown >= 0 && Math.abs(k - this.shown) < 0.004 && !(k >= 3 && this.shown < 3)) return false;
     const i = Math.min(Math.floor(k), HOURS.length - 2);
     const air = between(AIRS[i]!, AIRS[i + 1]!, Math.min(1, k - i));
-    this.stage.setHour(air, lightAt(k));
-    if (this.shown < 0) {
+    const forgeLight = lightAt(k);
+    this.stage.setHour(air, forgeLight);
+    const first = this.shown < 0;
+    if (first) {
       this.day = k >= 2.5;
       this.pipeline.setWorld(this.day ? AIRS[3]! : air, this.stage.scenery);
     } else if (this.day) this.pipeline.relight(air);
@@ -71,18 +75,36 @@ export class Helios implements Realm {
       this.pipeline.relight(k > 2 ? { ...air, sky: AIRS[2]!.sky } : air);
       if (k > 0) this.pipeline.turn(AIRS[3]!.sky, Math.min(1, Math.max(0, k - 2)), 0);
     }
-    this.pipeline.reshadow();
+    const crossedDay = k >= 3 && this.shown < 3;
     this.shown = k;
+    const torn = forgeLight.torn;
+    const needShadow = first || crossedDay || Math.abs(torn - this.shadowTorn) >= 0.012 || ((torn === 0 || torn === 1) && torn !== this.shadowTorn);
+    if (needShadow) {
+      this.shadowTorn = torn;
+      this.pipeline.reshadow();
+    }
+    return needShadow;
   }
 
   draw({ camera, eye, pose, dt }: Sight): void {
     const { stage, pipeline } = this;
     const { voyager: v, scene, time } = this.state;
-    this.light(scene.light);
+    const lightReshadow = this.light(scene.light);
     see(camera, eye);
     const { at, lie } = v;
-    const moved = stage.update({ time, open: scene.open, work: scene.work, beat: scene.beat, camera, voyager: { x: at.x, y: at.y, z: at.z, ...turnOf(lie), pose } });
-    if (moved) pipeline.reshadow();
+    // Shadow map spans 7400 m over 4096 texels (~1.81 m/texel); re-render only when jaws move ~1 texel or cross a threshold.
+    const open = scene.open;
+    const needShadow =
+      lightReshadow ||
+      Number.isNaN(this.shadowOpen) ||
+      Math.abs(open - this.shadowOpen) >= 1.8 ||
+      ((open === 0 || open >= 850) && open !== this.shadowOpen) ||
+      (open >= 60) !== (this.shadowOpen >= 60);
+    stage.update({ time, open, work: scene.work, beat: scene.beat, camera, voyager: { x: at.x, y: at.y, z: at.z, ...turnOf(lie), pose } }, needShadow);
+    if (needShadow) {
+      this.shadowOpen = open;
+      pipeline.reshadow();
+    }
     stage.voyager.light(pipeline.renderer, pipeline.scene);
     pipeline.render(camera, time, dt, { x: at.x, z: at.z, heading: Math.atan2(lie.fwd.z, lie.fwd.x), onWater: v.body.touching === 'water', halfLength: 2.5 });
   }

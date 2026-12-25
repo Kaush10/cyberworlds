@@ -62,15 +62,31 @@ export class ShellLight {
     const autoClear = renderer.autoClear;
     renderer.autoClear = true;
     // A picture this small has no use for a floor's own mirror, and the sun is lit for itself.
-    const plain: Record<string, number> = { uPxPerRad: SIZE / 2, uFloorOn: 0, uSunDraw: 0, uReflect: 0, uPlane: 0 };
-    const kept = shared ? Object.keys(plain).map((k) => [shared[k]!, shared[k]!.value as number] as const) : [];
-    if (shared) for (const [k, v] of Object.entries(plain)) shared[k]!.value = v;
+    let keptPx = 0, keptFloor = 0, keptSun = 0, keptReflect = 0, keptPlane = 0;
+    if (shared) {
+      keptPx = shared.uPxPerRad!.value;
+      keptFloor = shared.uFloorOn!.value;
+      keptSun = shared.uSunDraw!.value;
+      keptReflect = shared.uReflect!.value;
+      keptPlane = shared.uPlane!.value;
+      shared.uPxPerRad!.value = SIZE / 2;
+      shared.uFloorOn!.value = 0;
+      shared.uSunDraw!.value = 0;
+      shared.uReflect!.value = 0;
+      shared.uPlane!.value = 0;
+    }
     for (let i = this.side < 0 ? 6 : sides; i > 0; i--) {
       this.side = (this.side + 1) % 6;
       renderer.setRenderTarget(this.world, this.side);
       renderer.render(scene, eye.children[this.side] as Camera);
     }
-    for (const [uniform, v] of kept) uniform.value = v;
+    if (shared) {
+      shared.uPxPerRad!.value = keptPx;
+      shared.uFloorOn!.value = keptFloor;
+      shared.uSunDraw!.value = keptSun;
+      shared.uReflect!.value = keptReflect;
+      shared.uPlane!.value = keptPlane;
+    }
 
     shadeCam.position.copy(at).addScaledVector(sun, REACH);
     shadeCam.lookAt(at);

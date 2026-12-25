@@ -261,6 +261,7 @@ function rimLamps(info: RingInfo, shared: Shared, metal: Material): Group {
   glass.geometry.setAttribute('aSlat', new InstancedBufferAttribute(lit, 3));
   const halo = lampPoints(shared, glow, 7, LAMP);
   for (const o of [frames, glass]) o.frustumCulled = false;
+  frames.name = 'rim-lamp-frames';
   const lamps = new Group().add(frames, glass, halo);
   lamps.name = 'rim-lamps';
   return lamps;
@@ -277,10 +278,14 @@ const RING_CATCHES = 2500;
 export class MeridianStage {
   readonly scenery: Scenery;
   private ears: Points;
+  private readonly earPos = new Float32BufferAttribute(new Float32Array(24), 3);
+  private readonly earLit = new Float32BufferAttribute(new Float32Array(8), 1);
+  private readonly earTmp = new Vector3();
   private readonly curtain: Curtain;
   private readonly life: Life;
   private readonly divisions: ReturnType<typeof divisions>;
   private readonly skyline: ReturnType<typeof skyline>;
+  private readonly mirrorHooks: ((on: boolean) => void)[] = [];
   private flare = 0;
   private lean = NaN;
 
@@ -303,12 +308,16 @@ export class MeridianStage {
     deep: RingInfo['deep'],
   ) {
     this.ears = lampPoints(shared, [], 3, EAR);
+    this.ears.geometry.setAttribute('position', this.earPos);
+    this.ears.geometry.setAttribute('lit', this.earLit);
+    this.ears.geometry.setDrawRange(0, 0);
     group.add((this.curtain = new Curtain(shared)).object);
     this.life = new Life(shared);
     this.divisions = divisions(shared);
     this.skyline = skyline(shared);
     ring.add(this.divisions.ticks);
     group.add(this.ears, this.life.group, coast.group, headlands(shared), this.skyline.group);
+    const rimFrames = ring.getObjectByName('rim-lamp-frames');
     this.scenery = {
       group,
       // The quay can show the ring in both the sea and the wet paving in the same frame.
@@ -317,13 +326,25 @@ export class MeridianStage {
       basin: [deep.x - (deep.south + deep.north) / 2, (deep.south + deep.north) / 2, (deep.south - deep.north) / 2, SHALLOWS],
       floor: QUAY,
       shore: coast.shore,
-      mirrors: (on) => (coast.mirrored(on), harbour.mirrored(on)),
+      mirrors: (on) => {
+        coast.mirrored(on);
+        harbour.mirrored(on);
+        lakes.mirrored(on);
+        voyager.mirrored(on);
+        if (rimFrames) rimFrames.visible = !on;
+        for (const fn of this.mirrorHooks) fn(on);
+      },
       // Among the fallen panes the sea lies nearly still.
       calm: { x: 700, z: -780, half: [620, 320], share: 0.72 },
       meet: (eye) => {
         this.lakes.group.visible = this.bays.group.visible = anyNear(eye, this.places);
       },
     };
+  }
+
+  /** Registers an extra callback when entering or leaving a water/floor mirror pass. */
+  onMirror(fn: (on: boolean) => void): void {
+    this.mirrorHooks.push(fn);
   }
 
   /** Loads the bake, the harbour and the Voyager, and builds the set. */
@@ -458,17 +479,20 @@ export class MeridianStage {
     this.curtain.update(state.lean, state.curtain);
     o.updateMatrixWorld(true);
     this.bays.meet(this.voyager, this.ring.matrixWorld);
-    const at: number[] = [];
-    const lit: number[] = [];
-    const p = new Vector3();
-    for (const ear of state.ears) {
-      p.set(...ear.at);
+    const n = Math.min(state.ears.length, this.earLit.count);
+    const p = this.earTmp;
+    for (let i = 0; i < n; i++) {
+      const ear = state.ears[i]!;
+      p.set(ear.at[0], ear.at[1], ear.at[2]);
       if (ear.ring) p.applyMatrix4(this.ring.matrixWorld);
-      at.push(p.x, p.y, p.z);
-      lit.push(ear.lit);
+      this.earPos.setXYZ(i, p.x, p.y, p.z);
+      this.earLit.setX(i, ear.lit);
     }
-    this.ears.geometry.setAttribute('position', new Float32BufferAttribute(at, 3));
-    this.ears.geometry.setAttribute('lit', new Float32BufferAttribute(lit, 1));
+    this.ears.geometry.setDrawRange(0, n);
+    if (n > 0) {
+      this.earPos.needsUpdate = true;
+      this.earLit.needsUpdate = true;
+    }
     return moved;
   }
 }

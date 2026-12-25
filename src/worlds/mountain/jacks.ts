@@ -123,6 +123,6 @@ export function jackMeshes(shared: Shared, jacks: readonly (readonly number[])[]
     return m;
   };
   const group = new Group();
-  group.add(make(new CylinderGeometry(1, 1, 1, 72, 24, true), false), make(new BoxGeometry(1, 1, 1), true));
+  group.add(make(new CylinderGeometry(1, 1, 1, 72, 1, true), false), make(new BoxGeometry(1, 1, 1), true));
   return group;
 }

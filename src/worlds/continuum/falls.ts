@@ -4,13 +4,14 @@ import type { Shape } from './shape';
 
 const VERT = /* glsl */ `
 ${PLACE}
+uniform float uReversed;
 attribute vec4 aRun;      // metres from its head, across from -1 to 1, half its width, how steeply it falls
 varying vec4 vRun;
 void main() {
   vRun = aRun;
   place(position);
   // It lies on ground that is drawn more simply the farther off it is, so it is let stand a little before it.
-  gl_Position.z *= 1.004;
+  gl_Position.z *= mix(0.996, 1.004, uReversed);
 }
 `;
 const FRAG = /* glsl */ `

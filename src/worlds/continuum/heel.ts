@@ -162,6 +162,9 @@ void main() { drown(); gl_FragColor = vec4(airPath(vec3(0.16, 0.118, 0.066) * (s
 /** The heel of the arc over the raft town, and the cords its people have let down from the lip of the vault. */
 export class Heel {
   readonly group = new Group();
+  private readonly wall: Mesh;
+  private readonly fullIndex: BufferAttribute;
+  private readonly mirrorIndex: BufferAttribute;
 
   constructor(realm: Realm) {
     const line = foot(260);
@@ -184,14 +187,36 @@ export class Heel {
       const a = i * m + k;
       index.push(a, a + m, a + 1, a + 1, a + m, a + m + 1);
     }
+    const coarse: number[] = [];
+    const rows: number[] = [];
+    for (let i = 0; i < line.length - 1; i += 2) rows.push(i);
+    if (rows[rows.length - 1] !== line.length - 1) rows.push(line.length - 1);
+    const cols: number[] = [];
+    for (let k = 0; k < m - 1; k += 2) cols.push(k);
+    if (cols[cols.length - 1] !== m - 1) cols.push(m - 1);
+    for (let ri = 0; ri < rows.length - 1; ri++) {
+      const i0 = rows[ri]!, i1 = rows[ri + 1]!;
+      for (let ci = 0; ci < cols.length - 1; ci++) {
+        const k0 = cols[ci]!, k1 = cols[ci + 1]!;
+        coarse.push(i0 * m + k0, i1 * m + k0, i0 * m + k1, i0 * m + k1, i1 * m + k0, i1 * m + k1);
+      }
+    }
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(at, 3));
     g.setAttribute('aHeel', new BufferAttribute(own, 3));
-    g.setIndex(index);
+    this.fullIndex = new BufferAttribute(new Uint32Array(index), 1);
+    this.mirrorIndex = new BufferAttribute(new Uint32Array(coarse), 1);
+    g.setIndex(this.fullIndex);
     g.computeVertexNormals();
     g.computeBoundingSphere();
-    this.group.add(new Mesh(g, new ShaderMaterial({ uniforms: realm, defines: { LAST: PROFILE.length - 1 }, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide })));
+    this.wall = new Mesh(g, new ShaderMaterial({ uniforms: realm, defines: { LAST: PROFILE.length - 1 }, vertexShader: VERT, fragmentShader: FRAG, side: DoubleSide }));
+    this.group.add(this.wall);
     this.cords(realm, line);
+  }
+
+  /** Uses every second station and profile ring in the rippled water mirror. */
+  mirrored(on: boolean): void {
+    this.wall.geometry.setIndex(on ? this.mirrorIndex : this.fullIndex);
   }
 
   private cords(realm: Realm, line: readonly Mark[]) {

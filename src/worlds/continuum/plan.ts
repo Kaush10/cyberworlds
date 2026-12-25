@@ -55,7 +55,7 @@ export class Plan {
     g.setAttribute('aRun', new BufferAttribute(new Float32Array(run), 2));
     g.setIndex(index);
     g.computeBoundingSphere();
-    const chalk = new Mesh(g, new ShaderMaterial({ uniforms: realm, vertexShader: `${PLACE}\nattribute vec2 aRun; varying vec2 vRun;\nvoid main() { vRun = aRun; place(position); gl_Position.z *= 1.003; }`, fragmentShader: CHALK, side: DoubleSide, transparent: true, depthWrite: false }));
+    const chalk = new Mesh(g, new ShaderMaterial({ uniforms: realm, vertexShader: `${PLACE}\nuniform float uReversed;\nattribute vec2 aRun; varying vec2 vRun;\nvoid main() { vRun = aRun; place(position); gl_Position.z *= mix(0.997, 1.003, uReversed); }`, fragmentShader: CHALK, side: DoubleSide, transparent: true, depthWrite: false }));
     chalk.renderOrder = 1;
     // A cord is two crossed bands: thin, and never edge on.
     this.cords = new BufferAttribute(new Float32Array(arms.length * 8 * 3), 3).setUsage(DynamicDrawUsage) as BufferAttribute;

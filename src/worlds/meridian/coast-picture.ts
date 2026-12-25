@@ -141,15 +141,20 @@ export class Coast {
   readonly shore: Shore;
   private readonly fine = new Group();
   private readonly plain = new Group();
-  private readonly pieces: { near: Copies; far: Copies; rows: (Float32Array | undefined)[] }[] = [];
-  private readonly grounds: ({ near: Mesh; far: Mesh } | undefined)[];
+  private readonly mirrorPlain = new Group();
+  private readonly pieces: { near: Copies; far: Copies; mirror: Copies; rows: (Float32Array | undefined)[] }[] = [];
+  private readonly grounds: ({ near: Mesh; far: Mesh; mirror: Mesh } | undefined)[];
   private readonly balls = COAST.sites.map((s) => new Sphere(new Vector3(s.at.x, s.at.y, s.at.z), s.radius));
+  private readonly mirrorBall = new Sphere();
   private shown = '';
   /** How far down the fairway each light stands. */
   private readonly lights: { ways: Float32Array; lit: BufferAttribute }[];
   private readonly kindled = { value: LIT };
   private readonly frustum = new Frustum();
+  private readonly mirrorFrustum = new Frustum();
   private readonly view = new Matrix4();
+  private readonly flipY = new Matrix4().makeScale(1, -1, 1);
+  private readonly scratchRows: Float32Array[] = [];
 
   private constructor(shared: Shared, kit: Map<string, BufferGeometry>) {
     const stuff = kitMatter(shared, this.kindled), land = landMatter(shared);
@@ -171,22 +176,25 @@ export class Coast {
     for (const [piece, list] of rows) {
       const room = list.reduce((n, r) => n + (r ? r.length / 16 : 0), 0);
       const [g, plain] = [kit.get(piece)!, kit.get(`${piece}-far`)!];
-      const near = new Copies(g, stuff, room), far = new Copies(plain, stuff, room), all = new Copies(plain, stuff, room);
+      const near = new Copies(g, stuff, room), far = new Copies(plain, stuff, room), mirror = new Copies(plain, stuff, room), all = new Copies(plain, stuff, room);
       all.lay(list.filter((r) => r !== undefined));
       this.fine.add(near.mesh, far.mesh);
+      this.mirrorPlain.add(mirror.mesh);
       this.plain.add(all.mesh);
-      this.pieces.push({ near, far, rows: list });
+      this.pieces.push({ near, far, mirror, rows: list });
     }
     this.grounds = sites.map(({ isle }) => {
       if (!isle) return undefined;
-      const near = new Mesh(ground(isle, isle.r > 160 ? 132 : 84, 3), land), far = new Mesh(ground(isle, 44, 1), land);
-      near.frustumCulled = far.frustumCulled = false;
+      const near = new Mesh(ground(isle, isle.r > 160 ? 132 : 84, 3), land), far = new Mesh(ground(isle, 44, 1), land), mirror = new Mesh(far.geometry, land);
+      near.frustumCulled = far.frustumCulled = mirror.frustumCulled = false;
       this.fine.add(near, far);
+      this.mirrorPlain.add(mirror);
       this.plain.add(new Mesh(far.geometry, land));
-      return { near, far };
+      return { near, far, mirror };
     });
-    // The plain ones alone throw shadows; the mirror borrows them for its turn.
+    // The plain ones alone throw shadows; mirrors use the frustum-culled mirrorPlain set.
     for (const o of this.plain.children) o.layers.set(CASTS);
+    this.mirrorPlain.visible = false;
     // Close to, the windows themselves are lit; from afar each is a spark. The lanterns have a warm air about them.
     const glimmer = lampPoints(shared, sites.flatMap((s) => s.lights.flatMap(({ x, y, z }) => [x, y, z])), 0.5, new Color(7, 3.1, 0.95));
     (glimmer.material as ShaderMaterial).uniforms.uGrow!.value = 2.6;
@@ -196,7 +204,7 @@ export class Coast {
       const at = geometry.getAttribute('position');
       return { ways: Float32Array.from({ length: at.count }, (_, i) => wayTo(at.getX(i), at.getZ(i))), lit: geometry.getAttribute('lit') as BufferAttribute };
     });
-    this.group.add(this.fine, this.plain, new Mesh(falls(sites), fallMatter(shared)), glimmer, halo);
+    this.group.add(this.fine, this.mirrorPlain, this.plain, new Mesh(falls(sites), fallMatter(shared)), glimmer, halo);
     this.group.name = 'coast';
     const walls = sites.flatMap((s) => s.placed.flatMap(({ piece, at, size }): [number, number, number][] =>
       piece === 'foot' ? [[at.x, at.z, 21 * size.x]] : piece === 'lantern' ? [[at.x, at.z, 6]] : piece.startsWith('rock') && at.y < 1.5 && at.y + size.y * 0.7 > 0.4 ? [[at.x, at.z, size.x * 1.05]] : []));
@@ -214,19 +222,42 @@ export class Coast {
   /** Chooses what is drawn finely, plainly or not at all from this eye. */
   seenFrom(camera: PerspectiveCamera): void {
     camera.updateMatrixWorld();
-    this.frustum.setFromProjectionMatrix(this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
-    const how = this.balls.map((b) => (!this.frustum.intersectsSphere(b) ? 2 : b.distanceToPoint(camera.position) > PLAIN ? FAR : 0));
-    const now = how.join('');
+    this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.view, camera.coordinateSystem, camera.reversedDepth);
+    this.mirrorFrustum.setFromProjectionMatrix(this.view.multiply(this.flipY), camera.coordinateSystem, camera.reversedDepth);
+    let now = '';
+    const how = new Uint8Array(this.balls.length);
+    const inMirror = new Uint8Array(this.balls.length);
+    for (let i = 0; i < this.balls.length; i++) {
+      const b = this.balls[i]!;
+      const direct = this.frustum.intersectsSphere(b);
+      const h = !direct ? 2 : b.distanceToPoint(camera.position) > PLAIN ? FAR : 0;
+      this.mirrorBall.center.copy(b.center);
+      this.mirrorBall.radius = b.radius + 10;
+      const m = direct || this.mirrorFrustum.intersectsSphere(this.mirrorBall) ? 1 : 0;
+      how[i] = h;
+      inMirror[i] = m;
+      now += String(h * 2 + m);
+    }
     if (now === this.shown) return;
     this.shown = now;
     this.grounds.forEach((g, i) => {
       if (!g) return;
       g.near.visible = how[i] === 0;
       g.far.visible = how[i] === FAR;
+      g.mirror.visible = inMirror[i] === 1;
     });
-    for (const { near, far, rows } of this.pieces) {
-      near.lay(rows.filter((r, i): r is Float32Array => !!r && how[i] === 0));
-      far.lay(rows.filter((r, i): r is Float32Array => !!r && how[i] === FAR));
+    const out = this.scratchRows;
+    for (const { near, far, mirror, rows } of this.pieces) {
+      out.length = 0;
+      for (let i = 0; i < rows.length; i++) if (rows[i] && how[i] === 0) out.push(rows[i]!);
+      near.lay(out);
+      out.length = 0;
+      for (let i = 0; i < rows.length; i++) if (rows[i] && how[i] === FAR) out.push(rows[i]!);
+      far.lay(out);
+      out.length = 0;
+      for (let i = 0; i < rows.length; i++) if (rows[i] && inMirror[i] === 1) out.push(rows[i]!);
+      mirror.lay(out);
     }
   }
 
@@ -246,7 +277,7 @@ export class Coast {
   /** The water is too rough to show more than the plain shapes. */
   mirrored(on: boolean): void {
     this.fine.visible = !on;
-    for (const o of this.plain.children) if (on) o.layers.enable(0); else o.layers.disable(0);
+    this.mirrorPlain.visible = on;
   }
 }
 

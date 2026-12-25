@@ -32,6 +32,7 @@ const WARM = 4;
 const LONG = 0.0215;
 const JUDGED = 100;
 const COARSEST = 0.65;
+const ZERO_GLANCE = { yaw: 0, pitch: 0 };
 
 /** One world and the card it is drawn on: both go together. */
 interface Held {
@@ -238,7 +239,7 @@ export class Journey {
     const dt = this.clock.step(passed);
     this.last = now;
     const { held, hands, crossing, over } = this;
-    hands.poll(held?.play.glance ?? { yaw: 0, pitch: 0 }, dt);
+    hands.poll(held?.play.glance ?? ZERO_GLANCE, dt);
     const plays = !over && !this.title && !this.between && !crossing.up;
     this.hudShown.set(plays && !!held);
     if (this.menu.shown) this.menu.poll(hands.pads);

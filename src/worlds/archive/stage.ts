@@ -71,12 +71,12 @@ interface AirUniforms {
 type Air = { low: RGB; high: RGB; k0: number; k1: number; height: number; ambient: RGB };
 const airOf = (a: AirSettings): Air => ({ low: a.haze.glow ?? [0, 0, 0], high: a.veil?.glow ?? [0, 0, 0], k0: a.haze.extinction[0], k1: a.veil?.extinction[0] ?? 0, height: a.haze.height, ambient: a.ambient });
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const mix3 = (a: RGB, b: RGB, t: number): RGB => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
-const between = (a: Air, b: Air, t: number): Air => ({ low: mix3(a.low, b.low, t), high: mix3(a.high, b.high, t), k0: mix(a.k0, b.k0, t), k1: mix(a.k1, b.k1, t), height: mix(a.height, b.height, t), ambient: mix3(a.ambient, b.ambient, t) });
 
 /** How far inside a place the eye is: 1 in its box, 0 once `soft` metres outside. */
 function inside({ box }: Place, eye: Vector3): number {
-  const [x, y, z] = ([0, 1, 2] as const).map((k) => Math.max(box.min[k] - eye.getComponent(k), eye.getComponent(k) - box.max[k], 0)) as [number, number, number];
+  const x = Math.max(box.min[0] - eye.x, eye.x - box.max[0], 0);
+  const y = Math.max(box.min[1] - eye.y, eye.y - box.max[1], 0);
+  const z = Math.max(box.min[2] - eye.z, eye.z - box.max[2], 0);
   return 1 - smooth(0, 1, Math.hypot(x, y, z) / box.soft);
 }
 
@@ -103,9 +103,14 @@ export class ArchiveStage {
   lift = 0;
   /** How far the city's own light, its sky and its rain have gone from the storm to the calm after it. */
   city = 0;
+  private readonly tmpFrom = new Vector3();
+  private readonly tmpAlong = new Vector3();
+  private readonly tmpTo = new Vector3();
+  private readonly tmpOwn = new Vector3();
 
   private constructor(
     private readonly group: Group,
+    shell: Object3D[],
     readonly voyager: Voyager,
     readonly info: WorldInfo,
     /** The packed shapes themselves, for the rules to stand on. */
@@ -119,7 +124,7 @@ export class ArchiveStage {
     private readonly gulls: ReturnType<typeof flock>,
   ) {
     // One canal and one flood: no basin, and nobody up on the wall can read the mirror in the water.
-    this.scenery = { group, shell: [group], bounds: new Sphere(new Vector3(0, 400, 0), 7000), basin: [0, 1e9, 0, 26], mirrorBelow: MIRRORED, mirrors: (on) => kit.mirrored(on), rough: true };
+    this.scenery = { group, shell, bounds: new Sphere(new Vector3(0, 400, 0), 7000), basin: [0, 1e9, 0, 26], mirrorBelow: MIRRORED, mirrors: (on) => { kit.mirrored(on); voyager.mirrored(on); }, rough: true };
   }
 
   static async load(shared: Shared, plain: boolean): Promise<ArchiveStage> {
@@ -142,6 +147,7 @@ export class ArchiveStage {
       uCloud: { value: cloud3D() },
     };
     const group = new Group();
+    const shell: Object3D[] = [];
     const near: { object: Object3D; at: Vector3; r: number }[] = [];
     const after: Object3D[] = [];
     const before: Object3D[] = [];
@@ -157,6 +163,7 @@ export class ArchiveStage {
     for (const b of world.boxes) {
       const mesh = new Mesh(b.geometry, b.group === 'lift' ? matter.lifts : matter.boxes);
       if (b.group === 'lift') mesh.frustumCulled = false;
+      if (!b.group.startsWith('near:')) shell.push(mesh);
       place(mesh, b);
     }
     for (const m of world.meshes) {
@@ -184,15 +191,15 @@ export class ArchiveStage {
     const gulls = flock({ ...shared, ...own }, GULLS, 'bird', `${AIR}${PATH}uniform vec3 uCity;`, 'airPath(vec3(0.5, 0.47, 0.45) * (uAmb * (0.8 + 0.5 * n.y) + uCity * 0.12), vP)');
     group.add(gulls.mesh, lever.object, jets, shaft.mesh, sea.mesh, bursts(shared, own, sea.uCalm));
 
-    group.add(voyager.object, shellSea(shared));
-    return new ArchiveStage(group, voyager, world.info, { info: world.info, bin: world.bin, kit: world.kit.info, places: world.kit.places }, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets, breaker: lever }, shaft, sea, kit, gulls);
+    const sSea = shellSea(shared);
+    shell.push(shaft.mesh, sea.mesh, sSea);
+    group.add(voyager.object, sSea);
+    return new ArchiveStage(group, shell, voyager, world.info, { info: world.info, bin: world.bin, kit: world.kit.info, places: world.kit.places }, shared as unknown as AirUniforms, own, { near, after, before, spouts: jets, breaker: lever }, shaft, sea, kit, gulls);
   }
 
-  /** A 64-pixel face of the shell needs only the buildings the water can show. */
+  /** The macro structures and sea carry the 64-pixel shell reflection without redrawing the fine kit. */
   light(pipeline: Pipeline) {
-    this.kit.mirrored(true);
     this.voyager.light(pipeline.renderer, pipeline.scene);
-    this.kit.mirrored(false);
   }
 
   /** Puts the picture at the state. The structure never moves here, so its shadow never needs drawing again. */
@@ -219,43 +226,57 @@ export class ArchiveStage {
     for (const o of parts.before) o.visible = pumps < 1;
     parts.spouts.visible = pumps > 0;
     const { at, to, after: then } = info.lamp;
-    const from = new Vector3(...mix3(at, then.at, swing)).addScaledVector(new Vector3(...ROUND), new Vector3(...at).distanceTo(new Vector3(...then.at)) * Math.sin(Math.PI * swing)), along = new Vector3(...mix3(to, then.to, swing)).normalize();
+    const swingArc = Math.hypot(at[0] - then.at[0], at[1] - then.at[1], at[2] - then.at[2]) * Math.sin(Math.PI * swing);
+    const from = this.tmpFrom.set(mix(at[0], then.at[0], swing) + ROUND[0] * swingArc, mix(at[1], then.at[1], swing) + ROUND[1] * swingArc, mix(at[2], then.at[2], swing) + ROUND[2] * swingArc);
+    const along = this.tmpAlong.set(mix(to[0], then.to[0], swing), mix(to[1], then.to[1], swing), mix(to[2], then.to[2], swing)).normalize();
     const { pump, wheel, gaze, blade, held, rings } = state.organs ?? STILL;
     if (gaze > 0.001) {
-      const to = new Vector3(v.x, v.y, v.z).sub(from);
-      along.lerp(to.clone().normalize(), gaze * gaze * (3 - 2 * gaze)).normalize();
-      this.beam.aim(from, along, mix(1300, Math.max(to.length() * 1.5, 1300), gaze), mix(0.25, 0.07, gaze));
+      const toV = this.tmpTo.set(v.x - from.x, v.y - from.y, v.z - from.z);
+      const dist = toV.length();
+      if (dist > 0) toV.divideScalar(dist);
+      along.lerp(toV, gaze * gaze * (3 - 2 * gaze)).normalize();
+      this.beam.aim(from, along, mix(1300, Math.max(dist * 1.5, 1300), gaze), mix(0.25, 0.07, gaze));
     } else this.beam.aim(from, along, mix(1300, 5200, swing), mix(0.25, 0.06, swing));
     own.uWheels.value.set(wheel, wheel * pumps, wheel * 1.1 * pumps, wheel * 0.94 * pumps);
     own.uDraw.value.w = 0.93 * pump * (1 - pumps);
-    own.uRing.value.forEach((at, k) => at.set(rings[k]?.x ?? 0, rings[k]?.y ?? 0, rings[k]?.z ?? 0, rings[k]?.reach ?? 0));
+    for (let k = 0; k < own.uRing.value.length; k++) {
+      const r = rings[k];
+      own.uRing.value[k]!.set(r?.x ?? 0, r?.y ?? 0, r?.z ?? 0, r?.reach ?? 0);
+    }
     own.uRung.value.set(rings[0]?.gain ?? 0, rings[1]?.gain ?? 0);
     parts.breaker.blade.rotation.x = blade;
     parts.breaker.uHeld.value = held;
 
-    const own3 = eye.clone();
-    own3.y -= this.lift;
-    let air = between(STORM, AFTER, city);
-    const shelter = [0, 0, 0, 0];
-    for (const p of PLACES) {
+    const own3 = this.tmpOwn.set(eye.x, eye.y - this.lift, eye.z);
+    let low0 = mix(STORM.low[0], AFTER.low[0], city), low1 = mix(STORM.low[1], AFTER.low[1], city), low2 = mix(STORM.low[2], AFTER.low[2], city);
+    let high0 = mix(STORM.high[0], AFTER.high[0], city), high1 = mix(STORM.high[1], AFTER.high[1], city), high2 = mix(STORM.high[2], AFTER.high[2], city);
+    let k0 = mix(STORM.k0, AFTER.k0, city), k1 = mix(STORM.k1, AFTER.k1, city), height = mix(STORM.height, AFTER.height, city);
+    const amb0 = mix(STORM.ambient[0], AFTER.ambient[0], city), amb1 = mix(STORM.ambient[1], AFTER.ambient[1], city), amb2 = mix(STORM.ambient[2], AFTER.ambient[2], city);
+    let sh0 = 0, sh1 = 0, sh2 = 0, sh3 = 0;
+    for (let i = 0; i < PLACES.length; i++) {
+      const p = PLACES[i]!;
       const w = inside(p, own3) * (1 - 0.6 * city);
       if (w <= 0) continue;
-      air = between(air, { ...air, low: p.low ?? air.low, high: p.high ?? air.high, k0: p.k0, k1: p.k1, height: p.height }, w);
-      p.shelter.forEach((s, k) => (shelter[k] = mix(shelter[k]!, s, k < 3 ? 1 : w)));
+      if (p.low) { low0 = mix(low0, p.low[0], w); low1 = mix(low1, p.low[1], w); low2 = mix(low2, p.low[2], w); }
+      if (p.high) { high0 = mix(high0, p.high[0], w); high1 = mix(high1, p.high[1], w); high2 = mix(high2, p.high[2], w); }
+      k0 = mix(k0, p.k0, w);
+      k1 = mix(k1, p.k1, w);
+      height = mix(height, p.height, w);
+      sh0 = p.shelter[0]; sh1 = p.shelter[1]; sh2 = p.shelter[2]; sh3 = mix(sh3, p.shelter[3], w);
     }
     const u = this.air;
-    u.uB0.value.setScalar(air.k0);
-    u.uB1.value.setScalar(air.k1);
-    u.uH0.value = air.height;
-    u.uGlow0.value.setRGB(...air.low);
-    u.uGlow1.value.setRGB(...air.high);
-    u.uAmb.value.setRGB(...air.ambient);
+    u.uB0.value.setScalar(k0);
+    u.uB1.value.setScalar(k1);
+    u.uH0.value = height;
+    u.uGlow0.value.setRGB(low0, low1, low2);
+    u.uGlow1.value.setRGB(high0, high1, high2);
+    u.uAmb.value.setRGB(amb0, amb1, amb2);
     // What warms the air goes over from the city to the dawn: the one fades before the other comes.
     const from_ = city < 0.5 ? ARCHIVE_AIR.haze.cast! : CALM.haze.cast!, warm = Math.abs(2 * city - 1);
-    u.uCast.value.set(...from_.way!, from_.close);
-    u.uToward.value.setRGB(...mix3(PLAIN_AIR, from_.toward, warm));
-    u.uAway.value.setRGB(...mix3(PLAIN_AIR, from_.away, warm));
-    u.uShelter.value.fromArray(shelter);
+    u.uCast.value.set(from_.way![0], from_.way![1], from_.way![2], from_.close);
+    u.uToward.value.setRGB(mix(PLAIN_AIR[0], from_.toward[0], warm), mix(PLAIN_AIR[1], from_.toward[1], warm), mix(PLAIN_AIR[2], from_.toward[2], warm));
+    u.uAway.value.setRGB(mix(PLAIN_AIR[0], from_.away[0], warm), mix(PLAIN_AIR[1], from_.away[1], warm), mix(PLAIN_AIR[2], from_.away[2], warm));
+    u.uShelter.value.set(sh0, sh1, sh2, sh3);
 
     const o = this.voyager.object;
     o.position.set(v.x, v.y, v.z);

@@ -73,8 +73,10 @@ export class Voyager {
   private readonly uniforms;
   private readonly weights = [0, 0, 0, 0, 0];
   private readonly coreMatrix = new Matrix4();
+  private readonly toCore = new Matrix4();
   private readonly sees: ShellLight;
   private readonly shade: Mesh;
+  private savedDetail: 'near' | 'far' | null = null;
 
   private constructor(near: BufferGeometry, far: BufferGeometry, private readonly pivots: PivotTable, private readonly shared: Shared | null) {
     const part = { value: PARTS.map(() => new Matrix4()) };
@@ -118,8 +120,8 @@ export class Voyager {
     for (const mesh of [this.near, this.far]) {
       // the slit's recess is seen from wherever the camera is, in the core's own space
       mesh.onBeforeRender = (_r, _s, camera) => {
-        const toCore = new Matrix4().multiplyMatrices(mesh.matrixWorld, this.coreMatrix).invert();
-        this.uniforms.uCamCore.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(toCore);
+        this.toCore.multiplyMatrices(mesh.matrixWorld, this.coreMatrix).invert();
+        this.uniforms.uCamCore.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(this.toCore);
       };
       this.object.add(mesh);
     }
@@ -152,6 +154,17 @@ export class Voyager {
 
   get detail(): 'near' | 'far' {
     return this.near.visible ? 'near' : 'far';
+  }
+
+  /** In a blurred water or floor mirror the far mesh carries the full silhouette at a tenth of the triangles. */
+  mirrored(on: boolean): void {
+    if (on) {
+      if (this.savedDetail === null) this.savedDetail = this.detail;
+      this.detail = 'far';
+    } else if (this.savedDetail !== null) {
+      this.detail = this.savedDetail;
+      this.savedDetail = null;
+    }
   }
 
   /** The sun of a world that has no shared air: the way to it, and the light it brings. */

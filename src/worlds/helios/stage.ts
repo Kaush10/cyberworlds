@@ -114,6 +114,19 @@ export class HeliosStage {
   private open = NaN;
   private air: AirSettings | null = null;
   private light: ForgeLight = FORGE_LIGHT.eclipse!;
+  private readonly tmpQ0 = new Quaternion();
+  private readonly tmpQ1 = new Quaternion();
+  private readonly tmpM = new Matrix4();
+  private readonly tmpV0 = new Vector3();
+  private readonly tmpV1 = new Vector3();
+  private readonly tmpV2 = new Vector3();
+  private readonly tmpV3 = new Vector3();
+  private readonly tmpV4 = new Vector3();
+  private readonly deckPier = new Vector3();
+  private readonly deckLanding = new Vector3();
+  private readonly deckLip = new Vector3();
+  private readonly deckBox = new Box3();
+  private readonly deckOut = { y: 0, over: new Box3(), near: 60 };
 
   private constructor(
     private readonly shape: Shape,
@@ -136,7 +149,7 @@ export class HeliosStage {
     cover.frustumCulled = false;
     const sky = [ringOfLight(shared, forge), sunItself(shared, forge)];
     group.add(cover, ...sky);
-    this.scenery = { group, shell: sky, bounds: new Sphere(new Vector3(0, 500, 0), 3700), basin: [0, 1500, 0, 30], opens: () => this.pupil };
+    this.scenery = { group, shell: sky, bounds: new Sphere(new Vector3(0, 500, 0), 3700), basin: [0, 1500, 0, 30], opens: () => this.pupil, mirrors: (on) => voyager.mirrored(on) };
     // The shell's 64-pixel sky needs the eclipse, even when all six faces are drawn together.
     const iron = new MeshBasicMaterial({ color: 0x17171b, side: DoubleSide });
     for (const side of [-1, 1]) {
@@ -292,9 +305,9 @@ export class HeliosStage {
   /** The pall over the bowl, seen only as the shadow it throws: a roof with one hole, where the ball hangs, until it tears. */
   private hang(torn: number) {
     const way = this.forge.uSunWay!.value as Vector3;
-    const turn = new Quaternion().setFromUnitVectors(Z, way);
+    const turn = this.tmpQ0.setFromUnitVectors(Z, way);
     const at = this.pall.getAttribute('position');
-    const p = new Vector3();
+    const p = this.tmpV0;
     for (let i = 0; i < at.count; i += 2) {
       const a = (i / at.count) * Math.PI * 2;
       const hole = Math.min(8900, 640 + torn * (1500 + 260 * Math.sin(a * 5 + 1) + 170 * Math.sin(a * 11) + 110 * Math.sin(a * 23 + 2) + 60 * Math.sin(a * 47)));
@@ -308,7 +321,7 @@ export class HeliosStage {
   }
 
   /** Puts the picture at the state. Returns true when the structure moved, so its shadow must be drawn again. */
-  update(state: StageState): boolean {
+  update(state: StageState, forShadow?: boolean): boolean {
     const f = this.forge as Record<string, IUniform>;
     const s = this.shared as Record<string, IUniform>;
     const { beat } = state;
@@ -333,7 +346,7 @@ export class HeliosStage {
     s.uShafts!.value = smooth(20, 120, state.open) * (slab ? -this.light.glow : 1);
     const moved = state.open !== this.open;
     if (moved) this.pull(state.open);
-    this.lay(RAM * (state.work > 0.5 ? 1 - stroke(beat) : 1), (late) => (state.work > 0.5 ? stroke(beat - late) : 0), moved);
+    this.lay(RAM * (state.work > 0.5 ? 1 - stroke(beat) : 1), beat, state.work, forShadow ?? moved);
     this.hoist(beat, state.open, state.work);
     this.city.cull(this.gaze);
     const after = this.light.sun > 0.5;
@@ -358,11 +371,11 @@ export class HeliosStage {
     const f = this.forge as Record<string, IUniform>;
     const s = this.shared as Record<string, IUniform>;
     const air = this.air!;
-    const way = BALL.clone().sub(eye);
+    const way = this.tmpV0.copy(BALL).sub(eye);
     const d = way.length();
     way.divideScalar(d);
     const sunWay = f.uSunWay!.value as Vector3;
-    const off = eye.clone().sub(BALL);
+    const off = this.tmpV1.copy(eye).sub(BALL);
     const along = off.dot(sunWay);
     const clear = along > 0 ? 1 : smooth(560, 900, off.addScaledVector(sunWay, -along).length());
     // High on the ball, or between its lips, the eye has come out from behind it; farther off the smoke hides the sun again.
@@ -372,23 +385,24 @@ export class HeliosStage {
     f.uSunShow!.value = Math.max(this.light.sun, lit);
     f.uWhite!.value = 3 * between * eclipse;
     f.uRingShow!.value = this.light.seam > 0 ? 1 : 0;
-    const side = new Vector3().crossVectors(way, new Vector3(0, 1, 0)).normalize();
-    (f.uRake!.value as Vector3).copy(BALL).addScaledVector(side, 430).add(new Vector3(0, -560, 0));
+    const side = this.tmpV2.crossVectors(way, UP).normalize();
+    (f.uRake!.value as Vector3).set(BALL.x + side.x * 430, BALL.y + side.y * 430 - 560, BALL.z + side.z * 430);
     const { hammers } = this.shape.info;
-    const [hx, , hz] = hammers.at.map((c, i) => eye.getComponent(i) - c) as [number, number, number];
+    const hx = eye.x - hammers.at[0], hz = eye.z - hammers.at[2];
     const run = Math.min(hammers.n * hammers.step, Math.max(0, hx * hammers.along[0] + hz * hammers.along[2]));
     const pier = 1 - smooth(70, 420, Math.hypot(hx - hammers.along[0] * run, eye.y - hammers.at[1], hz - hammers.along[2] * run));
     // Among the hammers the water throws some of the ring's light back up, from the side the eye is on.
     const aside = Math.sign(hx * hammers.right[0] + hz * hammers.right[2]);
-    const from = new Vector3(...hammers.right).multiplyScalar(640 * aside).addScaledVector(new Vector3(...hammers.along), -260).add(eye);
-    (f.uShore!.value as Vector4).set(from.x, 260, from.z, 0.55 * eclipse * pier);
+    const fx = hammers.right[0] * 640 * aside - hammers.along[0] * 260 + eye.x;
+    const fz = hammers.right[2] * 640 * aside - hammers.along[2] * 260 + eye.z;
+    (f.uShore!.value as Vector4).set(fx, 260, fz, 0.55 * eclipse * pier);
     f.uRakeK!.value = this.light.rake * clear;
     (s.uHazeDir!.value as Vector3).copy(eclipse > 0 && lit < 0.5 ? way : sunWay);
-    const glow = [0.125, 0.134, 0.146].map((c) => c * (1 + 0.6 * lit + 1.2 * between));
+    const glowScale = 1 + 0.6 * lit + 1.2 * between;
     (s.uGlint!.value as Color).setRGB(1, 0.98, 0.95).multiplyScalar(this.light.seam > 0 ? 0.35 * (1 - clear) : 0);
-    if (this.light.seam > 0) (s.uSunCol!.value as Color).setRGB(...air.sun.color).multiplyScalar(1.7 * lit);
-    if (eclipse > 0) (s.uHazeSun!.value as Color).setRGB(glow[0]!, glow[1]!, glow[2]!);
-    else (s.uHazeSun!.value as Color).setRGB(...air.sun.color).multiplyScalar(this.light.glow * Math.min(1, this.light.torn));
+    if (this.light.seam > 0) (s.uSunCol!.value as Color).setRGB(air.sun.color[0], air.sun.color[1], air.sun.color[2]).multiplyScalar(1.7 * lit);
+    if (eclipse > 0) (s.uHazeSun!.value as Color).setRGB(0.125 * glowScale, 0.134 * glowScale, 0.146 * glowScale);
+    else (s.uHazeSun!.value as Color).setRGB(air.sun.color[0], air.sun.color[1], air.sun.color[2]).multiplyScalar(this.light.glow * Math.min(1, this.light.torn));
     const dark = 1 + 0.75 * clear * eclipse;
     (s.uAmb!.value as Color).setRGB(air.ambient[0] * dark, air.ambient[1] * dark, air.ambient[2] * dark);
     // Turned from the white, it opens a little to the lamps and what they light.
@@ -399,16 +413,36 @@ export class HeliosStage {
   /** The wet deck the eye is over, if there is one near: the hammers' pier, the landing under the great view, or the lip. */
   private deckUnder(eye: Vector3): { y: number; over: Box3; near: number } | undefined {
     const { at, along, right, n, step } = this.shape.info.hammers;
-    const off = eye.clone().sub(new Vector3(...at));
-    const [a, r] = [new Vector3(...along), new Vector3(...right)];
-    const pier = new Vector3(...at).addScaledVector(a, clamp(off.dot(a), -100, n * step)).addScaledVector(r, clamp(off.dot(r), -48, 48));
-    const [from, to] = [new Vector3(11, 58.75, 1584), new Vector3(52, 58.75, 1300)];
-    const way = to.sub(from);
-    const landing = from.addScaledVector(way, clamp(eye.clone().sub(from).dot(way) / way.lengthSq(), 0, 1));
+    const ox = eye.x - at[0], oy = eye.y - at[1], oz = eye.z - at[2];
+    const dotA = clamp(ox * along[0] + oy * along[1] + oz * along[2], -100, n * step);
+    const dotR = clamp(ox * right[0] + oy * right[1] + oz * right[2], -48, 48);
+    const pier = this.deckPier.set(at[0] + along[0] * dotA + right[0] * dotR, at[1] + along[1] * dotA + right[1] * dotR, at[2] + along[2] * dotA + right[2] * dotR);
+    // Landing segment from (11, 58.75, 1584) to (52, 58.75, 1300): way = (41, 0, -284), lenSq = 82337
+    const tL = clamp(((eye.x - 11) * 41 + (eye.z - 1584) * -284) / 82337, 0, 1);
+    const landing = this.deckLanding.set(11 + 41 * tL, 58.75, 1584 - 284 * tL);
     const out = Math.hypot(eye.x, eye.z);
-    const lip = new Vector3(eye.x, 0, eye.z).multiplyScalar(clamp(out, 3001, 3300) / Math.max(out, 1)).setY(900);
-    const near = [pier, landing, lip].filter((p) => p.y < eye.y).sort((p, q) => p.distanceToSquared(eye) - q.distanceToSquared(eye))[0];
-    return near && near.distanceTo(eye) < 90 ? { y: near.y, over: new Box3(near, near), near: 60 } : undefined;
+    const kLip = clamp(out, 3001, 3300) / Math.max(out, 1);
+    const lip = this.deckLip.set(eye.x * kLip, 900, eye.z * kLip);
+    let near: Vector3 | undefined;
+    let bestD2 = 8100; // 90^2
+    if (pier.y < eye.y) {
+      const d2 = pier.distanceToSquared(eye);
+      if (d2 < bestD2) { bestD2 = d2; near = pier; }
+    }
+    if (landing.y < eye.y) {
+      const d2 = landing.distanceToSquared(eye);
+      if (d2 < bestD2) { bestD2 = d2; near = landing; }
+    }
+    if (lip.y < eye.y) {
+      const d2 = lip.distanceToSquared(eye);
+      if (d2 < bestD2) { bestD2 = d2; near = lip; }
+    }
+    if (!near) return undefined;
+    this.deckBox.min.copy(near);
+    this.deckBox.max.copy(near);
+    this.deckOut.y = near.y;
+    this.deckOut.over = this.deckBox;
+    return this.deckOut;
   }
 
   private nearLamps(eye: Vector3, beat: number, work: number) {
@@ -470,22 +504,22 @@ export class HeliosStage {
   }
 
   /** Lays out the kit's pieces: those the eye can make out, or `all` when the shadow is drawn again. */
-  private lay(lift: number, pull: (late: number) => number, all: boolean) {
-    const [tip, rock] = [new Quaternion(), new Quaternion()];
+  private lay(lift: number, beat: number, work: number, all: boolean) {
+    const tip = this.tmpQ0, rock = this.tmpQ1;
     for (const c of this.placed.values()) c.clear();
     for (const p of this.shape.info.parts) {
       if (p.part.startsWith(MARK) || (p.set === 'beat' && this.open >= 60)) continue;
       const x = p.at[0] + this.outward(p.set);
       const y = p.at[1] + (p.set === 'ram' ? lift : 0);
       const { ball, reach } = this.sizes.get(p.part)!;
-      const k = Math.max(...p.scale);
+      const k = Math.max(p.scale[0], p.scale[1], p.scale[2]);
       if (!all && (this.gaze.far(x, y, p.at[2]) > reach * k || !this.gaze.sees(x, y, p.at[2], ball * k))) continue;
-      this.placed.get(p.part)!.add(x, y, p.at[2], ...p.scale, 0, Math.sin(p.yaw / 2), 0, Math.cos(p.yaw / 2), (p.at[2] * 0.37) % 1);
+      this.placed.get(p.part)!.add11(x, y, p.at[2], p.scale[0], p.scale[1], p.scale[2], 0, Math.sin(p.yaw / 2), 0, Math.cos(p.yaw / 2), (p.at[2] * 0.37) % 1);
     }
     const row = this.shape.info.hammers.at;
     for (const [set, c] of this.marks) {
       c.clear();
-      if (this.gaze.far(row[0], row[1], row[2]) < 1600) c.add(0, set === 'ram' ? lift : 0, 0, 1, 1, 1, 0, 0, 0, 1, 0.4);
+      if (this.gaze.far(row[0], row[1], row[2]) < 1600) c.add11(0, set === 'ram' ? lift : 0, 0, 1, 1, 1, 0, 0, 0, 1, 0.4);
       c.send();
     }
     this.sleds.clear();
@@ -493,9 +527,9 @@ export class HeliosStage {
       const [x, y, z] = s.at;
       if (this.gaze.far(x, y, z) > 900 || !this.gaze.sees(x, y, z, 5)) continue;
       // Stuck fast: each pull drags its head up and on a little, and it drops back.
-      const u = pull(s.late);
+      const u = work > 0.5 ? stroke(beat - s.late) : 0;
       tip.setFromAxisAngle(UP, s.yaw).multiply(rock.setFromAxisAngle(Z, -0.11 * u));
-      this.sleds.add(x - Math.cos(s.yaw) * 0.7 * u, y + 0.3 * u, z + Math.sin(s.yaw) * 0.7 * u, 1, 1, 1, tip.x, tip.y, tip.z, tip.w, (x * 0.37) % 1);
+      this.sleds.add11(x - Math.cos(s.yaw) * 0.7 * u, y + 0.3 * u, z + Math.sin(s.yaw) * 0.7 * u, 1, 1, 1, tip.x, tip.y, tip.z, tip.w, (x * 0.37) % 1);
     }
     this.sleds.send();
     this.legs(this.housing());
@@ -509,40 +543,38 @@ export class HeliosStage {
     const size = this.cranes.getAttribute('iSize') as InstancedBufferAttribute;
     const q = this.cranes.getAttribute('iQuat') as InstancedBufferAttribute;
     const lift = work * (17 * brace(beat) - 48 * stroke(beat));
-    this.shape.info.cables.forEach(({ a, b, side, sag }, i) => {
+    const cables = this.shape.info.cables;
+    for (let i = 0; i < cables.length; i++) {
+      const { a, b, side, sag } = cables[i]!;
       const t = 0.42 + 0.27 * Math.sin(beat * 0.22 + i * 2.41);
       const x = a[0] + t * (b[0] + side * open - a[0]);
       const y = a[1] + t * (b[1] - a[1]) - 4 * sag * t * (1 - t);
       const z = a[2] + t * (b[2] - a[2]);
       const drop = 97 + 12 * (i % 3) - lift;
-      const part = (k: number, dy: number, w: number, h: number, d: number) => {
-        const j = i * 4 + k;
-        at.setXYZ(j, x, y - dy, z);
-        size.setXYZ(j, w, h, d);
-        q.setXYZW(j, 0, 0, 0, 1);
-      };
-      part(0, 0, 21, 13, 15);
-      part(1, drop / 2, 1.6, drop, 1.6);
-      part(2, drop, 29, 16, 13);
-      part(3, drop + 7, 24, 5, 14);
-    });
+      const base = i * 4;
+      at.setXYZ(base, x, y, z); size.setXYZ(base, 21, 13, 15); q.setXYZW(base, 0, 0, 0, 1);
+      at.setXYZ(base + 1, x, y - drop / 2, z); size.setXYZ(base + 1, 1.6, drop, 1.6); q.setXYZW(base + 1, 0, 0, 0, 1);
+      at.setXYZ(base + 2, x, y - drop, z); size.setXYZ(base + 2, 29, 16, 13); q.setXYZW(base + 2, 0, 0, 0, 1);
+      at.setXYZ(base + 3, x, y - drop - 7, z); size.setXYZ(base + 3, 24, 5, 14); q.setXYZW(base + 3, 0, 0, 0, 1);
+    }
     at.needsUpdate = size.needsUpdate = q.needsUpdate = true;
   }
 
   /** Each leg of a housing hangs from its pin and leans to its foot; as the housings give way the pins turn. */
   private legs(back: number) {
-    const m = new Matrix4();
-    const q = new Quaternion();
-    const [a, b, x, y, z] = Array.from({ length: 5 }, () => new Vector3()) as [Vector3, Vector3, Vector3, Vector3, Vector3];
+    const m = this.tmpM;
+    const q = this.tmpQ0;
+    const a = this.tmpV0, b = this.tmpV1, x = this.tmpV2, y = this.tmpV3, z = this.tmpV4;
+    const leg = this.placed.get('jaw_leg')!;
     for (const s of this.shape.info.struts) {
-      a.set(...s.a).setX(s.a[0] + Math.sign(s.a[0]) * back);
-      b.set(...s.b);
+      a.set(s.a[0] + Math.sign(s.a[0]) * back, s.a[1], s.a[2]);
+      b.set(s.b[0], s.b[1], s.b[2]);
       const long = x.subVectors(b, a).length();
       x.divideScalar(long);
       z.crossVectors(x, UP).normalize();
       y.crossVectors(z, x);
       q.setFromRotationMatrix(m.makeBasis(x, y, z));
-      this.placed.get('jaw_leg')!.add(a.x, a.y, a.z, long / 600, 1, 1, q.x, q.y, q.z, q.w, 0.5);
+      leg.add11(a.x, a.y, a.z, long / 600, 1, 1, q.x, q.y, q.z, q.w, 0.5);
     }
   }
 }

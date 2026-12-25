@@ -8,7 +8,7 @@ import { shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
 import { beams } from './beams';
-import { NOON, OVER, type Room, STIRRED, UNDER } from './hours';
+import { NOON, OVER, STIRRED, UNDER } from './hours';
 import { type Land, loadLand } from './land';
 import { GARDEN, type GardenUniforms, gardenUniforms, starSeenAt } from './light';
 import { type Machine, machine } from './machine';
@@ -58,15 +58,6 @@ interface AirUniforms {
 }
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const between = (a: Room, b: Room, t: number): Room => ({
-  k: mix(a.k, b.k, t),
-  height: mix(a.height, b.height, t),
-  glow: [mix(a.glow[0], b.glow[0], t), mix(a.glow[1], b.glow[1], t), mix(a.glow[2], b.glow[2], t)],
-  ambient: [mix(a.ambient[0], b.ambient[0], t), mix(a.ambient[1], b.ambient[1], t), mix(a.ambient[2], b.ambient[2], t)],
-  shelter: [mix(a.shelter[0], b.shelter[0], t), mix(a.shelter[1], b.shelter[1], t), mix(a.shelter[2], b.shelter[2], t), mix(a.shelter[3], b.shelter[3], t)],
-  veil: mix(a.veil, b.veil, t),
-  veilGlow: [mix(a.veilGlow[0], b.veilGlow[0], t), mix(a.veilGlow[1], b.veilGlow[1], t), mix(a.veilGlow[2], b.veilGlow[2], t)],
-});
 
 /**
  * World II as a picture: the crater and its mere, the roof of crowns, the trees, the machine and its star, and the
@@ -74,6 +65,7 @@ const between = (a: Room, b: Room, t: number): Room => ({
  */
 export class CanopyStage {
   readonly scenery: Scenery;
+  private readonly tmpV = new Vector3();
 
   private constructor(
     readonly land: Land,
@@ -93,7 +85,10 @@ export class CanopyStage {
       basin: [0, 1e9, 0, 26],
       mirrorBelow: MIRRORED,
       // The roof's top is never seen in the mere.
-      mirrors: (on) => void (surfaces.top.mesh.visible = !on),
+      mirrors: (on) => {
+        surfaces.top.mesh.visible = !on;
+        voyager.mirrored(on);
+      },
     };
   }
 
@@ -133,23 +128,43 @@ export class CanopyStage {
     // All the mere lies under the roof: from over it the water shows nothing worth a mirror.
     const mirrored = inside > 0 && eye.y < MIRRORED;
     this.scenery.mirrorBelow = mirrored ? MIRRORED : -Infinity;
-    for (const s of Object.values(this.surfaces)) s.select(camera, mirrored);
+    this.surfaces.earth.select(camera, mirrored);
+    this.surfaces.top.select(camera, mirrored);
+    this.surfaces.under.select(camera, mirrored);
     this.trees.update(camera);
     const noon = smoothstep(155, 420, state.open);
     this.birds.wake(noon);
-    const room = between(OVER, between(between(UNDER, STIRRED, state.stirred), NOON, noon), inside);
+    const blend = (over: number, under: number, stirred: number, noonVal: number) =>
+      mix(over, mix(mix(under, stirred, state.stirred), noonVal, noon), inside);
     const u = this.air;
-    u.uB0.value.setScalar(room.k);
-    u.uH0.value = room.height;
-    u.uGlow0.value.setRGB(...room.glow);
-    u.uAmb.value.setRGB(...room.ambient);
-    u.uShelter.value.fromArray(room.shelter);
+    u.uB0.value.setScalar(blend(OVER.k, UNDER.k, STIRRED.k, NOON.k));
+    u.uH0.value = blend(OVER.height, UNDER.height, STIRRED.height, NOON.height);
+    u.uGlow0.value.setRGB(
+      blend(OVER.glow[0], UNDER.glow[0], STIRRED.glow[0], NOON.glow[0]),
+      blend(OVER.glow[1], UNDER.glow[1], STIRRED.glow[1], NOON.glow[1]),
+      blend(OVER.glow[2], UNDER.glow[2], STIRRED.glow[2], NOON.glow[2]),
+    );
+    u.uAmb.value.setRGB(
+      blend(OVER.ambient[0], UNDER.ambient[0], STIRRED.ambient[0], NOON.ambient[0]),
+      blend(OVER.ambient[1], UNDER.ambient[1], STIRRED.ambient[1], NOON.ambient[1]),
+      blend(OVER.ambient[2], UNDER.ambient[2], STIRRED.ambient[2], NOON.ambient[2]),
+    );
+    u.uShelter.value.set(
+      blend(OVER.shelter[0], UNDER.shelter[0], STIRRED.shelter[0], NOON.shelter[0]),
+      blend(OVER.shelter[1], UNDER.shelter[1], STIRRED.shelter[1], NOON.shelter[1]),
+      blend(OVER.shelter[2], UNDER.shelter[2], STIRRED.shelter[2], NOON.shelter[2]),
+      blend(OVER.shelter[3], UNDER.shelter[3], STIRRED.shelter[3], NOON.shelter[3]),
+    );
     u.uCanopyFront.value = state.open * 5 - 85;
-    u.uB1.value.setScalar(room.veil);
-    u.uGlow1.value.setRGB(...room.veilGlow);
+    u.uB1.value.setScalar(blend(OVER.veil, UNDER.veil, STIRRED.veil, NOON.veil));
+    u.uGlow1.value.setRGB(
+      blend(OVER.veilGlow[0], UNDER.veilGlow[0], STIRRED.veilGlow[0], NOON.veilGlow[0]),
+      blend(OVER.veilGlow[1], UNDER.veilGlow[1], STIRRED.veilGlow[1], NOON.veilGlow[1]),
+      blend(OVER.veilGlow[2], UNDER.veilGlow[2], STIRRED.veilGlow[2], NOON.veilGlow[2]),
+    );
 
     // Gold-green where one looks toward the star's own air, sea-green among the far trunks.
-    const lit = new Vector3(sx, 520, sz).sub(eye).normalize();
+    const lit = this.tmpV.set(sx, 520, sz).sub(eye).normalize();
     u.uCast.value.set(lit.x, lit.y, lit.z, 13);
     const gold = inside * (1 - 0.8 * noon);
     u.uToward.value.setRGB(1 + 6.6 * gold, 1 + 1.9 * gold, 1 + 0.7 * gold);
@@ -159,7 +174,7 @@ export class CanopyStage {
     // The Voyager is lit by the star where it can see it.
     const v = state.voyager;
     const s = garden.uStar.value;
-    const to = new Vector3(s.x - v.x, s.y - v.y, s.z - v.z);
+    const to = this.tmpV.set(s.x - v.x, s.y - v.y, s.z - v.z);
     const d2 = Math.max(to.lengthSq(), 1);
     const seen = starSeenAt(land, state.open, v.x, v.y, v.z);
     u.uSunDir.value.copy(to.normalize());

@@ -1,4 +1,4 @@
-import { clamp, norm, rng, smooth, v3, type Vec3 } from '../../sim/world/space';
+import { clamp, rng, smooth, v3, type Vec3 } from '../../sim/world/space';
 import type { Shape, Solid } from '../../sim/world/types';
 
 /**
@@ -99,8 +99,8 @@ const lattice = (i: number, j: number) => {
 };
 /** Smooth noise over the ground, 0 to 1. */
 function rough(x: number, z: number) {
-  const [i, j] = [Math.floor(x), Math.floor(z)];
-  const [u, v] = [smooth(x - i), smooth(z - j)];
+  const i = Math.floor(x), j = Math.floor(z);
+  const u = smooth(x - i), v = smooth(z - j);
   const a = lattice(i, j) + (lattice(i + 1, j) - lattice(i, j)) * u;
   return a + (lattice(i, j + 1) + (lattice(i + 1, j + 1) - lattice(i, j + 1)) * u - a) * v;
 }
@@ -152,12 +152,42 @@ export function onIsle(isle: Isle, a: number, out: number, cut = section(isle, a
   return v3(x, cut.y[k - 1]! + (cut.y[k]! - cut.y[k - 1]!) * t + crag(isle, x, z, out, cut.wild), z);
 }
 
+const secOut = new Float64Array(32);
+const secY = new Float64Array(32);
+
 function groundOf(isle: Isle, x: number, z: number): number {
-  const [dx, dz] = [x - isle.x, z - isle.z];
-  const d = Math.hypot(dx, dz);
+  const dx = x - isle.x, dz = z - isle.z;
+  const d = Math.sqrt(dx * dx + dz * dz);
   if (d > isle.r * REACH * 1.27) return SEABED;
   const a = Math.atan2(dz, dx);
-  return onIsle(isle, a, Math.min(d / (isle.r * edge(isle, a)), REACH)).y;
+  const out = Math.min(d / (isle.r * edge(isle, a)), REACH);
+  const w = wildness(isle, a);
+  const s = isle.seed;
+  secOut[0] = REACH; secOut[1] = 1.72; secOut[2] = 1.36; secOut[3] = 1.12; secOut[4] = 1; secOut[5] = 0.955;
+  secY[0] = SEABED; secY[1] = -13; secY[2] = -5.4 - 3 * w; secY[3] = -1.9 - 3.4 * w; secY[4] = 0; secY[5] = 1.1 + 1.2 * w;
+  let len = 6;
+  let last = 0.95;
+  let floor = secY[5]!;
+  for (let k = 0; k < isle.steps; k++) {
+    const t = k / isle.steps;
+    const built = 0.93 - 0.8 * t + 0.03 * Math.sin(2 * a + 1.7 * k + s) * (k < 1 ? k : 1);
+    const cliff = 0.95 - 0.36 * t ** 1.2 + 0.035 * Math.sin(5 * a + 2.3 * k + s) + 0.02 * Math.sin(11 * a + k + s);
+    const foot = Math.min(built + (cliff - built) * w, last - 0.012);
+    const run = 0.007 + 0.05 * w;
+    const baseTop = Math.min(3.8, isle.high * 0.5);
+    const top = baseTop + (isle.high - baseTop) * (isle.steps > 1 ? k / (isle.steps - 1) : 1) ** 1.12;
+    secOut[len] = foot; secY[len] = floor + 0.35 + (top - floor) * 0.1 * w; len++;
+    secOut[len] = foot - run; secY[len] = top; len++;
+    floor = top;
+    last = foot - run;
+  }
+  secOut[len] = 0; secY[len] = isle.high + 0.4; len++;
+  if (isle.sunk) for (let k = 1; k < len; k++) secY[k]! -= isle.sunk;
+  let k = 1;
+  while (k < len - 1 && secOut[k]! > out) k++;
+  const o0 = secOut[k - 1]!, o1 = secOut[k]!;
+  const t = clamp((o0 - out) / Math.max(o0 - o1, 1e-6), 0, 1);
+  return secY[k - 1]! + (secY[k]! - secY[k - 1]!) * t + crag(isle, x, z, out, w);
 }
 /** Height of the ground, from the floor of the shallows to the top of an isle. */
 export const landAt = (x: number, z: number): number => ISLES.reduce((top, isle) => Math.max(top, groundOf(isle, x, z)), SEABED);
@@ -171,9 +201,13 @@ function landShape(isle: Isle): Shape {
     is: 'isle',
     near(p, out) {
       const y = groundOf(isle, p.x, p.z);
-      const n = norm(v3(groundOf(isle, p.x - e, p.z) - groundOf(isle, p.x + e, p.z), 2 * e, groundOf(isle, p.x, p.z - e) - groundOf(isle, p.x, p.z + e)));
-      Object.assign(out, n);
-      return (p.y - y) * n.y;
+      const nx = groundOf(isle, p.x - e, p.z) - groundOf(isle, p.x + e, p.z);
+      const ny = 2 * e;
+      const nz = groundOf(isle, p.x, p.z - e) - groundOf(isle, p.x, p.z + e);
+      const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      if (l > 1e-9) { out.x = nx / l; out.y = ny / l; out.z = nz / l; }
+      else { out.x = 0; out.y = 1; out.z = 0; }
+      return (p.y - y) * out.y;
     },
   };
 }
@@ -181,14 +215,18 @@ function landShape(isle: Isle): Shape {
 /** A round tower with a round top. */
 function drum(at: Vec3, r: number, high: number, is: string): Shape {
   const body = Math.max(high - r, 0);
+  const ax = at.x, ay = at.y, az = at.z;
   return {
-    at: v3(at.x, at.y + high / 2, at.z),
+    at: v3(ax, ay + high / 2, az),
     radius: Math.hypot(r, high / 2) + 1,
     is,
     near(p, out) {
-      const d = v3(p.x - at.x, p.y - at.y - clamp(p.y - at.y, -8, body), p.z - at.z);
-      const l = Math.hypot(d.x, d.y, d.z);
-      Object.assign(out, norm(d));
+      const dx = p.x - ax;
+      const dy = p.y - ay - clamp(p.y - ay, -8, body);
+      const dz = p.z - az;
+      const l = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (l > 1e-9) { out.x = dx / l; out.y = dy / l; out.z = dz / l; }
+      else { out.x = 0; out.y = 1; out.z = 0; }
       return l - r;
     },
   };

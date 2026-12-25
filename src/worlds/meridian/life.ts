@@ -72,6 +72,11 @@ export class Life {
   private readonly wakes: Vector4[];
   private readonly lighters: InstancedMesh;
   private readonly lamps: Points;
+  private readonly tmpM = new Matrix4();
+  private readonly tmpQ = new Quaternion();
+  private readonly tmpE = new Euler(0, 0, 0, 'YXZ');
+  private readonly tmpP = new Vector3();
+  private readonly tmpS = new Vector3(LIGHTER, LIGHTER, LIGHTER);
 
   constructor(shared: Shared) {
     this.wake = flocks(shared, this.group);
@@ -94,26 +99,33 @@ export class Life {
   update(time: number) {
     const lamps = this.lamps.geometry.getAttribute('position') as BufferAttribute;
     let n = 0;
-    WAYS.forEach((w, i) => {
-      /** Where on its way something is, and its heading, `back` metres behind the hull. */
-      const lie = (back: number) => {
-        let a = w.start + (time * SPEED) / w.rx;
-        a -= back / Math.hypot(w.rx * Math.sin(a), w.rz * Math.cos(a));
-        const way = new Vector3(-w.rx * Math.sin(a), 0, w.rz * Math.cos(a)).normalize();
-        return { at: new Vector3(w.x + w.rx * Math.cos(a), 0, w.z + w.rz * Math.sin(a)), way, heading: Math.atan2(-way.z, way.x) };
-      };
-      const { at, way, heading } = lie(0);
+    const { tmpM, tmpQ, tmpE, tmpP, tmpS } = this;
+    for (let i = 0; i < WAYS.length; i++) {
+      const w = WAYS[i]!;
+      const baseA = w.start + (time * SPEED) / w.rx;
+      const sa0 = Math.sin(baseA), ca0 = Math.cos(baseA);
+      const vx0 = -w.rx * sa0, vz0 = w.rz * ca0;
+      const vl0 = Math.hypot(vx0, vz0);
+      const wx0 = vx0 / vl0, wz0 = vz0 / vl0;
+      const ax0 = w.x + w.rx * ca0, az0 = w.z + w.rz * sa0;
+      const heading0 = Math.atan2(-wz0, wx0);
       const h = this.hulls[i]!;
-      h.position.copy(at).setY(0.06 * Math.sin(time * 0.9 + i));
-      h.rotation.set(0.02 * Math.sin(time * 0.7 + i * 2), heading, 0.008 * Math.sin(time * 0.9 + i), 'YXZ');
-      this.wakes[i]!.set(at.x, at.z, way.x, way.z);
+      h.position.set(ax0, 0.06 * Math.sin(time * 0.9 + i), az0);
+      h.rotation.set(0.02 * Math.sin(time * 0.7 + i * 2), heading0, 0.008 * Math.sin(time * 0.9 + i), 'YXZ');
+      this.wakes[i]!.set(ax0, az0, wx0, wz0);
       for (let k = 0; k < w.tow; k++, n++) {
-        const one = lie(LINE + k * GAP);
-        const roll = 0.05 * Math.sin(time * 1.1 + k * 1.7);
-        this.lighters.setMatrixAt(n, new Matrix4().compose(one.at, new Quaternion().setFromEuler(new Euler(roll, one.heading, 0, 'YXZ')), new Vector3().setScalar(LIGHTER)));
-        lamps.setXYZ(n, one.at.x, (LAMP_UP + 0.3) * LIGHTER + 0.6, one.at.z);
+        const back = LINE + k * GAP;
+        const a = baseA - back / vl0;
+        const sa = Math.sin(a), ca = Math.cos(a);
+        const vx = -w.rx * sa, vz = w.rz * ca;
+        const heading = Math.atan2(-vz, vx);
+        const ax = w.x + w.rx * ca, az = w.z + w.rz * sa;
+        tmpP.set(ax, 0, az);
+        tmpE.set(0.05 * Math.sin(time * 1.1 + k * 1.7), heading, 0, 'YXZ');
+        this.lighters.setMatrixAt(n, tmpM.compose(tmpP, tmpQ.setFromEuler(tmpE), tmpS));
+        lamps.setXYZ(n, ax, (LAMP_UP + 0.3) * LIGHTER + 0.6, az);
       }
-    });
+    }
     this.lighters.instanceMatrix.needsUpdate = lamps.needsUpdate = true;
   }
 }

@@ -61,17 +61,24 @@ export class City {
   }
 
   cull(gaze: Gaze) {
-    for (const s of this.sets) for (const c of Object.values(s)) c.clear();
+    for (let i = 0; i < this.sets.length; i++) {
+      const s = this.sets[i]!;
+      s.full.clear(); s.plain.clear(); s.outline.clear(); s.bulk.clear();
+    }
     for (let h = 0; h < this.kind.length; h++) {
       const row = this.rows[h]!;
       const x = row[0]!, y = row[1]!, z = row[2]!;
-      const r = this.reach[this.kind[h]!]! * 1.3;
+      const kind = this.kind[h]!;
+      const r = this.reach[kind]! * 1.3;
       if (!gaze.direct(x, y, z, r)) continue;
       const d = gaze.far(x, y, z);
-      const s = this.sets[this.kind[h]!]!;
+      const s = this.sets[kind]!;
       (d < FULL ? s.full : d < PLAIN ? s.plain : d < OUTLINE ? s.outline : s.bulk).copy(row);
     }
-    for (const s of this.sets) for (const c of Object.values(s)) c.send();
+    for (let i = 0; i < this.sets.length; i++) {
+      const s = this.sets[i]!;
+      s.full.send(); s.plain.send(); s.outline.send(); s.bulk.send();
+    }
   }
 }
 

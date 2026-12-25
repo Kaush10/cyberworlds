@@ -55,10 +55,19 @@ export function rolled(sixths: number): { gone: number; up: number; turn: number
 /** Everyone in the forge: the files that walk on the beat with their loads, those who keep it on the spot, and those at work or at rest. */
 export class Crowd {
   private readonly bodies = new Map<PoseName, Copies[]>();
+  private readonly allCopies: Copies[] = [];
   private readonly thrown: Mesh[] = [];
   private readonly loads: Copies;
   private readonly shade: Copies;
   private readonly here: { pose: PoseName | 'mark'; set: SetName; at: Vector3; q: Quaternion; yaw: number; k: number; tile: number; own: number; late: number; i: number }[];
+  private readonly away = new Vector3();
+  private readonly q = new Quaternion();
+  private readonly tip = new Quaternion();
+  private readonly walkQ = new Quaternion();
+  private readonly walkUp = new Vector3(0, 1, 0);
+  private readonly walkO = { x: 0, y: 0, z: 0, yaw: 0 };
+  private readonly walkL = { x: 0, y: 0, z: 0, yaw: 0 };
+  private readonly warm: [number, number, number, number] = [0, 0, 0, 0];
 
   constructor(
     group: Group,
@@ -92,6 +101,8 @@ export class Crowd {
     this.loads = new Copies(billet, forgeMaterial(shared, forge, 'PART'), 400, PLACED);
     this.shade = new Copies(new CircleGeometry(1, 20).rotateX(-Math.PI / 2), shadeMaterial(shared, forge), 900, { iAt: 3, iSize: 1 });
     this.shade.mesh.renderOrder = 5;
+    for (const each of this.bodies.values()) for (const c of each) this.allCopies.push(c);
+    this.allCopies.push(this.loads, this.shade);
     group.add(unseenBy(this.loads.mesh, shared, 'water'), unseenBy(this.shade.mesh, shared, 'water', 'floor'));
     const up = new Vector3(0, 1, 0);
     this.here = info.people.map((p, i) => {
@@ -103,19 +114,23 @@ export class Crowd {
 
   /** Puts everyone where the beat has them. `after` the end they stand and shade themselves; `shown` says which places are peopled. */
   update(beat: number, work: number, after: boolean, gaze: Gaze, shown: (set: SetName) => boolean) {
-    const [away, q, tip] = [new Vector3(), new Quaternion(), new Quaternion()];
-    const all = [...[...this.bodies.values()].flat(), this.loads, this.shade];
-    for (const c of all) c.clear();
-    for (const f of this.info.files) if (shown(f.set)) this.walk(f, beat, gaze);
-    for (const p of this.here) {
+    const { away, q, tip, allCopies } = this;
+    for (let i = 0; i < allCopies.length; i++) allCopies[i]!.clear();
+    for (let i = 0; i < this.info.files.length; i++) {
+      const f = this.info.files[i]!;
+      if (shown(f.set)) this.walk(f, beat, gaze);
+    }
+    for (let idx = 0; idx < this.here.length; idx++) {
+      const p = this.here[idx]!;
       if (!shown(p.set)) continue;
       const { x, y, z } = p.at;
       if (p.pose === 'mark' && after) this.put('open', gaze, x, y, z, 0, p.q, p.k, 0, 1, p.own);
       else if (p.pose === 'mark') {
         // Waiting, they still keep it: off one foot and on to the other.
         const n = Math.floor(beat) + p.i;
-        const side = (i: number) => (i % 2 ? 1 : -1);
-        const to = 9 * deg * (side(n) + (side(n + 1) - side(n)) * going(clamp(beat - Math.floor(beat)), true));
+        const s0 = n % 2 ? 1 : -1;
+        const s1 = (n + 1) % 2 ? 1 : -1;
+        const to = 9 * deg * (s0 + (s1 - s0) * going(clamp(beat - Math.floor(beat)), true));
         const s = Math.sign(to) || 1;
         const d = -s * 60 * deg + to;
         const along = -s * HALF - LIMB * Math.sin(d);
@@ -132,8 +147,11 @@ export class Crowd {
         }
       }
     }
-    for (const c of all) c.send();
-    for (const m of this.thrown) m.visible = after && (m.geometry as InstancedBufferGeometry).instanceCount > 0;
+    for (let i = 0; i < allCopies.length; i++) allCopies[i]!.send();
+    for (let i = 0; i < this.thrown.length; i++) {
+      const m = this.thrown[i]!;
+      m.visible = after && (m.geometry as InstancedBufferGeometry).instanceCount > 0;
+    }
   }
 
   private walk(f: FileOfPeople, beat: number, gaze: Gaze) {
@@ -150,47 +168,70 @@ export class Crowd {
       first = Math.round((s - whole * HALF) / f.spacing) - ROUND / 2;
       last = first + ROUND;
     }
-    const place = line(f);
-    const q = new Quaternion();
-    const up = new Vector3(0, 1, 0);
-    const warm: [number, number, number, number] = [0, 0, 0, 0];
-    const load = (i: number, out: { x: number; y: number; z: number; yaw: number }) => {
-      // A load goes from fork to fork, one body forward every beat, and lies still in between.
-      const u = clamp((part - 0.35) / 0.65);
-      const s = (i + u * u * (3 - 2 * u)) * f.spacing + whole * HALF + part * HALF;
-      place(((s % long) + long) % long, out);
-      out.y += 3.42 + 1.3 * u * (1 - u) * 4 * 0.45;
+    const [x0, y0, z0] = f.p0;
+    const isArc = f.arc > 0;
+    let a0 = 0, dx = 0, dz = 0, lineYaw = 0;
+    if (isArc) {
+      a0 = Math.atan2(x0, -z0);
+    } else {
+      const [x1, , z1] = f.p1 as readonly [number, number, number];
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      dx = (x1 - x0) / len;
+      dz = (z1 - z0) / len;
+      lineYaw = Math.atan2(-dz, dx);
+    }
+    const placeInto = (s: number, out: { x: number; y: number; z: number; yaw: number }) => {
+      if (isArc) {
+        const a = a0 + s / f.arc;
+        out.x = f.arc * Math.sin(a);
+        out.y = y0;
+        out.z = -f.arc * Math.cos(a);
+        out.yaw = -a;
+      } else {
+        out.x = x0 + dx * s;
+        out.y = y0;
+        out.z = z0 + dz * s;
+        out.yaw = lineYaw;
+      }
     };
-    const o = { x: 0, y: 0, z: 0, yaw: 0 };
-    const l = { x: 0, y: 0, z: 0, yaw: 0 };
+    const q = this.walkQ, up = this.walkUp, warm = this.warm, o = this.walkO, l = this.walkL;
+    const loadU = clamp((part - 0.35) / 0.65);
+    const loadShift = loadU * loadU * (3 - 2 * loadU);
+    const loadLift = 3.42 + 1.3 * loadU * (1 - loadU) * 4 * 0.45;
     for (let j = first; j < last; j++) {
       const i = mod(j, n);
       if (f.skip && i % f.skip[0] >= f.skip[1]) continue;
       const odd = (i + whole) % 2;                                // 0 stands on two when the beat falls, 1 on one
-      const r = rolled(whole + (i % 2) + going(part, odd === 0));
-      const s = i * f.spacing + r.gone - (i % 2) * HALF;
-      place(((s % long) + long) % long, o);
+      const sixths = whole + (i % 2) + going(part, odd === 0);
+      const pairs = Math.floor(sixths / 2);
+      const dAng = (60 - (sixths - pairs * 2) * 60) * deg;
+      const rGone = pairs * 2 * HALF + HALF - LIMB * Math.sin(dAng);
+      const rUp = SOLE + LIMB * Math.cos(dAng);
+      const rTurn = -sixths * 60 * deg;
+      const s = i * f.spacing + rGone - (i % 2) * HALF;
+      placeInto(((s % long) + long) % long, o);
       const own = (i * 0.618 + f.p0[0]) % 1;
       const k = 1 + (own - 0.5) * 0.1;
       if (!gaze.sees(o.x, o.y + 2, o.z, 4)) continue;
       const mine = f.load ? (((i - whole) % f.load) + f.load) % f.load : -1;
       warm[3] = 0;
       if (mine === 0 || mine === 1) {
-        load(i - mine, l);
-        [warm[0], warm[1], warm[2]] = [l.x, l.y, l.z];
-        warm[3] = 1;
-        if (mine === 0) this.loads.add(l.x, l.y, l.z, 1, 1, 1, 0, Math.sin(l.yaw / 2), 0, Math.cos(l.yaw / 2), own);
+        const ls = (i - mine + loadShift) * f.spacing + whole * HALF + part * HALF;
+        placeInto(((ls % long) + long) % long, l);
+        l.y += loadLift;
+        warm[0] = l.x; warm[1] = l.y; warm[2] = l.z; warm[3] = 1;
+        if (mine === 0) this.loads.add11(l.x, l.y, l.z, 1, 1, 1, 0, Math.sin(l.yaw / 2), 0, Math.cos(l.yaw / 2), own);
       }
-      this.put('turn', gaze, o.x, o.y, o.z, (r.up - 0.07 * Math.exp(-part * 9) * (odd === 0 ? 1 : 0)) * k, q.setFromAxisAngle(up, o.yaw), k, r.turn, 1, Math.abs(own), warm);
+      this.put('turn', gaze, o.x, o.y, o.z, (rUp - 0.07 * Math.exp(-part * 9) * (odd === 0 ? 1 : 0)) * k, q.setFromAxisAngle(up, o.yaw), k, rTurn, 1, Math.abs(own), warm);
     }
   }
 
   private put(pose: PoseName, gaze: Gaze, x: number, y: number, z: number, core: number, q: Quaternion, k: number, turn: number, tile: number, own: number, warm: readonly number[] = NONE) {
     const d = gaze.far(x, y, z);
-    const i = DETAIL.findIndex(([, reach]) => d < reach);
+    const i = d < 24 ? 0 : d < 240 ? 1 : d < 2600 ? 2 : -1;
     if (i < 0 || !gaze.sees(x, y + 2, z, 4)) return;
-    this.bodies.get(pose)![i]!.add(x, y + core, z, q.x, q.y, q.z, q.w, k, turn, tile, own, warm[0]!, warm[1]!, warm[2]!, warm[3]!, y);
-    if (d < 260 && q.x === 0 && q.z === 0) this.shade.add(x, y + 0.05, z, 2.7 * k);
+    this.bodies.get(pose)![i]!.add16(x, y + core, z, q.x, q.y, q.z, q.w, k, turn, tile, own, warm[0]!, warm[1]!, warm[2]!, warm[3]!, y);
+    if (d < 260 && q.x === 0 && q.z === 0) this.shade.add4(x, y + 0.05, z, 2.7 * k);
   }
 }
 
@@ -199,30 +240,6 @@ const NONE = [0, 0, 0, 0] as const;
 function count(f: FileOfPeople): number {
   const long = f.arc ? f.arc * (f.p1 as number) : Math.hypot(...(f.p1 as readonly number[]).map((x, i) => x - f.p0[i]!));
   return 2 * Math.floor(long / f.spacing / 2);
-}
-
-/** The line a file walks: metres along it to a place and a facing. */
-function line(f: FileOfPeople): (s: number, out: { x: number; y: number; z: number; yaw: number }) => void {
-  const [x0, y, z0] = f.p0;
-  if (f.arc) {
-    const a0 = Math.atan2(x0, -z0);
-    return (s, out) => {
-      const a = a0 + s / f.arc;
-      out.x = f.arc * Math.sin(a);
-      out.y = y;
-      out.z = -f.arc * Math.cos(a);
-      out.yaw = -a;
-    };
-  }
-  const [x1, , z1] = f.p1 as readonly [number, number, number];
-  const long = Math.hypot(x1 - x0, z1 - z0);
-  const [dx, dz] = [(x1 - x0) / long, (z1 - z0) / long];
-  return (s, out) => {
-    out.x = x0 + dx * s;
-    out.y = y;
-    out.z = z0 + dz * s;
-    out.yaw = Math.atan2(-dz, dx);
-  };
 }
 
 /** The dark a heavy body makes on the floor it stands on. */

@@ -4,7 +4,8 @@
 //                    in whole milliseconds and a page with nothing on it has a 95th percentile of 18 there, so in WebKit it is
 //                    a mean over 17 ms. In both, one refresh of the screen in a hundred missed: two frames that took
 //                    the time of three. One late frame and one early is not a miss, and the game's clock evens it out
-//   too much drawn   more triangles in one frame, mirrors and shadows included, than the budget
+//   too much drawn   more triangles or draw calls in one frame, mirrors and shadows included, than the budget
+//   heavy CPU / GC   excessive JS frame time, per-frame heap growth, or stalled world transitions
 //   broken pixels    any NaN or infinity in the frame of light or in the shell's picture of the world
 //   a dead end       a world its own goals do not finish, or a GL, shader or page error
 //   node scripts/seven.mjs [chromium|webkit] [--4k] [--worlds=1,4] [--out=folder of the build] [--quality=High] [--profile]
@@ -18,6 +19,10 @@ const ultra = process.argv.includes('--4k'), profile = process.argv.includes('--
 const worlds = (option('worlds') ?? '1,2,3,4,5,6,7').split(',').map((n) => n - 1);
 const quality = option('quality') ?? 'High';
 const TRIANGLES = 2_100_000;
+const CALLS = 600;
+const CPU_MS = 10;
+const ALLOC_KB = 512;
+const SWITCH_MS = 25_000;
 /** Milliseconds: 60 Hz, and the jitter of a clock that is read in tenths. */
 const P95 = 16.8;
 
@@ -40,11 +45,12 @@ async function fly({ profile }) {
     if (target?.isWebGLCubeRenderTarget) shell = target;
     aim(target, ...rest);
   };
-  const report = { peak: 0, broken: 0, errors: 0, gaps: [], gpu: {} };
+  const report = { peak: 0, calls: 0, broken: 0, errors: 0, gaps: [], cpu: [], allocBytes: 0, allocFrames: 0, gpu: {} };
   renderer.info.autoReset = false;
   const count = () => {
-    const { triangles } = renderer.info.render;
+    const { triangles, calls } = renderer.info.render;
     if (triangles > report.peak) [report.peak, report.at] = [triangles, Math.round(state.time)];
+    if (calls > report.calls) report.calls = calls;
     renderer.info.reset();
   };
   const buffers = new Map();
@@ -70,11 +76,30 @@ async function fly({ profile }) {
       }
     }
   };
+  const mem = () => performance.memory?.usedJSHeapSize ?? null;
   const pace = async () => {
-    window.journey.live = (...args) => { live.apply(window.journey, args); count(); };
+    let frame = 0, prevHeap = mem();
+    window.journey.live = (...args) => {
+      const t0 = performance.now();
+      live.apply(window.journey, args);
+      const dt = performance.now() - t0;
+      count();
+      if (frame > 16) {
+        report.cpu.push(dt);
+        const h = mem();
+        if (h !== null && prevHeap !== null) {
+          if (h > prevHeap) report.allocBytes += h - prevHeap;
+          report.allocFrames++;
+        }
+        prevHeap = h;
+      } else {
+        prevHeap = mem();
+      }
+    };
     timers.enabled = profile;
     let last;
     for (let i = 0; i < 100 && !over(); i++) {
+      frame = i;
       const now = await new Promise(requestAnimationFrame);
       if (i > 16) report.gaps.push(now - last);
       last = now;
@@ -102,24 +127,35 @@ try {
   await watch(page, problems);
   await page.addInitScript({ content: `${[lib].flat()[0].output[0].code};window.Pilot = Pilot;` });
   await page.addInitScript((quality) => localStorage.setItem('cyberworlds.settings', JSON.stringify({ quality })), quality);
+  const boot0 = performance.now();
   await page.goto(`http://localhost:${server.httpServer.address().port}/cyberworlds/?probe`);
   await page.waitForFunction(() => window.journey?.held && !window.journey.between);
+  const bootMs = Math.round(performance.now() - boot0);
   await page.keyboard.press('Enter');
-  for (const world of worlds) {
+  for (let idx = 0; idx < worlds.length; idx++) {
+    const world = worlds[idx];
+    const switch0 = performance.now();
     await page.waitForFunction((n) => {
       const { held, between, crossing } = window.journey;
       // A paced stretch can have started the automatic crossing already.
       if (!between && !crossing.up && held?.world !== n) void window.journey.go(n);
       return held?.world === n && !between && !crossing.up && held.play.realm.whole !== false && held.play.realm.pipeline.ready;
     }, world);
-    const { gaps, gpu, ...run } = await page.evaluate(fly, { profile });
+    const switchMs = idx === 0 && world === 0 ? bootMs : Math.round(performance.now() - switch0);
+    const { gaps, cpu, allocBytes, allocFrames, gpu, ...run } = await page.evaluate(fly, { profile });
     const sorted = gaps.toSorted((a, b) => a - b), p95 = sorted[Math.floor(gaps.length * 0.95)], median = sorted[gaps.length >> 1];
     const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length, dropped = gaps.filter((ms, i) => ms + Math.min(gaps[i - 1] ?? ms, gaps[i + 1] ?? ms) > 42).length;
-    rows[`World ${world + 1}`] = { ...run, median: +median.toFixed(2), p95: +p95.toFixed(2), mean: +mean.toFixed(2), dropped, ...gpu };
+    const cpuMs = cpu.length ? +(cpu.reduce((a, b) => a + b, 0) / cpu.length).toFixed(2) : 0;
+    const allocKB = allocFrames ? +(allocBytes / allocFrames / 1024).toFixed(1) : null;
+    rows[`World ${world + 1}`] = { ...run, switchMs, cpuMs, ...(allocKB !== null ? { allocKB } : {}), median: +median.toFixed(2), p95: +p95.toFixed(2), mean: +mean.toFixed(2), dropped, ...gpu };
     if (run.act !== 'departed') problems.push(`World ${world + 1} stopped at "${run.act}"`);
     if (run.peak > TRIANGLES) problems.push(`World ${world + 1} draws ${run.peak} triangles`);
+    if (run.calls > CALLS) problems.push(`World ${world + 1} issues ${run.calls} draw calls (cap ${CALLS})`);
+    if (switchMs > SWITCH_MS) problems.push(`World ${world + 1} switch took ${switchMs} ms (cap ${SWITCH_MS})`);
     if (run.broken || run.errors) problems.push(`World ${world + 1}: ${run.broken} broken pictures, ${run.errors} GL errors`);
     if (ultra) continue;
+    if (cpuMs > CPU_MS) problems.push(`World ${world + 1}: mean CPU ${cpuMs} ms (cap ${CPU_MS})`);
+    if (allocKB !== null && allocKB > ALLOC_KB) problems.push(`World ${world + 1}: heap alloc ${allocKB} KB/frame (cap ${ALLOC_KB})`);
     if (engine === 'chromium' && p95 > P95 + 0.05) problems.push(`World ${world + 1}: p95 ${p95.toFixed(2)} ms`);
     if (mean > 17 || dropped > gaps.length / 100) problems.push(`World ${world + 1}: ${mean.toFixed(2)} ms a frame, ${dropped} of ${gaps.length} missed`);
   }

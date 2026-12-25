@@ -33,7 +33,9 @@ export class LampField {
   };
 
   private readonly view = new Frustum();
+  private readonly viewMat = new Matrix4();
   private readonly near = Array.from({ length: MAX_LAMPS + 1 }, () => ({ l: null as unknown as Lamp, own: 0, d: 0 }));
+  private readonly shown: { l: Lamp; own: number; d: number }[] = [];
 
   constructor(private readonly fixed: readonly Lamp[]) {}
 
@@ -43,34 +45,54 @@ export class LampField {
   set(camera: Camera, carried: readonly Lamp[], bodies: readonly Matrix4[]) {
     const eye = camera.position;
     camera.updateMatrixWorld();
-    const [left, right] = this.view.setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).planes;
+    const [left, right] = this.view.setFromProjectionMatrix(this.viewMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).planes;
     const { uLampP, uLampC, uLampN, uLampOwn, uBodies, uBodiesAt, uBodiesN } = this.uniforms;
     // The nearest of them all, and one more, nearest first.
     const near = this.near;
     let n = 0;
-    for (const list of [this.fixed, carried])
-      for (const l of list) {
+    for (let pass = 0; pass < 2; pass++) {
+      const list = pass === 0 ? this.fixed : carried;
+      for (let k = 0; k < list.length; k++) {
+        const l = list[k]!;
         const dx = l.at.x - eye.x, dy = l.at.y - eye.y, dz = l.at.z - eye.z, d = dx * dx + dy * dy + dz * dz;
         if (l.lit <= 0.002 || (n === near.length && d >= near[n - 1]!.d)) continue;
         let i = n < near.length ? n++ : n - 1;
         const free = near[i]!;
         for (; i > 0 && near[i - 1]!.d > d; i--) near[i] = near[i - 1]!;
         free.l = l;
-        free.own = list === carried ? 1 : 0;
+        free.own = pass;
         free.d = d;
         near[i] = free;
       }
+    }
     for (let i = 0; i < n; i++) near[i]!.d = Math.sqrt(near[i]!.d);
     const end = n > MAX_LAMPS ? near[MAX_LAMPS]!.d : Infinity;
-    const shown = near.slice(0, Math.min(n, MAX_LAMPS)).filter(({ l }) => left!.distanceToPoint(l.at) > -l.reach && right!.distanceToPoint(l.at) > -l.reach);
-    shown.sort((a, b) => b.own - a.own);
-    shown.forEach(({ l, d }, i) => {
-      const fade = end === Infinity ? 1 : Math.min(1, (end - d) / (end * 0.25));
-      uLampP.value[i]!.set(l.at.x, l.at.y, l.at.z, l.reach);
-      uLampC.value[i]!.set(l.color.r, l.color.g, l.color.b).multiplyScalar(l.lit * fade);
-    });
+    const shown = this.shown;
+    shown.length = 0;
+    const limit = Math.min(n, MAX_LAMPS);
+    let ownCount = 0;
+    for (let i = 0; i < limit; i++) {
+      const entry = near[i]!;
+      if (left!.distanceToPoint(entry.l.at) > -entry.l.reach && right!.distanceToPoint(entry.l.at) > -entry.l.reach) {
+        shown.push(entry);
+        if (entry.own) ownCount++;
+      }
+    }
+    // Carried lamps first, preserving distance order within each group.
+    let outIdx = 0;
+    for (let own = 1; own >= 0; own--) {
+      for (let i = 0; i < shown.length; i++) {
+        const entry = shown[i]!;
+        if (entry.own !== own) continue;
+        const { l, d } = entry;
+        const fade = end === Infinity ? 1 : Math.min(1, (end - d) / (end * 0.25));
+        uLampP.value[outIdx]!.set(l.at.x, l.at.y, l.at.z, l.reach);
+        uLampC.value[outIdx]!.set(l.color.r, l.color.g, l.color.b).multiplyScalar(l.lit * fade);
+        outIdx++;
+      }
+    }
     uLampN.value = shown.length;
-    uLampOwn.value = shown.filter((s) => s.own).length;
+    uLampOwn.value = ownCount;
     uBodiesN.value = Math.min(bodies.length, MAX_BODIES);
     for (let i = 0; i < uBodiesN.value; i++) {
       const e = bodies[i]!.elements;
