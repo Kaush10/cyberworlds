@@ -28,10 +28,10 @@ export const HELIOS_AIR: AirSettings = {
   name: 'Helios Forge',
   hour: 'eclipse',
   sun: { azimuth: -90 * deg, elevation: 22 * deg, color: [3, 2.85, 2.64], size: 0.03, disc: 40, hidden: true },
-  ambient: [0.058, 0.061, 0.066],
+  ambient: [0.064, 0.074, 0.098],
   ground: [0.034, 0.034, 0.034],
-  haze: { extinction: [1.9e-4, 1.92e-4, 1.96e-4], height: 900, albedo: [1, 1, 1], g: 0.6 },
-  sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.25 },
+  haze: { extinction: [1.9e-4, 1.92e-4, 1.96e-4], height: 900, albedo: [1, 1, 1], g: 0.6, cast: { toward: [1.35, 1.02, 0.78], away: [0.78, 0.94, 1.24], close: 2 } },
+  sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.3 },
   water: {
     absorb: [0.5, 0.4, 0.36],
     scatter: [0.0002, 0.0003, 0.0004],
@@ -76,7 +76,7 @@ export const HELIOS_AIR: AirSettings = {
 
 export const FORGE_LIGHT: Readonly<Record<string, ForgeLight>> = {
   eclipse: { seam: 1.05e6, ring: 0.2e6, glow: 0, rake: 1.2e7, skyLit: [0.42, 0.45, 0.49], windows: 1, sun: 0, torn: 0 },
-  'first-light': { seam: 0, ring: 0, glow: 2, rake: 0, skyLit: [0.42, 0.45, 0.49], windows: 1, sun: 0, torn: 0 },
+  'first-light': { seam: 0, ring: 0, glow: 1.5, rake: 0, skyLit: [0.42, 0.45, 0.49], windows: 1, sun: 0, torn: 0 },
   sun: { seam: 0, ring: 0, glow: 0.42, rake: 0, skyLit: [1.45, 1.46, 1.46], windows: 0.24, sun: 1, torn: 1 },
   daylight: { seam: 0, ring: 0, glow: 0.8, rake: 0, skyLit: [0.75, 0.86, 0.98], windows: 0.04, sun: 1, torn: 5 },
 };
