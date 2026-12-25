@@ -123,7 +123,7 @@ varying vec3 vMirror;
 varying vec2 vXY;
 varying float vIn;
 float gap(float x) { return max(0.0, (${TOUCH.toFixed(1)} - x) * ${SLOPE} - uDrop); }
-float slow(vec2 p) { return texture(uNoise2, p * 0.125).r - 0.5; }
+float slow(vec2 p) { return textureLod(uNoise2, p * 0.125, 0.0).r - 0.5; }
 float lipAt(ivec2 g) { return texelFetch(uLip, clamp(g, ivec2(0), ivec2(uCells) - 1), 0).r; }
 /** Where the skin has a point of the grid, east, up and north; and whether that is inside the lip or on it. */
 vec3 place(ivec2 g, out float inside) {

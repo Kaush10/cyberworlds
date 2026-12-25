@@ -37,7 +37,7 @@ const LAKE_VERT = /* glsl */ `
 attribute vec4 aLake;
 attribute vec2 aMore;
 uniform sampler2D uNoise2;
-float noise2(vec2 p) { return texture(uNoise2, p * 0.125).r; }
+float noise2(vec2 p) { return textureLod(uNoise2, p * 0.125, 0.0).r; }
 ${NEARBY}
 ${PANE_VERT}
 ${LAKE_VARY}
