@@ -64,7 +64,7 @@ export function shore(realm: Realm, fires: Hearth[], folk: Person[]) {
       for (let k = 0; k < 4; k++) {
         const t = turn + a + k * Math.PI / 2;
         folk.push({ x: u + 3 * Math.cos(t), y: top, z: v + 3 * Math.sin(t), yaw: -t, size: 0.78 + random() * 0.42, seed: random(), see: random() * 8,
-          pose: [2.7, 1.8, 0.7, 0, 0], who: k % 2 ? CARRIES : FEEDS, sight: -2.16, fires: [{ hearth, pull: 1 }], way: null });
+          pose: [2.7, 1.8, 0.7, 0, 0], who: k % 2 ? CARRIES : FEEDS, sight: -2.16, fires: [{ hearth, pull: 1 }], walk: null });
       }
     }
     for (let i = 0; i < 2; i++) {
