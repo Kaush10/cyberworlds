@@ -1,6 +1,7 @@
 import { Color, Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, Quaternion, TorusGeometry, Vector2, Vector3 } from 'three';
 import { lampPoints, type Shared, stoneMaterial } from '../../render/matter';
 import { rng } from '../../sim/world/space';
+import { HARBOURS } from './beam';
 
 /** The cities the sea took, on the shelf under the hills: middle bearing (from east toward south, degrees), how far off, how wide, how high, spires. */
 const CITIES = [
@@ -65,6 +66,13 @@ export function skyline(shared: Shared): { group: Group; kindle: (rise: number) 
     ring.rotation.set(lean, Math.PI / 2 - a + 0.35, 0, 'YXZ');
     group.add(ring);
   }
+  // And those of the far harbours, which still stand.
+  const standing = new InstancedMesh(new TorusGeometry(1, 0.055, 6, 56), stone, HARBOURS.length);
+  HARBOURS.forEach(({ bearing, far, r }, i) => {
+    const a = (bearing * Math.PI) / 180;
+    standing.setMatrixAt(i, new Matrix4().makeRotationY(Math.PI / 2 - a + 0.3 * Math.sin(i * 2.1)).scale(new Vector3(r, r, r)).setPosition(far * Math.cos(a), 0.62 * r, far * Math.sin(a)));
+  });
+  group.add(standing);
   const glimmer = new Color(5, 2.5, 0.85);
   const lamps = lampPoints(shared, lights, 9, glimmer);
   group.add(lamps);

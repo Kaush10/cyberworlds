@@ -281,9 +281,12 @@ export class Coast {
   }
 }
 
-/** The hills round the bay: two ranges, the far one showing through the passes of the near. */
+/** The hills round the bay: three ranges, each showing through the passes of the one before it. */
 export function headlands(shared: Shared): Mesh {
-  const hills = ranges([{ far: 4700, high: 390, seed: 3, pass: 0.12 }, { far: 7700, high: 930, seed: 1.3, pass: 0.12 }]);
+  const hills = ranges([{ far: 4700, high: 390, seed: 3, pass: 0.12 }, { far: 7700, high: 930, seed: 1.3, pass: 0.12 }, { far: 14500, high: 2500, seed: 4.1, pass: 0.02 }]);
+  // The furthest stand only behind the sunset: the south is open sea.
+  const at = hills.getAttribute('position');
+  for (let i = 0; i < at.count; i++) if (Math.hypot(at.getX(i), at.getZ(i)) > 12500) at.setY(i, at.getY(i) - 3000 * smooth((at.getZ(i) + 6000) / 7000));
   const mesh = new Mesh(hills, stoneMaterial(shared, { albedo: [0.17, 0.125, 0.125], grain: 0.7 }));
   mesh.name = 'headlands';
   return mesh;

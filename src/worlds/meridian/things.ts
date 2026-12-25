@@ -1,6 +1,6 @@
 import {
-  AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, DoubleSide, Euler, ExtrudeGeometry, Group, InstancedBufferAttribute, InstancedMesh,
-  Matrix4, Mesh, MeshBasicMaterial, Path, type Points, Quaternion, RingGeometry, type ShaderMaterial, ShaderMaterial as Shader, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector2, Vector3,
+  BoxGeometry, Color, CylinderGeometry, DoubleSide, Euler, ExtrudeGeometry, Group, InstancedBufferAttribute, InstancedMesh,
+  Matrix4, Mesh, MeshBasicMaterial, Path, type Points, Quaternion, RingGeometry, type ShaderMaterial, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector2, Vector3,
 } from 'three';
 import { lampPoints, type Shared, stoneMaterial } from '../../render/matter';
 import { CASTS } from '../../render/pipeline';
@@ -16,7 +16,7 @@ import { Plume } from './plume';
 
 /**
  * What the play moves and the stage does not draw: every blade of the lens where the world has it, the drive's wheel, the
- * crown's lamp and its beam, the lit door under it, and the water a falling blade throws up. All of it is read from the
+ * crown's lamp, the lit door under it, and the water a falling blade throws up. All of it is read from the
  * picture of one instant; it decides nothing.
  */
 
@@ -27,8 +27,6 @@ const DRAWN_DEPTH = 32;
 /** How wrong a blade lies until the restart sets it, radians either way. */
 const WRONG = 0.08;
 const LAMPLIGHT = new Color(9, 4.6, 1.5);
-/** The beam's reach and half its width, metres. */
-const BEAM = { long: 9000, wide: 9 };
 
 interface Blade { part: string; local: Matrix4; seed: number; length: number }
 
@@ -37,20 +35,6 @@ const place = (m: Matrix4, p: Pose) => m.compose(new Vector3(p.p.x, p.p.y, p.p.z
 const localOf = (s: Solid) => new Matrix4().compose(new Vector3(s.at.x, s.at.y, s.at.z), s.rot ? quat(s.rot) : new Quaternion(), new Vector3(1, 1, 1));
 const NOWHERE = new Matrix4().makeScale(0, 0, 0);
 const seedOf = (i: number) => (Math.sin(i * 127.1 + 11.7) * 43758.5453) % 1;
-
-/** Light in the air: brightest along the middle of a beam, and fading along it. */
-function beamMaterial(color: Color): ShaderMaterial {
-  return new Shader({
-    uniforms: { uColor: { value: color }, uPower: { value: 0 } },
-    vertexShader: /* glsl */ `varying vec3 vN; varying vec3 vW; varying vec2 vUv;
-      void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: /* glsl */ `uniform vec3 uColor; uniform float uPower; varying vec3 vN; varying vec3 vW; varying vec2 vUv;
-      void main() { float f = abs(dot(normalize(vN), normalize(cameraPosition - vW)));
-        float a = f * f * f * (1.0 - vUv.y) * (1.0 - vUv.y) * smoothstep(15.0, 260.0, distance(cameraPosition, vW));
-        gl_FragColor = vec4(uColor * uPower * a, 1.0); }`,
-    transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending,
-  });
-}
 
 /** The door in the house's west end, in ring space: a lit outline of one of their bodies. */
 function doorway(): Mesh {
@@ -180,7 +164,6 @@ export class MeridianThings {
   private readonly blades: { mesh: InstancedMesh; list: readonly Blade[]; slat: InstancedBufferAttribute }[] = [];
   private readonly boxes: { mesh: InstancedMesh; list: { part: string; local: Matrix4 }[] }[] = [];
   private readonly crownLight: Points;
-  private readonly beam: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly pinion: Group;
   private readonly door = doorway();
   private readonly plume: Plume;
@@ -251,11 +234,6 @@ export class MeridianThings {
     this.pinion = pinion(shared);
     this.pinion.traverse((o) => o instanceof Mesh && o.layers.enable(CASTS));
     this.group.add(this.pinion);
-
-    this.beam = new Mesh<BufferGeometry, ShaderMaterial>(new CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0), beamMaterial(new Color(3.2, 2.2, 1.1)));
-    this.beam.frustumCulled = false;
-    this.beam.renderOrder = 20;
-    this.group.add(this.beam);
   }
 
   private add(o: Mesh, casts = false): void {
@@ -311,16 +289,11 @@ export class MeridianThings {
     const ring = p.parts.get('ring') ?? POSE0;
     const q = new Quaternion(ring.q.x, ring.q.y, ring.q.z, ring.q.w);
 
-    // The crown's lamp stands on the house, and sends along the line the lens sees.
+    // The crown's lamp stands on the house.
     const crown = new Vector3(CROWN_LAMP.x, CROWN_LAMP.y, CROWN_LAMP.z).applyQuaternion(q).add(new Vector3(ring.p.x, ring.p.y, ring.p.z));
     this.crownLight.position.copy(crown);
     this.crownLight.geometry.getAttribute('lit').setX(0, p.crown.lamp);
     this.crownLight.geometry.getAttribute('lit').needsUpdate = true;
-    this.beam.visible = p.crown.beam > 0.002;
-    this.beam.position.copy(crown);
-    this.beam.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(0, 0, 1).applyQuaternion(q));
-    this.beam.scale.set(BEAM.wide, BEAM.long, BEAM.wide);
-    this.beam.material.uniforms.uPower!.value = p.crown.beam;
 
     this.pinion.children[0]!.rotation.z = p.pinion;
     this.plume.update(p.splashes);
