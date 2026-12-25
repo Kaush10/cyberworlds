@@ -838,6 +838,17 @@ kbd {
   }
 }
 
+/* A narrow window with a mouse: the names keep their room and the gamepad's column goes. */
+@media (max-width: 600px) and (pointer: fine) {
+  .keys-head,
+  .keys-row {
+    grid-template-columns: minmax(0, 1fr) 84px 84px;
+  }
+  .menu .on-pad {
+    display: none;
+  }
+}
+
 @media (max-width: 760px) {
   .menu {
     place-items: stretch;
