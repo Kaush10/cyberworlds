@@ -103,6 +103,8 @@ export function hangs({ pose, half, lies }: FreeBody): number {
 }
 /** How fast what has struck the sea goes under, m/s, and how firmly the sea takes its speed, 1/s. */
 const SINKS = { at: 26, drag: 3 };
+/** Seconds the hands have to let go of what they were doing once a new act shows something. */
+const OFFERED = 1.2;
 /** Where a falling body's middle is now. */
 export const middleOf = (body: FreeBody): Vec3 => apply(body.pose, body.middle);
 
@@ -147,7 +149,8 @@ export function step<S>(world: World<S>, state: WorldState<S>, hands: Hands, dt 
 
   story.step(plan, state, hands, dt, frame);
   // A story may ask to be watched, never insist: any push of the hands gives the eye back, unless it carries the Voyager.
-  if (!state.shot) state.looked = false;
+  // What a new act shows is offered afresh, whatever the hands were still doing as it came.
+  if (!state.shot || state.story.since < OFFERED) state.looked = false;
   else if (state.voyager.mode !== 'adrift') {
     state.looked ||= asksToMove(hands);
     if (state.looked) delete state.shot;

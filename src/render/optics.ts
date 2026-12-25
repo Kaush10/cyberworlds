@@ -1,3 +1,15 @@
+/** For light hung in the pipeline's `aloft`: whether what already stands in the picture hides this point of it. */
+export const ALOFT = /* glsl */ `
+#ifndef AIR_GLSL
+uniform float uReversed;
+#endif
+uniform highp sampler2D uStands;
+bool hidden() {
+  float z = texelFetch(uStands, ivec2(gl_FragCoord.xy), 0).r;
+  return uReversed > 0.5 ? gl_FragCoord.z < z : gl_FragCoord.z > z;
+}
+`;
+
 /**
  * The one model of light and air that the sky, the structures, the glass, the water and the volume all share.
  * Haze is a closed-form integral through one exponential layer, so a far wall and the horizon sky behind it reach
@@ -35,7 +47,7 @@ uniform float uShadowTexel;
 uniform float uShadowBias;
 uniform sampler2D uPano;
 uniform sampler2D uNextSky;
-uniform vec2 uSkyMix;       // how far into the next hour, and the gain of its sky
+uniform vec3 uSkyMix;       // how far into the next hour, the gain of its sky, and how far round its sun stands from this one's
 uniform vec4 uPanoInfo;    // sun column, sun azimuth, row of the horizon (share from the top), gain
 uniform vec4 uPanoTint;    // colour it is multiplied by, and how far it is greyed first
 uniform float uPanoW;
@@ -91,7 +103,7 @@ vec3 panoAt(vec3 d, float lod) {
   float k = uSkyMix.y > 0.0 ? uSkyMix.x : 0.0;
   vec3 c = vec3(0.0);
   if (k < 1.0) c = panoLight(uPano, uv, lod) * uPanoInfo.w;
-  if (k > 0.0) c = mix(c, panoLight(uNextSky, uv, lod) * uSkyMix.y, k);
+  if (k > 0.0) c = mix(c, panoLight(uNextSky, vec2(fract(u + uSkyMix.z), uv.y), lod) * uSkyMix.y, k);
   return mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), uPanoTint.w) * uPanoTint.rgb;
 }
 

@@ -29,6 +29,8 @@ export class Sound {
   private readonly effects;
   readonly air;
   private place: Sings | undefined;
+  /** Whether the world was already awake when last heard: one that is entered awake does not wake again. */
+  private awake = true;
 
   constructor(private readonly ctx: BaseAudioContext, out: AudioNode, settings: Settings) {
     this.master = createMaster(ctx, out, SEED);
@@ -76,6 +78,9 @@ export class Sound {
     const v = state?.voyager;
     const going = !v ? CLOUD : waits ? STILL : { speed: Math.hypot(v.vel.x, v.vel.y, v.vel.z), climb: v.vel.y, onWater: v.mode === 'skim' && v.touch.medium === 'water' };
     this.air.step(this.place.air, going);
-    this.bed.step(!state ? 0.3 : ['after', 'departed'].includes(state.story.act) ? 1 : Math.min(0.6, 0.15 * state.story.beats.size));
+    const awake = !state || ['after', 'departed'].includes(state.story.act);
+    if (awake && !this.awake) this.effects.wake(this.bed.chord);
+    this.awake = awake;
+    this.bed.step(!state ? 0.3 : awake ? 1 : Math.min(0.6, 0.15 * state.story.beats.size));
   }
 }

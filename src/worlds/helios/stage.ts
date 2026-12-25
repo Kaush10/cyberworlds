@@ -1,7 +1,9 @@
 import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, type Object3D, Quaternion, Sphere, SphereGeometry, Vector2, Vector3, Vector4, type IUniform, type ShaderMaterial, type WebGLRenderer, type Camera } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { flock } from '../../render/flock';
 import { type AirSettings, sunVector } from '../../render/hours';
 import { type Shared, stoneMaterial } from '../../render/matter';
+import { AIR } from '../../render/optics';
 import { CASTS, type Scenery } from '../../render/pipeline';
 import { ranges } from '../../render/ranges';
 import { onlyForShell, shellSea } from '../../voyager/light';
@@ -52,6 +54,15 @@ const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+
+/** Storks: none in the smoke; they come over the lip with the sun, across its face and round the open halves. */
+const STORKS = [
+  { x: 40, z: 420, y: 500, round: 210, speed: 14, span: 9, count: 15 },
+  { x: -320, z: -900, y: 1040, round: 380, speed: 16, span: 11, count: 21 },
+  { x: 430, z: -1500, y: 1150, round: 330, speed: 17, span: 11, count: 19 },
+  { x: 60, z: -2350, y: 1010, round: 260, speed: 15, span: 9, count: 17 },
+  { x: -900, z: 400, y: 1300, round: 640, speed: 19, span: 14, count: 25 },
+].map((way) => ({ ...way, woken: true }));
 
 /** A box of one matter: size, then place. */
 function box(mat: string, s: [number, number, number], at: [number, number, number], uv = false): BufferGeometry {
@@ -111,6 +122,7 @@ export class HeliosStage {
     group: Group,
     readonly voyager: Voyager,
     private readonly ties: InstancedBufferGeometry,
+    private readonly storks: ReturnType<typeof flock>,
   ) {
     const n = shape.info.cables.length * 4;
     const parts = ['steel', 'iron', 'plate', 'hot'].map(matter);
@@ -178,7 +190,9 @@ export class HeliosStage {
       return m;
     };
     const ties = tieInstances(shape);
-    const stage = new HeliosStage(shape, shared, forge, group, voyager, ties);
+    const storks = flock(shared, STORKS, 'bird', `${AIR}varying vec3 vP;`, 'hazeTo(vec3(0.72, 0.7, 0.66) * (uAmb + uSunCol * 0.3 * abs(dot(n, uSunDir))), cameraPosition, vP)');
+    group.add(unseenBy(storks.mesh, shared, 'water', 'floor'));
+    const stage = new HeliosStage(shape, shared, forge, group, voyager, ties, storks);
     const sets = new Set<SetName>([...shape.info.sets.map((s) => s.set), ...shape.info.meshes.map((m) => m.set), ...shape.info.rings.map((r) => r.set)]);
     for (const set of sets) {
       for (const { geometry, falls } of shape.boxes(set)) stage.put(set, thinned(drawn(geometry, boxes, shades.boxes), falls, shared));
@@ -188,7 +202,7 @@ export class HeliosStage {
     const outside = forgeMaterial(shared, forge, 'OUTSIDE', DoubleSide);
     for (const geometry of shape.outside()) stage.put('bowl', drawn(geometry, outside, shades.meshed));
     // The burnt hills that shut the forge in.
-    const hills = new Mesh(ranges([{ far: 8300, high: 1500, seed: 4.2, pass: 0.05 }, { far: 12500, high: 3000, seed: 0.7, pass: 0.1 }]), stoneMaterial(shared, { albedo: [0.05, 0.045, 0.045] }));
+    const hills = new Mesh(ranges([{ far: 8300, high: 1500, seed: 4.2, pass: 0.05 }, { far: 12500, high: 3000, seed: 0.7, pass: 0.1 }]), stoneMaterial(shared, { albedo: [0.075, 0.062, 0.055], hills: { folds: 1500, snow: 1250 } }));
     hills.name = 'burnt hills';
     group.add(unseenBy(hills, shared, 'water', 'floor'));
     const loads = drawn(stage.cranes, boxes, shades.boxes);
@@ -272,6 +286,7 @@ export class HeliosStage {
     f.uRingK!.value = light.ring;
     f.uWindows!.value = light.windows;
     this.hang(light.torn);
+    this.storks.wake(light.sun);
   }
 
   /** The pall over the bowl, seen only as the shadow it throws: a roof with one hole, where the ball hangs, until it tears. */

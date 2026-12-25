@@ -66,14 +66,15 @@ function hull(house = 0): BufferGeometry {
  */
 export class Life {
   readonly group = new Group();
-  private readonly fly;
+  /** The birds that come with the ring: how far they have risen, 0 to 1. */
+  readonly wake;
   private readonly hulls: Group[];
   private readonly wakes: Vector4[];
   private readonly lighters: InstancedMesh;
   private readonly lamps: Points;
 
   constructor(shared: Shared) {
-    this.fly = flocks(shared, this.group);
+    this.wake = flocks(shared, this.group);
     this.wakes = (shared.uHulls as IUniform<Vector4[]>).value;
     const [boat, tug] = [hull(), hull(2.6)];
     const stuff = stoneMaterial(shared, { albedo: [0.09, 0.08, 0.07], sheen: 0.2 });
@@ -91,7 +92,6 @@ export class Life {
   }
 
   update(time: number) {
-    this.fly(time);
     const lamps = this.lamps.geometry.getAttribute('position') as BufferAttribute;
     let n = 0;
     WAYS.forEach((w, i) => {

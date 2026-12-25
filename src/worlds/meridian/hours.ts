@@ -53,16 +53,16 @@ export const MERIDIAN_AIR: AirSettings = {
     ],
   },
   hours: {
-    // The same evening with the glass off it: the cloud that hung dark behind the lens stands open, pale and very wide, and
-    // the wet stone and the sea take its colour. The sun keeps its place.
+    // The same evening with the glass off it: gold comes in under the cloud as far as the hills behind, and the wet stone and
+    // the sea take its colour. The sun keeps its place.
     risen: {
-      sun: { color: [2.0, 1.62, 1.22] },
-      ambient: [0.80, 0.76, 0.82],
-      ground: [0.12, 0.115, 0.12],
-      haze: { extinction: [1.3e-4, 1.3e-4, 1.33e-4], height: 260, albedo: [0.96, 0.93, 0.93], g: 0.5 },
-      sky: { file: 'sky/w1-dusk.jpg', sunU: 0.6049, below: 2, gain: 2.05, tint: [0.85, 1.04, 1.16], grey: 0.08 },
-      water: { scatter: [0.005, 0.018, 0.026] },
-      grade: { exposure: 0.84, contrast: 0.45, saturation: 1.04, shadows: [0.82, 1.0, 1.12], highlights: [1.02, 1.0, 0.98], bloom: 0.1, vignette: 0.24 },
+      sun: { color: [3.0, 2.0, 1.08] },
+      ambient: [0.82, 0.71, 0.74],
+      ground: [0.15, 0.125, 0.11],
+      haze: { extinction: [1.25e-4, 1.36e-4, 1.5e-4], height: 260, albedo: [1.0, 0.86, 0.74], g: 0.55 },
+      sky: { file: 'sky/w1-dusk.jpg', sunU: 0.6049, below: 2, gain: 1.7, tint: [1.27, 1.04, 0.8] },
+      water: { scatter: [0.004, 0.0175, 0.0205] },
+      grade: { exposure: 0.84, contrast: 0.52, saturation: 1.09, shadows: [0.85, 1.0, 1.1], highlights: [1.12, 1.0, 0.89], bloom: 0.085, vignette: 0.24 },
     },
     // Grey weather off the sea (sky/w1-overcast.jpg): no sun, the lens dark as a storm, the lit lamps the warmest thing.
     overcast: {

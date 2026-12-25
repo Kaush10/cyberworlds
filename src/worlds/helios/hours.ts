@@ -42,7 +42,7 @@ export const HELIOS_AIR: AirSettings = {
     rain: 0,
   },
   bake: 1,
-  grade: { exposure: 1.02, contrast: 0.28, saturation: 1.08, shadows: [0.81, 0.96, 1.09], highlights: [1.12, 1, 0.83], bloom: 0.017, vignette: 0.22 },
+  grade: { exposure: 1.3, contrast: 0.32, saturation: 1.16, shadows: [0.81, 0.96, 1.09], highlights: [1.12, 1, 0.83], bloom: 0.02, vignette: 0.22, film: 1.38 },
   hours: {
     // The jaws have pulled the halves 550 m apart; the first slab of day comes down through the smoke.
     'first-light': {
@@ -50,7 +50,7 @@ export const HELIOS_AIR: AirSettings = {
       ambient: [0.36, 0.375, 0.395],
       sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.5 },
       haze: { extinction: [1.5e-4, 1.52e-4, 1.56e-4], g: 0.12 },
-      grade: { exposure: 1 },
+      grade: { exposure: 1.25 },
     },
     // The sun stands where the ball was. The furnaces are out and the pall tears.
     sun: {
@@ -59,17 +59,17 @@ export const HELIOS_AIR: AirSettings = {
       ground: [0.07, 0.072, 0.076],
       sky: { file: 'sky/w6-pall.jpg', sunU: 0.5, below: 2, gain: 0.85 },
       haze: { extinction: [1.4e-4, 1.42e-4, 1.45e-4] },
-      grade: { exposure: 0.62, bloom: 0.03 },
+      grade: { exposure: 0.82, bloom: 0.03 },
     },
-    // All of it: light on six kilometres.
+    // All of it: low gold light on six kilometres of old stone, and blue only in the shadows.
     daylight: {
-      sun: { color: [6, 5.4, 4.6] },
-      ambient: [0.8, 0.88, 1],
-      ground: [0.5, 0.49, 0.47],
+      sun: { color: [10.4, 7.7, 5] },
+      ambient: [0.6, 0.67, 0.8],
+      ground: [0.5, 0.44, 0.37],
       haze: { extinction: [0.6e-4, 0.63e-4, 0.68e-4], g: 0.4 },
-      sky: { file: 'sky/w6-day.jpg', sunU: 0.5, below: 2, gain: 2.6 },
-      water: { scatter: [0.012, 0.018, 0.026] },
-      grade: { exposure: 1, contrast: 0.28, saturation: 1, bloom: 0.02 },
+      sky: { file: 'sky/w6-day.jpg', sunU: 0.5, below: 2, gain: 2.5, tint: [1.12, 1.02, 0.94] },
+      water: { scatter: [0.01, 0.022, 0.029] },
+      grade: { exposure: 0.92, contrast: 0.34, saturation: 1.24, shadows: [0.93, 0.99, 1.05], bloom: 0.03 },
     },
   },
 };

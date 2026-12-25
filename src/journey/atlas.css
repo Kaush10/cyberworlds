@@ -402,12 +402,14 @@
   padding: 0 var(--safe-r) calc(24px + var(--safe-b)) var(--safe-l);
   touch-action: none;
   cursor: grab;
+  outline: none;
 }
 
 .photo.grid::before {
   content: '';
   position: absolute;
   inset: 0;
+  z-index: -1;
   background: linear-gradient(90deg, #fff7 1px, transparent 1px) 0 0 / calc(100% / 3) 100%,
               linear-gradient(#fff7 1px, transparent 1px) 0 0 / 100% calc(100% / 3);
   pointer-events: none;

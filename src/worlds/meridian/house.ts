@@ -20,4 +20,5 @@ export const CROWN_LAMP = v3(0, HOUSE.base + 21, 38);
 export const houseSolids = (): Solid[] => [
   { at: v3(0, HOUSE.base + HOUSE.y / 2 - 2, 0), size: v3(2 * HOUSE.x, HOUSE.y + 4, 2 * HOUSE.z), is: 'house-wall' },
   { at: v3(0, HOUSE.base + HOUSE.y + 1, 0), size: v3(2 * HOUSE.x + 4, 2, 2 * HOUSE.z + 4), is: 'house-wall' },
+  { at: v3(0, HOUSE.base + HOUSE.y + 7, 0), size: v3(26, 10, 26), is: 'house-wall' },
 ];

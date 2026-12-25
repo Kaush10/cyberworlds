@@ -196,6 +196,8 @@ export function stepShell(s: Shell, v: Voyager, steer: number, sights: readonly 
   const breath = (mood === 'resting' ? 0.02 : 0.03) * Math.sin(v.time * (mood === 'resting' ? 0.55 : 1.1)) * (0.3 + shared.rest);
   // Spread wide as it comes down onto a surface.
   const flare = clamp(-v.vy / 14, 0, 1) * wing * v.support;
+  const turn = clamp(steer, -1, 1) * wing;
+  const climb = clamp(v.vy / 17, 0, 1) * wing;
   const pace = mood === 'resting' ? 0.7 : mood === 'swift' || mood === 'afraid' ? 1.3 : 1;
 
   PARTS.forEach((part, i) => {
@@ -211,6 +213,9 @@ export function stepShell(s: Shell, v: Voyager, steer: number, sights: readonly 
       let t = (p?.[k] ?? 0) * (petal && (k === 'x' || k === 'roll') ? inward : 1);
       // Flared to land: the petals' leading edges rise.
       if (petal && k === 'pitch') t += flare * 0.4;
+      // Into a turn the inner wing drops its trailing edge and the outer one lifts; in a climb both beat.
+      if (petal && k === 'pitch') t += inward * turn * 0.2;
+      if (petal && k === 'roll') t += inward * climb * 0.13 * Math.sin(v.time * 5.2);
       if (k === 'y') t += breath * (part === 'core' ? -1 : 1);
       // Lag: the parts float, so they trail what the body does.
       if (j < 3) t -= clamp(a[j]! * LAG[part], -0.3, 0.3);

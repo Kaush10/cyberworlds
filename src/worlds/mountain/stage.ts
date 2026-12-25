@@ -1,6 +1,8 @@
 import { ClampToEdgeWrapping, Group, LinearFilter, Mesh, type PerspectiveCamera, Sphere, Vector3 } from 'three';
 import { arrive } from '../../render/arrivals';
+import { flock } from '../../render/flock';
 import { type Shared, stoneMaterial } from '../../render/matter';
+import { AIR } from '../../render/optics';
 import type { Scenery } from '../../render/pipeline';
 import { ranges } from '../../render/ranges';
 import { shellSea } from '../../voyager/light';
@@ -32,6 +34,16 @@ export interface StageState {
 /** Where the west lip stands, for the height of the gap that the light under the roof is read at. */
 const WEST_LIP = -2170;
 
+/** The rose waders of the salt: a few always on the wing over the shallows, and all the rest once day comes under the mountain. */
+const WADERS = [
+  { x: -2300, z: 1500, y: 90, round: 380, speed: 15, span: 7, count: 13 },
+  { x: -2700, z: 300, y: 150, round: 420, speed: 16, span: 7, count: 15 },
+  { x: 2300, z: -1410, y: 330, round: 150, speed: 15, span: 9, count: 25, woken: true },
+  { x: 2440, z: -1130, y: 290, round: 170, speed: 16, span: 9, count: 27, woken: true },
+  { x: 2700, z: -200, y: 480, round: 520, speed: 19, span: 12, count: 29, woken: true },
+  { x: 3400, z: 300, y: 130, round: 460, speed: 17, span: 10, count: 27, woken: true },
+];
+
 /**
  * World V as a picture: the mountain over its stump, the slit between them, the falls, the jacks and the people, over the
  * salt. It reads the files the recipes baked. It decides nothing.
@@ -45,6 +57,7 @@ export class MountainStage {
     readonly rock: Rock,
     private readonly skins: Skins,
     private readonly lake: Mesh,
+    private readonly waders: ReturnType<typeof flock>,
   ) {
     this.scenery = { group, shell: [group], bounds: new Sphere(new Vector3(-50, 1100, 0), 3200), basin: [0, 1, 0, 1], waterline: 0 };
   }
@@ -74,10 +87,11 @@ export class MountainStage {
     const u = skins.uniforms;
     const water = lake(shared, grain, u);
     // The far shores of the salt, pale with all the air before them.
-    const shores = new Mesh(ranges([{ far: 15000, high: 1050, seed: 5, pass: -0.06 }, { far: 27000, high: 2500, seed: 2.1, pass: -0.04 }]), stoneMaterial(shared, { albedo: [0.13, 0.115, 0.15] }));
+    const shores = new Mesh(ranges([{ far: 15000, high: 1050, seed: 5, pass: -0.06 }, { far: 27000, high: 2500, seed: 2.1, pass: -0.04 }]), stoneMaterial(shared, { albedo: [0.13, 0.115, 0.15], hills: { folds: 2600, snow: 1100 } }));
     shores.name = 'far shores';
-    group.add(skins.group, water, shores, jackMeshes(shared, rock.info.jacks, u), lampPoints(shared, town, rock.info.jacks, u), fallsMesh(shared, rock.info.falls, u), voyager.object, shellSea(shared));
-    return new MountainStage(group, voyager, rock, skins, water);
+    const waders = flock(shared, WADERS, 'bird', `${AIR}varying vec3 vP;`, 'hazeTo(vec3(0.62, 0.3, 0.29) * (panoAt(vec3(0.0, 1.0, 0.0), 6.0) * 1.4 + panoAt(normalize(vec3(uSunDir.x, 0.12, uSunDir.z)), 5.0) * (0.5 + 0.7 * abs(n.x))), cameraPosition, vP)');
+    group.add(waders.mesh, skins.group, water, shores, jackMeshes(shared, rock.info.jacks, u), lampPoints(shared, town, rock.info.jacks, u), fallsMesh(shared, rock.info.falls, u), voyager.object, shellSea(shared));
+    return new MountainStage(group, voyager, rock, skins, water, waders);
   }
 
   /** Puts the picture at the state. */
@@ -93,6 +107,7 @@ export class MountainStage {
     u.uFlow!.value = state.flow;
     u.uLampPower!.value = 60 + 32 * state.pull;
     u.uDawn!.value = state.after;
+    this.waders.wake(state.after);
     const answer = state.answers.at(-1);
     if (answer) (u.uAnswer!.value as Vector3).set(answer.at.x, answer.at.z, answer.born);
     // The lake goes with the eye, so its edge is always past the horizon.

@@ -38,6 +38,8 @@ void main() {
   float w0 = sin(uTime * 0.63 + p.x * 0.0021 + p.z * 0.0013) + 0.4 * sin(uTime * 1.31 + p.z * 0.004);
   p += vec3(0.8, 0.25, -0.5) * w0 * aKind.w * (1.0 + uJolt);
   vec3 to = p - cameraPosition;
+  // The light climbs the middle steel, a little out from it toward the eye: in the same place the two would tear.
+  if (aKind.z == 4.0) { p += normalize(cross(run, cross(run, to))) * 3.0; to = p - cameraPosition; }
   float dist = length(to);
   // Never under a pixel and a quarter: thinner than that it stays as wide and dims.
   float own = aKind.x;
@@ -87,8 +89,8 @@ void main() {
     c = vec3(0.92, 0.95, 1.0) * 0.8 * e;
   } else {
     if (vP.y > uSignal) discard;
-    a *= 1.0;
-    c = vec3(1.0, 0.86, 0.66) * 3.0;
+    float core = 1.0 - vAcross * vAcross;
+    c = mix(vec3(1.0, 0.52, 0.24), vec3(1.0, 0.86, 0.66) * 3.0, core);
   }
   if (a < 0.01) discard;
   gl_FragColor = vec4(hazeOver(c, d, t) * a, a);

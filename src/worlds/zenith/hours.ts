@@ -18,7 +18,7 @@ export const DUSK: Haze = { cool: scaled([0.03, 0.034, 0.062], STRENGTH * DUSK_G
 
 /**
  * World III's air and light: a low sun that never sets, behind the city, over a floor of cloud. The sheet's own haze is
- * nothing, because this world's materials carry the design's; its sea is the black marsh under the cloud, nearly still.
+ * nothing, because this world's materials carry the design's; its sea is the violet marsh under the cloud, nearly still.
  */
 export const ZENITH_AIR: AirSettings = {
   name: 'The Alabaster Zenith',
@@ -30,7 +30,7 @@ export const ZENITH_AIR: AirSettings = {
   sky: { file: 'sky/w3-sunset.jpg', sunU: 0.5, below: 2, gain: 4 * 0.84 * STRENGTH, tint: [1.04, 0.95, 0.93] },
   water: {
     absorb: [2, 1.8, 1.7],
-    scatter: [0.0006, 0.0006, 0.0006],
+    scatter: [0.16, 0.20, 0.36],
     ripple: 0.004,
     wind: 0.8,
     gust: 900,

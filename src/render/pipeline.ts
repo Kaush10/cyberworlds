@@ -197,6 +197,7 @@ uniform vec4 uHulls[3];       // place and heading of each hull under way; no he
 uniform float uReflSize;   // height of the mirror, pixels
 uniform float uStreak;     // screen heights per radian
 uniform float uSea;        // 0 where the world draws its own water
+uniform float uSampled;    // 1 where a pixel of the scene is the mean of several samples
 uniform float uFar;        // 1 where the whole structure is seen from outside, kilometres off
 uniform vec4 uWave;        // one great swell: a place on its crest, and the way it runs
 uniform vec3 uWaveSize;    // how high it stands now, half its width, how much it breaks
@@ -620,6 +621,36 @@ vec3 shaftsByDepth(float here) {
   return sum / all;
 }
 
+/** One over the way to what stands at that depth, near enough to tell an edge by. */
+float nearness(float z) { return uReversed > 0.5 ? z : 1.0 - z; }
+bool apart(float a, float b) { return max(a, b) > 1.1 * min(a, b); }
+
+/**
+ * At the outline of what stands before drowned ground a pixel's samples hold both, and the sea would lie over all of it or
+ * none. What is clear of the edge to either side tells how much is which: the ground is taken out, for the sea to fill.
+ */
+void parted(inout vec4 scene, inout float tScene, inout float tBed, vec3 dir, float z) {
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  float here = nearness(z);
+  for (int i = 0; i < 4; i++) {
+    ivec2 o = ivec2(i < 2 ? i * 2 - 1 : 0, i < 2 ? 0 : i * 2 - 5);
+    float zN = texelFetch(uDepth, at + o, 0).r;
+    if (!apart(here, nearness(zN)) || isOpen(zN) || apart(here, nearness(texelFetch(uDepth, at - o, 0).r))) continue;
+    float tN = distance(worldAt(vUv, zN), uCam);
+    float front = min(tScene, tN), back = max(tScene, tN);
+    if (uCam.y + dir.y * front <= 0.0 || uCam.y + dir.y * back > 0.0) continue;
+    if (tN < tScene) o = -o;
+    vec3 ground = texelFetch(uScene, at + o, 0).rgb, across = texelFetch(uScene, at - o, 0).rgb - ground;
+    // The depth is that of one sample, so at least a quarter is of its kind; and it is all there is to go by where the two look alike.
+    float low = tScene > front ? 0.0 : 0.25;
+    float share = clamp((dot(scene.rgb - ground, across) + 0.004 * (low + 0.375)) / (dot(across, across) + 0.004), low, low + 0.75);
+    scene = vec4(max(scene.rgb - ground * (1.0 - share), 0.0), share);
+    tScene = front;
+    tBed = back;
+    return;
+  }
+}
+
 void main() {
 #ifndef COVER
   // The lake and the sanctuary already have water and atmosphere in the scene.
@@ -632,6 +663,8 @@ void main() {
   vec3 dir = normalize(worldAt(vUv, 1.0 - uReversed) - uCam);
   float tScene = isOpen(z) ? 1e9 : distance(worldAt(vUv, z), uCam);
   vec4 scene = texture(uScene, vUv);
+  float tBed = tScene;
+  if (uSampled * uSea > 0.5 && uCam.y > 0.0 && dir.y < 0.0 && !isOpen(z)) parted(scene, tScene, tBed, dir, z);
   vec3 col = scene.rgb;
 #ifdef COVER
   // What hangs before the scene hides it here, and hides what is behind the scene below.
@@ -661,7 +694,11 @@ void main() {
     } else if (!isOpen(z)) {
       float above = uCam.y + dir.y * tScene;
       float px = tScene * uPx;
-      if (above < px * 0.5) { cover = clamp(above / px + 0.5, 0.0, 1.0); col *= cover; }
+      if (above < px * 0.5) {
+        float dry = clamp(above / px + 0.5, 0.0, 1.0);
+        cover *= dry;
+        col *= dry;
+      }
     } else if (cover > 0.002) {
       // A sliver of something drowned is no part of the picture.
       float drowned = 0.0, dry = 0.0;
@@ -674,12 +711,12 @@ void main() {
     }
 #ifdef COVER
     if (cover < 0.998) {
-      vec3 sea = all.a > 0.995 ? vec3(0.0) : water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015), tScene);
+      vec3 sea = all.a > 0.995 ? vec3(0.0) : water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015), tBed);
       col += toned(sea * (1.0 - all.a) + all.rgb) * (1.0 - cover);
     }
 #else
     // What the scene holds past its cover is added light, and the sea goes under that as a screen.
-    if (cover < 0.998) col += toned(water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015), tScene)) * (1.0 - cover) * (1.0 - clamp(col - cover, 0.0, 1.0));
+    if (cover < 0.998) col += toned(water(W, dx, dy, dir, tW, tW * uPx / max(-dir.y, 0.015), tBed)) * (1.0 - cover) * (1.0 - clamp(col - cover, 0.0, 1.0));
 #endif
   }
   col = untoned(col);
@@ -914,6 +951,8 @@ export class Pipeline {
   readonly scene = new Scene();
   /** Everything that is mirrored in the water: structure and craft. */
   readonly mirror = new Group();
+  /** Light that hangs in the air. It is laid on the finished picture, where no sea can be drawn over it. */
+  readonly aloft = new Scene();
   readonly timers: Timers;
   readonly wake: Wake;
   private samples = new Samples();
@@ -1019,6 +1058,7 @@ export class Pipeline {
       uShelter: { value: new Vector4(0, 0, 0, 0) },
       uTime: { value: 0 },
       uReversed: { value: renderer.capabilities.reversedDepthBuffer ? 1 : 0 },
+      uStands: { value: null },
       uNoise2: { value: noise2D() },
       uShadow: { value: this.shadow.depthTexture },
       uShadowMat: { value: new Matrix4() },
@@ -1038,7 +1078,7 @@ export class Pipeline {
       uPxPerRad: { value: 1000 },
       uPano: { value: new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) },
       uNextSky: { value: null },
-      uSkyMix: { value: new Vector2() },
+      uSkyMix: { value: new Vector3() },
       uPanoInfo: { value: new Vector4(0, 0, 1, 1) },
       uPanoTint: { value: new Vector4(1, 1, 1, 0) },
       uPanoW: { value: 1 },
@@ -1106,6 +1146,7 @@ export class Pipeline {
       uReflSize: { value: 1 },
       uStreak: { value: 1 },
       uFar: { value: 0 },
+      uSampled: { value: 0 },
     });
     this.composite.material.defines = this.sea;
     this.tall = new Pass(TALL, { uSrc: { value: null }, uTexel: { value: 1 } });
@@ -1155,7 +1196,7 @@ export class Pipeline {
   private afterFirst() {
     return (this.after ??= (() => {
       this.plain(false);
-      const built = this.build(this.scene);
+      const built = this.build(this.scene, this.aloft);
       this.plain(true);
       return Promise.all([built.then(() => this.plain(false)), theRest()]);
     })());
@@ -1185,7 +1226,7 @@ export class Pipeline {
     this.scene.traverseVisible((o) => 'material' in o && shown.push(o));
     const shadows = new Scene().add(new Mesh(new PlaneGeometry(), this.shadowDepth), new InstancedMesh(new PlaneGeometry(), this.shadowDepth, 1));
     const passes = [this.volume, this.composite, this.tall, this.down, this.up, ...(this.quality.scale < 1 ? [this.final] : [])];
-    const built = this.build(...shown, shadows, this.wake.scene, ...(this.weather?.scenes ?? []), ...passes.map((p) => p.scene));
+    const built = this.build(...shown, shadows, this.aloft, this.wake.scene, ...(this.weather?.scenes ?? []), ...passes.map((p) => p.scene));
     this.renderer.setRenderTarget(null);
     const last = this.renderer.compileAsync((this.quality.scale < 1 ? this.upscale : this.final).scene, new PerspectiveCamera());
     await Promise.all([built, last, greatView()]);
@@ -1201,6 +1242,7 @@ export class Pipeline {
     // At native 4K a four-sample colour and depth target alone takes nearly 400 MB.
     this.main = new WebGLRenderTarget(this.width, this.height, { ...hf, samples: this.width * this.height > 5_000_000 ? 0 : this.quality.msaa, depthBuffer: true });
     const spread = this.main.samples ? 0 : 0.23;
+    this.composite.u.uSampled!.value = this.main.samples ? 1 : 0;
     this.final.u.uFootprint!.value.set(spread / this.width, spread / this.height);
     this.main.depthTexture = new DepthTexture(this.width, this.height, FloatType);
     const reflection = Math.min(this.quality.reflection, 640 / this.height);
@@ -1277,7 +1319,7 @@ export class Pipeline {
       this.skyReady = true;
       this.nextSky = null;
       s.uNextSky!.value = null;
-      s.uSkyMix!.value.set(0, 0);
+      s.uSkyMix!.value.set(0, 0, 0);
       s.uPanoInfo!.value.set(sky.sunU, sun.azimuth, 90 / (90 + sky.below), sky.gain);
       s.uPanoTint!.value.set(...(sky.tint ?? [1, 1, 1]), sky.grey ?? 0);
       s.uPanoW!.value = (t.image as HTMLImageElement).width;
@@ -1345,12 +1387,12 @@ export class Pipeline {
 
   /**
    * Runs the hour's stored sky into another's and thins the rain, for a change the player watches. Call it as `k` goes
-   * from 0 to 1; both skies must have their sun in the same column.
+   * from 0 to 1.
    */
   turn(to: AirSettings['sky'], k: number, rain: number) {
     this.weather?.thin(rain);
-    const blend = this.shared.uSkyMix!.value as Vector2;
-    blend.set(k, this.shared.uNextSky!.value ? to.gain : 0);
+    const blend = this.shared.uSkyMix!.value as Vector3;
+    blend.set(k, this.shared.uNextSky!.value ? to.gain : 0, to.sunU - this.shared.uPanoInfo!.value.x);
     if (this.nextSky === to.file) return;
     this.nextSky = to.file;
     blend.y = 0;
@@ -1584,8 +1626,6 @@ export class Pipeline {
     this.timers.end();
 
     this.timers.begin('main');
-    // A world with its own lake and atmosphere reads only colour after the multisample pass.
-    this.main.resolveDepthBuffer = waterline === undefined || !!this.weather || !!cover;
     r.setRenderTarget(this.main);
     r.clear(true, true, false);
     this.samples.begin();
@@ -1617,6 +1657,8 @@ export class Pipeline {
     c.uReflSize!.value = this.refl.height;
     c.uWakeInfo!.value.set(this.wake.origin.x, this.wake.origin.y, this.wake.size, 1 / this.quality.wakeCells);
     this.composite.render(r, this.hdr);
+    s.uStands!.value = this.main.depthTexture;
+    r.render(this.aloft, camera);
     this.timers.end();
 
     this.timers.begin('weather');

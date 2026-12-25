@@ -2,6 +2,7 @@ import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, Points, Shade
 import { hash2, smoothstep } from '../sim/math';
 import { earAt, earIndex } from '../sim/world/signal';
 import type { WorldPlan, WorldState } from '../sim/world/types';
+import { ALOFT } from './optics';
 import type { Pipeline } from './pipeline';
 
 // Colour, horizontal drift and rise in metres per second. Ash lifts on the forge draught.
@@ -73,26 +74,27 @@ export function drift(pipeline: Pipeline, plan: WorldPlan) {
   const clock = { value: 0 }, light = { value: 0 }, head = { value: 0 };
   const material = new ShaderMaterial({
     uniforms: {
-      uPxPerRad: pipeline.shared.uPxPerRad!, uClock: clock, uHead: head, uTint: { value: tint }, uLight: light,
+      ...pipeline.shared, uClock: clock, uHead: head, uTint: { value: tint }, uLight: light,
       uLevel: { value: plan.waterline ?? 0 }, uWind: { value: wind }, uLift: { value: rise }, uAnswer: { value: answer }, uKeel: { value: keel },
     },
     vertexShader: VERT,
     fragmentShader: /* glsl */ `
+      ${ALOFT}
       varying vec3 vLight;
       void main() {
+        if (hidden()) discard;
         vec2 d = gl_PointCoord * 2.0 - 1.0;
         float f = max(0.0, 1.0 - dot(d, d));
         gl_FragColor = vec4(vLight, f * f * f);
       }`,
     transparent: true, depthWrite: false, blending: AdditiveBlending,
   });
-  material.userData.small = true;
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(Float32Array.from({ length: (SPRAY_END + SPARKS) * 3 }, (_, i) => hash2(i, 76)), 3));
   const cloud = new Points(geometry, material);
   cloud.frustumCulled = false;
   cloud.renderOrder = 4;
-  pipeline.scene.add(cloud);
+  pipeline.aloft.add(cloud);
   return (state: WorldState) => {
     const { time, story, voyager: v } = state;
     clock.value = time;

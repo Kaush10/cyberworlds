@@ -56,7 +56,8 @@ function watched(state: ZenithState): Shot | undefined {
     if (t > 31) return undefined;
     // Back until all of it is in sight; and home to the Voyager, once it is open.
     const away = smooth((t - 2) / 11) * (1 - smooth((t - 22) / 8)), near = across(at);
-    return { position: lerpV(near.position, WHOLE.position, away), gaze: norm(lerpV(near.gaze, WHOLE.gaze, away)), fov: near.fov + (WHOLE.fov - near.fov) * away };
+    // It goes up and over the bare stump, which stands in the straight way.
+    return { position: add(lerpV(near.position, WHOLE.position, away), v3(0, 9000 * away * (1 - away), 0)), gaze: norm(lerpV(near.gaze, WHOLE.gaze, away)), fov: near.fov + (WHOLE.fov - near.fov) * away };
   }
   if ((state.ears.get(STOP)?.held ?? 0) > 0.8) return across(at);
   const { lot } = s;

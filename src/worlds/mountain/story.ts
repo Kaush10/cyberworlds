@@ -1,5 +1,5 @@
 import type { Goal } from '../../sim/world/guide';
-import { add, approach, clamp, dist, lerpV, norm, smooth, v3, type Vec3 } from '../../sim/world/space';
+import { add, approach, clamp, dist, lerpV, norm, scale, smooth, v3, type Vec3 } from '../../sim/world/space';
 import { eased } from '../../sim/world/shot';
 import { say, sound } from '../../sim/world/step';
 import type { Shot, Story, WorldState } from '../../sim/world/types';
@@ -75,12 +75,14 @@ function answer(plan: MountainPlan, state: WorldState<MountainScene>): void {
 /** The views the rise is watched from. */
 /** In under the roof by the crown, looking west down the slit to where the light comes in. */
 const WEST = { position: v3(-1060, FLOOR + 22, 60), gaze: norm(v3(-1, 0.04, -0.05)), fov: 62 };
-/** Out on the salt to the south-west, low: the whole mountain, the gap under it, and the falls going thin. */
-const WHOLE = { cut: 1, position: v3(-1650, 26, 4300), gaze: norm(v3(1250, 300, -4300)), fov: 52 };
+/** Out over the salt on the dark side, level with the cut and closing on it: the day opens under the mountain from end to end. */
+const DARK = norm(v3(0.88, 0, -0.47));
+const opens = (t: number): Shot => ({ cut: 1, position: add(v3(-50, FLOOR + 16, 0), scale(DARK, 3700 - 500 * t)), gaze: norm(v3(-DARK.x, 0.07 - 0.03 * t, -DARK.z)), fov: 56 });
 
 function watched({ story: { act, since }, scene, ears }: WorldState<MountainScene>): Shot | undefined {
   if (act === 'visit') return ears.get('crown')!.held > 1.2 ? WEST : undefined;
-  return act !== 'after' || scene.after >= 1 ? undefined : since < 9 ? WEST : WHOLE;
+  if (act !== 'after' || scene.after >= 1) return undefined;
+  return since < 9 ? WEST : opens(smooth((since - 9) / (RISES - 9)));
 }
 
 /** How near the light's line it takes hold, and seconds until it is gone. */

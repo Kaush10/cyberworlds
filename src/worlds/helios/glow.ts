@@ -100,9 +100,10 @@ void main() {
   float w = fwidth(a);
   float disc = (1.0 - smoothstep(0.03 - w, 0.03 + w, a)) * 220.0 + exp(-a / 0.037) * 7.5 + exp(-a / 0.24) * 1.0;
   float cloud = 0.55 + 0.6 * fbm2(d.xy * 3.0 + uTime * 0.002);
-  float white = (1.0 - smoothstep(0.1, 0.75, a)) * cloud;
+  float white = exp(-a / 0.17) * cloud;
   float soft = 1.0 - smoothstep(0.7, 0.92, a);
-  gl_FragColor = vec4(vec3(1.0, 0.96, 0.9) * (disc * uSunShow + white * uWhite) * soft, 1.0);
+  // Through more smoke the light goes from white to brass.
+  gl_FragColor = vec4(mix(vec3(1.0, 0.96, 0.9), vec3(1.0, 0.7, 0.4), smoothstep(0.04, 0.5, a)) * (disc * uSunShow + white * uWhite) * soft, 1.0);
 }
 `;
 

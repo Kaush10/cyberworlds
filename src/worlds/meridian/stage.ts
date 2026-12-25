@@ -43,6 +43,7 @@ import { Life } from './life';
 import { PeoplePicture } from './people';
 import { rowAt } from './ring';
 import { shards } from './shards';
+import { skyline } from './skyline';
 import { anyNear, lensGlass, type Places } from './starglass';
 import { bar, wornIron, wornStone } from './worn';
 
@@ -279,6 +280,7 @@ export class MeridianStage {
   private readonly curtain: Curtain;
   private readonly life: Life;
   private readonly divisions: ReturnType<typeof divisions>;
+  private readonly skyline: ReturnType<typeof skyline>;
   private flare = 0;
   private lean = NaN;
 
@@ -304,8 +306,9 @@ export class MeridianStage {
     group.add((this.curtain = new Curtain(shared)).object);
     this.life = new Life(shared);
     this.divisions = divisions(shared);
+    this.skyline = skyline(shared);
     ring.add(this.divisions.ticks);
-    group.add(this.ears, this.life.group, coast.group, headlands(shared));
+    group.add(this.ears, this.life.group, coast.group, headlands(shared), this.skyline.group);
     this.scenery = {
       group,
       // The quay can show the ring in both the sea and the wet paving in the same frame.
@@ -445,6 +448,8 @@ export class MeridianStage {
       this.shared.uRise!.value = rise;
       this.harbour.setRisen(rise);
       this.divisions.kindle(rise, this.flare);
+      this.skyline.kindle(rise);
+      this.life.wake(rise);
       // As the ring stands up its panes come true and the lens is one sheet again.
       this.places.uStill.value = MathUtils.smoothstep(state.lean, this.bake.lean - 6, this.bake.lean - 2);
       this.ringInv.setFromMatrix4(this.ring.matrixWorld).transpose();

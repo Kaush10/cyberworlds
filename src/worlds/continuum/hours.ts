@@ -25,7 +25,7 @@ export interface HourLight {
 }
 
 export const HOUR_LIGHT: Readonly<Record<SkyName, HourLight>> = {
-  before: { fog: 0.9, star: 0.34, stars: 0.8, high: 0.55, highFrom: 6, sun: 0, sunColor: [1, 0.42, 0.22], exposure: 0.5, chop: 0.45 },
+  before: { fog: 0.9, star: 0.62, stars: 1, high: 0.55, highFrom: 6, sun: 0, sunColor: [1, 0.42, 0.22], exposure: 0.85, chop: 0.45 },
   after: { fog: 0.9, star: 0.42, stars: 0.5, high: 1, highFrom: 6, sun: 0, sunColor: [1, 0.46, 0.25], exposure: 0.5, chop: 0.4 },
   morning: { fog: 1, star: 0, stars: 0.22, high: 0, highFrom: 4, sun: 5, sunColor: [1, 0.6, 0.32], exposure: 0, chop: 1 },
   eve: { fog: 1, star: 0.12, stars: 1, high: 1, highFrom: 205, sun: 0, sunColor: [1, 0.5, 0.3], exposure: 0.3, chop: 0.4 },
@@ -53,5 +53,5 @@ export const CONTINUUM_AIR: AirSettings = {
   water: { absorb: [0.3, 0.08, 0.1], scatter: [0.001, 0.003, 0.003], ripple: 0, wind: 0, gust: 300, swell: { amplitude: 0, length: 60, heading: 0 }, rain: 0 },
   bake: 1,
   grade: { exposure: 1.14, contrast: 0.07, saturation: 1.06, shadows: [0.92, 1, 1.08], highlights: [1.08, 1, 0.9], bloom: 0.045, vignette: 0.08, film: 1.23 },
-  hours: { morning: { sun: { color: [5, 3, 1.6], hidden: false } } },
+  hours: { morning: { sun: { color: [5, 3, 1.6], hidden: false }, grade: { exposure: 0.98, contrast: 0.2, saturation: 1.24, highlights: [1.1, 1, 0.87] } } },
 };
