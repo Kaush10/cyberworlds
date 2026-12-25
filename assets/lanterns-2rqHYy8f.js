@@ -1,4 +1,4 @@
-import{A as e,Tn as t,dt as n,ft as r,gt as i,zn as a}from"./index-B0PucOog.js";function o(o,s,c){let l=1+Math.max(...s.map(e=>e[4])),u=c.climbs??{high:1,speed:0},d={value:new Float32Array(l)},f=new r;f.setAttribute(`position`,new n(new Float32Array(s.flatMap(e=>e.slice(0,3))),3)),f.setAttribute(`aKeeps`,new n(new Float32Array(s.flatMap(e=>e.slice(3))),3));let p=new t(f,new a({uniforms:{...o.shared,uSpread:d,uTint:{value:new i(c.tint)}},vertexShader:`
+import{A as e,Tn as t,dt as n,ft as r,gt as i,zn as a}from"./index-CwZC9DKX.js";function o(o,s,c){let l=1+Math.max(...s.map(e=>e[4])),u=c.climbs??{high:1,speed:0},d={value:new Float32Array(l)},f=new r;f.setAttribute(`position`,new n(new Float32Array(s.flatMap(e=>e.slice(0,3))),3)),f.setAttribute(`aKeeps`,new n(new Float32Array(s.flatMap(e=>e.slice(3))),3));let p=new t(f,new a({uniforms:{...o.shared,uSpread:d,uTint:{value:new i(c.tint)}},vertexShader:`
       uniform float uTime, uPxPerRad;
       uniform float uSpread[${l}];
       attribute vec3 aKeeps;
