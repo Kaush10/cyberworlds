@@ -57,7 +57,7 @@ export function restartFalls(slats: SlatInfo[]): string[] {
 }
 const GOVERNOR = inHouse(0, 13, 0);
 /** The crown lamp sends along the lens axis: as the ring stands after the restart, 10 degrees up to the south. */
-const BEAM_DIR = v3(0, Math.sin(LEAN_AFTER), Math.cos(LEAN_AFTER));
+export const BEAM_DIR = v3(0, Math.sin(LEAN_AFTER), Math.cos(LEAN_AFTER));
 /** How far out along the beam from its lamp one flies into it, and how near takes hold. */
 const INTO = 130;
 const TAKES = 170;
@@ -199,12 +199,14 @@ export function meridianStory(plan: MeridianPlan): Story<MeridianScene> {
     };
   }
 
-  /** Out ahead of the Voyager, looking back: the ring falls away behind it, with the sunset beyond, all the way. */
+  /** Out ahead of the Voyager, looking back: the ring falls away behind it, and the sunset comes up over its crown. */
   function leaving(state: WorldState<MeridianScene>, when: number): Shot {
     const { at } = state.voyager;
     const t = state.time - when;
-    const yaw = Math.PI - 0.55 * (1 - smooth(t / 12));
-    const down = Math.min(0.85, Math.atan2(at.y - 1000, Math.max(at.z, 0) + 500));
+    const yaw = Math.PI - 0.55 + 0.25 * smooth(t / 12);
+    // Down on the glass at first; then the gaze lifts, and there is the whole evening behind the ring.
+    const on = smooth((t - 4) / 8);
+    const down = Math.min(0.85, Math.atan2(at.y - 1000, Math.max(at.z, 0) + 500)) * (1 - on) + 0.3 * on;
     const way = v3(-Math.sin(yaw) * Math.cos(down), -Math.sin(down), Math.cos(yaw) * Math.cos(down));
     return { position: v3(at.x - way.x * LEAVES.back - Math.cos(yaw) * LEAVES.side, at.y - way.y * LEAVES.back + LEAVES.over, at.z - way.z * LEAVES.back - Math.sin(yaw) * LEAVES.side), gaze: norm(way), fov: 62 };
   }
@@ -228,7 +230,7 @@ export function meridianStory(plan: MeridianPlan): Story<MeridianScene> {
     v.vel = v3(0, BEAM_DIR.y * 12 * out, BEAM_DIR.z * 12 * out);
     v.yaw = Math.PI;
     v.lie = { fwd: BEAM_DIR, up: v3(0, BEAM_DIR.z, -BEAM_DIR.y) };
-    if (t > 11 && once(state, 'departed')) setAct(state, 'departed');
+    if (t > 13.5 && once(state, 'departed')) setAct(state, 'departed');
   }
 
   /** The one next thing. */

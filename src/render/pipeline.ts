@@ -551,11 +551,13 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
   vec3 under = mix(floorCol * Tw + body * (1.0 - Tw), 0.55 * (sky + 0.5 * uAmb + uSunCol * 0.3 * vis), hulls.y * 0.6);
   // Moving folds of sunlight just under the clear water of the Meridian.
 #ifdef SHORE
-  if (strand.x > -12.0 && tW < 250.0) {
-    vec2 q = W.xz * 0.36 + g * 3.5;
-    float ridge = abs(noiseAt(q + uTime * 0.13, foot * 0.28) - noiseAt(q.yx * 1.3 - uTime * 0.09, foot * 0.36));
-    float net = exp(-ridge * ridge * 420.0);
-    under += vec3(0.036, 0.075, 0.068) * net * vis * (1.0 - smoothstep(50.0, 250.0, tW)) * smoothstep(-12.0, -3.0, strand.x);
+  if (strand.x > -12.0 && tW < 900.0) {
+    // Fine folds close by, and wide slow ones that carry the light on past them.
+    vec2 q = W.xz * 0.36 + g * 3.5, wide = W.xz * 0.095 + g * 1.6;
+    float ridge = tW < 250.0 ? abs(noiseAt(q + uTime * 0.13, foot * 0.28) - noiseAt(q.yx * 1.3 - uTime * 0.09, foot * 0.36)) : 1.0;
+    float fold = abs(noiseAt(wide + uTime * 0.04, foot * 0.095) - noiseAt(wide.yx * 1.4 - uTime * 0.03, foot * 0.13));
+    vec3 net = vec3(0.052, 0.094, 0.078) * exp(-ridge * ridge * 420.0) * (1.0 - smoothstep(50.0, 250.0, tW)) + vec3(0.040, 0.082, 0.064) * exp(-fold * fold * 260.0) * (1.0 - smoothstep(300.0, 900.0, tW));
+    under += net * (0.3 + 0.7 * vis) * smoothstep(-12.0, -3.0, strand.x);
   }
 #endif
   // Steep lips of the travelling wake entrain air. The old ripples keep their reflection.
@@ -600,7 +602,11 @@ vec3 water(vec3 W, vec2 dx, vec2 dy, vec3 dir, float tW, float foot, float tScen
   if (uCanopyFront > 0.0) {
     float distanceToLight = abs(length(W.xz) - uCanopyFront);
     float band = (1.0 - smoothstep(10.0, 90.0, distanceToLight)) * smoothstep(0.0, 80.0, uCanopyFront);
-    refl += vec3(0.67, 0.37, 0.075) * band * (0.22 + 0.78 * noiseAt(W.xz * 0.21, foot * 0.21));
+    // The first light comes over the ripples as a net of gold, never as a sheet.
+    float net = abs(noiseAt(W.xz * 0.17 + uTime * 0.05, foot * 0.17) - noiseAt(W.zx * 0.23 - uTime * 0.045, foot * 0.23));
+    refl += vec3(0.67, 0.37, 0.075) * band * (0.16 + 1.9 * exp(-net * mix(16.0, 3.0, smoothstep(0.3, 3.0, foot))));
+    // From over the roof one sees the noon in the water itself.
+    refl += uScatter * 3.4 * smoothstep(700.0, 1300.0, uCam.y) * smoothstep(0.0, 120.0, uCanopyFront - length(W.xz)) * exp(-length(W.xz) / 1500.0);
   }
   vec3 surface = (refl + (1.0 - F) * under + spec) * T + I;
   return tW > 24000.0 ? mix(surface, rim, smoothstep(24000.0, 60000.0, tW)) : surface;

@@ -1,17 +1,23 @@
+import { Color, Vector3 } from 'three';
 import type { OpenRealm, Realm, Sight } from '../../journey/realm';
 import { see, turnOf } from '../../journey/realm';
 import { airFor, QUALITY } from '../../render/hours';
+import { lowSun } from '../../render/low-sun';
 import { Pipeline } from '../../render/pipeline';
 import type { Glance } from '../../sim/follow';
 import type { Eye } from '../../sim/world/eye';
-import { add, lerpV, norm, scale, smooth, v3, type Vec3 } from '../../sim/world/space';
+import { add, lerpV, norm, qAxis, qRot, scale, smooth, v3, type Vec3 } from '../../sim/world/space';
 import type { Hands } from '../../sim/world/voyager';
+import { beam } from './beam';
 import { chart } from './chart';
 import { meridianFelt } from './feels';
 import { LIT } from './coast-picture';
 import { airAtLean, MERIDIAN_AIR } from './hours';
+import { CROWN_LAMP } from './house';
 import { picture } from './picture';
+import { TILT_AFTER } from './plan';
 import { MeridianStage } from './stage';
+import { BEAM_DIR } from './story';
 import { MeridianThings } from './things';
 import { createMeridian, meridianState, type MeridianState, type MeridianWorld, restoreMeridian, saveMeridian } from './world';
 
@@ -36,12 +42,17 @@ const RAISED = 0.128;
 /** Metres a second at which the lights kindle down the fairway, and how far along they already burn. */
 const KINDLES = 620;
 const BURNING = 60;
+/** The evening's light where it streams past the rim and between the blades, once the ring has let it in. */
+const STREAMS = new Color(0.95, 0.53, 0.23);
 
 export class Meridian implements Realm {
   /** The crown, and the lit lamps' end of the rim. */
   readonly sights = [{ x: 0, y: 1285, z: -1532 }, { x: 1404, y: 48, z: 37 }];
   private readonly things: MeridianThings;
   private readonly chart;
+  private readonly beam;
+  private readonly sun;
+  private readonly streaming = new Color();
   /** Seconds the picture has gone on while the rules waited. */
   private idled = 0;
   private readonly still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -56,6 +67,10 @@ export class Meridian implements Realm {
   ) {
     this.things = new MeridianThings(stage, pipeline.shared, world.plan);
     this.chart = chart(pipeline);
+    // The light goes out once the ring has come to rest, so its lamp stands where that left it.
+    const { x, y, z } = qRot(qAxis(v3(1, 0, 0), TILT_AFTER), CROWN_LAMP);
+    this.beam = beam(pipeline, new Vector3(x, y, z), new Vector3(BEAM_DIR.x, BEAM_DIR.y, BEAM_DIR.z));
+    this.sun = lowSun(pipeline, 5200);
     const air = airFor(MERIDIAN_AIR, MERIDIAN_AIR.hour, null);
     stage.setHour(air);
     pipeline.setWorld(air, stage.scenery);
@@ -134,7 +149,10 @@ export class Meridian implements Realm {
     stage.kindle(this.approach < 1 ? BURNING + this.approach * SWEEPS * KINDLES : LIT);
     pipeline.setSwell(p.swell);
     const { act, since } = state.story;
-    this.chart(act === 'after' ? since : act === 'departed' ? Infinity : 0);
+    const sent = act === 'after' ? since : act === 'departed' ? Infinity : 0;
+    this.chart(sent);
+    this.beam(sent);
+    this.sun(this.streaming.copy(STREAMS).multiplyScalar(smooth((48 - lean) / 30)));
     see(camera, eye);
     stage.seenFrom(camera, p.people);
     // The shell takes its light from what is drawn round it.

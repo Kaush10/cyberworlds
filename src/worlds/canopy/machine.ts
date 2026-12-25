@@ -102,7 +102,8 @@ void main() {
 }
 `;
 
-/** The star: a ball too bright to look at, and the glow round it in the air. */
+/** The star: a ball too bright to look at, and the glow round it in the air. An eye that comes close shuts against it. */
+const SHUTS = /* glsl */ `float shuts() { return pow(clamp(distance(cameraPosition, uStar.xyz) / 1300.0, 0.0, 1.0), 1.7); }`;
 const STAR_VERT = /* glsl */ `
 varying vec3 vP;
 void main() {
@@ -115,8 +116,9 @@ const STAR_FRAG = /* glsl */ `
 uniform vec3 uStarCol;
 uniform vec4 uStar;
 varying vec3 vP;
+${SHUTS}
 void main() {
-  gl_FragColor = vec4(uStarCol / (3.14159 * uStar.w * uStar.w) * 0.02, 1.0);
+  gl_FragColor = vec4(uStarCol / (3.14159 * uStar.w * uStar.w) * 0.02 * shuts(), 1.0);
 }
 `;
 const GLOW_VERT = /* glsl */ `
@@ -133,10 +135,11 @@ const GLOW_FRAG = /* glsl */ `
 uniform vec3 uStarCol;
 uniform vec4 uStar;
 varying vec2 vUv;
+${SHUTS}
 void main() {
   float r = length(vUv) * 14.0;
   float glow = 0.25 / (r * r + 1.0) + 0.01 * exp(-r * 0.5);
-  gl_FragColor = vec4(uStarCol / (3.14159 * uStar.w * uStar.w) * 0.01 * glow * (1.0 - smoothstep(0.6, 1.0, length(vUv))), 0.0);
+  gl_FragColor = vec4(uStarCol / (3.14159 * uStar.w * uStar.w) * 0.01 * glow * shuts() * (1.0 - smoothstep(0.6, 1.0, length(vUv))), 0.0);
 }
 `;
 

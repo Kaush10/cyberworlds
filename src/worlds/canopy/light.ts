@@ -1,6 +1,7 @@
 import { AddEquation, ClampToEdgeWrapping, CustomBlending, OneFactor, ZeroFactor, DataTexture, FloatType, LinearFilter, LinearMipmapLinearFilter, RedFormat, RGFormat, type Texture, UnsignedByteType, Vector3, Vector4 } from 'three';
 import type { Shared } from '../../render/matter';
 import { smoothstep } from '../../sim/math';
+import type { Vec3 } from '../../sim/world/space';
 import { CANOPY_AIR } from './hours';
 import { type Grid, type Land, onWoven } from './land';
 
@@ -25,6 +26,8 @@ export interface GardenUniforms extends Shared {
   /** Light from the dusk over the roof, whatever the eye's own air. */
   uSky: { value: Vector3 };
   uOpen: { value: number };
+  /** Each seed's place on the mere, and how far the light that ran out from it as it woke has come, metres. */
+  uSeeds: { value: Vector3[] };
   uWoven: { value: Texture };
   uRift: { value: Texture };
   uCrowns: { value: Texture };
@@ -81,7 +84,7 @@ function edges(grid: Grid, reach: number): DataTexture {
   return t;
 }
 
-export function gardenUniforms(land: Land): GardenUniforms {
+export function gardenUniforms(land: Land, seeds: readonly Vec3[]): GardenUniforms {
   const { info } = land;
   const g = info.grids;
   const [sx, sy, sz] = info.star.at;
@@ -90,6 +93,7 @@ export function gardenUniforms(land: Land): GardenUniforms {
     uStarCol: { value: new Vector3(1, 0.8, 0.52).multiplyScalar(STAR_POWER) },
     uSky: { value: new Vector3(...CANOPY_AIR.ambient) },
     uOpen: { value: 0 },
+    uSeeds: { value: seeds.map(({ x, z }) => new Vector3(x, z, 0)) },
     uWoven: { value: edges(land.woven, 16) },
     uRift: { value: edges(land.rift, 40) },
     uCrowns: { value: pair(land.top, land.under) },
@@ -119,6 +123,15 @@ uniform float uCanopyFront;
 float returning(vec3 p) {
   float delay = length(p.xz) + 1.8 * max(p.y, 0.0) - uCanopyFront;
   return 1.0 - smoothstep(0.0, 78.0, abs(delay));
+}
+uniform vec3 uSeeds[3];
+/** The light that runs out through the wood from each seed as it wakes: its front, as it goes by, and what stays behind it. */
+vec2 waking(vec3 p) {
+  // All three at once: this is asked for at every point of the ground and the bark.
+  vec3 dx = p.x - vec3(uSeeds[0].x, uSeeds[1].x, uSeeds[2].x), dz = p.z - vec3(uSeeds[0].y, uSeeds[1].y, uSeeds[2].y);
+  vec3 away = sqrt(dx * dx + dz * dz), past = max(vec3(uSeeds[0].z, uSeeds[1].z, uSeeds[2].z) - away - 1.5 * max(p.y, 0.0), 0.0);
+  vec3 far = 1.0 / (1.0 + away * away * 6e-7), front = min(past / 12.0, 1.0) * far / (1.0 + past * past / 1900.0), stays = min(past / 80.0, 1.0) * far;
+  return vec2(max(front.x, max(front.y, front.z)), max(stays.x, max(stays.y, stays.z)));
 }
 uniform sampler2D uWoven;
 uniform sampler2D uRift;
@@ -184,6 +197,13 @@ vec3 airOn(vec3 p, vec3 n) {
   return vec3(0.115, 0.102, 0.05) * pow(max(0.5 + 0.5 * dot(n, to / d), 0.0), 2.6) * exp(-d / 1150.0) * (1.0 - smoothstep(uCup.x, uCup.x + 60.0, p.y));
 }
 
+/** What the lit air of the open well gives of itself, to an eye over the roof that looks down into it. */
+vec3 wellAir(vec3 p) {
+  if (cameraPosition.y < uCup.x || uOpen < 80.0) return vec3(0.0);
+  float down = smoothstep(uCup.x, uCup.x + 160.0, cameraPosition.y) * smoothstep(80.0, 420.0, uOpen);
+  return vec3(0.34, 0.25, 0.09) * down * (1.0 - exp(-max(uCup.x - p.y, 0.0) / 1100.0)) * exp(-length(p.xz) / 900.0);
+}
+
 vec3 starOn(vec3 p, vec3 n, float seen) {
   vec3 to = uStar.xyz - p;
   float d2 = max(dot(to, to), uStar.w * uStar.w);
@@ -206,7 +226,7 @@ vec3 skyIn(vec3 p) {
 export function starSeenAt(land: Land, open: number, x: number, y: number, z: number): number {
   const { info } = land;
   const [sx, sy, sz] = info.star.at;
-  if (y >= info.grids.nest.base) return 1 - smoothstep(info.floor.edge + 40, info.floor.edge + 160, Math.hypot(x - sx, z - sz));
+  if (y >= info.grids.nest.base) return Math.max(1 - smoothstep(info.floor.edge + 40, info.floor.edge + 160, Math.hypot(x - sx, z - sz)), smoothstep(info.rim.top, info.rim.top + 60, y));
   const [qx, qz] = onWoven(info, x, y, z);
   const wide = info.star.radius * (info.grids.nest.base - y) / Math.max(sy - y, 1);
   let through = 0;

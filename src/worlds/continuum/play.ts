@@ -60,15 +60,18 @@ const plan: WorldPlan = {
 // Follow the coast, then turn out to sea before the broken foot of the arc.
 // The two circles share a tangent so neither the camera nor the hoops jump.
 const COAST = 4450, TURN = 6100, OUT = 3100;
+/** Metres after which it flies straight, the sun to one side and the six to the other. */
+const STRAIGHT = 9450;
 const bearing = TURN / COAST;
 const centre = v3(PERCH.x + (COAST + OUT) * Math.sin(bearing), 0, PERCH.z + COAST - (COAST + OUT) * Math.cos(bearing));
 
 export function course(metres: number) {
-  return metres <= TURN ? metres / COAST : bearing - (metres - TURN) / OUT;
+  return metres <= TURN ? metres / COAST : bearing - (Math.min(metres, STRAIGHT) - TURN) / OUT;
 }
 
-export function passage(metres: number, across = 0, lift = 0) {
+export function passage(metres: number, across = 0, lift = 0): Vec3 {
   const a = course(metres);
+  if (metres > STRAIGHT) return add(passage(STRAIGHT, across, lift), scale(v3(Math.cos(a), 0, Math.sin(a)), metres - STRAIGHT));
   const y = PERCH.y + 380 * smooth(metres / 1250) + 880 * smooth((metres - 3200) / 3600) + lift;
   if (metres > TURN) return v3(centre.x - (OUT + across) * Math.sin(a), y, centre.z + (OUT + across) * Math.cos(a));
   return v3(PERCH.x + (COAST - across) * Math.sin(a), y, PERCH.z + COAST - (COAST - across) * Math.cos(a));
@@ -93,8 +96,10 @@ function fly(book: WorldPlan, state: WorldState<Sanctuary>, hands: Hands, dt: nu
   v.vel = scale(sub(at, v.at), 1 / dt);
   v.at = at;
   v.lie = { fwd: norm(v.vel), up: norm(add(UP, scale(right, s.bank * 0.55))) };
-  const position = add(add(at, scale(fwd, -31)), v3(0, 9, 0));
-  state.shot = { position, gaze: norm(add(fwd, v3(0, -0.08, 0))), fov: 64, cut: 2 };
+  // Past the last light the eye sinks behind it and looks up, to have the whole sky in.
+  const up = smooth((s.run - SPAN * 7) / 900);
+  const position = add(add(at, scale(fwd, -31 + 6 * up)), v3(0, 9 - 5.5 * up, 0));
+  state.shot = { position, gaze: norm(add(fwd, v3(0, -0.08 + 0.29 * up, 0))), fov: 64 + 6 * up, cut: 2 };
   for (const [i, distance] of PASSAGES.entries()) if (s.run >= distance) say(book, state, 'light' + i);
   if (s.run > SPAN * 7.8) say(plan, state, 'end');
   if (s.run > SPAN * 8.8) story.act = 'departed';

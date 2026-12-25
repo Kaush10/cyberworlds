@@ -222,31 +222,54 @@ void main() {
   float r = length(p.xz);
   float steep = 1.0 - smoothstep(0.55, 0.85, n.y);
   // Silt where the mere has lain, wet at its edge; leaf litter and moss above it, and nothing at all on the floor under the star.
-  vec4 c = clumps(p.xz, 2.6);
+  // The moss lies in cushions, with tufts on them, each bulging toward the light and dark where it meets the next.
+  float nearC = 1.0 - smoothstep(0.4, 1.6, px), nearT = 1.0 - smoothstep(0.06, 0.28, px);
+  // Each is looked for only where it is seen: a tuft near by, out of the water, and never in a mirror.
+  vec4 c = nearC > 0.0 || steep > 0.0 ? clumps(p.xz, 2.6) : vec4(0.0, 0.0, 0.0, 0.5), tuft = vec4(0.0);
+  if (nearT > 0.0 && p.y > -0.1 && uReflect < 0.5) tuft = clumps(p.xz + c.w * 7.0, 0.7);
+  else nearT = 0.0;
   // Two sizes of it, each turned its own way, so that no tile of noise is ever seen to come round again.
   vec2 q1 = mat2(0.80, 0.60, -0.60, 0.80) * p.xz, q2 = mat2(0.45, -0.89, 0.89, 0.45) * p.xz;
   float litter = 0.45 * noiseAt(q1 * 0.23, px * 0.23) + 0.3 * noiseAt(q2 * 0.083, px * 0.083) + 0.25 * noiseAt(q1 * 0.71, px * 0.71);
-  float moss = smoothstep(0.24, 0.52, noiseAt(q2 * 0.027, px * 0.027) * 0.6 + noiseAt(q1 * 0.0091, px * 0.0091) * 0.4 + (litter - 0.5) * 0.25);
-  vec3 albedo = mix(vec3(0.085, 0.066, 0.048), vec3(0.11, 0.082, 0.05), litter);
-  albedo = mix(albedo, mix(vec3(0.050, 0.105, 0.036), vec3(0.150, 0.215, 0.062), litter) * (0.8 + 0.4 * c.w), moss * 0.9);
-  albedo = mix(albedo, vec3(0.2, 0.185, 0.165) * (0.85 + 0.3 * litter), 1.0 - smoothstep(170.0, 290.0, r));
   float wet = 1.0 - smoothstep(0.05, 0.9, p.y);
+  float moss = smoothstep(0.24, 0.52, noiseAt(q2 * 0.027, px * 0.027) * 0.6 + noiseAt(q1 * 0.0091, px * 0.0091) * 0.4 + (litter - 0.5) * 0.25) * smoothstep(170.0, 290.0, r) * (1.0 - 0.8 * wet) * (1.0 - smoothstep(uCup.w - 200.0, uCup.w + 200.0, r));
+  vec2 heap = (p.xz - c.yz) / 2.6 * 1.3 * nearC + (p.xz + c.w * 7.0 - tuft.yz) / 0.7 * 0.8 * nearT;
+  float hollow = mix(0.72, 1.0 - smoothstep(0.3, 1.05, c.x), nearC * 0.75) * mix(0.8, 1.0 - smoothstep(0.25, 1.1, tuft.x), nearT * 0.7);
+  // The bed of the shallows lies in the ripples the water left on it.
+  float under = 1.0 - smoothstep(-0.5, 0.1, p.y);
+  float comb = under > 0.0 ? dot(p.xz, vec2(0.86, 0.5)) * 2.6 + 9.0 * litter : 0.0;
+  heap = mix(heap * moss, vec2(0.86, 0.5) * 0.42 * cos(comb) * (1.0 - smoothstep(0.3, 1.1, px)), under);
+  n = normalize(n + vec3(heap.x, 0.0, heap.y));
+  vec3 albedo = mix(vec3(0.085, 0.066, 0.048), vec3(0.11, 0.082, 0.05), litter);
+  albedo = mix(albedo, mix(vec3(0.046, 0.115, 0.040), vec3(0.165, 0.250, 0.066), clamp(litter * 0.7 + 0.5 * tuft.w * nearT + 0.25 * (c.w - 0.5) * nearC, 0.0, 1.0)) * hollow * 1.35, moss * 0.95);
+  albedo = mix(albedo, vec3(0.082, 0.070, 0.050) * (0.35 + 1.3 * litter) * mix(1.0, 0.6 + 0.7 * hollow, nearC), 1.0 - smoothstep(170.0, 290.0, r));
   albedo = mix(albedo, vec3(0.05, 0.045, 0.038), wet * 0.8);
+  albedo *= 1.0 + 0.22 * under * sin(comb + 0.9) * (1.0 - smoothstep(0.3, 1.1, px));
   vec3 rock = mix(vec3(0.12, 0.115, 0.1), vec3(0.17, 0.16, 0.14), noiseAt(p.xz * 0.05 + p.y * 0.02, px * 0.05)) * (0.75 + 0.5 * c.w);
   albedo = mix(albedo, rock, steep * smoothstep(8.0, 30.0, p.y));
   // Beyond the crater, ordinary woods, dark at dusk.
   float beyond = smoothstep(uCup.w + 700.0, uCup.w + 900.0, r);
-  vec4 woods = clumps(p.xz, 9.0);
-  albedo = mix(albedo, vec3(0.035, 0.05, 0.03) * (0.6 + 0.8 * woods.w) * (1.15 - 0.6 * woods.x), beyond * (1.0 - steep * 0.6));
+  vec4 woods = beyond > 0.0 ? clumps(p.xz, 9.0) : vec4(0.0);
+  albedo = mix(albedo, vec3(0.052, 0.074, 0.046) * (0.6 + 0.8 * woods.w) * (1.15 - 0.6 * woods.x), beyond * (1.0 - steep * 0.6));
 
   float seen = starSeen(p + n * 0.5);
+  // The ripples over the shallows gather the star into a web of bright lines that wanders on the bed.
+  if (under > 0.0 && seen > 0.0 && px < 1.4) {
+    float web = abs(noiseAt(q1 * 0.31 + uTime * 0.05, px * 0.31) - noiseAt(q2 * 0.27 - uTime * 0.045, px * 0.27));
+    seen *= mix(1.0, 0.62 + 2.1 * exp(-web * 17.0), under * (1.0 - smoothstep(0.35, 1.4, px)));
+  }
   vec3 lit = starOn(p, n, seen) + airOn(p, n) + skyIn(p) * (0.55 + 0.45 * n.y) + uGround * (0.5 - 0.5 * n.y);
   lit = lit * underBody(p, n) + lampOn(p, n);
   vec3 col = albedo * lit;
   // Wet silt gives back a little of what lights it.
   vec3 v = -eyeWay();
   vec3 to = normalize(uStar.xyz - p);
+  col += wellAir(p);
   col += wet * 0.05 * starOn(p, n, seen) * pow(max(dot(n, normalize(v + to)), 0.0), 40.0);
+  // Moss keeps a little of the light that runs out from a seed as it wakes, and spores in it go on shining.
+  vec2 woken = waking(p);
+  float spore = smoothstep(0.75, 0.8, tuft.w) * (1.0 - smoothstep(0.08, 0.3, tuft.x));
+  col += vec3(0.03, 0.40, 0.29) * moss * (hollow * (0.30 * woken.x + 0.028 * woken.y) + mix(0.012, spore, nearT) * (woken.x + 0.75 * woken.y));
   gl_FragColor = vec4(throughAir(col), 1.0);
 }
 `;
@@ -277,7 +300,7 @@ float heightAt(vec2 xz) { return textureLod(uCrowns, xz / (2.0 * uHalves.x) + 0.
 const LEAVES = /* glsl */ `
 vec3 leafColour(vec2 xz, float own) {
   float hue = noise2(xz * 0.0021) * 0.6 + noise2(xz * 0.013) * 0.4;
-  vec3 c = mix(vec3(0.075, 0.1, 0.05), vec3(0.12, 0.13, 0.072), smoothstep(0.3, 0.7, hue));
+  vec3 c = mix(vec3(0.066, 0.104, 0.044), vec3(0.115, 0.135, 0.058), smoothstep(0.3, 0.7, hue));
   c = mix(c, vec3(0.15, 0.11, 0.055), smoothstep(0.62, 0.9, hue) * 0.7);
   return c * (0.7 + 0.6 * own);
 }
@@ -310,11 +333,14 @@ void main() {
   vec3 albedo = leafColour(p.xz, mix(0.5, big.w, nearBig));
   vec3 v = -eyeWay();
   vec3 to = normalize(uStar.xyz - p);
+  // So near the star the leaves turn from it, and take less the more it gives.
   vec3 star = starOn(p, nl, light.r);
+  star *= mix(vec3(0.62, 0.86, 0.62), vec3(1.25, 0.98, 0.52), exp(-max(length(p.xz) - 330.0, 0.0) / 260.0)) / (1.0 + star.r * 0.15);
   // The dusk: cool from overhead, warm and low from where the sun went down.
   vec3 sky = uSky * light.g * (0.4 + 0.45 * nl.y) + DUSK * light.g * max(dot(nl, DUSK_WAY) + 0.25, 0.0);
   // Leaves seen against the star let some of it through; their wax gives some back toward the eye.
-  vec3 through = uStarCol * light.r / max(dot(uStar.xyz - p, uStar.xyz - p), 1.0) * vec3(0.5, 0.75, 0.2) * pow(max(dot(-v, to), 0.0), 3.0) * 0.25;
+  vec3 behind = uStarCol * light.r / max(dot(uStar.xyz - p, uStar.xyz - p), 1.0);
+  vec3 through = behind / (1.0 + behind.r * 0.16) * vec3(0.62, 0.8, 0.16) * (0.12 + 0.5 * pow(max(dot(-v, to), 0.0), 3.0));
   vec3 col = albedo * (star + sky) * hollow + albedo * through;
   col += star * 0.06 * pow(max(dot(nl, normalize(v + to)), 0.0), 24.0) * hollow;
   col += uSky * light.g * 0.02 * pow(1.0 - clamp(dot(nl, v), 0.0, 1.0), 4.0);
@@ -382,6 +408,7 @@ function surface(tree: Quadtree, material: ShaderMaterial): Surface {
   material.uniforms.uMorph = { value: Array.from({ length: 12 }, (_, k) => new Vector2(0.8, 0.97).multiplyScalar(tree.ranges[Math.min(k, tree.depth)]!)) };
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;
+  mesh.renderOrder = 10;  // after the trunks that stand before it, so that it is worked out only where it shows
   const node = geometry.getAttribute('aNode') as InstancedBufferAttribute;
   return {
     mesh,

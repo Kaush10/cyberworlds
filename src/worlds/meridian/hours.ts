@@ -59,10 +59,10 @@ export const MERIDIAN_AIR: AirSettings = {
       sun: { color: [3.0, 2.0, 1.08] },
       ambient: [0.82, 0.71, 0.74],
       ground: [0.15, 0.125, 0.11],
-      haze: { extinction: [1.25e-4, 1.36e-4, 1.5e-4], height: 260, albedo: [1.0, 0.86, 0.74], g: 0.55 },
-      sky: { file: 'sky/w1-dusk.jpg', sunU: 0.6049, below: 2, gain: 1.7, tint: [1.27, 1.04, 0.8] },
+      haze: { extinction: [1.12e-4, 1.24e-4, 1.4e-4], height: 240, albedo: [0.98, 0.82, 0.68], g: 0.55 },
+      sky: { file: 'sky/w1-dusk.jpg', sunU: 0.6049, below: 2, gain: 1.22, tint: [1.3, 1.02, 0.8] },
       water: { scatter: [0.004, 0.0175, 0.0205] },
-      grade: { exposure: 0.84, contrast: 0.52, saturation: 1.09, shadows: [0.85, 1.0, 1.1], highlights: [1.12, 1.0, 0.89], bloom: 0.085, vignette: 0.24 },
+      grade: { exposure: 0.84, contrast: 0.62, saturation: 1.12, shadows: [0.85, 1.0, 1.1], highlights: [1.12, 1.0, 0.89], bloom: 0.085, vignette: 0.24 },
     },
     // Grey weather off the sea (sky/w1-overcast.jpg): no sun, the lens dark as a storm, the lit lamps the warmest thing.
     overcast: {

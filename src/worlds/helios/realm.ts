@@ -1,6 +1,9 @@
+import { Color } from 'three';
 import { type OpenRealm, type Realm, see, type Sight, turnOf } from '../../journey/realm';
 import { atHour, between, QUALITY } from '../../render/hours';
+import { lowSun } from '../../render/low-sun';
 import { Pipeline } from '../../render/pipeline';
+import { smooth } from '../../sim/world/space';
 import { step, STEP } from '../../sim/world/step';
 import { NO_HANDS } from '../../sim/world/voyager';
 import { FORGE_LIGHT, type ForgeLight, HELIOS_AIR } from './hours';
@@ -23,6 +26,9 @@ export const open: OpenRealm<Helios> = async (renderer, fineness, saved) => {
   return new Helios(world, state, pipeline, stage);
 };
 
+/** What runs out past the rim and the halves once the sun stands free and the air is clean. */
+const STREAMS = new Color(1.5, 1.02, 0.52);
+
 /** The forge's own light between two of its hours. */
 function lightAt(k: number): ForgeLight {
   const i = Math.min(Math.floor(k), HOURS.length - 2);
@@ -41,6 +47,8 @@ export class Helios implements Realm {
   /** The light the picture was last set to, along the hours, and whether it was set up with the day's sky already. */
   private shown = -1;
   private day = false;
+  private readonly streams: ReturnType<typeof lowSun>;
+  private readonly streaming = new Color();
   private shadowOpen = NaN;
   private shadowTorn = NaN;
 
@@ -50,6 +58,7 @@ export class Helios implements Realm {
     readonly pipeline: Pipeline,
     private readonly stage: HeliosStage,
   ) {
+    this.streams = lowSun(pipeline, 2600);
     this.light(state.scene.light);
   }
 
@@ -105,6 +114,7 @@ export class Helios implements Realm {
       this.shadowOpen = open;
       pipeline.reshadow();
     }
+    this.streams(this.streaming.copy(STREAMS).multiplyScalar(smooth(scene.light - 2)));
     stage.voyager.light(pipeline.renderer, pipeline.scene);
     pipeline.render(camera, time, dt, { x: at.x, z: at.z, heading: Math.atan2(lie.fwd.z, lie.fwd.x), onWater: v.body.touching === 'water', halfLength: 2.5 });
   }

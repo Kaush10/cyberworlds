@@ -8,6 +8,7 @@ import { shellSea } from '../../voyager/light';
 import { Voyager } from '../../voyager/model';
 import type { VoyagerPose } from '../../voyager/pose';
 import { beams } from './beams';
+import { caps } from './caps';
 import { NOON, OVER, STIRRED, UNDER } from './hours';
 import { type Land, loadLand } from './land';
 import { GARDEN, type GardenUniforms, gardenUniforms, starSeenAt } from './light';
@@ -29,6 +30,8 @@ export interface StageState {
 
 /** Above this the mere's mirror shows nothing anyone could read through the roof. */
 const MIRRORED = 1900;
+/** Metres a second at which the light of a waking seed runs out through the wood. */
+const RUNS = 120;
 /** Seconds the star takes to swing once round, and the metres it swings. */
 const SWING = 97;
 
@@ -79,6 +82,7 @@ export class CanopyStage {
     private readonly trees: Trees,
     private readonly birds: ReturnType<typeof flock>,
     private readonly pads: ReturnType<typeof lilies>,
+    private readonly fungi: ReturnType<typeof caps>,
     readonly machine: Machine,
   ) {
     this.scenery = {
@@ -87,9 +91,9 @@ export class CanopyStage {
       bounds: new Sphere(new Vector3(0, 700, 0), 9000),
       basin: [0, 1e9, 0, 26],
       mirrorBelow: MIRRORED,
-      // The roof's top is never seen in the mere.
+      // The roof's top is never seen in the mere, and a cap in it would be finer than a pixel.
       mirrors: (on) => {
-        surfaces.top.mesh.visible = !on;
+        surfaces.top.mesh.visible = fungi.mesh.visible = !on;
         voyager.mirrored(on);
       },
     };
@@ -97,7 +101,7 @@ export class CanopyStage {
 
   static async load(shared: Shared): Promise<CanopyStage> {
     const [land, voyager] = await Promise.all([loadLand(), Voyager.load(shared)]);
-    const garden = gardenUniforms(land);
+    const garden = gardenUniforms(land, SEEDS);
     const group = new Group();
     const ground = surfaces(shared, garden, land);
     const wood = trees(shared, garden, land);
@@ -106,11 +110,12 @@ export class CanopyStage {
     const birds = flock({ ...shared, ...garden }, WINGS, 'bird', `${AIR}${GARDEN}varying vec3 vP;`,
       'hazeTo(vec3(0.62, 0.58, 0.5) * (0.5 * starOn(vP, vec3(0.0, 1.0, 0.0), starSeen(vP)) + uAmb * (1.2 + 0.5 * n.y)), cameraPosition, vP)');
     const pads = lilies(shared, garden, land, SEEDS);
+    const fungi = caps(shared, garden, land, SEEDS);
     group.add(ground.earth.mesh, ground.under.mesh, ground.top.mesh, pads.group);
     for (const g of wood.great) group.add(g.near, g.far);
-    group.add(wood.boughs, wood.leaves, wood.lesserNear, wood.lesserFar, iron.group, blades.mesh, birds.mesh);
+    group.add(wood.boughs, wood.leaves, wood.lesserNear, wood.lesserFar, iron.group, blades.mesh, birds.mesh, fungi.mesh);
     group.add(voyager.object, shellSea(shared));
-    return new CanopyStage(land, voyager, group, garden, shared as unknown as AirUniforms, ground, wood, birds, pads, iron);
+    return new CanopyStage(land, voyager, group, garden, shared as unknown as AirUniforms, ground, wood, birds, pads, fungi, iron);
   }
 
   /** Puts the picture at the state, for an eye. */
@@ -127,7 +132,9 @@ export class CanopyStage {
     // The air: thick and green under the roof, thin over it, and between the two in a rift.
     const top = land.top.at(eye.x, eye.z), under = land.under.at(eye.x, eye.z);
     const roofed = top > 60 && Math.hypot(eye.x, eye.z) < land.info.wall.foot + 200;
-    const inside = roofed ? 1 - Math.min(Math.max((eye.y - under + 30) / (top - under + 60), 0), 1) : 0;
+    // Up the open well the green thins all the way.
+    const well = 1 - smoothstep(state.open * 0.8, state.open, Math.hypot(eye.x, eye.z));
+    const inside = roofed ? (1 - Math.min(Math.max((eye.y - under + 30) / (top - under + 60), 0), 1)) * (1 - well * smoothstep(450, 1080, eye.y)) : 0;
 
     // All the mere lies under the roof: from over it the water shows nothing worth a mirror.
     const mirrored = inside > 0 && eye.y < MIRRORED;
@@ -139,6 +146,8 @@ export class CanopyStage {
     const noon = smoothstep(155, 420, state.open);
     this.birds.wake(noon);
     this.pads.open(state.woken, noon);
+    this.fungi.noon(noon);
+    state.woken.forEach((t, i) => void (garden.uSeeds.value[i]!.z = t * RUNS));
     let stirred = 0;
     for (const t of state.woken) stirred += smoothstep(0, 7, t) / state.woken.length;
     const blend = (over: number, under: number, awake: number, noonVal: number) =>
@@ -157,10 +166,10 @@ export class CanopyStage {
       blend(OVER.ambient[2], UNDER.ambient[2], STIRRED.ambient[2], NOON.ambient[2]),
     );
     u.uShelter.value.set(
-      blend(OVER.shelter[0], UNDER.shelter[0], STIRRED.shelter[0], NOON.shelter[0]),
-      blend(OVER.shelter[1], UNDER.shelter[1], STIRRED.shelter[1], NOON.shelter[1]),
-      blend(OVER.shelter[2], UNDER.shelter[2], STIRRED.shelter[2], NOON.shelter[2]),
-      blend(OVER.shelter[3], UNDER.shelter[3], STIRRED.shelter[3], NOON.shelter[3]),
+      blend(OVER.shelter[0] * noon, UNDER.shelter[0], STIRRED.shelter[0], NOON.shelter[0]),
+      blend(OVER.shelter[1] * noon, UNDER.shelter[1], STIRRED.shelter[1], NOON.shelter[1]),
+      blend(OVER.shelter[2] * noon, UNDER.shelter[2], STIRRED.shelter[2], NOON.shelter[2]),
+      blend(OVER.shelter[3] * noon, UNDER.shelter[3], STIRRED.shelter[3], NOON.shelter[3]),
     );
     u.uCanopyFront.value = state.open * 5 - 85;
     u.uB1.value.setScalar(blend(OVER.veil, UNDER.veil, STIRRED.veil, NOON.veil));
@@ -186,7 +195,9 @@ export class CanopyStage {
     const seen = starSeenAt(land, state.open, v.x, v.y, v.z);
     u.uSunDir.value.copy(to.normalize());
     const c = garden.uStarCol.value;
-    u.uSunCol.value.setRGB((c.x * seen) / d2, (c.y * seen) / d2, (c.z * seen) / d2);
+    // Close by the star, no whiter than its hull can show.
+    const falls = seen / (d2 + c.x / 9);
+    u.uSunCol.value.setRGB(c.x * falls, c.y * falls, c.z * falls);
 
     const o = this.voyager.object;
     o.position.set(v.x, v.y, v.z);

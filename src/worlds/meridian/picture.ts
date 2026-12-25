@@ -38,8 +38,8 @@ export interface MeridianPicture {
   splashes: { at: Vec3; age: number; size: number }[];
   /** How far the drive's toothed wheel has been turned, radians. */
   pinion: number;
-  /** The crown lamp (0..1) and the beam it throws (0..1). */
-  crown: { lamp: number; beam: number };
+  /** The crown lamp (0..1). */
+  crown: { lamp: number };
   /** The ring's tilt, radians: -50 degrees now, -10 after the restart. */
   tilt: number;
 }
@@ -76,7 +76,7 @@ export function picture(world: MeridianWorld, state: MeridianState): MeridianPic
     ...(swell ? { swell } : {}),
     splashes: s.splashes.map((p) => ({ at: p.at, age: state.time - p.born, size: p.size })),
     pinion: s.pinion,
-    crown: { lamp: s.crownLamp, beam: s.beam },
+    crown: { lamp: s.crownLamp },
     tilt: s.tilt,
   };
 }
