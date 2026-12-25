@@ -25,9 +25,6 @@ export class JourneyFile {
   }
 
   keep(world: number, save: WorldSave): void {
-    const kept = this.of(world);
-    if (kept?.inscription) save.inscription = true;
-    if (kept?.ringRun) save.ringRun = true;
     if (this.told(world) && save.act !== 'after' && save.act !== 'departed') save.awakened = true;
     this.file[this.worlds[world]!.id] = save;
     write(KEY, JSON.stringify(this.file));

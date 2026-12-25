@@ -12,7 +12,6 @@ import { airAtLean, MERIDIAN_AIR } from './hours';
 import { picture } from './picture';
 import { MeridianStage } from './stage';
 import { MeridianThings } from './things';
-import { Score } from './score';
 import { createMeridian, meridianState, type MeridianState, type MeridianWorld, restoreMeridian, saveMeridian } from './world';
 
 /** World I to be played, from its beginning or where a save left it. */
@@ -137,9 +136,5 @@ export class Meridian implements Realm {
 
   save(journey: number) {
     return saveMeridian(this.state, journey);
-  }
-
-  voice(context: BaseAudioContext, out: AudioNode) {
-    return new Score(this.state, context, out);
   }
 }

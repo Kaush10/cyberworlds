@@ -5,14 +5,15 @@ import type { WorldSave } from '../sim/world/save';
 import { Atlas } from './atlas';
 import { Crossing } from './crossing';
 import { TouchDeck } from './deck';
-import { button, el } from './dom';
-import { JourneyFile, read, write } from './file';
-import type { Hands } from '../sim/world/voyager';
+import { button, el, Flag } from './dom';
+import { JourneyFile } from './file';
 import { type Ask, PlayerHands } from './hands';
-import { Hints } from './hints';
+import { Hud } from './hud';
+import { Menu, type Pane } from './menu';
 import { Photo } from './photo';
 import { Play } from './play';
 import type { Fineness } from './realm';
+import { loadSettings, saveSettings, type Settings } from './settings';
 import { Sound } from './sound';
 import { drawWordmark } from './wordmark';
 import { Words } from './words';
@@ -23,22 +24,13 @@ const FLIES = { between: 7, back: 4.5 };
 /** Seconds before its end at which the name of the world ahead comes. */
 const NAMED = 3.6;
 /** Seconds in which the world comes up to its own pace after the title. */
-const WAKES = 1.3;
+const WAKES = 0.6;
 /** Frames drawn beneath the cloud before it tears, so that nothing is built in sight. */
 const WARM = 4;
 /** A frame longer than this, for as many as these on end, and the world is drawn with fewer pixels. */
 const LONG = 0.0215;
 const JUDGED = 100;
 const COARSEST = 0.65;
-const QUALITY_KEY = 'cyberworlds.quality';
-const LEVELS = ['Auto', 'High', 'Medium', 'Low'] as const;
-type Level = typeof LEVELS[number];
-
-const KEYS: Record<PlayerHands['device'], readonly (readonly [string, string])[]> = {
-  keyboard: [['W S', 'go, slow'], ['A D', 'turn'], ['Space', 'leap; in the air, fold and spread'], ['E / Shift', 'pulse; hold to call'], ['Mouse', 'look'], ['M', 'atlas'], ['P', 'photo mode'], ['H', 'these keys']],
-  gamepad: [['Left stick', 'go, slow, turn'], ['LT', 'brake'], ['A', 'leap; in the air, fold and spread'], ['X / RT', 'pulse; hold to call'], ['Right stick', 'look'], ['Start', 'atlas'], ['Back', 'photo mode'], ['Y', 'these keys']],
-  touch: [['Left thumb', 'go and turn'], ['Upper key', 'leap; in the air, fold and spread'], ['Lower key', 'pulse; hold to call'], ['Drag', 'look']],
-};
 
 /** One world and the card it is drawn on: both go together. */
 interface Held {
@@ -54,21 +46,18 @@ interface Held {
  */
 export class Journey {
   readonly file = new JourneyFile(WORLDS);
+  readonly settings = loadSettings();
   held: Held | undefined;
   private readonly crossing: Crossing;
   private readonly hands: PlayerHands;
   private readonly atlas: Atlas;
+  private readonly menu: Menu;
+  private readonly hud: Hud;
+  private readonly hudShown: Flag;
   private readonly words: Words;
-  private readonly notice = el('div', 'notice');
-  private lastStrike = -10;
   private readonly name = el('div', 'name');
-  private readonly keys = el('dl', 'keys');
   private readonly fineness: Fineness;
-  private level: Level;
   private photo: Photo | undefined;
-  private readonly close = button('Close', 'act act-minor', () => this.shut());
-  private readonly photograph = button('Photo mode', 'act act-minor', () => this.asked('photo'));
-  private readonly hints = new Hints();
   /** The title stands over the first world, which waits; `called` once someone has come but the world has not. */
   private title: 'stands' | 'called' | undefined;
   /** 0 the world waits .. 1 it goes at its own pace. */
@@ -80,15 +69,15 @@ export class Journey {
   private last = performance.now();
   private long = 0;
   private kept = '';
-  private silent = false;
   private audio: AudioContext | undefined;
   private sound: Sound | undefined;
+  /** A press in the cloud is heard once. */
+  private pressed = false;
   /** The world it is in, or on the way to. */
   private bound = 0;
 
   constructor(private readonly stage: HTMLElement) {
-    const preference = read(QUALITY_KEY);
-    this.level = LEVELS.find((v) => v === preference) ?? 'Auto';
+    const { settings } = this;
     const start = this.file.next;
     const touch = matchMedia('(pointer: coarse)').matches;
     this.fineness = touch ? 'medium' : 'high';
@@ -96,45 +85,52 @@ export class Journey {
     const opening = start === 0 && (!saved || saved.act === 'arrival');
     this.crossing = new Crossing(opening ? undefined : WORLDS[start]!.light);
     stage.append(this.crossing.canvas);
-    this.hands = new PlayerHands(stage, (ask) => this.asked(ask), () => this.wake());
-    const sound = button('Sound on', 'act act-minor', () => {
-      this.silent = !this.silent;
-      sound.textContent = this.silent ? 'Sound off' : 'Sound on';
-      if (this.sound) this.sound.on = !this.silent;
-    });
-    const quality = button('Quality · ' + this.level, 'act act-minor', () => {
-      this.level = LEVELS[(LEVELS.indexOf(this.level) + 1) % LEVELS.length]!;
-      quality.textContent = 'Quality · ' + this.level;
-      write(QUALITY_KEY, this.level);
-      this.long = 0;
-      this.held?.renderer.setPixelRatio(this.ratio());
-      this.resize();
-    });
+    this.hands = new PlayerHands(stage, settings, (ask) => this.asked(ask), () => this.wake());
     this.atlas = new Atlas((world, afresh) => {
       this.shut();
       void this.go(world, afresh ? undefined : this.file.of(world));
-    }, () => this.shut(), this.photograph, quality, sound, this.close);
+    }, () => this.shut());
+    this.menu = new Menu(settings, {
+      resume: () => this.shut(),
+      map: () => this.lay('map'),
+      photo: () => this.lay('photo'),
+      changed: (what) => this.changed(what),
+    });
+    this.hud = new Hud(settings, {
+      pause: () => this.asked('pause'), map: () => this.asked('map'), mute: () => this.asked('mute'), legend: () => this.asked('legend'),
+    });
+    this.hudShown = new Flag(this.hud.node);
     const said = el('div', 'said');
     said.setAttribute('role', 'status');
     this.words = new Words(said);
-    this.notice.setAttribute('role', 'status');
-    document.body.append(said, this.notice, this.hints.node, this.keys, this.name, this.atlas.node);
+    document.body.append(said, this.hud.node, this.name, this.atlas.node, this.menu.node);
     if (touch) {
-      const deck = new TouchDeck(() => this.asked('atlas'), (key) => key ? this.hands.tap(key) : this.wake());
+      settings.legend = false;
+      const deck = new TouchDeck((key) => this.hands.tap(key));
       this.hands.deck = deck;
       document.body.append(deck.root);
     }
+    this.hud.refresh(this.hands.device);
     addEventListener('resize', () => this.resize());
     addEventListener('pagehide', () => this.keep());
     document.addEventListener('visibilitychange', () => void (document.hidden ? this.audio?.suspend() : this.audio?.resume()));
     if (opening) {
       this.title = 'stands';
       this.pace = 0;
+      this.hands.on = false;
       stage.classList.add('opening');
-      this.call(drawWordmark(), el('p', '', WORLDS[0]!.name), button('Play', 'play', () => this.wake()));
+      const row = el('div', 'title-row');
+      const opens = (label: string, pane: Pane) => button(label, 'quiet', () => this.lay('menu', pane));
+      row.append(opens('Controls', 'controls'), button('Play', 'play', () => this.wake()), opens('Settings', 'settings'));
+      this.call(drawWordmark(), el('p', '', WORLDS[0]!.name), row);
     }
     requestAnimationFrame((now) => this.frame(now));
     void this.come(start, saved, opening ? 0 : FLIES.back);
+  }
+
+  /** Something lies over the world, which waits. */
+  private get over(): boolean {
+    return this.atlas.open || this.menu.shown || !!this.photo;
   }
 
   /** Leaves the world the Voyager is in and crosses to another: from its beginning, or where a save left it. */
@@ -142,8 +138,6 @@ export class Journey {
     if (this.between) return;
     this.endTitle();
     this.between = true;
-    this.keys.classList.remove('is-shown');
-    this.hints.end();
     this.keep();
     if (this.held) {
       await this.crossing.over(WORLDS[this.held.world]!.light);
@@ -182,8 +176,6 @@ export class Journey {
       await new Promise(requestAnimationFrame);
     }
     this.between = false;
-    this.voice();
-    if (world === 0 && (!flies || !saved)) this.hints.begin();
     if (!flies) {
       held.canvas.style.removeProperty('opacity');
       if (this.title === 'called') this.endTitle();
@@ -205,16 +197,18 @@ export class Journey {
     const { open } = await WORLDS[world]!.fetch();
     const realm = await open(renderer, this.fineness, saved);
     while (!realm.ready) await new Promise(requestAnimationFrame);
-    return { world, play: new Play(realm, world, this.file.of(world)), renderer, canvas };
+    const play = new Play(realm, world);
+    play.stepped = (state) => {
+      this.sound?.hear(state);
+      if (this.hands.device === 'gamepad' && state.events.some((e) => e.kind === 'answer' || e.kind === 'latched')) this.hands.pads.rumble(0.3, 120);
+    };
+    return { world, play, renderer, canvas };
   }
 
   /** Lets go of the world and of all it had on the card. */
   private drop(): void {
-    const { play, renderer, canvas } = this.held!;
-    this.notice.textContent = '';
-    this.lastStrike = -10;
+    const { renderer, canvas } = this.held!;
     this.held = undefined;
-    play.voice?.stop();
     renderer.dispose();
     renderer.forceContextLoss();
     canvas.remove();
@@ -222,7 +216,7 @@ export class Journey {
 
   private ratio(): number {
     const full = Math.min(devicePixelRatio, 2);
-    return { Auto: Math.min(full, 1.5), High: full, Medium: full * 0.75, Low: full * 0.5 }[this.level];
+    return { Auto: Math.min(full, 1.5), High: full, Medium: full * 0.75, Low: full * 0.5 }[this.settings.quality];
   }
 
   private resize(): void {
@@ -232,57 +226,50 @@ export class Journey {
     renderer.setSize(innerWidth, innerHeight, false);
     play.realm.pipeline.setSize(innerWidth * ratio, innerHeight * ratio);
     play.camera.aspect = innerWidth / innerHeight;
+    // A canvas that is given a size is emptied: nothing may be shown of it before it is drawn again.
     if (this.photo) this.photo.draw();
-    else if (this.atlas.open) play.draw(0);
+    else play.draw(0);
   }
 
   private frame(now: number): void {
     const passed = Math.max(now - this.last, 0) / 1000;
     const dt = Math.min(passed, 0.1);
     this.last = now;
-    const { held, hands, crossing } = this;
-    const nothing = { yaw: 0, pitch: 0 };
-    hands.poll(held?.play.glance ?? nothing, dt);
-    if (this.atlas.open) this.padOnAtlas();
+    const { held, hands, crossing, over } = this;
+    hands.poll(held?.play.glance ?? { yaw: 0, pitch: 0 }, dt);
+    const plays = !over && !this.title && !this.between && !crossing.up;
+    this.hudShown.set(plays && !!held);
+    if (this.menu.shown) this.menu.poll(hands.pads);
+    else if (this.atlas.open) this.padOnAtlas();
     else if (this.photo) this.photo.poll(hands.pads, dt);
     else {
       this.seconds += dt;
       if (crossing.up) {
         const now = hands.read();
         crossing.hands(now);
-        if (!held) this.sound?.flies(now.signal);
+        if (!held && now.signal && !this.pressed) this.sound?.press();
+        this.pressed = now.signal;
       }
       if (held && !(this.between && !crossing.up)) this.live(held, dt, passed);
-      this.sound?.frame();
     }
+    this.sound?.frame(held?.play.realm.state, over || !!this.title);
     requestAnimationFrame((next) => this.frame(next));
   }
 
   private live({ world, play }: Held, dt: number, passed: number): void {
     const { state } = play.realm;
+    const plays = !this.between && !this.crossing.up;
+    // Before the frame is drawn, for it empties the canvas.
+    if (plays && this.settings.quality === 'Auto') this.judge(passed);
     if (!this.title) this.pace = Math.min(1, this.pace + dt / WAKES);
     const goes = dt * this.pace ** 2;
     if (goes < dt) play.linger(dt - goes);
-    let asked: Hands | undefined;
-    play.advance(goes, () => (asked = this.hands.read()));
+    play.advance(goes, () => this.hands.read());
     play.draw(dt);
-    if (asked) this.hints.step(asked, this.hands.device, dt);
     this.words.step(state.words?.line.text, dt);
-    if (this.between || this.crossing.up) return;
-    if (this.level === 'Auto') this.judge(passed);
-    const { run } = play;
-    const strike = Math.max(run.passed, run.lit);
-    if (strike !== this.lastStrike) {
-      this.lastStrike = strike;
-      if (this.hands.device === 'gamepad') this.hands.pads.rumble(0.35 + 0.1 * run.count, 105);
-    }
-    const pulse = { keyboard: 'E', gamepad: 'X', touch: 'Tap pulse' }[this.hands.device];
-    const message = state.time - run.lit < 5 ? 'Memory · ' + run.trail.name
-      : run.near && !run.memory ? pulse + ' · Read monolith'
-      : run.count === run.trail.rings.length ? 'Resonance · Run complete'
-      : run.count ? `Resonance · ${run.count} / ${run.trail.rings.length}` : '';
-    if (this.notice.textContent !== message) this.notice.textContent = message;
-    const mark = `${state.story.act} ${state.story.beats.size} ${run.memory} ${run.complete}`;
+    if (!plays) return;
+    this.hud.step(play, this.hands.device);
+    const mark = `${state.story.act} ${state.story.beats.size}`;
     if (mark !== this.kept) {
       this.kept = mark;
       this.keep();
@@ -291,7 +278,7 @@ export class Journey {
     if (state.story.act === 'departed') void this.onward(world);
   }
 
-  /** The world has let the Voyager go: to the next, or, after the last, to the open cloud and the chart of them all. */
+  /** The world has let the Voyager go: to the next, or, after the last, to the open cloud and the map of them all. */
   private async onward(world: number): Promise<void> {
     if (WORLDS[world + 1]) return this.go(world + 1, this.file.of(world + 1));
     this.between = true;
@@ -299,16 +286,11 @@ export class Journey {
     await this.crossing.over(WORLDS[world]!.light);
     this.drop();
     this.between = false;
-    this.asked('atlas');
+    this.lay('map');
   }
 
   private keep(): void {
-    if (!this.held) return;
-    const { world, play } = this.held;
-    const save = play.realm.save(this.seconds);
-    if (play.run.memory) save.inscription = true;
-    if (play.run.complete) save.ringRun = true;
-    this.file.keep(world, save);
+    if (this.held) this.file.keep(this.held.world, this.held.play.realm.save(this.seconds));
   }
 
   /** Too slow for this screen, the world is drawn with fewer pixels; one slow moment changes nothing. */
@@ -322,39 +304,62 @@ export class Journey {
   }
 
   private asked(what: Ask): void {
-    this.endTitle();
-    if (this.photo) {
-      if (what === 'keys') return;
-      this.photo.node.remove();
-      this.photo = undefined;
-      this.shut();
-    } else if (what === 'photo' && this.held && !this.between && !this.crossing.up) {
-      this.atlas.hide();
-      this.hands.release();
-      this.hands.on = false;
-      void this.audio?.suspend();
-      this.photo = new Photo(this.held.play, this.held.canvas, () => this.asked('photo'));
-    } else if (what === 'keys') {
-      const { device } = this.hands;
-      this.keys.replaceChildren(...KEYS[device].flatMap(([key, does]) => [el('dt', '', key), el('dd', '', does)]));
-      this.keys.classList.toggle('is-shown');
-      this.hints.end();
-    } else if (this.atlas.open) {
-      if (this.held) this.shut();
-    } else if (!this.between && (!this.held || !this.crossing.up)) {
+    if (what === 'mute') {
+      this.settings.muted = !this.settings.muted;
+      this.changed('muted');
+      this.menu.refresh();
+    } else if (what === 'legend') {
+      if (this.over) return;
+      this.settings.legend = !this.settings.legend;
+      this.changed('legend');
+    } else if (this.over) {
+      // Any of these keys leaves what is open; the map's and the camera's go over to their own from the pause menu.
+      const here = this.atlas.open ? 'map' : this.photo ? 'photo' : 'menu';
+      if (what === 'pause' || what === here) this.shut();
+      else if (here === 'menu' && !this.title) this.lay(what);
+    } else if (what === 'pause') this.lay('menu');
+    else if (!this.title) this.lay(what);
+  }
+
+  /** Lays a menu, the map or the camera over the world. */
+  private lay(what: 'menu' | 'map' | 'photo', pane: Pane = 'settings'): void {
+    // The menu opens over anything, the cloud and the title too; the map wants no crossing under way, and the camera a world.
+    if (what !== 'menu' && (this.title || this.between || (this.held && this.crossing.up) || (what === 'photo' && !this.held))) return;
+    if (this.over) this.clear();
+    this.hands.yield();
+    if (what === 'menu') this.menu.show(pane, !!this.title);
+    else if (what === 'photo') this.photo = new Photo(this.held!.play, this.held!.canvas, () => this.shut());
+    else {
       this.keep();
-      this.hands.release();
-      this.hands.on = false;
-      void this.audio?.suspend();
-      this.close.hidden = this.photograph.hidden = !this.held;
-      this.atlas.show({ worlds: WORLDS, saves: WORLDS.map((_, i) => this.file.of(i)), standing: WORLDS.map((_, i) => this.file.standing(i)), here: this.held?.world });
+      this.atlas.show({ worlds: WORLDS, standing: WORLDS.map((_, i) => this.file.standing(i)), here: this.held?.world });
     }
   }
 
-  private shut(): void {
+  private clear(): void {
+    this.menu.hide();
     this.atlas.hide();
-    this.hands.on = true;
-    void this.audio?.resume();
+    this.photo?.node.remove();
+    this.photo = undefined;
+  }
+
+  /** Back to the world, or to the title. With no world there is only the map. */
+  private shut(): void {
+    if (!this.held && !this.title && !this.between) return;
+    this.clear();
+    (document.activeElement as HTMLElement | null)?.blur();
+    this.hands.on = !this.title;
+  }
+
+  private changed(what: keyof Settings): void {
+    const { settings } = this;
+    saveSettings(settings);
+    this.hud.refresh(this.hands.device);
+    this.sound?.set(settings);
+    if (what === 'effects' || what === 'master') this.sound?.press();
+    if (what !== 'quality' || !this.held) return;
+    this.long = 0;
+    this.held.renderer.setPixelRatio(this.ratio());
+    this.resize();
   }
 
   private padOnAtlas(): void {
@@ -362,11 +367,10 @@ export class Journey {
     if (pads.went(PAD.left)) this.atlas.step(-1);
     if (pads.went(PAD.right)) this.atlas.step(1);
     if (pads.went(PAD.a)) this.atlas.enter(false);
-    if (pads.went(PAD.x)) this.atlas.memories();
-    if (this.held && pads.went(PAD.b)) this.shut();
+    if (pads.went(PAD.b)) this.shut();
   }
 
-  /** Someone has come: the world under the title goes, as soon as there is one. */
+  /** Someone has come: the world under the title goes, as soon as there is one. What they hold down already, they fly with. */
   private endTitle(): void {
     if (!this.title) return;
     if (!this.held || this.between) {
@@ -376,10 +380,8 @@ export class Journey {
     this.title = undefined;
     this.stage.classList.remove('opening');
     this.name.classList.remove('is-shown');
-    // What was pressed was for the title. The Voyager calls out, and the lights answer it.
-    this.hands.release();
-    this.hands.call();
-    this.sound?.kindles(WORLDS[0]!);
+    this.shut();
+    this.sound?.press();
   }
 
   /** Puts a name in the sky, in place of the last. */
@@ -391,10 +393,10 @@ export class Journey {
     this.name.classList.add('is-shown');
   }
 
-  /** The first deliberate press: a browser lets nothing sound before it. */
+  /** A deliberate press: a browser lets nothing sound before the first. */
   private wake(): void {
     if (!this.audio) this.listen();
-    this.endTitle();
+    if (!this.over) this.endTitle();
   }
 
   private listen(): void {
@@ -402,15 +404,8 @@ export class Journey {
       this.audio = new AudioContext();
       void this.audio.resume().catch(() => undefined);
     } catch { return; }
-    this.sound = new Sound(this.audio, this.audio.destination);
-    this.sound.on = !this.silent;
-    if (this.held) this.voice();
-    else this.sound.towards(WORLDS[this.bound]!);
-  }
-
-  private voice(): void {
-    const { held, sound } = this;
-    if (held && sound) held.play.voice ??= sound.enter(held.play.realm, WORLDS[held.world]!);
+    this.sound = new Sound(this.audio, this.audio.destination, this.settings);
+    this.sound.towards(WORLDS[this.bound]!);
   }
 }
 

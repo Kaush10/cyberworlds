@@ -1,12 +1,13 @@
 import { AdditiveBlending, Color, DoubleSide, Group, Mesh, PlaneGeometry, RingGeometry, ShaderMaterial, Vector3, type Object3D } from 'three';
 import { clamp, damp, smoothstep } from '../sim/math';
-import { earIndex } from '../sim/world/signal';
+import { earIndex, RESTS } from '../sim/world/signal';
 import type { Vec3 } from '../sim/world/space';
 import type { WorldPlan, WorldState } from '../sim/world/types';
 
-/** Metres tall the shaft stands over what comes next, and seconds the Voyager's call runs outward. */
+/** Metres tall the shaft stands over what comes next. */
 const TALL = 260;
-const RUNS = 1.9;
+/** How wide the ring of a pulse opens, metres. It stays well short of the eye, and is gone before the next can begin. */
+const OPENS = 11;
 /** How much of the eye's distance the mark's width is, so that it reads from anywhere and never fills the view. */
 const SHARE = 0.018;
 
@@ -54,9 +55,9 @@ export class Beacon {
       float seed = 1.0 - smoothstep(0.13, 0.13 + w * 1.5, abs(p.x) * 1.5 + abs(p.y));
       float halo = 0.24 * exp(-r * r * 5.0) * (1.0 - smoothstep(0.8, 1.0, r));
       gl_FragColor = vec4(uHue * (hoop * mix(0.55, 2.2, full) + seed * 1.6 + halo) * uPower, 1.0);`, uniforms()));
-    this.ring = new Mesh(new RingGeometry(0.55, 1, 96, 1).rotateX(-Math.PI / 2), glow(/* glsl */ `
-      float r = (length(vUv * 2.0 - 1.0) - 0.55) / 0.45;
-      gl_FragColor = vec4(uHue * smoothstep(0.0, 0.86, r) * (1.0 - smoothstep(0.9, 1.0, r)) * uPower, 1.0);`, uniforms()));
+    this.ring = new Mesh(new RingGeometry(0.8, 1, 96, 1).rotateX(-Math.PI / 2), glow(/* glsl */ `
+      float r = (length(vUv * 2.0 - 1.0) - 0.8) / 0.2;
+      gl_FragColor = vec4(uHue * smoothstep(0.0, 0.7, r) * (1.0 - smoothstep(0.7, 1.0, r)) * uPower, 1.0);`, uniforms()));
     for (const m of [this.shaft, this.mark, this.ring]) (m.frustumCulled = false), (m.renderOrder = 15), this.group.add(m);
     parent.add(this.group);
   }
@@ -90,14 +91,12 @@ export class Beacon {
       mark.material.uniforms.uPower!.value = this.power * (0.35 + 0.65 * near);
     }
 
-    const age = call ? time - call.born : RUNS;
-    ring.visible = age < RUNS;
+    const t = call ? (time - call.born) / RESTS : 1;
+    ring.visible = t < 1;
     if (!ring.visible) return;
-    const t = age / RUNS;
-    const level = plan.waterline ?? 0;
     const onWater = voyager.touch.medium === 'water';
-    ring.position.set(call!.at.x, onWater ? level + 0.25 : call!.at.y - 1.2, call!.at.z);
-    ring.scale.setScalar(4 + 52 * (1 - (1 - t) ** 2.4));
-    ring.material.uniforms.uPower!.value = 0.7 * smoothstep(0, 0.12, t) * (1 - t) ** 2;
+    ring.position.set(voyager.at.x, onWater ? (plan.waterline ?? 0) + 0.25 : voyager.at.y - 1.2, voyager.at.z);
+    ring.scale.setScalar(3 + (OPENS - 3) * (1 - (1 - t) ** 2));
+    ring.material.uniforms.uPower!.value = 0.5 * smoothstep(0, 0.25, t) * (1 - t);
   }
 }

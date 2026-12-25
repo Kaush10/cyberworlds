@@ -19,22 +19,11 @@ function ticks(inner: number, outer: number, step: number, from = 0, to = 360): 
   return d;
 }
 
-const arc = (r: number, from: number, to: number): string => {
-  const p = (a: number) => `${(Math.sin((a * Math.PI) / 180) * r).toFixed(2)} ${(-Math.cos((a * Math.PI) / 180) * r).toFixed(2)}`;
-  return `M${p(from)}A${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${p(to)}`;
-};
-
-/** Engraved instruments: a limb with a graduated scale and a glyph in the hub. */
+/** One line each, large enough to read at a glance under a thumb. */
 const GLYPHS = {
-  // A sun clearing the horizon, the graduations on the upper quadrant.
-  leap: `<circle class="limb" r="29"/><path class="scale" d="${ticks(25.5, 29, 10, -70, 70)}${ticks(22.5, 29, 70, -70, 70)}"/>
-    <path class="mark" d="M-12 6H12M-6.5 6A6.5 6.5 0 0 1 6.5 6M-4.5 -6.5L0 -11L4.5 -6.5"/>`,
-  // A rete of resonance rings round a lit centre.
-  speak: `<circle class="limb" r="33"/><path class="scale" d="${ticks(30, 33, 15)}${ticks(27, 33, 90)}"/>
-    <circle class="mark" r="6.5"/><circle class="dot" r="1.7"/>
-    <path class="mark" d="${arc(12.5, 40, 140)}${arc(12.5, 220, 320)}"/>
-    <path class="mark faint" d="${arc(18.5, 55, 125)}${arc(18.5, 235, 305)}"/>`,
-  atlas: `<circle class="limb" r="17"/><path class="scale" d="${ticks(14.5, 17, 90)}"/><path class="mark" d="M-3.5 -6V6M3.5 -6V6"/>`,
+  rise: '<path class="mark" d="M-9 -2L0 -12L9 -2"/>',
+  sink: '<path class="mark" d="M-9 -11L0 -1L9 -11"/>',
+  signal: '<circle class="dot" cy="-7" r="2.6"/><circle class="mark" cy="-7" r="8"/>',
 };
 
 const LIMB = `<circle class="limb" r="${STICK_RADIUS}"/>
@@ -43,29 +32,32 @@ const LIMB = `<circle class="limb" r="${STICK_RADIUS}"/>
   <path class="mark" d="M-3.5 ${-STICK_RADIUS - 3}L0 ${-STICK_RADIUS - 9}L3.5 ${-STICK_RADIUS - 3}Z"/>`;
 const KNOB = `<circle class="mark" r="13"/><path class="mark faint" d="M-19 0H-7M7 0H19M0 -19V-7M0 7V19"/><circle class="dot" r="1.7"/>`;
 
-function instrument(className: string, label: string, body: string, view: number): HTMLButtonElement {
+type Key = keyof typeof GLYPHS;
+
+function instrument(key: Key, label: string): HTMLButtonElement {
   const button = document.createElement('button');
-  button.className = className;
+  button.className = 'deck-key ' + key;
   button.type = 'button';
   button.tabIndex = -1;
   button.setAttribute('aria-label', label);
-  button.innerHTML = `<svg viewBox="${-view} ${-view} ${view * 2} ${view * 2}" aria-hidden="true">${body}</svg>`;
+  button.innerHTML = `<svg viewBox="-34 -34 68 68" aria-hidden="true"><circle class="limb" r="31"/>${GLYPHS[key]}</svg><span>${label}</span>`;
   return button;
 }
 
-/** The on-screen instruments for touch: a thumb stick that appears where the thumb lands, leap, speak, and the way to the atlas. */
+/** The on-screen instruments for touch: a thumb stick that appears where the thumb lands, and a key each to climb, to go low and to interact. */
 export class TouchDeck implements Deck {
   readonly root = document.createElement('div');
   readonly stick: Axis2 = { x: 0, y: 0 };
-  leap = false;
-  speak = false;
+  rise = false;
+  sink = false;
+  signal = false;
   private readonly pad = document.createElement('div');
   private readonly live = document.createElementNS(SVG, 'svg');
   private readonly knob = document.createElementNS(SVG, 'g');
   private readonly arm = document.createElementNS(SVG, 'line');
   private readonly thumb = new FloatingStick(STICK_RADIUS, 0.09, 0.25);
 
-  constructor(atlas: () => void, heard: (key?: 'leap' | 'pulse') => void) {
+  constructor(heard: (key?: 'rise' | 'signal') => void) {
     const box = STICK_RADIUS + 22;
     const rest = document.createElementNS(SVG, 'svg');
     for (const svg of [rest, this.live]) {
@@ -81,20 +73,22 @@ export class TouchDeck implements Deck {
     this.arm.classList.add('arm');
     this.knob.innerHTML = KNOB;
     this.live.append(this.arm, this.knob);
-    const leap = instrument('deck-key leap', 'Leap', GLYPHS.leap, 32);
-    const speak = instrument('deck-key speak', 'Pulse', GLYPHS.speak, 36);
-    const menu = instrument('deck-menu', 'Atlas', GLYPHS.atlas, 20);
-    hold(leap, (down) => { if (down) heard('leap'); this.leap = down; });
-    hold(speak, (down) => { if (down) heard('pulse'); this.speak = down; });
-    menu.addEventListener('click', atlas);
     this.steers(heard);
-    this.root.append(this.pad, rest, this.live, leap, speak, menu);
+    this.root.append(this.pad, rest, this.live);
+    for (const [key, label] of [['rise', 'Climb'], ['sink', 'Low'], ['signal', 'Interact']] as const) {
+      const node = instrument(key, label);
+      hold(node, (down) => {
+        if (down) heard(key === 'sink' ? undefined : key);
+        this[key] = down;
+      });
+      this.root.append(node);
+    }
   }
 
   release() {
     this.thumb.end();
     this.stick.x = this.stick.y = 0;
-    this.leap = this.speak = false;
+    this.rise = this.sink = this.signal = false;
     this.root.removeAttribute('data-steering');
     this.root.querySelectorAll('[data-on]').forEach((node) => node.removeAttribute('data-on'));
   }

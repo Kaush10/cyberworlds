@@ -11,7 +11,7 @@ import type { VoyagerPose } from '../voyager/pose';
 import type { Felt } from './feels';
 
 /**
- * One world as the journey plays it: its rules, its picture and its voice, behind one face, so the journey can hold any
+ * One world as the journey plays it: its rules and its picture, behind one face, so the journey can hold any
  * of the seven the same way and load the next behind the one being played. The journey owns the clock, the hands, the
  * eye that follows, the Voyager's shell, the words on screen and the file of saves; a world owns everything else.
  */
@@ -42,8 +42,6 @@ export interface Realm {
   /** Draws the world as its rules now stand. */
   draw(sight: Sight): void;
   save(journey: number): WorldSave;
-  /** What only this world has to say, from the player's first press on: all that worlds share is sounded for it (`Sound`). */
-  voice?(context: BaseAudioContext, out: AudioNode): Voice;
 }
 
 /** What one drawing of a world is made with. */
@@ -54,17 +52,6 @@ export interface Sight {
   /** The Voyager's shell as it is held now. */
   pose: VoyagerPose;
   dt: number;
-}
-
-export interface Voice {
-  readonly ready?: Promise<unknown>;
-  /** It brings a score of its own: the journey's then keeps silent. */
-  readonly scored?: boolean;
-  /** After each step of the rules, with what reached the Voyager in it (`state.heard`, `state.events`). */
-  step?(): void;
-  /** Once a frame. */
-  frame(camera: PerspectiveCamera, dt: number): void;
-  stop(): void;
 }
 
 export type Fineness = 'high' | 'medium';

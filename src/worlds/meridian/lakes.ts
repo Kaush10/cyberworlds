@@ -1,4 +1,4 @@
-import { Box3, BoxGeometry, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, MathUtils, Matrix4, Mesh, type Object3D, PlaneGeometry, Quaternion, type ShaderMaterial, type Texture, Vector3 } from 'three';
+import { Box3, BoxGeometry, BufferGeometry, DoubleSide, Euler, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, type IUniform, Matrix4, Mesh, type Object3D, PlaneGeometry, Quaternion, type ShaderMaterial, type Texture, Vector3 } from 'three';
 import { type Shared, stoneMaterial } from '../../render/matter';
 import type { Scenery } from '../../render/pipeline';
 import { CURB, HALF, type Lake, LAKES, LEVEL, RAINS, waterOf } from './panes';
@@ -386,10 +386,7 @@ export class Lakes {
   private readonly floors: { lake: Lake; floor: NonNullable<Scenery['floor']> }[];
   private readonly lakeY: IUniform<number> = { value: -1 };
 
-  private readonly still: IUniform<number>;
-
   constructor(shared: Shared, places: Places, grain: Texture) {
-    this.still = places.uStill;
     this.group.name = 'lakes';
     const level = new Quaternion().setFromEuler(new Euler(LEVEL, 0, 0));
     /** From a lake's own frame, level, its west end at 0, to the ring's. */
@@ -530,14 +527,6 @@ export class Lakes {
     const mesh = new Mesh(g, m);
     mesh.renderOrder = 6;
     this.add(mesh);
-  }
-
-  /** How far an eye has come up onto the lens, 0 to 1. */
-  nearness(eye: Vector3): number {
-    const n = eye.y * Math.sin(LEAN_NOW) + eye.z * Math.cos(LEAN_NOW);
-    const s = eye.y * Math.cos(LEAN_NOW) - eye.z * Math.sin(LEAN_NOW);
-    const street = 1 - MathUtils.smoothstep(Math.max(Math.abs(eye.x - 1050) - 150, Math.abs(s - 546) - 64, Math.abs(n) - 15), 0, 30);
-    return Math.max(street, MathUtils.smoothstep(n, -3, 12)) * (1 - MathUtils.smoothstep(Math.hypot(eye.x - 500, s - 700, n), 600, 1000)) * this.still.value;
   }
 
   /** The lake whose still water lies under p, as the floor that gets a mirror of its own; null away from them all. */

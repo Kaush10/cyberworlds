@@ -1,4 +1,3 @@
-import type { WorldSave } from '../sim/world/save';
 import './atlas.css';
 import { button, el, seeded, svg } from './dom';
 import { EMBLEMS } from './emblems';
@@ -101,13 +100,12 @@ export type Standing = 'sealed' | 'open' | 'begun' | 'told';
 export interface Charted {
   worlds: readonly WorldOf[];
   standing: readonly Standing[];
-  saves: readonly (WorldSave | undefined)[];
   /** The one that lies under the chart, or none: the Voyager is between two. */
   here: number | undefined;
 }
 
-const SEALED = 'It opens when the world before it has had its answer.';
-const ACTS: Record<Exclude<Standing, 'sealed'>, string> = { open: 'Cross over', begun: 'Go on', told: 'Go back' };
+const SEALED = 'Finish the world before it to open this one.';
+const ACTS: Record<Exclude<Standing, 'sealed'>, string> = { open: 'Fly there', begun: 'Continue', told: 'Visit again' };
 
 /** The chart of the seven worlds, over whatever lies under it: any world the journey has come to can be crossed to from here. */
 export class Atlas {
@@ -118,27 +116,28 @@ export class Atlas {
   private readonly chart = svg('svg', { class: 'atlas-chart', 'aria-hidden': 'true' });
   private readonly stations = el('div', 'atlas-stations');
   private readonly legend = el('div', 'atlas-legend');
-  private readonly foot = el('div', 'atlas-foot');
+  private readonly close = button('Close', 'act', () => this.shut());
   private buttons: HTMLButtonElement[] = [];
   private chosen = 0;
   private charted!: Charted;
 
   /** `go` crosses to a world, from its beginning when `afresh`; `shut` goes back to what lies under. */
-  constructor(private readonly go: (world: number, afresh: boolean) => void, private readonly shut: () => void, ...foot: HTMLElement[]) {
+  constructor(private readonly go: (world: number, afresh: boolean) => void, private readonly shut: () => void) {
     const { node, stations, legend, sheet, chart } = this;
     node.hidden = true;
     node.tabIndex = -1;
     node.setAttribute('role', 'dialog');
-    node.setAttribute('aria-label', 'Atlas');
+    node.setAttribute('aria-label', 'World map');
     stations.setAttribute('role', 'listbox');
     stations.setAttribute('aria-label', 'Worlds');
     stations.setAttribute('aria-orientation', 'horizontal');
     legend.setAttribute('aria-live', 'polite');
     const title = el('header', 'atlas-title');
-    title.append(el('h2', '', 'Realm Atlas'), el('p', '', 'The seven worlds of the way'));
-    this.foot.append(...foot);
+    title.append(el('h2', '', 'World map'), el('p', '', 'Choose a world to fly to'));
+    const foot = el('div', 'atlas-foot');
+    foot.append(this.close);
     sheet.append(chart, title, stations, legend);
-    node.append(this.views, sheet, this.foot);
+    node.append(this.views, sheet, foot);
     new ResizeObserver(() => this.layout()).observe(node);
     stations.addEventListener('keydown', (e) => {
       const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
@@ -173,6 +172,7 @@ export class Atlas {
     });
     this.stations.replaceChildren(...this.buttons);
     this.views.replaceChildren(...charted.worlds.map(() => el('div', 'atlas-view')));
+    this.close.hidden = charted.here === undefined;
     this.node.hidden = false;
     this.move(charted.here ?? charted.standing.findLastIndex((s) => s !== 'sealed'));
   }
@@ -190,11 +190,6 @@ export class Atlas {
 
   step(by: number): void {
     this.move(this.chosen + by);
-  }
-
-  memories(): void {
-    const drawer = this.legend.querySelector('details');
-    if (drawer) drawer.open = !drawer.open;
   }
 
   enter(afresh: boolean): void {
@@ -249,26 +244,11 @@ export class Atlas {
     const row = el('div', 'legend-act');
     if (standing === 'sealed') row.append(el('p', 'legend-sealed', SEALED));
     else {
-      row.append(button(index === charted.here ? 'Return' : ACTS[standing], 'act', () => this.enter(false)));
-      if (standing !== 'open') row.append(button('From its beginning', 'act act-minor', () => this.enter(true)));
+      row.append(button(index === charted.here ? 'Resume' : ACTS[standing], 'act', () => this.enter(false)));
+      if (standing !== 'open') row.append(button('Start over', 'act act-minor', () => this.enter(true)));
     }
     legend.replaceChildren(el('span', 'legend-numeral', world.numeral), el('h2', 'legend-name', world.name), el('p', 'legend-line', world.line), row);
     if (standing === 'told') legend.append(el('p', 'memory', world.memory));
-    if (standing !== 'sealed') {
-      const save = charted.saves[index];
-      const drawer = el('details', 'memories');
-      const { trail } = world;
-      const summary = el('summary', '', 'Memories · ' + (save?.inscription ? '1 / 1' : '0 / 1'));
-      drawer.append(summary, el('h3', '', save?.inscription ? trail.name : 'Hidden monolith'),
-        el('p', '', save?.inscription ? trail.inscription : trail.hint + ' Pulse beside the seal.'));
-      drawer.addEventListener('toggle', () => {
-        this.layout();
-        if (drawer.open) drawer.scrollIntoView({ block: 'nearest' });
-      });
-      const finds = el('div', 'legend-finds');
-      finds.append(drawer, el('p', 'run-status', 'Ring run · ' + (save?.ringRun ? 'Complete' : 'Four rings in order')));
-      legend.append(finds);
-    }
     legend.style.setProperty('--hue', world.hues[0]);
     this.layout();
   }

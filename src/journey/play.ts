@@ -12,7 +12,7 @@ import { type Hands, NO_HANDS } from '../sim/world/voyager';
 import { Life } from '../voyager/life';
 import { fromShell } from '../voyager/pose';
 import { Feels, towardIt } from './feels';
-import type { Realm, Voice } from './realm';
+import type { Realm } from './realm';
 
 /** Whoever moves the Voyager: the player, or a scripted one that shows the way. */
 export type Player = (state: WorldState, dt: number) => Hands;
@@ -22,10 +22,11 @@ const RESTS = 8;
 
 /** One world being played: the rules' clock, the eye that follows, and the shell that feels. */
 export class Play {
-  readonly camera = new PerspectiveCamera(58, 1, 0.3, 120000);
+  readonly camera = new PerspectiveCamera(58, 1, 0.6, 120000);
   /** How far the player has turned the eye since the last step; taken as it is read. */
   readonly glance = { yaw: 0, pitch: 0 };
-  voice: Voice | undefined;
+  /** Told after every step of the rules, with what has just happened in them. */
+  stepped: ((state: WorldState) => void) | undefined;
   private readonly body;
   private readonly air;
   private readonly shell = newShell();
@@ -35,7 +36,6 @@ export class Play {
   private view!: Eye;
   private moved;
   private readonly beacon;
-
 
   constructor(readonly realm: Realm, world: number) {
     this.beacon = new Beacon(realm.pipeline.mirror, WORLDS[world]!.hues[0]);
@@ -74,7 +74,7 @@ export class Play {
       stepShell(this.shell, state.voyager.body, hands.steer, state.goal ? [state.goal.at] : realm.sights, 0, dt);
       this.feels.step(state, hands, this.shell.pose.mood, dt);
       this.air(state);
-      this.voice?.step?.();
+      this.stepped?.(state);
     }
   }
 
@@ -89,6 +89,5 @@ export class Play {
     const pose = this.life.step(fromShell(this.shell.pose), feels.moment, dt, feels.about && towardIt(realm.state, feels.about));
     this.beacon.update(realm.world.plan, realm.state, view.position, dt);
     realm.draw({ camera, eye: frame ? frame(view) : view, pose, dt });
-    this.voice?.frame(camera, dt);
   }
 }

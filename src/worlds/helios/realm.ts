@@ -1,4 +1,4 @@
-import { type OpenRealm, type Realm, see, type Sight, turnOf, type Voice } from '../../journey/realm';
+import { type OpenRealm, type Realm, see, type Sight, turnOf } from '../../journey/realm';
 import { atHour, between, QUALITY } from '../../render/hours';
 import { Pipeline } from '../../render/pipeline';
 import { step, STEP } from '../../sim/world/step';
@@ -7,7 +7,6 @@ import { FORGE_LIGHT, type ForgeLight, HELIOS_AIR } from './hours';
 import { createHelios, type HeliosState, heliosState, type HeliosWorld, restoreHelios, saveHelios } from './play';
 import { HELIOS } from './shape';
 import { BALL } from './solids';
-import { forgeVoice } from './sound';
 import { HeliosStage } from './stage';
 
 /** The hours the ending goes through, in order: the story counts its light along them. */
@@ -89,10 +88,5 @@ export class Helios implements Realm {
 
   save(journey: number) {
     return saveHelios(this.state, journey);
-  }
-
-  /** The hammers, all eleven at once, kept to the story's own count of the beat, and the fire under them, cooling with the forge. */
-  voice(ctx: BaseAudioContext, out: AudioNode): Voice {
-    return forgeVoice(ctx, out, this.world.plan.info, this.state.scene);
   }
 }

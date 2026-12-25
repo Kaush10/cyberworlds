@@ -1,52 +1,44 @@
+import type { Group } from './nodes';
 import { createReverb } from './reverb';
 
-/** A group's dry path and its send into the shared hall. */
-interface Group {
-  dry: GainNode;
-  send: GainNode;
+export interface Master {
+  /** The pad, the wind and the water. */
+  ambience: Group;
+  /** What answers the player. */
+  effects: Group;
+  /** The three sliders, as gains. */
+  volumes: { master: AudioParam; ambience: AudioParam; effects: AudioParam };
 }
-
-interface Master {
-  music: Group;
-  /** All that a world and the Voyager sound like. */
-  foley: Group;
-  /** Over everything: closed down when the ears are under water. */
-  tone: AudioParam;
-  colour: AudioParam;
-  volume: AudioParam;
-  travel: AudioParam;
-}
-
-export const LEVEL = 0.7;
-/** A low-pass here passes everything that matters. */
-export const OPEN = 20000;
 
 /**
- * Groups → tone → limiter → soft ceiling → volume. There is no glue compressor: the browser's compressor adds its own
- * makeup gain. The soft ceiling approaches 0.73 (about -2.7 dBFS) to leave headroom for peaks between samples.
+ * Two groups with a slider each, a hall they share, then a limiter, a soft ceiling at about -2.7 dBFS and the master
+ * slider. A slider takes a group's hall down with it.
  */
 export function createMaster(ctx: BaseAudioContext, destination: AudioNode, seed: number): Master {
-  // A minute anywhere stands near -20 LUFS, measured by scripts/listen.mjs, and leaves room for what is loud.
-  const sum = new GainNode(ctx, { gain: LEVEL });
+  const sum = ctx.createGain();
   const reverb = createReverb(ctx, seed);
   reverb.output.connect(sum);
-  const group = (destination: AudioNode): Group => {
-    const [dry, send] = [ctx.createGain(), ctx.createGain()];
-    dry.connect(destination);
+  const group = (): Group & { volume: AudioParam } => {
+    const [dry, send, slider] = [ctx.createGain(), ctx.createGain(), ctx.createConstantSource()];
+    // One value moves both paths.
+    slider.offset.value = 1;
+    dry.gain.value = send.gain.value = 0;
+    slider.connect(dry.gain);
+    slider.connect(send.gain);
+    slider.start();
+    dry.connect(sum);
     send.connect(reverb.input);
-    return { dry, send };
+    return { dry, send, volume: slider.offset };
   };
-  const colour = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 3900, Q: 0.35 });
-  const warmth = new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 340, gain: 1.6 });
-  const music = group(warmth);
-  warmth.connect(colour).connect(sum);
-  const highpass = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 28, Q: 0.5 });
-  const lowpass = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: OPEN, Q: 0.5 });
-  const limiter = new DynamicsCompressorNode(ctx, { threshold: -5, knee: 0, ratio: 20, attack: 0.002, release: 0.2 });
+  const [ambience, effects] = [group(), group()];
+  const highpass = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 32, Q: 0.5 });
+  // Nothing in the mix needs the top octave, and this keeps every sound soft at its edge.
+  const soft = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 7500, Q: 0.4 });
+  const limiter = new DynamicsCompressorNode(ctx, { threshold: -9, knee: 6, ratio: 12, attack: 0.004, release: 0.25 });
   const ceiling = new WaveShaperNode(ctx, { curve: ceilingCurve() });
   const volume = ctx.createGain();
-  sum.connect(highpass).connect(lowpass).connect(limiter).connect(ceiling).connect(volume).connect(destination);
-  return { music, travel: sum.gain, colour: colour.frequency, foley: group(sum), tone: lowpass.frequency, volume: volume.gain };
+  sum.connect(highpass).connect(soft).connect(limiter).connect(ceiling).connect(volume).connect(destination);
+  return { ambience, effects, volumes: { master: volume.gain, ambience: ambience.volume, effects: effects.volume } };
 }
 
 function ceilingCurve(): Float32Array<ArrayBuffer> {
