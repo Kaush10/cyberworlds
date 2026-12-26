@@ -1,4 +1,4 @@
-import{Bn as e,Dt as t,Et as n,G as r,_t as i,at as a,er as o,jt as s}from"./index-DYmnyj-L.js";function c(c,l,u){let d=1+Math.max(...l.map(e=>e[4])),{by:f,speed:p}=u.goes??{by:i(),speed:0},m={value:new Float32Array(d)},h=new t;h.setAttribute(`position`,new n(new Float32Array(l.flatMap(e=>e.slice(0,3))),3)),h.setAttribute(`aKeeps`,new n(new Float32Array(l.flatMap(e=>e.slice(3))),3));let g=new e(h,new o({uniforms:{...c.shared,uSpread:m,uTint:{value:new s(u.tint)}},vertexShader:`
+import{Dt as e,K as t,Mt as n,Ot as r,Vn as i,ot as a,tr as o,vt as s}from"./boot-BevWcUnr.js";function c(c,l,u){let d=1+Math.max(...l.map(e=>e[4])),{by:f,speed:p}=u.goes??{by:s(),speed:0},m={value:new Float32Array(d)},h=new r;h.setAttribute(`position`,new e(new Float32Array(l.flatMap(e=>e.slice(0,3))),3)),h.setAttribute(`aKeeps`,new e(new Float32Array(l.flatMap(e=>e.slice(3))),3));let g=new i(h,new o({uniforms:{...c.shared,uSpread:m,uTint:{value:new n(u.tint)}},vertexShader:`
       uniform float uTime, uPxPerRad;
       uniform float uSpread[${d}];
       attribute vec3 aKeeps;
@@ -16,7 +16,7 @@ import{Bn as e,Dt as t,Et as n,G as r,_t as i,at as a,er as o,jt as s}from"./ind
         gl_PointSize = drawn;
         if (lit <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       }`,fragmentShader:`
-      ${r}
+      ${t}
       uniform vec3 uTint;
       varying float vLight;
       void main() {
