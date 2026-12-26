@@ -112,10 +112,9 @@ float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00
 
 void main() {
   float z = texture(uDepth, vUv).r;
-  vec4 wf = uInvVP * vec4(vUv * 2.0 - 1.0, 1.0 - uReversed, 1.0);
-  vec3 dir = normalize(wf.xyz / wf.w - uCam);
+  vec3 dir = normalize((uInvVP * vec4(vUv * 2.0 - 1.0, 0.0, 1.0)).xyz);
   float tScene = 1e9;
-  if (!isOpen(z)) { vec4 w = uInvVP * vec4(vUv * 2.0 - 1.0, clipZ(z), 1.0); tScene = distance(w.xyz / w.w, uCam); }
+  if (!isOpen(z)) { vec4 w = uInvVP * vec4(vUv * 2.0 - 1.0, clipZ(z), 1.0); tScene = length(w.xyz) / w.w; }
   float tW = (uCam.y > 0.0 && dir.y < 0.0) ? uCam.y / -dir.y : 1e9;
   float tMax = min(min(tScene, tW), 26000.0);
   float jit = ign(gl_FragCoord.xy);
@@ -209,8 +208,8 @@ SHORE_GLSL
 
 ${WAKE}
 ${FROTH}
-vec3 worldAt(vec2 uv, float z) { vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, clipZ(z), 1.0); return w.xyz / w.w; }
-float distAt(vec2 uv) { float z = textureLod(uDepth, uv, 0.0).r; return isOpen(z) ? 1e9 : distance(worldAt(uv, z), uCam); }
+vec3 offsetAt(vec2 uv, float z) { vec4 w = uInvVP * vec4(uv * 2.0 - 1.0, clipZ(z), 1.0); return w.xyz / w.w; }
+float distAt(vec2 uv) { float z = textureLod(uDepth, uv, 0.0).r; return isOpen(z) ? 1e9 : length(offsetAt(uv, z)); }
 
 /** Where the ground point x lies of the swell: metres ahead of its crest, and how much of its height it has across. */
 vec2 waveAt(vec2 x) {
@@ -622,7 +621,7 @@ vec3 shaftsByDepth(float here) {
     vec2 at = i + vec2(x, y);
     vec2 uv = (at + 0.5) * uVolTexel;
     float z = texture(uDepth, uv).r;
-    float d = isOpen(z) ? 2e4 : min(distance(worldAt(uv, z), uCam), 2e4);
+    float d = isOpen(z) ? 2e4 : min(length(offsetAt(uv, z)), 2e4);
     vec2 t = max(1.5 - abs(at - g), 0.0);
     float w = t.x * t.y * (exp(-12.0 * abs(d - here) / here) + 1e-4);
     sum += texture(uVol, uv).rgb * w;
@@ -646,7 +645,7 @@ void parted(inout vec4 scene, inout float tScene, inout float tBed, vec3 dir, fl
     ivec2 o = ivec2(i < 2 ? i * 2 - 1 : 0, i < 2 ? 0 : i * 2 - 5);
     float zN = texelFetch(uDepth, at + o, 0).r;
     if (!apart(here, nearness(zN)) || isOpen(zN) || apart(here, nearness(texelFetch(uDepth, at - o, 0).r))) continue;
-    float tN = distance(worldAt(vUv, zN), uCam);
+    float tN = length(offsetAt(vUv, zN));
     float front = min(tScene, tN), back = max(tScene, tN);
     if (uCam.y + dir.y * front <= 0.0 || uCam.y + dir.y * back > 0.0) continue;
     if (tN < tScene) o = -o;
@@ -670,8 +669,8 @@ void main() {
   }
 #endif
   float z = texture(uDepth, vUv).r;
-  vec3 dir = normalize(worldAt(vUv, 1.0 - uReversed) - uCam);
-  float tScene = isOpen(z) ? 1e9 : distance(worldAt(vUv, z), uCam);
+  vec3 dir = normalize((uInvVP * vec4(vUv * 2.0 - 1.0, 0.0, 1.0)).xyz);
+  float tScene = isOpen(z) ? 1e9 : length(offsetAt(vUv, z));
   vec4 scene = texture(uScene, vUv);
   float tBed = tScene;
   if (uSampled * uSea > 0.5 && uCam.y > 0.0 && dir.y < 0.0 && !isOpen(z)) parted(scene, tScene, tBed, dir, z);
@@ -715,7 +714,7 @@ void main() {
       for (int i = 0; i < 4; i++) {
         float zN = texelFetch(uDepth, ivec2(gl_FragCoord.xy) + ivec2(i < 2 ? i * 2 - 1 : 0, i < 2 ? 0 : i * 2 - 5), 0).r;
         if (isOpen(zN)) continue;
-        if (worldAt(vUv, zN).y > 0.0) dry = 1.0; else drowned = 1.0;
+        if (uCam.y + offsetAt(vUv, zN).y > 0.0) dry = 1.0; else drowned = 1.0;
       }
       if (drowned > dry) { cover = 0.0; col = vec3(0.0); }
     }
@@ -1608,7 +1607,9 @@ export class Pipeline {
     const drawSea = still || !this.quality.turns || this.odd || !near(this.seaEye, camera, this.scenery?.rough);
     const drawFloor = floorOn && (still || !this.quality.turns || !this.odd || !near(this.floorEye, camera));
 
-    this.invVP.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse).invert();
+    // Unproject relative to the eye. With conventional depth, subtracting the
+    // camera after a far-plane divide makes the horizon jump as the eye drifts.
+    this.invVP.copy(camera.matrixWorld).setPosition(0, 0, 0).multiply(camera.projectionMatrixInverse);
 
     const waterline = this.scenery?.waterline;
     s.uMirror!.value = s.uMirrorTall!.value = s.uMirrorTaller!.value = null;

@@ -321,8 +321,7 @@ vec4 heads(vec3 o, vec3 dir) {
 }
 
 void main() {
-  vec4 f = uInvVP * vec4(vUv * 2.0 - 1.0, 1.0 - uReversed, 1.0);
-  vec3 dir = normalize(f.xyz / f.w - cameraPosition);
+  vec3 dir = normalize((uInvVP * vec4(vUv * 2.0 - 1.0, 0.0, 1.0)).xyz);
   vec3 o = cameraPosition;
   color = vec4(0.0);
   reach = vec4(0.0);
@@ -553,7 +552,7 @@ export class CloudFloor {
   draw(renderer: WebGLRenderer, camera: PerspectiveCamera) {
     if (!this.target) return;
     const u = this.march.material.uniforms;
-    this.invVP.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse).invert();
+    this.invVP.copy(camera.matrixWorld).setPosition(0, 0, 0).multiply(camera.projectionMatrixInverse);
     (u.cameraPosition!.value as Vector3).copy(camera.position);
     u.uPx!.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / this.target.height;
     this.march.draw(renderer, this.target);
