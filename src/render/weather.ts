@@ -232,7 +232,7 @@ void main() {
     float z = texture(uDepth, suv).r;
     if (!isOpen(z)) {
       vec4 w = uInvVP * vec4(suv * 2.0 - 1.0, clipZ(z), 1.0);
-      keep = clamp((distance(w.xyz / w.w, cameraPosition) - distance(vP, cameraPosition)) / vFade, 0.0, 1.0);
+      keep = clamp((length(w.xyz) / w.w - distance(vP, cameraPosition)) / vFade, 0.0, 1.0);
     }
   }
   alpha *= keep;
