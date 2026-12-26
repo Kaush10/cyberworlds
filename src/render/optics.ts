@@ -78,7 +78,8 @@ float underBody(vec3 p, vec3 n) {
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 hash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
 
-float noise2(vec2 p) { return texture(uNoise2, p * 0.125).r; }
+/** In whole detail, however far off. It names its level so that it may be read within a branch or a loop, where the card knows no slope. */
+float noise2(vec2 p) { return textureLod(uNoise2, p * 0.125, 0.0).r; }
 /** The same, for a pixel that covers that much of p. Only reads that name their own detail let the card skip a branch. */
 float noiseAt(vec2 p, float width) { return textureLod(uNoise2, p * 0.125, log2(max(width * 0.125 * float(textureSize(uNoise2, 0).x), 1.0))).r; }
 float fbm2(vec2 p) { return noise2(p) * 0.5 + noise2(p * 2.03 + 0.17) * 0.27 + noise2(p * 4.11 + 0.41) * 0.15 + noise2(p * 8.3 + 0.7) * 0.08; }

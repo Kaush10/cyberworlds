@@ -37,7 +37,7 @@ const LAKE_VERT = /* glsl */ `
 attribute vec4 aLake;
 attribute vec2 aMore;
 uniform sampler2D uNoise2;
-float noise2(vec2 p) { return texture(uNoise2, p * 0.125).r; }
+float noise2(vec2 p) { return textureLod(uNoise2, p * 0.125, 0.0).r; }
 ${NEARBY}
 ${PANE_VERT}
 ${LAKE_VARY}
@@ -129,15 +129,15 @@ void main() {
   if (n.y > 0.0) {
     float shore = -inWater(vL.x, t, vLake.x, vLake.w, vLake.z, vMore.x);
     // The film the last rain left above the shore: it darkens the glass and shines.
-    float film = smoothstep(6.0, 0.0, shore) * smoothstep(0.35, 0.65, noise2(vec2(vL.x * 0.09, t * 0.2) + 30.0));
+    float film = (1.0 - smoothstep(0.0, 6.0, shore)) * smoothstep(0.35, 0.65, noise2(vec2(vL.x * 0.09, t * 0.2) + 30.0));
     col = mix(col, around(vP, r, t, vMore.y, 2.0), film * 0.5 * schlick(c, 0.02));
     // Each water that has stood here higher has drawn its line on the glass in salt,
     float g = shelves(vec2(vL.x, t), shore), px = fwidth(g);
     // sharp on its dry side, and washed out toward the water.
     float own = floor(g * 0.4), line_ = fract(g * 0.4);
-    float salt = pow(line_, 5.0) * (1.0 - smoothstep(1.0 - 0.4 * px, 1.0, line_)) * smoothstep(0.7, 0.2, px) * smoothstep(7.0, 0.5, own) * smoothstep(0.3, 0.7, noise2(vec2(vL.x * 0.21, own * 3.0)));
+    float salt = pow(line_, 5.0) * (1.0 - smoothstep(1.0 - 0.4 * px, 1.0, line_)) * (1.0 - smoothstep(0.2, 0.7, px)) * (1.0 - smoothstep(0.5, 7.0, own)) * smoothstep(0.3, 0.7, noise2(vec2(vL.x * 0.21, own * 3.0)));
     // The low bar's shadow side has stayed wet: what grew there is only a stain.
-    float damp = 0.8 * smoothstep(1.3, 0.0, ${HALF.toFixed(1)} - t - 0.8 * noise2(vec2(vL.x * 0.4, 1.0)));
+    float damp = 0.8 * (1.0 - smoothstep(0.0, 1.3, ${HALF.toFixed(1)} - t - 0.8 * noise2(vec2(vL.x * 0.4, 1.0))));
     vec3 light = uAmb + uSunCol * max(dot(n, uSunDir), 0.0) * shadowVis(vP + n * 2.0);
     col = mix(col, vec3(0.3, 0.29, 0.24) * light, 0.3 * salt);
     col = mix(col, vec3(0.03, 0.028, 0.024) * light, damp);
@@ -169,7 +169,7 @@ vec2 rings(vec2 q, float at, float seed) {
     float e = l - age * 9.0;
     w += cos(e * 6.0) * exp(-e * e * 3.0) * (1.0 - age) * (1.0 - age);
   }
-  return d / max(l, 0.2) * w * 0.05 * smoothstep(9.0, 5.0, l);
+  return d / max(l, 0.2) * w * 0.05 * (1.0 - smoothstep(5.0, 9.0, l));
 }
 void main() {
   if (cutAway()) discard;
@@ -204,7 +204,7 @@ void main() {
   float th = t - d.z * go;
   vec3 under = lensSky(uRingInv * hit, vec2(d.x, -d.z * 1.25) / max(-d.y, 0.2));
   float wall = ${(-HALF + 0.85).toFixed(2)};
-  under = mix(under, vec3(0.1, 0.34, 0.27) * uAmb * (0.8 + 0.4 * noise2(hit.xy)), smoothstep(wall + fwidth(th), wall, th));
+  under = mix(under, vec3(0.1, 0.34, 0.27) * uAmb * (0.8 + 0.4 * noise2(hit.xy)), 1.0 - smoothstep(wall, wall + fwidth(th), th));
   under *= mix(vec3(1.0), vec3(0.86, 0.95, 0.92), min(deep, 1.0));
   // Fine dust has gathered in the shallows.
   under = mix(under, vec3(0.05, 0.052, 0.04) * uAmb, 0.45 * exp(-w * 0.9));
@@ -222,7 +222,7 @@ void main() {
   float x = position.x * aLake.x, back = mix(-0.35, 6.0, position.z + 0.5);
   float t = shoreAt(x, aLake.w, aLake.z) + back;
   vMost = shelvesAt(x, aLake.w);
-  if (aMore.x != 0.0) vMost -= 14.0 * smoothstep(24.0, 12.0, aMore.x > 0.0 ? aLake.x - x : x);
+  if (aMore.x != 0.0) vMost -= 14.0 * (1.0 - smoothstep(12.0, 24.0, aMore.x > 0.0 ? aLake.x - x : x));
   float drowned = max(aLake.z - t, 0.0) * sin(aLake.y);
   float g = clamp(back / 0.7, -0.5, max(vMost, 0.0));
   lake(vec3(x, 0.25 + drowned * smoothstep(-0.35, 0.1, back) + 0.045 * g + 0.03, -t), vec3(0.0, 1.0, 0.0));

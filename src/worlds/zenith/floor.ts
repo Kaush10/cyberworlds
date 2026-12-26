@@ -212,7 +212,7 @@ vec3 lightOn(vec3 p, vec3 dir, float lod, float depth, float cave, float through
   float x = clamp(mid / 0.095, 0.05, 4.0);
   e = mix(e, vec3(mid), 0.5) * 0.60 * (x < 1.0 ? pow(x, 1.6) : pow(x, 0.7)) * mix(vec3(1.34, 1.18, 1.56), vec3(1.14, 0.95, 0.90), smoothstep(0.30, 1.0, x));
   // Between the heaps the eye comes down on a lower, smoother sheet of mist.
-  float low = smoothstep(${(LEVEL - 330).toFixed(1)}, ${(LEVEL - 480).toFixed(1)}, topAt(p.xz, lod)) * (1.0 - uDusk);
+  float low = (1.0 - smoothstep(${(LEVEL - 480).toFixed(1)}, ${(LEVEL - 330).toFixed(1)}, topAt(p.xz, lod))) * (1.0 - uDusk);
   if (low > 0.0) e = mix(e, mix(vec3(0.017, 0.016, 0.023), vec3(0.060, 0.047, 0.047), smoothstep(0.36, 0.62, textureLod(uBillow, vec3(p.xz / 3600.0, 0.7), 0.0).g)) * 1.3, low);
   if (uDusk > 0.0) {
     vec3 b = textureLod(uCloudDusk, uv, lod).rgb; b = b * b * b * 0.355;
@@ -232,7 +232,7 @@ vec3 lightOn(vec3 p, vec3 dir, float lod, float depth, float cave, float through
   float shade = exp(-max(cave, -0.24) * 1.7 - max(depth, 0.0) * 0.0040);
   e *= mix(vec3(shade * shade, shade, sqrt(shade)), vec3(shade), mix(0.45, 0.85, uDusk));
   // The lamps of the marsh shine up through the hole, on the torn sides of it and what hangs over its edge.
-  if (uHole.w > 0.0) e += vec3(0.140, 0.070, 0.034) * uHole.w * uDusk * exp(-max(out_ + 700.0, 0.0) / 620.0) * (0.12 + 0.95 * smoothstep(${(LEVEL + 150).toFixed(1)}, ${(LEVEL - 900).toFixed(1)}, p.y)) * (1.0 + 1.6 * clamp(cave, -0.3, 0.5));
+  if (uHole.w > 0.0) e += vec3(0.140, 0.070, 0.034) * uHole.w * uDusk * exp(-max(out_ + 700.0, 0.0) / 620.0) * (0.12 + 0.95 * (1.0 - smoothstep(${(LEVEL - 900).toFixed(1)}, ${(LEVEL + 150).toFixed(1)}, p.y))) * (1.0 + 1.6 * clamp(cave, -0.3, 0.5));
   // A little of the whole sky comes into every fold, and toward the sun the thin crests are lined with its fire.
   e += uAmb * vec3(0.085, 0.066, 0.092) * (1.0 - uDusk);
   float toward = max(dot(dir, uSunDir), 0.0);
@@ -268,7 +268,7 @@ vec4 pour(vec3 o, vec3 dir, float end, out float tp) {
     // Its last goes ragged.
     if (uPour.z > 0.0) k *= smoothstep(0.0, 420.0, top - p.y - (0.5 - m) * 500.0);
     float took = open * (1.0 - exp(-k * ds));
-    vec3 e = mix(uGround, uAmb, 0.45 + 0.4 * m) * 0.62 + uSunCol * 0.028 * smoothstep(1.2, 0.1, r + (0.5 - m)) * (1.0 - uDusk);
+    vec3 e = mix(uGround, uAmb, 0.45 + 0.4 * m) * 0.62 + uSunCol * 0.028 * (1.0 - smoothstep(0.1, 1.2, r + (0.5 - m))) * (1.0 - uDusk);
     sum += took * hazeCloud(e, dir, t); tp += took * t; open *= 1.0 - took / max(open, 1e-4);
     if (open < 0.02) break;
   }

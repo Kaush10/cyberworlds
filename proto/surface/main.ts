@@ -116,7 +116,7 @@ if (mirror) {
   wm.fragmentShader = `uniform vec3 color; uniform sampler2D tDiffuse; varying vec4 vUv; varying vec3 vWorld;
     #include <fog_pars_fragment>
     void main(){ vec3 r = texture2DProj(tDiffuse, vUv).rgb; vec3 v = normalize(cameraPosition - vWorld);
-      float f = 0.04 + 0.96 * pow(1.0 - max(v.y, 0.0), 5.0);
+      float f = 0.04 + 0.96 * pow(1.0 - clamp(v.y, 0.0, 1.0), 5.0);
       gl_FragColor = vec4(mix(color * 0.3, r * 0.9, clamp(0.12 + f * 0.9, 0.0, 1.0)), 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>

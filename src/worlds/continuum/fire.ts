@@ -225,7 +225,7 @@ void main() {
   float t = vAt.y, u = vAt.x;
   float a = texture(uHeights, vec2(u * 0.05 + vBurn.y, t * 0.30 - uTime * 0.021)).a, b = texture(uHeights, vec2(u * 0.16 + vBurn.y * 2.0, t * 0.75 - uTime * 0.05)).r;
   float edge = clamp(1.0 - pow(abs(u), 1.6), 0.0, 1.0);
-  float d = edge * smoothstep(0.34, 0.74, a * 0.6 + b * 0.5) * smoothstep(1.0, 0.15, t) * smoothstep(0.0, 0.05, t);
+  float d = edge * smoothstep(0.34, 0.74, a * 0.6 + b * 0.5) * (1.0 - smoothstep(0.15, 1.0, t)) * smoothstep(0.0, 0.05, t);
   float near_ = smoothstep(2.0, 7.0, distance(vP, cameraPosition));
   vec3 light = (skyLit(vec3(0.0, 1.0, 0.0)) * 0.6 + skyLit(vec3(uHighWay.x, 0.1, uHighWay.z)) * 0.5 + uStarLit * 0.5) * vec3(0.80, 0.82, 0.86);
   light += vec3(1.0, 0.40, 0.12) * vBurn.x * 0.16 * exp(-t * 9.0);

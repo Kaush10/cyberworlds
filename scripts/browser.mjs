@@ -41,11 +41,23 @@ const checkShaders = () => {
   }
 };
 
-/** Collects console errors, page errors, failed requests, HTTP errors and shader errors. */
+/** No test is heard. Only Chromium has a switch for that, so what a page sends to the speakers is mixed as ever and turned down to nothing on the way. */
+const silence = () => {
+  const { get } = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination');
+  Object.defineProperty(AudioContext.prototype, 'destination', {
+    get() {
+      const nothing = new GainNode(this, { gain: 0 });
+      nothing.connect(get.call(this));
+      return nothing;
+    },
+  });
+};
+
+/** Collects console errors, page errors, failed requests, HTTP errors and shader errors, and keeps the page quiet. */
 export function watch(page, problems) {
   page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text().slice(0, 600)}`));
   page.on('pageerror', (e) => problems.push(`page: ${e.message}`));
   page.on('response', (r) => r.status() >= 400 && problems.push(`http ${r.status()}: ${r.url()}`));
   page.on('requestfailed', (r) => problems.push(`request failed: ${r.url()} ${r.failure()?.errorText}`));
-  return page.addInitScript(checkShaders);
+  return Promise.all([checkShaders, silence].map((script) => page.addInitScript(script)));
 }

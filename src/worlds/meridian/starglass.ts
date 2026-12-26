@@ -84,7 +84,7 @@ vec3 starsOf(vec2 uv, mat2 toPx, float area, float foot, float cell, float mean,
   if (rank < few) st += b * (1.0 - rank / few) * 0.09 * exp(-sqrt(r2) * 0.42) * smoothstep(25.0, 60.0, sqrt(size));
   float warm = fract(own.x * 31.7 + own.y * 17.3);
   vec3 hue = warm < 0.55 ? mix(vec3(1.35, 0.72, 0.34), vec3(1.15, 0.98, 0.74), warm / 0.55) : mix(vec3(0.95, 1.0, 1.02), vec3(0.6, 0.86, 1.6), (warm - 0.55) / 0.45);
-  return mix(mix(vec3(1.0), hue, smoothstep(0.35, 0.02, rank)) * st, vec3(mean), merged);
+  return mix(mix(vec3(1.0), hue, 1.0 - smoothstep(0.02, 0.35, rank)) * st, vec3(mean), merged);
 }
 /**
  * k: how bright, its stars and its dust. river: where it runs across the pane, its half width, its turn. cell: the size

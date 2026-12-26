@@ -102,7 +102,7 @@ void main() {
     w.xyz += far;
     vMirror = w.xyz;
     vP = w.xyz;
-    vNear *= smoothstep(0.5, 0.36, abs(t));
+    vNear *= 1.0 - smoothstep(0.36, 0.5, abs(t));
   }
   gl_Position = projectionMatrix * viewMatrix * w;
 }

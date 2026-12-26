@@ -37,7 +37,7 @@ void main() {
   if (up > 5.0 && n0.y < 0.72) {
     vec2 q = vec2(p.x * 0.83 + p.z * 0.56 + 2.0 * a.r, up) / vec2(3.4, 3.1), id = floor(q), f = fract(q) - vec2(0.5, 0.42), px = fwidth(q);
     float seen = 1.0 - smoothstep(0.35, 1.1, max(px.x, px.y)), home = step(0.62, hash12(id + 5.0)) * smoothstep(0.46, 0.62, b.r + 0.2 * hash12(floor(id / 3.0)));
-    vec2 e = smoothstep(vec2(0.13, 0.25) + px, vec2(0.13, 0.25) - px, abs(f));
+    vec2 e = 1.0 - smoothstep(vec2(0.13, 0.25) - px, vec2(0.13, 0.25) + px, abs(f));
     float door = mix(0.13, e.x * e.y, seen) * home;
     glow = mix(vec3(1.0, 0.42, 0.12), vec3(1.0, 0.66, 0.34), hash12(id)) * (door * 1.9 + 0.10 * home * exp(-dot(f, f) * 5.0)) * (0.85 + 0.15 * sin(uTime * 2.3 + id.x * 5.0));
     glow *= 1.0 - 0.9 * step(1e-4, uSunCol.r);

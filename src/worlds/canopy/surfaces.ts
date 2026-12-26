@@ -328,7 +328,7 @@ void main() {
   float nearBig = 1.0 - smoothstep(0.6, 2.5, px), nearSmall = 1.0 - smoothstep(0.15, 0.7, px);
   vec2 tilt = (p.xz - big.yz) / 7.0 * 1.6 * nearBig + (p.xz - small.yz) / 1.9 * 1.1 * nearSmall;
   vec3 nl = normalize(n + vec3(tilt.x, 0.0, tilt.y));
-  float hollow = mix(1.0, smoothstep(1.05, 0.35, big.x), nearBig * 0.8) * mix(1.0, smoothstep(1.1, 0.4, small.x), nearSmall * 0.5);
+  float hollow = mix(1.0, 1.0 - smoothstep(0.35, 1.05, big.x), nearBig * 0.8) * mix(1.0, 1.0 - smoothstep(0.4, 1.1, small.x), nearSmall * 0.5);
   vec4 light = texture(uRoofLight, roofUv(p.xz));
   vec3 albedo = leafColour(p.xz, mix(0.5, big.w, nearBig));
   vec3 v = -eyeWay();
@@ -367,7 +367,7 @@ void main() {
   float nearBig = 1.0 - smoothstep(0.5, 2.2, px);
   vec2 tilt = (p.xz - big.yz) / 5.5 * 1.4 * nearBig;
   vec3 nl = normalize(n + vec3(tilt.x, 0.0, tilt.y));
-  float hollow = mix(1.0, smoothstep(1.05, 0.3, big.x), nearBig * 0.85);
+  float hollow = mix(1.0, 1.0 - smoothstep(0.3, 1.05, big.x), nearBig * 0.85);
   vec3 albedo = leafColour(p.xz, mix(0.5, big.w, nearBig)) * 0.8;
   // Where the roof is thin, at a rift's lips, the dusk shines through the leaves.
   float thick = roof.x - roof.y;
@@ -380,14 +380,14 @@ void main() {
     vec3 to = uStar.xyz - p;
     float d2 = dot(to, to);
     vec3 way = to * inversesqrt(d2);
-    float edge = smoothstep(0.8, -1.2, gap);
+    float edge = 1.0 - smoothstep(-1.2, 0.8, gap);
     // Down a gap one sees its walls of leaves lit gold from above, the more so the nearer one looks along it to the star.
     float along = max(dot(eyeWay(), way), 0.0);
     vec3 walls = uStarCol / d2 * vec3(0.55, 0.62, 0.3) * (0.004 + 0.03 * pow(along, 40.0)) * (0.5 + noise2(p.xz * 0.11));
     float straight = pow(along, 900.0);
     col = mix(col, walls + uStarCol / d2 * straight * 2.0, edge);
     // Leaves at a gap's lip catch a little of what comes through it.
-    col += albedo * uStarCol / d2 * 0.012 * smoothstep(5.0, 0.0, gap);
+    col += albedo * uStarCol / d2 * 0.012 * (1.0 - smoothstep(0.0, 5.0, gap));
   }
   gl_FragColor = vec4(throughAir(col), 1.0);
 }

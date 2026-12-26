@@ -321,17 +321,18 @@ void main() {
   vWarm = iWarm;
 #endif
 #ifdef TRAIN
-  vUv = onFace(l, n, vec3(17.0, 0.0, 5.5)) + floor(iCar.x) * 23.0;
+  vUv = onFace(l, n, vec3(17.0, 0.0, 5.5)) + iCar.x * 70.0;
   vRnd = fract(iCar.x * 0.618 + iAt.x);
   float run = gone(uBeat) * iCar.y - iCar.x * 19.0 * iCar.y;
+  vec2 t = vec2(1.0, 0.0);
+  vec3 at = vec3(mod(iAt.x + run + 1500.0, 3000.0) - 1500.0, iAt.y, iAt.z);
   if (iCar.z > 0.5) {
     float a = iAt.x + run / iAt.y;
-    vec2 t = vec2(cos(a), sin(a));
-    l = vec3(l.x * t.x + (iAt.y + l.z) * t.y, l.y + iAt.z, l.x * t.y - (iAt.y + l.z) * t.x);
-    n = vec3(n.x * t.x + n.z * t.y, n.y, n.x * t.y - n.z * t.x);
-  } else {
-    l += vec3(mod(iAt.x + run + 1500.0, 3000.0) - 1500.0, iAt.y, iAt.z);
+    t = vec2(cos(a), sin(a));
+    at = vec3(iAt.y * t.y, iAt.z, -iAt.y * t.x);
   }
+  l = at + vec3(l.x * t.x - l.z * t.y, l.y, l.x * t.y + l.z * t.x);
+  n = vec3(n.x * t.x - n.z * t.y, n.y, n.x * t.y + n.z * t.x);
 #endif
 #ifdef MESHED
   vUv = uv;
@@ -391,12 +392,6 @@ const vec3 SORT[12] = vec3[12](${LOOKS.map((l) => v3(l[4])).join(', ')});
 
 /** Share of a pixel, w wide about x, that lies inside a..b. */
 float cover(float x, float w, float a, float b) { return clamp(min(b, x + w * 0.5) - max(a, x - w * 0.5), 0.0, w) / w; }
-/** A repeating noise that fades to its mean before it is finer than a pixel. */
-float grain(vec2 q, float foot) {
-  if (foot >= 1.1) return 0.5;
-  return mix(noise2(q), 0.5, smoothstep(0.35, 1.1, foot));
-}
-
 /** How near a place in old clay is to a crack, 0 to 1: the web between scattered cells, w wide. */
 float crackAt(vec3 q, float w) {
   vec3 id = floor(q);
@@ -458,13 +453,13 @@ vec3 outside(vec3 p, vec3 n, float foot, inout vec3 albedo) {
   float r = length(p.xz), round_ = atan(p.z, p.x) * 3300.0;
   if (r < 3312.0) {
     float bay = abs(fract(round_ / 86.4) - 0.5) * 86.4, h = p.y - 690.0;
-    float pier = smoothstep(9.0 + foot, 6.0 - foot, bay), edge = smoothstep(4.0 + foot, 0.0, abs(bay - 8.0));
-    float string_ = smoothstep(2.2 + foot, 0.6, abs(fract(h / 52.0) - 0.5) * 52.0);
+    float pier = 1.0 - smoothstep(6.0 - foot, 9.0 + foot, bay), edge = 1.0 - smoothstep(0.0, 4.0 + foot, abs(bay - 8.0));
+    float string_ = 1.0 - smoothstep(0.6, 2.2 + foot, abs(fract(h / 52.0) - 0.5) * 52.0);
     albedo *= mix(0.62, 1.5, pier) * (1.0 - 0.6 * edge * (1.0 - pier)) * (1.0 - 0.45 * string_);
     vec3 win = windows(vec2(round_, h), vec2(9.6, 13.0), 0.37, 0.10 + 0.5 * awake(p)) * step(24.0, h) * (1.0 - pier);
     albedo = mix(albedo, vec3(0.005), win.y * 0.8);
     vec3 flood = vec3(1.0, 0.56, 0.24) * exp(-pow(abs(bay) / 17.0, 2.0)) * (exp(-h / 58.0) * 1.5 + 0.12);
-    float cornice = smoothstep(3.0 + foot, 0.0, abs(h - 200.0));
+    float cornice = 1.0 - smoothstep(0.0, 3.0 + foot, abs(h - 200.0));
     return (mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.78, 0.54), win.z) * win.x * 4.2 + albedo * flood * 7.0 + vec3(1.0, 0.62, 0.3) * cornice * 0.5) * uWindows;
   }
   float a = atan(p.z, p.x), out_ = r - 3300.0;
@@ -473,7 +468,7 @@ vec3 outside(vec3 p, vec3 n, float foot, inout vec3 albedo) {
   float bed = abs(noise2(vec2(a * 21.0 + 0.6 * noise2(vec2(r * 0.0017, a * 9.0)), r * 0.00042)) - 0.5);
   float wide = 0.010 * smoothstep(-40.0, 900.0, out_) + 0.004, soft = foot * 0.0011 + 0.002;
   float run = 1.0 - smoothstep(wide - soft, wide + soft, bed), crust = noise2(p.xz * 0.031 - vec2(cos(a), sin(a)) * uTime * 0.02) * 0.6 + noise2(p.xz * 0.011) * 0.4;
-  float heat = run * smoothstep(0.62, 0.34, crust) * exp(-out_ / 2600.0) * smoothstep(0.0, 60.0, out_);
+  float heat = run * (1.0 - smoothstep(0.34, 0.62, crust)) * exp(-out_ / 2600.0) * smoothstep(0.0, 60.0, out_);
   float near = exp(-bed * 26.0) * exp(-out_ / 2200.0);
   vec3 glow = (mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.52, 0.16), heat) * heat * 5.5 + albedo * vec3(1.0, 0.27, 0.07) * near * 5.0) * (0.35 + 0.65 * uWork) * min(uWindows, 1.0);
   float hamlet = smoothstep(0.55, 0.72, noise2(p.xz * 0.0021 + 7.0)) * (1.0 - run) * smoothstep(150.0, 500.0, out_);
@@ -548,9 +543,9 @@ void main() {
     float w = max(far, 0.01);
     float seam = max(cover(f.x, w, 0.0, plate.z), cover(f.y, w, 0.0, plate.z));
     float own = mix(hash12(vec2(floor(gx), row) + 3.0), 0.5, smoothstep(0.2, 0.7, far / plate.y));
-    float big = noise2(vec2(p.x + p.y * 0.7, p.z - p.y * 0.4) * 0.03) * 0.6 + noise2(vec2(p.x - p.z * 0.3, p.y + p.z * 0.6) * 0.085 + 5.0) * 0.4;
-    float streak = grain(uv * vec2(0.6, 0.045), far * 0.6) * 0.6 + grain(uv * vec2(1.7, 0.09) + 3.0, far * 1.7) * 0.4;
-    float fine = grain(uv * 1.3, far * 1.3) * 0.6 + grain(uv * 4.1, far * 4.1) * 0.4;
+    float big = noiseAt(vec2(p.x + p.y * 0.7, p.z - p.y * 0.4) * 0.03, far * 0.03) * 0.6 + noiseAt(vec2(p.x - p.z * 0.3, p.y + p.z * 0.6) * 0.085 + 5.0, far * 0.085) * 0.4;
+    float streak = noiseAt(uv * vec2(0.6, 0.045), far * 0.6) * 0.6 + noiseAt(uv * vec2(1.7, 0.09) + 3.0, far * 1.7) * 0.4;
+    float fine = noiseAt(uv * 1.3, far * 1.3) * 0.6 + noiseAt(uv * 4.1, far * 4.1) * 0.4;
     float t = own * 0.28 + big * 0.5 + streak * 0.55 * sort.y + (vRnd - 0.5) * 0.3 + fine * 0.2;
     albedo = mix(LO[vMat], HI[vMat], clamp((t - 0.45) / 0.7, 0.0, 1.0));
     // Near by, the decks and kerbs are pale stone, worn by pads and wet with what the hammers throw off.
@@ -559,7 +554,7 @@ void main() {
       albedo = mix(albedo, mix(vec3(0.13, 0.133, 0.138), vec3(0.36, 0.364, 0.37), clamp((t - 0.35) / 0.6, 0.0, 1.0)), wet);
     }
     albedo = mix(albedo, vec3(0.004), seam * 0.75);
-    albedo = mix(albedo, vec3(0.06, 0.036, 0.025), 0.16 * smoothstep(0.56, 0.75, noise2(uv * 0.21 + 9.0)) * (${is('steel')} ? 0.2 : 1.0));
+    albedo = mix(albedo, vec3(0.06, 0.036, 0.025), 0.16 * smoothstep(0.56, 0.75, noiseAt(uv * 0.21 + 9.0, far * 0.21)) * (${is('steel')} ? 0.2 : 1.0));
     rough = sort.z > 0.0 ? sort.z : mix(0.38, 0.72, clamp((t - 0.4) / 0.7, 0.0, 1.0));
     metal = mix(sort.x, 0.0, wet);
     rough = mix(rough, 0.3, wet * 0.8);
@@ -614,6 +609,14 @@ void main() {
       glow = mix(vec3(1.0, 0.52, 0.2), vec3(1.0, 0.8, 0.56), win.z) * win.x * (slot ? 7.0 : 5.0) * beam;
       albedo = mix(albedo, vec3(0.005), win.y);
     }
+#ifdef TRAIN
+    if (${is('city')}) {
+      // A coach's light, down both its sides and along its roof: far off it is finer than a pixel, and here its share of one is known.
+      vec2 at = mod(uv, 70.0), w = 1.3 * vec2(length(vec2(dFdx(uv.x), dFdy(uv.x))), length(vec2(dFdx(uv.y), dFdy(uv.y))));
+      vec2 band = abs(vN.y) < 0.4 ? vec2(4.25, 4.95) : vec2(1.25, 4.25);
+      glow += vec3(1.0, 0.72, 0.42) * 14.0 * beam * cover(at.x, w.x, 1.5, 15.5) * cover(at.y, w.y, band.x, band.y);
+    }
+#endif
   } else if (${is('tile')}) {
     // The tally: a pale fired tile for each person given to the work. Here and there one is missing.
     vec2 cell = vec2(2.2, 1.6);
@@ -623,19 +626,19 @@ void main() {
     float face = cover(fract(g.x), w.x, 0.1, 1.0) * cover(fract(g.y), w.y, 0.12, 1.0) * step(0.08, h);
     float mean = smoothstep(0.35, 0.9, max(w.x, w.y));
     face = mix(face, 0.72, mean);
-    float soot = 0.35 + 0.65 * smoothstep(0.3, 0.75, noise2(uv * vec2(0.5, 0.03)) * 0.6 + noise2(uv * vec2(1.3, 0.05)) * 0.4);
+    float soot = 0.35 + 0.65 * smoothstep(0.3, 0.75, noiseAt(uv * vec2(0.5, 0.03), far * 0.5) * 0.6 + noiseAt(uv * vec2(1.3, 0.05), far * 1.3) * 0.4);
     albedo = mix(vec3(0.012), vec3(0.62, 0.6, 0.55) * soot * mix(0.65 + 0.35 * h, 0.82, mean), face);
     rough = 0.42;
   } else if (${is('rod')}) {
     // Bright steel, stained by heat along its length: clean, then straw, then blue, then burnt.
-    float t = vHeat + (grain(uv * vec2(0.6, 0.02), far * 0.6) - 0.5) * 0.3;
+    float t = vHeat + (noiseAt(uv * vec2(0.6, 0.02), far * 0.6) - 0.5) * 0.3;
     albedo = mix(vec3(0.52, 0.53, 0.55), vec3(0.33, 0.28, 0.21), smoothstep(0.05, 0.3, t));
     albedo = mix(albedo, vec3(0.1, 0.108, 0.135), smoothstep(0.35, 0.6, t));
     albedo = mix(albedo, vec3(0.035, 0.033, 0.034), smoothstep(0.7, 0.95, t));
     rough = mix(0.24, 0.5, clamp(t, 0.0, 1.0));
     metal = 0.95;
   } else if (${is('grease')}) {
-    if (grain(uv * vec2(0.42, 0.035), 0.0) < 0.46) discard;
+    if (noise2(uv * vec2(0.42, 0.035)) < 0.46) discard;
     albedo = vec3(0.006, 0.0055, 0.005);
     rough = 0.42;
   } else if (${is('spill')}) {

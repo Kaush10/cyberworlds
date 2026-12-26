@@ -1,6 +1,5 @@
-import { DataTexture, LinearFilter, RepeatWrapping, RGBAFormat, UnsignedByteType } from 'three';
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, RepeatWrapping, UnsignedByteType } from 'three';
 
-/** Tileable value noise baked once, four channels of it, for the water and the glass. */
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
 function mulberry(a: number) {
@@ -13,14 +12,12 @@ function mulberry(a: number) {
   };
 }
 
+/** Tileable value noise baked once for every shader, with its mipmaps, so that a read which names its own width finds the mean of what lies under it. */
 export function noise2D(size = 256, period = 8): DataTexture {
   const rnd = mulberry(11);
-  const grids = [0, 1, 2, 3].map(() => {
-    const g = new Float32Array(period * period);
-    for (let i = 0; i < g.length; i++) g[i] = rnd();
-    return g;
-  });
-  const data = new Uint8Array(size * size * 4);
+  const grid = Float32Array.from({ length: period * period }, rnd);
+  const at = (i: number, j: number) => grid[(j % period) * period + (i % period)]!;
+  const data = new Uint8Array(size * size);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const fx = (x / size) * period;
@@ -28,19 +25,16 @@ export function noise2D(size = 256, period = 8): DataTexture {
       const x0 = Math.floor(fx);
       const y0 = Math.floor(fy);
       const tx = smooth(fx - x0);
-      const ty = smooth(fy - y0);
-      for (let c = 0; c < 4; c++) {
-        const g = grids[c]!;
-        const at = (i: number, j: number) => g[((j % period) * period + (i % period)) | 0]!;
-        const a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * tx;
-        const b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
-        data[(y * size + x) * 4 + c] = Math.round((a + (b - a) * ty) * 255);
-      }
+      const a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * tx;
+      const b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
+      data[y * size + x] = Math.round((a + (b - a) * smooth(fy - y0)) * 255);
     }
   }
-  const t = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
+  const t = new DataTexture(data, size, size, RedFormat, UnsignedByteType);
   t.wrapS = t.wrapT = RepeatWrapping;
-  t.magFilter = t.minFilter = LinearFilter;
+  t.magFilter = LinearFilter;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
   t.needsUpdate = true;
   return t;
 }
