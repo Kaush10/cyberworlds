@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:flicker": "node scripts/flicker.mjs",
     "test:controls": "node scripts/controls.mjs && node scripts/controls.mjs webkit",
+    "test:gate": "node scripts/gate.mjs && node scripts/gate.mjs webkit",
     "test:sound": "node scripts/listen.mjs",
     "build": "vite build",
     "build:voyager": "node scripts/build-voyager.mjs",

@@ -43,6 +43,8 @@ const checkShaders = () => {
 
 /** No test is heard. Only Chromium has a switch for that, so what a page sends to the speakers is mixed as ever and turned down to nothing on the way. */
 const silence = () => {
+  // WebKit's build for Windows has no sound at all.
+  if (!window.BaseAudioContext) return;
   const { get } = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination');
   Object.defineProperty(AudioContext.prototype, 'destination', {
     get() {
