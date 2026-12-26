@@ -1,0 +1,176 @@
+/* The Site Console's lock gate: black, hairlines, and colour only as a status. */
+html { background: #000; }
+
+.gate {
+  --surface: #09090b;
+  --raised: #111113;
+  --line: rgb(255 255 255 / 0.1);
+  --line-strong: rgb(255 255 255 / 0.22);
+  --guide: rgb(255 255 255 / 0.07);
+  --text: #ededed;
+  --soft: #a1a1a1;
+  --faint: #7d7d7d;
+  --sans: 'Geist', 'Inter', system-ui, sans-serif;
+  --mono: 'Geist Mono', ui-monospace, monospace;
+  --control: 36px;
+  --w: min(400px, 100% - 32px);
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  overflow: hidden auto;
+  /* Pinned from the top, so opening the passphrase only ever grows it downward. */
+  padding-block: max(96px, 50svh - 190px) 64px;
+  background: #000;
+  color: var(--text);
+  font: 400 14px/1.5 var(--sans);
+  letter-spacing: -0.006em;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (pointer: coarse) {
+  .gate { --control: 44px; }
+}
+
+.gate *,
+.gate ::before,
+.gate ::after { box-sizing: border-box; }
+
+.gate :is(h1, p, fieldset) { margin: 0; padding: 0; border: 0; }
+.gate :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.gate svg { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+
+.gate::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  width: var(--w);
+  margin-inline: auto;
+  border-inline: 1px solid var(--guide);
+  pointer-events: none;
+}
+
+.gate-home {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(clamp(16px, 2.85vw, 48px), env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--soft);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+/* The card sits where the guides cross, and each crossing is marked. */
+.gate-card {
+  --plus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11'%3E%3Cpath d='M5.5 0v11M0 5.5h11' stroke='%23777'/%3E%3C/svg%3E");
+  position: relative;
+  width: var(--w);
+  padding: 24px 24px 0;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.gate-card::before {
+  content: '';
+  position: absolute;
+  inset: -1px -50vw;
+  border-block: 1px solid var(--guide);
+  pointer-events: none;
+}
+
+.gate-card::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  background: var(--plus) 0 0, var(--plus) 100% 0, var(--plus) 0 100%, var(--plus) 100% 100%;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+.gate-head { display: flex; align-items: center; justify-content: space-between; }
+.gate-glyph { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+.gate-head code { padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--soft); font: 400 12px/1.5 var(--mono); letter-spacing: 0; }
+.gate-card h1 { margin-top: 22px; font: 600 22px/1.25 var(--sans); letter-spacing: -0.03em; }
+.gate .gate-note { margin-top: 6px; color: var(--soft); text-wrap: pretty; }
+
+/* Tall enough for either way in, so nothing moves when the check comes back. */
+.gate fieldset { min-width: 0; min-height: calc(var(--control) + 114px); padding: 22px 0 18px; }
+.gate form { display: flex; gap: 8px; }
+
+.gate button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--control);
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--text);
+  font: 500 13px/1 var(--sans);
+  letter-spacing: -0.006em;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.gate fieldset > button { width: 100%; }
+.gate .gate-first { border-color: #fff; background: #fff; color: #000; }
+.gate button:disabled { opacity: 0.4; cursor: default; }
+
+.gate input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--control);
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #000;
+  color: var(--text);
+  /* Safari zooms the page into anything smaller. */
+  font: 400 16px/1.5 var(--sans);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.gate input::placeholder { color: var(--faint); }
+.gate input:focus { border-color: var(--text); outline: 1px solid var(--text); outline-offset: 0; }
+
+.gate summary { width: fit-content; padding: 12px 0; color: var(--soft); font-size: 13px; cursor: pointer; list-style: none; }
+.gate summary::-webkit-details-marker { display: none; }
+.gate summary::after { content: '+'; margin-left: 8px; color: var(--faint); font-family: var(--mono); }
+.gate details[open] summary::after { content: '–'; }
+
+.gate .gate-setup { margin-top: 14px; color: var(--faint); font-size: 13px; text-wrap: pretty; }
+.gate-setup a { color: var(--text); text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+
+.gate .gate-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 57px;
+  margin-inline: -24px;
+  padding: 8px 24px;
+  border-top: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.gate-foot::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.gate-foot[data-tone='amber']::before { background: #f5a524; }
+.gate-foot[data-tone='red']::before { background: #ff6369; }
+
+@media (hover: hover) and (pointer: fine) {
+  .gate input { font-size: 14px; }
+  .gate-home:hover,
+  .gate summary:hover { color: var(--text); }
+  .gate button:hover:enabled { border-color: var(--line-strong); background: #1a1a1d; }
+  .gate .gate-first:hover:enabled { border-color: #d6d6d6; background: #d6d6d6; }
+}

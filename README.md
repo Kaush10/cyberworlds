@@ -4,6 +4,8 @@ A 3D journey for the browser through seven ancient, far-away worlds of technolog
 
 **Play it: [kaushrajesh.com/cyberworlds](https://kaushrajesh.com/cyberworlds/)**
 
+The public page is locked while the game is rebuilt in Unreal Engine 5. A local server plays it as before.
+
 ## Controls
 
 | | Keyboard and mouse | Gamepad | Touch |
@@ -36,6 +38,7 @@ Height is worth something: hold a dive and the fall turns into pace that you kee
 - `src/audio` is one slow chord at a time in each world's own key, wind, water, and a soft swell of the same chord for whatever the player does. There is no beat. Each voice is built once and only swells, so striking a key fast cannot stack or clip.
 - `assets` holds the recipes that sculpt the models in headless Blender 5.3 and write the solids the Voyager touches. World I's coast is planned in `src/worlds/meridian/coast.ts`, which the picture and the rules both read.
 - `public/atlas` holds a still of each world for the Atlas, taken in the game.
+- `src/gate` is the lock before the game. It asks the site's own Worker who may come in, and the game is fetched only once it opens. It hides the page; the files under it stay public.
 - `proto` has a page for each world by itself, to look at it and to play it.
 
 ## Working on it
@@ -50,6 +53,7 @@ npm run typecheck
 npm run build          # static site in dist/
 
 # Build first for these.
+npm run test:gate      # is the public page shut, and does it open for a passkey, a passphrase and a saved session
 npm run test:flicker   # does the picture hold still, in every world and both depth modes
 npm run test:controls  # every key, a gamepad and a thumb, in Chromium and WebKit
 npm run test:sound     # loudness, peaks and spectrum of each world (needs ffmpeg)
