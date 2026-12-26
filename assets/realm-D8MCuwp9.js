@@ -1,4 +1,4 @@
-import{$ as e,$t as t,B as n,C as r,Cn as i,Dt as a,E as o,Et as s,G as c,Gn as l,Gt as u,H as d,Ht as f,In as p,J as m,Kt as h,L as g,Lt as _,Nn as v,Pt as y,R as b,Rn as x,S,Sn as C,T as w,Tt as T,U as E,Un as D,Ut as ee,V as te,Vt as ne,W as O,X as k,Xn as re,Y as A,Yt as j,Z as ie,Zn as ae,_ as oe,_r as se,_t as M,b as ce,bn as le,cn as ue,ct as de,dr as fe,en as pe,er as me,f as he,ft as ge,g as _e,gr as N,gt as et,h as tt,hr as nt,ht as P,it as rt,jt as F,k as it,kn as at,kt as ot,m as st,mt as I,nn as L,nr as ct,nt as lt,or as ut,ot as dt,p as ft,pt,qt as mt,rr as ht,sr as gt,st as _t,tr as en,tt as tn,vt as nn,w as rn,wn as an,wt as on,x as sn,xn as cn,y as ln,z as un}from"./index-CuMlng-9.js";import{_ as dn,a as fn,c as pn,d as mn,f as hn,g as gn,h as _n,i as er,n as tr,p as nr,t as rr,u as ir,v as ar}from"./model-CT5u8JUt.js";import{t as or}from"./low-sun-Ce4p_2X7.js";import{t as sr}from"./ranges-BioRffOZ.js";var cr=[{bearing:57,far:15500,r:760},{bearing:72,far:21e3,r:980},{bearing:83,far:14e3,r:640},{bearing:101,far:18500,r:900},{bearing:112,far:13500,r:700},{bearing:128,far:2e4,r:940}],lr=1500,ur={wide:8,opens:.0065,long:3e4},dr=`
+import{$ as e,$t as t,B as n,C as r,Cn as i,Dt as a,E as o,Et as s,G as c,Gn as l,Gt as u,H as d,Ht as f,In as p,J as m,Kt as h,L as g,Lt as _,Nn as v,Pt as y,R as b,Rn as x,S,Sn as C,T as w,Tt as T,U as E,Un as D,Ut as ee,V as te,Vt as ne,W as O,X as k,Xn as re,Y as A,Yt as j,Z as ie,Zn as ae,_ as oe,_r as se,_t as M,b as ce,bn as le,cn as ue,ct as de,dr as fe,en as pe,er as me,f as he,ft as ge,g as _e,gr as N,gt as et,h as tt,hr as nt,ht as P,it as rt,jt as F,k as it,kn as at,kt as ot,m as st,mt as I,nn as L,nr as ct,nt as lt,or as ut,ot as dt,p as ft,pt,qt as mt,rr as ht,sr as gt,st as _t,tr as en,tt as tn,vt as nn,w as rn,wn as an,wt as on,x as sn,xn as cn,y as ln,z as un}from"./index-BU-0128N.js";import{_ as dn,a as fn,c as pn,d as mn,f as hn,g as gn,h as _n,i as er,n as tr,p as nr,t as rr,u as ir,v as ar}from"./model-6Y4-72VG.js";import{t as or}from"./low-sun-8gvrpqwI.js";import{t as sr}from"./ranges-datM7RVO.js";var cr=[{bearing:57,far:15500,r:760},{bearing:72,far:21e3,r:980},{bearing:83,far:14e3,r:640},{bearing:101,far:18500,r:900},{bearing:112,far:13500,r:700},{bearing:128,far:2e4,r:940}],lr=1500,ur={wide:8,opens:.0065,long:3e4},dr=`
 varying vec3 vWay;
 flat varying vec2 vDeep;
 void main() {
@@ -297,7 +297,7 @@ void main() {
   // Sand under and just over the water, ribbed by the tide.
   float rib = 0.5 + 0.5 * sin(dot(p.xz, vec2(1.1, 0.7)) + 6.0 * noise2(p.xz * 0.12));
   vec3 sand = mix(vec3(0.60, 0.46, 0.33), vec3(0.80, 0.66, 0.49), big + 0.12 * rib * (1.0 - smoothstep(0.1, 0.5, fwidth(p.x))));
-  float grass_ = smoothstep(0.50, 0.66, fbm2(p.xz * 0.034 + 5.0)) * smoothstep(-1.4, -3.4, p.y);
+  float grass_ = smoothstep(0.50, 0.66, fbm2(p.xz * 0.034 + 5.0)) * (1.0 - smoothstep(-3.4, -1.4, p.y));
   sand = mix(sand, vec3(0.055, 0.105, 0.05), grass_ * 0.82);
   natural = mix(sand, natural, smoothstep(1.2, 3.0, p.y + mid * 1.4 - 0.6) + (1.0 - smoothstep(1.2, 3.0, p.y + mid * 1.4 - 0.6)) * wall * wild);
   vec3 col;
@@ -342,7 +342,7 @@ void main() {
     col = mix(natural * light, madeCol, built);
   } else col = natural * light;
   // Sand the last wave left wet gives the sky back.
-  float wet = smoothstep(2.0, 0.4, p.y + mid) * smoothstep(-0.2, 0.1, p.y) * smoothstep(0.8, 0.95, n.y);
+  float wet = (1.0 - smoothstep(0.4, 2.0, p.y + mid)) * smoothstep(-0.2, 0.1, p.y) * smoothstep(0.8, 0.95, n.y);
   if (wet > 0.0) {
     vec3 r = reflect(-v, normalize(n + vec3(0.0, 2.0, 0.0)));
     col = mix(col * mix(1.0, 0.6, wet), panoAt(vec3(r.x, abs(r.y), r.z), 4.0), wet * (0.06 + 0.7 * pow(1.0 - clamp(v.y, 0.0, 1.0), 5.0)));
@@ -831,7 +831,7 @@ void main() {
   vec2 q = vec2(vP.x * 0.011 + vOwn.z * 9.0, vP.y * 0.016 - uTime * 0.09);
   float n = fbm2(q + 0.4 * fbm2(q * 1.7 + uTime * 0.03));
   float up = 1.0 - vOwn.y;
-  float ends = smoothstep(0.0, 0.16, vOwn.x) * smoothstep(1.0, 0.86, vOwn.x);
+  float ends = smoothstep(0.0, 0.16, vOwn.x) * (1.0 - smoothstep(0.86, 1.0, vOwn.x));
   // Near the eye a bank of mist is air, not a wall.
   float k = smoothstep(0.32, 0.78, n * (0.55 + 0.75 * up)) * up * up * ends * uFlow * uLanded * 0.7 * smoothstep(8.0, 160.0, distance(cameraPosition, vMirror));
   if (k < 0.003 || vP.y < uPlane) discard;
@@ -885,7 +885,7 @@ vec3 starsOf(vec2 uv, mat2 toPx, float area, float foot, float cell, float mean,
   if (rank < few) st += b * (1.0 - rank / few) * 0.09 * exp(-sqrt(r2) * 0.42) * smoothstep(25.0, 60.0, sqrt(size));
   float warm = fract(own.x * 31.7 + own.y * 17.3);
   vec3 hue = warm < 0.55 ? mix(vec3(1.35, 0.72, 0.34), vec3(1.15, 0.98, 0.74), warm / 0.55) : mix(vec3(0.95, 1.0, 1.02), vec3(0.6, 0.86, 1.6), (warm - 0.55) / 0.45);
-  return mix(mix(vec3(1.0), hue, smoothstep(0.35, 0.02, rank)) * st, vec3(mean), merged);
+  return mix(mix(vec3(1.0), hue, 1.0 - smoothstep(0.02, 0.35, rank)) * st, vec3(mean), merged);
 }
 /**
  * k: how bright, its stars and its dust. river: where it runs across the pane, its half width, its turn. cell: the size
@@ -1414,7 +1414,7 @@ varying vec2 vMore;
 attribute vec4 aLake;
 attribute vec2 aMore;
 uniform sampler2D uNoise2;
-float noise2(vec2 p) { return texture(uNoise2, p * 0.125).r; }
+float noise2(vec2 p) { return textureLod(uNoise2, p * 0.125, 0.0).r; }
 ${a2}
 ${u2}
 ${e3}
@@ -1492,15 +1492,15 @@ void main() {
   if (n.y > 0.0) {
     float shore = -inWater(vL.x, t, vLake.x, vLake.w, vLake.z, vMore.x);
     // The film the last rain left above the shore: it darkens the glass and shines.
-    float film = smoothstep(6.0, 0.0, shore) * smoothstep(0.35, 0.65, noise2(vec2(vL.x * 0.09, t * 0.2) + 30.0));
+    float film = (1.0 - smoothstep(0.0, 6.0, shore)) * smoothstep(0.35, 0.65, noise2(vec2(vL.x * 0.09, t * 0.2) + 30.0));
     col = mix(col, around(vP, r, t, vMore.y, 2.0), film * 0.5 * schlick(c, 0.02));
     // Each water that has stood here higher has drawn its line on the glass in salt,
     float g = shelves(vec2(vL.x, t), shore), px = fwidth(g);
     // sharp on its dry side, and washed out toward the water.
     float own = floor(g * 0.4), line_ = fract(g * 0.4);
-    float salt = pow(line_, 5.0) * (1.0 - smoothstep(1.0 - 0.4 * px, 1.0, line_)) * smoothstep(0.7, 0.2, px) * smoothstep(7.0, 0.5, own) * smoothstep(0.3, 0.7, noise2(vec2(vL.x * 0.21, own * 3.0)));
+    float salt = pow(line_, 5.0) * (1.0 - smoothstep(1.0 - 0.4 * px, 1.0, line_)) * (1.0 - smoothstep(0.2, 0.7, px)) * (1.0 - smoothstep(0.5, 7.0, own)) * smoothstep(0.3, 0.7, noise2(vec2(vL.x * 0.21, own * 3.0)));
     // The low bar's shadow side has stayed wet: what grew there is only a stain.
-    float damp = 0.8 * smoothstep(1.3, 0.0, ${X.toFixed(1)} - t - 0.8 * noise2(vec2(vL.x * 0.4, 1.0)));
+    float damp = 0.8 * (1.0 - smoothstep(0.0, 1.3, ${X.toFixed(1)} - t - 0.8 * noise2(vec2(vL.x * 0.4, 1.0))));
     vec3 light = uAmb + uSunCol * max(dot(n, uSunDir), 0.0) * shadowVis(vP + n * 2.0);
     col = mix(col, vec3(0.3, 0.29, 0.24) * light, 0.3 * salt);
     col = mix(col, vec3(0.03, 0.028, 0.024) * light, damp);
@@ -1529,7 +1529,7 @@ vec2 rings(vec2 q, float at, float seed) {
     float e = l - age * 9.0;
     w += cos(e * 6.0) * exp(-e * e * 3.0) * (1.0 - age) * (1.0 - age);
   }
-  return d / max(l, 0.2) * w * 0.05 * smoothstep(9.0, 5.0, l);
+  return d / max(l, 0.2) * w * 0.05 * (1.0 - smoothstep(5.0, 9.0, l));
 }
 void main() {
   if (cutAway()) discard;
@@ -1564,7 +1564,7 @@ void main() {
   float th = t - d.z * go;
   vec3 under = lensSky(uRingInv * hit, vec2(d.x, -d.z * 1.25) / max(-d.y, 0.2));
   float wall = ${(-X+.85).toFixed(2)};
-  under = mix(under, vec3(0.1, 0.34, 0.27) * uAmb * (0.8 + 0.4 * noise2(hit.xy)), smoothstep(wall + fwidth(th), wall, th));
+  under = mix(under, vec3(0.1, 0.34, 0.27) * uAmb * (0.8 + 0.4 * noise2(hit.xy)), 1.0 - smoothstep(wall, wall + fwidth(th), th));
   under *= mix(vec3(1.0), vec3(0.86, 0.95, 0.92), min(deep, 1.0));
   // Fine dust has gathered in the shallows.
   under = mix(under, vec3(0.05, 0.052, 0.04) * uAmb, 0.45 * exp(-w * 0.9));
@@ -1580,7 +1580,7 @@ void main() {
   float x = position.x * aLake.x, back = mix(-0.35, 6.0, position.z + 0.5);
   float t = shoreAt(x, aLake.w, aLake.z) + back;
   vMost = shelvesAt(x, aLake.w);
-  if (aMore.x != 0.0) vMost -= 14.0 * smoothstep(24.0, 12.0, aMore.x > 0.0 ? aLake.x - x : x);
+  if (aMore.x != 0.0) vMost -= 14.0 * (1.0 - smoothstep(12.0, 24.0, aMore.x > 0.0 ? aLake.x - x : x));
   float drowned = max(aLake.z - t, 0.0) * sin(aLake.y);
   float g = clamp(back / 0.7, -0.5, max(vMost, 0.0));
   lake(vec3(x, 0.25 + drowned * smoothstep(-0.35, 0.1, back) + 0.045 * g + 0.03, -t), vec3(0.0, 1.0, 0.0));
